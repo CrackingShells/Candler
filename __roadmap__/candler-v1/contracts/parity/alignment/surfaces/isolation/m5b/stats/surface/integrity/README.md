@@ -16,7 +16,7 @@ The README's promises of provenance, per-run tool census, grading "already on di
 ```mermaid
 graph TD
     mcp[MCP server]:::amendment
-    m6c_integrity[M6c Integrity]:::amendment
+    m6c_integrity[M6c Integrity]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -28,7 +28,7 @@ graph TD
 | Node | Type | Status |
 |:-----|:-----|:-------|
 | `mcp/` | 📁 Directory | 🔵 Amendment |
-| `m6c_integrity.md` | 📄 Leaf Task | 🔵 Amendment |
+| `m6c_integrity.md` | 📄 Leaf Task | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
