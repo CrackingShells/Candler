@@ -189,12 +189,6 @@ pub enum EvaluateError {
 /// own business, so no plug-in process is given it.
 const STORE_ROOT_VARIABLE: &str = "CANDLER_STORE_ROOT";
 
-/// The size of the evaluator pool `regrade` opens.
-const REGRADE_SLOTS: u32 = 2;
-
-/// The directory under the environment root where `regrade`'s evaluator pool lives.
-const REGRADE_POOL: &str = "slots-regrade";
-
 /// Drops what the engine reports: the sink of a call that does not ask for events.
 struct Quiet;
 
@@ -546,43 +540,4 @@ where
     tokio::task::spawn_blocking(work)
         .await
         .map_err(|error| EvaluateError::Task(error.to_string()))
-}
-
-/// Grades the runs `runs` selects (every run for `None`) of the store at `store` with the plug-in
-/// whose manifest is `plugin` and the suite at `suite`, as [`evaluate`] does, with the defaults the
-/// golden-parity comparison uses: two requests at once, from an evaluator pool of its own under
-/// `env_root/slots-regrade`, each with the deadline its items add up to, and no cancel. It keeps
-/// the sender of its cancel watch alive until [`evaluate`] returns.
-///
-/// # Errors
-///
-/// Returns the errors of [`evaluate`].
-pub async fn regrade(
-    store: &Path,
-    plugin: &Path,
-    suite: &Path,
-    runs: Option<&str>,
-    env_root: &Path,
-    supervisor: Arc<Supervisor>,
-) -> Result<EvaluateReport, EvaluateError> {
-    let (sender, receiver) = watch::channel(false);
-    let request = EvaluateRequest {
-        store: store.to_path_buf(),
-        plugins: vec![plugin.to_path_buf()],
-        suite: suite.to_path_buf(),
-        selection: runs.map_or(RunSelection::All, |glob| {
-            RunSelection::Glob(glob.to_owned())
-        }),
-        slots: EvaluatorSlots {
-            dir: env_root.join(REGRADE_POOL),
-            count: NonZeroU32::new(REGRADE_SLOTS).unwrap_or(NonZeroU32::MIN),
-            job: format!("regrade-{}", RequestId::new_v7()),
-        },
-        env_root: env_root.to_path_buf(),
-        request_deadline: None,
-        record_dir: None,
-    };
-    let report = evaluate(request, supervisor, receiver).await;
-    drop(sender);
-    report
 }
