@@ -7,14 +7,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use candler_schemas::evaluation::SuiteEntry;
+use candler_schemas::evaluation::{Needs, SuiteEntry};
 use candler_schemas::execution::RunManifest;
 use candler_schemas::primitives::{ExpectationId, Name, RunKey};
 
+use crate::evaluation::context::union_needs;
 use crate::evaluation::registry::{CheckedEntry, CheckedSuite};
 
-/// The entries of one request: every applicable entry of one evaluator at one stage, in an order
-/// in which every dependency comes before its dependents.
+/// The entries of one request: the applicable entries of one evaluator at one stage whose
+/// dependency components need the same parts of a run, in an order in which every dependency comes
+/// before its dependents.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Batch {
@@ -35,7 +37,8 @@ pub struct RunPlan {
     pub run: RunKey,
     /// The entries that do not apply to the run, in suite order. They are never sent.
     pub not_applicable: Vec<CheckedEntry>,
-    /// The batches, one per evaluator and stage, ordered by stage, then by evaluator name.
+    /// The batches, one per evaluator, stage and set of needs, ordered by stage, then by evaluator
+    /// name.
     pub batches: Vec<Batch>,
 }
 
@@ -103,9 +106,10 @@ pub fn applies(run: &RunManifest, entry: &SuiteEntry) -> bool {
 /// Plans `suite` for the run whose manifest is `run`.
 ///
 /// An entry that does not apply becomes a `not_applicable` entry of the plan. The entries that
-/// apply are grouped into one batch per evaluator and stage; a dependency on another evaluator's
-/// entry puts the dependent in a later stage, and a dependency on the same evaluator's entry keeps
-/// both in one batch, dependency first.
+/// apply are grouped into one batch per evaluator, stage and set of needs, where the needs of a
+/// group of entries that depend on each other are the union of their kinds'; a dependency on
+/// another evaluator's entry puts the dependent in a later stage, and a dependency on the same
+/// evaluator's entry keeps both in one batch, dependency first.
 ///
 /// # Errors
 /// Returns [`PlanError::UnknownDependency`] for a dependency that names no entry,
@@ -169,22 +173,29 @@ pub fn plan(run: &RunManifest, suite: &CheckedSuite) -> Result<RunPlan, PlanErro
         }
     }
     let stage_of = stages(entries, &deps, &parent, &components)?;
-    // One request carries every applicable entry of one evaluator at one stage. Components of the
-    // same evaluator never depend on each other (such an edge would have joined them), so merging
-    // those of one stage orders nothing the dependencies did not already order.
-    let mut groups: BTreeMap<(usize, &Name), Vec<usize>> = BTreeMap::new();
+    // One request carries the components of one evaluator, at one stage, whose needs are the same:
+    // each kind is served, and its digest covers, what its own component asks for. Components of
+    // the same evaluator never depend on each other (such an edge would have joined them), so
+    // splitting a stage by needs orders nothing the dependencies did not already order.
+    let mut groups: BTreeMap<(usize, &Name, NeedsKey), Vec<usize>> = BTreeMap::new();
     for (head, members) in &components {
         let stage = stage_of.get(head).copied().unwrap_or_default();
         if let Some(evaluator) = members.first().and_then(|at| evaluator_of(entries, *at)) {
+            let needs = union_needs(
+                members
+                    .iter()
+                    .filter_map(|at| entries.get(*at))
+                    .map(|checked| &checked.spec.needs),
+            );
             groups
-                .entry((stage, evaluator))
+                .entry((stage, evaluator, needs_key(&needs)))
                 .or_default()
                 .extend(members.iter().copied());
         }
     }
     let mut batches: Vec<(usize, Batch)> = groups
         .iter()
-        .map(|((stage, evaluator), members)| {
+        .map(|((stage, evaluator, _), members)| {
             let ordered = order(members, &deps);
             let first = ordered.iter().copied().min().unwrap_or_default();
             let checked = ordered
@@ -211,6 +222,28 @@ pub fn plan(run: &RunManifest, suite: &CheckedSuite) -> Result<RunPlan, PlanErro
         not_applicable,
         batches: batches.into_iter().map(|(_, batch)| batch).collect(),
     })
+}
+
+/// What a request serves, as a key that is equal for equal needs whatever the order of their
+/// lists: the flags and the sets of artifact globs, snapshot kinds, input kinds and metadata paths.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct NeedsKey {
+    flags: (bool, bool, bool),
+    artifacts: BTreeSet<String>,
+    snapshots: BTreeSet<String>,
+    inputs: BTreeSet<String>,
+    metadata: BTreeSet<String>,
+}
+
+/// The key of `needs`.
+fn needs_key(needs: &Needs) -> NeedsKey {
+    NeedsKey {
+        flags: (needs.trace, needs.raw, needs.manifest),
+        artifacts: needs.artifacts.iter().cloned().collect(), // BORROW: the key owns its members
+        snapshots: needs.snapshots.iter().map(ToString::to_string).collect(),
+        inputs: needs.inputs.iter().map(ToString::to_string).collect(),
+        metadata: needs.metadata.iter().map(ToString::to_string).collect(),
+    }
 }
 
 /// The evaluator name of the entry at `at`.

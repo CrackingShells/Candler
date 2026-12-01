@@ -325,8 +325,12 @@ fn reason_of(record: &OutcomeRecord) -> String {
 /// kind returns. A second suite lists D1 before its dependency P3: D1 is sent after P3 and sees it
 /// in `prior`; the dependent N2 of the `not_applicable` N1 is `blocked` and not sent. The same
 /// verdicts hold when the suite is written as JSON, and when the
-/// manifest's command is a bare `python -m` that only the activated environment resolves.
+/// manifest's command is a bare `python -m` that only the activated environment resolves. Each
+/// dependent declares other needs than its dependency (`echo` reads artifacts and metadata, `ok`
+/// and `fail` read nothing), and still shares its dependency's request.
 /// Oracle: the hand literals below.
+/// Bite: splitting every entry by its own needs sends a dependent apart from its dependency, so
+/// the dependent's request fails with "F2 depends on F1, which has no outcome".
 #[tokio::test]
 async fn dependencies_and_applies_to_decide_what_is_sent() {
     for (manifest, suite) in [
@@ -448,10 +452,10 @@ async fn dependency_verdicts(manifest: &str, suite: &str) {
     );
 }
 
-/// Guards: R6 (A1) — one request carries every applicable entry of one evaluator at one stage:
-/// two independent entries of one evaluator share a request id, and the entry of a second
-/// evaluator has a request of its own. Oracle: the hand literals below, read from the outcome
-/// files.
+/// Guards: R6 (A1) — one request carries the entries of one evaluator at one stage that need the
+/// same parts of a run: two independent entries of one evaluator with equal needs share a request
+/// id, and the entry of a second evaluator has a request of its own. Oracle: the hand literals
+/// below, read from the outcome files.
 #[tokio::test]
 async fn independent_entries_of_one_evaluator_share_one_request() {
     let rig = rig().await;
@@ -478,7 +482,11 @@ async fn independent_entries_of_one_evaluator_share_one_request() {
         "{:?}",
         report.failed_requests
     );
-    assert_eq!(report.request_ids.len(), 2, "one request per evaluator");
+    assert_eq!(
+        report.request_ids.len(),
+        2,
+        "one request per evaluator, as the needs are equal"
+    );
 
     let run = rig.run_of(6);
     let engine = rig.records_of(&run, "engine");
@@ -601,6 +609,74 @@ async fn the_persisted_context_digest_is_the_digest_of_what_the_plugin_received(
             "{name}: the digest the engine persisted"
         );
     }
+}
+
+/// Guards: a kind's result ignores the kinds sent beside it (refusal). On a run sealed with no
+/// trace, the manifest-only kind A1 is graded and the trace kind B1 alone is refused, so the
+/// report holds A1's record and exactly one failed request, whose reason names the missing
+/// `trace`. Oracle: the hand literals below.
+/// Bite: grouping a stage's entries by evaluator alone sends A1 and B1 in one request, which the
+/// missing trace refuses whole.
+#[tokio::test]
+async fn a_kinds_refusal_ignores_the_kinds_beside_it() {
+    let sealed = rig().await;
+    let template = sealed.run_of(6);
+    let bare = {
+        let store = Store::open(&sealed.store).expect("the store opens");
+        crate::guard_run_context::seal_with_inputs(&store, &template, 2, &[], &[])
+    };
+    let report = sealed
+        .grade("suite_needs_beside.toml", "*-r6-a2", Path::new("unused"))
+        .await;
+    let records = sealed.records(&bare);
+    let graded: Vec<&str> = records
+        .iter()
+        .map(|(_, record)| record.expectation_id().as_str())
+        .collect();
+    assert_eq!(
+        graded,
+        ["A1"],
+        "on a run with no trace A1 is graded and B1 is not; failed requests: {:?}",
+        report.failed_requests
+    );
+    assert_eq!(record(&records, "A1").1.status(), Status::Pass, "A1");
+    assert_eq!(
+        report.failed_requests.len(),
+        1,
+        "B1 alone is refused: {:?}",
+        report.failed_requests
+    );
+    let reason = &report.failed_requests[0].1;
+    assert!(
+        reason.contains("stores no `trace`") && reason.contains(&bare.to_string()),
+        "the refusal names the missing trace and the run: {reason}"
+    );
+}
+
+/// Guards: a kind's result ignores the kinds sent beside it (reuse key). On a run with a trace,
+/// the stamped `context_digest` of the manifest-only kind A1 is the same when the suite is {A1}
+/// and when it is {A1, B1}, because B1's need for the trace is no part of A1's request.
+/// Oracle: the digest A1 is stamped with under suite {A1} is the expected value for {A1, B1}.
+/// Bite: grouping a stage's entries by evaluator alone gives A1 a context that also serves the
+/// trace, so its digest changes when B1 joins.
+#[tokio::test]
+async fn a_kinds_reuse_key_ignores_the_kinds_beside_it() {
+    let mut digests = Vec::new();
+    for suite in ["suite_needs_alone.toml", "suite_needs_beside.toml"] {
+        let fresh = rig().await;
+        let report = fresh.grade(suite, "*-r6-a1", Path::new("unused")).await;
+        assert!(
+            report.failed_requests.is_empty(),
+            "{suite}: {:?}",
+            report.failed_requests
+        );
+        let records = fresh.records(&fresh.run_of(6));
+        digests.push(record(&records, "A1").1.context_digest().to_string());
+    }
+    assert_eq!(
+        digests[0], digests[1],
+        "A1's context digest under suite {{A}} and under suite {{A, B}}"
+    );
 }
 
 /// Guards: R5 — two regrades of one run with the counter kind each send a request, write their
