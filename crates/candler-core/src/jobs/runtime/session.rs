@@ -15,7 +15,7 @@ use rustix::process::{getpid, setsid};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-use super::refusal::{end_job, record_of};
+use super::refusal::end_job;
 use super::signals::SignalWatch;
 use super::sweep::{ProcMarkerSweeper, reap_confirmed, sweep_orphans};
 use super::{JobEntry, RuntimeError};
@@ -31,6 +31,7 @@ use crate::jobs::lost::{self, JobLiveness, RecoverReport};
 use crate::jobs::model::{JobBody, JobCause, JobControl, JobOutcome, JobSpec, JobSpecFile};
 use crate::jobs::slots::Slots;
 use crate::jobs::view::JobView;
+use crate::refusal::record_of;
 use crate::resolve::config::{ConfigEnv, UserConfig};
 use crate::runner::Runtime;
 use crate::supervise::{EventSink, Supervisor};

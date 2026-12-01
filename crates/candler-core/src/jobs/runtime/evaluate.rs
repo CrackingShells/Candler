@@ -18,7 +18,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use super::RuntimeError;
-use super::refusal::{end_job, record_of, write_refusal};
+use super::refusal::{end_job, write_refusal};
 use super::session::SPEC_FILE;
 use super::session::{ZombieTick, become_subreaper, detach_session, digest_of, note};
 use super::signals::SignalWatch;
@@ -32,6 +32,7 @@ use crate::jobs::events::JobEvents;
 use crate::jobs::lock::JobLock;
 use crate::jobs::model::{EvaluateSpec, JobCause, JobControl};
 use crate::jobs::slots::{default_evaluator_slots, evaluator_slots_dir};
+use crate::refusal::record_of;
 use crate::resolve::config::{ConfigEnv, UserConfig};
 use crate::store::Store;
 use crate::supervise::{EventSink, Supervisor};
