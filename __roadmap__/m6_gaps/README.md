@@ -29,10 +29,10 @@ Every job kind that ends on a refusal leaves that refusal's code in `jobs/<id>/r
 
 ## Pre-conditions
 - [x] `[nl]` The maintainer approved the plan "close three M6 gaps before M7" (2026-12-01), with narrowed Idea A for batching
-- [ ] `[nl]` The maintainer approved the campaign's spend cap below before the first dispatch
-- [ ] `[cmd]` `git merge-base --is-ancestor ad74ff94 fix/m6-gaps` succeeds
-- [ ] `[cmd]` Before dispatching a leaf, the lead runs, in its worktree and with its environment, `cargo metadata --format-version 1 --no-deps | jq -r '.workspace_root, .target_directory'`, and it prints that worktree and that leaf's target dir
-- [ ] `[cmd]` `docker info` succeeds, and `df -h /System/Volumes/Data` shows at least 20 GiB free
+- [x] `[nl]` The maintainer approved the campaign's spend cap below before the first dispatch (go to lead the roadmap as written, 2026-12-01)
+- [x] `[cmd]` `git merge-base --is-ancestor ad74ff94 fix/m6-gaps` succeeds
+- [x] `[cmd]` Before dispatching a leaf, the lead runs, in its worktree and with its environment, `cargo metadata --format-version 1 --no-deps | jq -r '.workspace_root, .target_directory'`, and it prints that worktree and that leaf's target dir
+- [x] `[cmd]` `docker info` succeeds, and `df -h /System/Volumes/Data` shows at least 20 GiB free
 
 ## Success Gates
 - ⬜ Every leaf is `done`, and each build leaf's report records every guard it owns seen red (on the base or under its named bite) and then green, with the failing message
@@ -54,9 +54,9 @@ Every job kind that ends on a refusal leaves that refusal's code in `jobs/<id>/r
 ## Status
 ```mermaid
 graph TD
-    opencode_stop_guard[OpenCode stop guard]:::planned
-    job_refusal_record[Job refusal record]:::planned
-    needs_batches[Needs batches]:::planned
+    opencode_stop_guard[OpenCode stop guard]:::inprogress
+    job_refusal_record[Job refusal record]:::inprogress
+    needs_batches[Needs batches]:::inprogress
     review[Review]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -68,9 +68,9 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `opencode_stop_guard.md` | 📄 Leaf Task | ⬜ Planned |
-| `job_refusal_record.md` | 📄 Leaf Task | ⬜ Planned |
-| `needs_batches.md` | 📄 Leaf Task | ⬜ Planned |
+| `opencode_stop_guard.md` | 📄 Leaf Task | 🔄 In Progress |
+| `job_refusal_record.md` | 📄 Leaf Task | 🔄 In Progress |
+| `needs_batches.md` | 📄 Leaf Task | 🔄 In Progress |
 | `review/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
