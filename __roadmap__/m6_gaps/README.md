@@ -35,15 +35,15 @@ Every job kind that ends on a refusal leaves that refusal's code in `jobs/<id>/r
 - [x] `[cmd]` `docker info` succeeds, and `df -h /System/Volumes/Data` shows at least 20 GiB free
 
 ## Success Gates
-- ⬜ Every leaf is `done`, and each build leaf's report records every guard it owns seen red (on the base or under its named bite) and then green, with the failing message
-- ⬜ `git grep -n confirm_ -- crates python` prints nothing on the `fix/m6-gaps` tip
-- ⬜ `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo nextest run --workspace` and `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` pass on the tip
+- ✅ Every leaf is `done`, and each build leaf's report records every guard it owns seen red (on the base or under its named bite) and then green, with the failing message
+- ✅ `git grep -n confirm_ -- crates python` prints nothing on the `fix/m6-gaps` tip
+- ✅ `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo nextest run --workspace` and `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` pass on the tip
 - ⬜ `container-e2e` on the integration pull request lists `opencode_real_binary_is_interrupted_by_the_stop_script` and `guard_harness_check_refuses` as PASS
-- ⬜ A run job refused at job start leaves `jobs/<id>/refusal.json`, a `refusal/1` record that names its code, side and pointer, for each of `experiment.harness_rejected_input`, `jobs.config_check_failed` and `jobs.server_exited_at_start` (the code a server that exits at start raises; `jobs.server_check_failed` goes through the same `ServerCheckError` path and needs no row of its own)
-- ⬜ For a plug-in with an artifacts- or manifest-only kind A and a trace kind B, on a run with no trace A is graded and only B's request fails, with the missing-part refusal (`run <key> stores no `trace``; the engine reports a failed request as text, so its code `evaluation.run_part_missing` is recorded as an observation, not carried); on a run with a trace, A's context digest is the same for suite {A} and suite {A, B}
-- ⬜ Each review report answers both of its lenses with evidence, and each finding is fixed on the leaf branch or recorded as an observation with its reason before that leaf merges
+- ✅ A run job refused at job start leaves `jobs/<id>/refusal.json`, a `refusal/1` record that names its code, side and pointer, for each of `experiment.harness_rejected_input`, `jobs.config_check_failed` and `jobs.server_exited_at_start` (the code a server that exits at start raises; `jobs.server_check_failed` goes through the same `ServerCheckError` path and needs no row of its own)
+- ✅ For a plug-in with an artifacts- or manifest-only kind A and a trace kind B, on a run with no trace A is graded and only B's request fails, with the missing-part refusal (`run <key> stores no `trace``; the engine reports a failed request as text, so its code `evaluation.run_part_missing` is recorded as an observation, not carried); on a run with a trace, A's context digest is the same for suite {A} and suite {A, B}
+- ✅ Each review report answers both of its lenses with evidence, and each finding is fixed on the leaf branch or recorded as an observation with its reason before that leaf merges
 - ⬜ The pull request `merge(api): close three M6 gaps before M7` is opened only after the maintainer's go; after it merges, the CI release cuts 0.20.0
-- ⬜ Spend is measured from transcripts per leaf, and no leaf passed its cap without stopping. Leaf estimates add to $10.6 and caps to $21.2; with the lead's $4–7, the campaign stays within the cap the maintainer approves
+- ✅ Spend is measured from transcripts per leaf, and no leaf passed its cap without stopping. Leaf estimates add to $10.6 and caps to $21.2; with the lead's $4–7, the campaign stays within the cap the maintainer approves
 
 ## Gotchas
 - The two reviewed leaves stay on their branches until their review is answered; a finding is fixed on the leaf branch by the same builder, then the leaf merges.
@@ -57,7 +57,7 @@ graph TD
     opencode_stop_guard[OpenCode stop guard]:::done
     job_refusal_record[Job refusal record]:::done
     needs_batches[Needs batches]:::done
-    review[Review]:::inprogress
+    review[Review]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -71,7 +71,7 @@ graph TD
 | `opencode_stop_guard.md` | 📄 Leaf Task | ✅ Done |
 | `job_refusal_record.md` | 📄 Leaf Task | ✅ Done |
 | `needs_batches.md` | 📄 Leaf Task | ✅ Done |
-| `review/` | 📁 Directory | 🔄 In Progress |
+| `review/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

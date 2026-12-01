@@ -25,7 +25,7 @@ Each risky change is judged on validity and on develop, leave and consume before
 graph TD
     review_job_refusal[Review: job refusal]:::done
     review_needs_batches[Review: needs batches]:::done
-    close[Close]:::planned
+    close[Close]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -38,7 +38,7 @@ graph TD
 |:-----|:-----|:-------|
 | `review_job_refusal.md` | 📄 Leaf Task | ✅ Done |
 | `review_needs_batches.md` | 📄 Leaf Task | ✅ Done |
-| `close/` | 📁 Directory | ⬜ Planned |
+| `close/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
