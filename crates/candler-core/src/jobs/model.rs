@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use candler_schemas::execution::{Budget, DigestRef, ExperimentFile, JobEnd};
 use candler_schemas::primitives::Digest;
+use candler_schemas::refusal::RefusalRecord;
 use futures::future::BoxFuture;
 use tokio::sync::watch;
 
@@ -114,6 +115,9 @@ pub struct JobOutcome {
     pub end: JobEnd,
     /// The outcome of every run the job started.
     pub runs: Vec<RunOutcome>,
+    /// The record of the error that refused the job at start, when one did; the supervisor writes
+    /// it to the job's `refusal.json` before `job.ended`.
+    pub refusal: Option<RefusalRecord>,
 }
 
 /// Why a job is being stopped from outside.

@@ -266,6 +266,7 @@ pub fn gates_body(
         JobOutcome {
             end: JobEnd::Completed,
             runs: Vec::new(),
+            refusal: None,
         }
     })
 }

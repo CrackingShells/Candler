@@ -341,6 +341,7 @@ pub fn killed_body(
         JobOutcome {
             end: JobEnd::Completed,
             runs: Vec::new(),
+            refusal: None,
         }
     })
 }

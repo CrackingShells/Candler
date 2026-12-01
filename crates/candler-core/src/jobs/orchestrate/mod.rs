@@ -27,6 +27,7 @@ use self::session::{
 };
 use crate::isolation::model::{ImageId, ImageRef, SweepScope};
 use crate::jobs::model::{JobControl, JobOutcome, JobSpec};
+use crate::jobs::runtime::refusal::record_of;
 use crate::runner::plan::{Force, PlanCtx, PlanMode, experiment_of, plan_runs};
 use crate::runner::{JobMeter, Runtime};
 
@@ -46,22 +47,20 @@ pub fn orchestrate_with(
     Box::pin(run_job(rt, spec, ctl, host))
 }
 
-/// The outcome of a job that never started a run.
-const fn failed() -> JobOutcome {
-    JobOutcome {
-        end: JobEnd::Failed,
-        runs: Vec::new(),
-    }
-}
-
-/// Writes one line to the supervisor's stderr that names why a job could not start. Errors name
+/// The outcome of a job that never started a run: it ended `failed` and carries the record of
+/// `error`, which the supervisor writes to the job's `refusal.json` before `job.ended`. One line
+/// on the supervisor's stderr, its log, names why the job could not start for a human. Errors name
 /// a secret, never its value.
-fn refused(what: &str, error: &impl std::fmt::Display) -> JobOutcome {
+fn refused(what: &str, error: &(dyn std::error::Error + 'static)) -> JobOutcome {
     #[expect(clippy::print_stderr, reason = "the supervisor's stderr is its log")]
     {
         eprintln!("orchestrate: {what}: {error}");
     }
-    failed()
+    JobOutcome {
+        end: JobEnd::Failed,
+        runs: Vec::new(),
+        refusal: Some(record_of(error)),
+    }
 }
 
 /// Runs the session controls once when a cell of the job is a session, and gives each session
@@ -204,5 +203,6 @@ async fn run_job(
     JobOutcome {
         end: schedule.end,
         runs: schedule.runs,
+        refusal: None,
     }
 }
