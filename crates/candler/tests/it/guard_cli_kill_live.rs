@@ -125,6 +125,7 @@ exit 1
             JobOutcome {
                 end: JobEnd::Completed,
                 runs: Vec::new(),
+                refusal: None,
             }
         })
     }

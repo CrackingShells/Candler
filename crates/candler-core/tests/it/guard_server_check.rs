@@ -14,6 +14,7 @@ use candler_core::isolation::StartProbe;
 use candler_core::jobs::model::{JobOutcome, JobSpec};
 use candler_core::jobs::orchestrate::session::JobHost;
 use candler_schemas::execution::ExperimentFile;
+use candler_schemas::refusal::Side;
 use serde_json::{Value, json};
 use support::job_orchestrate::{Probed, Rig, run_to_end, spec};
 use support::run_plan::Facts;
@@ -63,38 +64,36 @@ fn run(
     (outcome, probing.probed(), probing.runs())
 }
 
-/// Guards: a declared server that exits at start refuses the job before any run, and the refusal
-/// line names the server and carries what it printed.
-/// Oracle: the literal `boom: no module named x` the scripted server prints. The job runs in a
-/// child of this test binary, so its stderr line can be read.
-/// Bite: the refusal drops the server's output.
+/// Guards: a declared server that exits at start refuses the job before any run, and the job's
+/// refusal record carries the code `jobs.server_exited_at_start`, the side `experiment` and no
+/// pointer, with a message that names the server and carries what it printed.
+/// Oracle: the literal `boom: no module named x` the scripted server prints, and the contract's
+/// row for the code written by hand.
+/// Bite: the refusal drops the server's output, or `refused` is handed a string (the code falls
+/// back to `candler.internal`).
 #[test]
 fn server_that_exits_refuses_the_job_with_its_stderr() {
-    const NAME: &str = "guard_server_check::server_that_exits_refuses_the_job_with_its_stderr";
-    if std::env::var_os("CANDLER_SERVER_CHECK_CHILD").is_some() {
-        let job = job_with(&[("alpha", json!({"command": "badserver", "args": ["--x"]}))]);
-        let answers = vec![(
-            String::from("badserver"),
-            StartProbe::Exited {
-                output: String::from("boom: no module named x"),
-            },
-        )];
-        let (outcome, probed, runs) = run(job, answers, Vec::new(), Vec::new());
-        assert_eq!(probed, vec![vec!["badserver".to_owned(), "--x".to_owned()]]);
-        assert_eq!(runs, 0, "no run starts");
-        assert!(outcome.runs.is_empty(), "no run is recorded");
-        return;
-    }
-    let child = std::process::Command::new(std::env::current_exe().expect("the test binary"))
-        .args([NAME, "--exact", "--nocapture", "--test-threads=1"])
-        .env("CANDLER_SERVER_CHECK_CHILD", "1")
-        .output()
-        .expect("the child ran");
-    let stderr = String::from_utf8_lossy(&child.stderr);
-    assert!(child.status.success(), "the child's guards held: {stderr}");
+    let job = job_with(&[("alpha", json!({"command": "badserver", "args": ["--x"]}))]);
+    let answers = vec![(
+        String::from("badserver"),
+        StartProbe::Exited {
+            output: String::from("boom: no module named x"),
+        },
+    )];
+    let (outcome, probed, runs) = run(job, answers, Vec::new(), Vec::new());
+    assert_eq!(probed, vec![vec!["badserver".to_owned(), "--x".to_owned()]]);
+    assert_eq!(runs, 0, "no run starts");
+    assert!(outcome.runs.is_empty(), "no run is recorded");
+    let record = outcome.refusal.expect("the refused job carries a record");
+    assert_eq!(record.code().as_str(), "jobs.server_exited_at_start");
+    assert_eq!(record.side(), Side::Experiment);
+    assert_eq!(record.path(), None);
     assert!(
-        stderr.contains("the server `alpha` exited at start: boom: no module named x"),
-        "the refusal line: {stderr}"
+        record
+            .message()
+            .contains("the server `alpha` exited at start: boom: no module named x"),
+        "the refusal's message: {}",
+        record.message()
     );
 }
 
