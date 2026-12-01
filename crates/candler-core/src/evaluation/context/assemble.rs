@@ -117,8 +117,10 @@ impl Assembled {
 /// Chooses the stored files and the metadata of the sealed run `run` that `needs` name.
 ///
 /// A context serves exactly what the needs name. The engine builds one context per request, from
-/// the union of the needs of the kinds of the entries the request sends, so a part is served
-/// when a kind of the request needs it. The artifacts are the files of the run's
+/// the union of the needs of the entries the request sends. A request holds the entries of one
+/// evaluator and stage whose dependency components have the same union, so a part is served when
+/// a kind of its own component needs it, and a part the run lacks refuses only the requests that
+/// need it. The artifacts are the files of the run's
 /// stored `outputs/` that the file rule keeps for the artifact globs, by path relative to
 /// `outputs/`. There is one metadata entry per metadata need, keyed by the dotted path, holding
 /// the JSON leaf of the manifest's `comparable.values`. There is one input per input need: the

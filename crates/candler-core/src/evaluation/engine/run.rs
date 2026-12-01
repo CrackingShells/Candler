@@ -15,6 +15,7 @@ use candler_schemas::outcome::{Instrument, OutcomeRecord, Status};
 use candler_schemas::primitives::{
     Digest, ExpectationId, Marker, Name, NameVersion, RequestId, RunKey,
 };
+use candler_schemas::refusal::RefusalRecord;
 use futures::future::join_all;
 use tokio::sync::watch;
 
@@ -119,7 +120,7 @@ pub(crate) struct RunOutput {
     /// The records published, per status.
     pub(crate) counts: BTreeMap<String, u64>,
     /// The requests that failed, each with why.
-    pub(crate) failed: Vec<(RequestId, String)>,
+    pub(crate) failed: Vec<super::FailedRequest>,
 }
 
 /// What one batch came to.
@@ -130,7 +131,7 @@ enum BatchResult {
     /// request was sent.
     Failed {
         request: RequestId,
-        message: String,
+        refusal: RefusalRecord,
         deadline: Option<Duration>,
     },
     /// The batch published `file`; `deadline` is the one given to the client, if the request was
@@ -154,15 +155,32 @@ struct Ticket {
 /// Why a batch failed, with the request id when the client had given one.
 struct Fault {
     request: Option<RequestId>,
-    message: String,
+    // BORROW: boxed so that the error of a `Result` stays small
+    refusal: Box<RefusalRecord>,
 }
 
 impl Fault {
-    /// A fault with no request id yet.
+    /// A fault with no request id yet and no coded error: it carries the fallback record.
     fn new(message: impl Into<String>) -> Self {
         Self {
             request: None,
-            message: message.into(),
+            refusal: Box::new(crate::refusal::fallback(message.into())),
+        }
+    }
+
+    /// A fault with no request id yet, whose record is built from `error`.
+    fn of(error: &(dyn std::error::Error + 'static)) -> Self {
+        Self {
+            request: None,
+            refusal: Box::new(crate::refusal::record_of(error)),
+        }
+    }
+
+    /// The fault of the request `request`.
+    fn on(self, request: RequestId) -> Self {
+        Self {
+            request: Some(request),
+            ..self
         }
     }
 }
@@ -301,7 +319,7 @@ fn absorb(
         BatchResult::NotStarted => {}
         BatchResult::Failed {
             request,
-            message,
+            refusal,
             deadline,
         } => {
             // BORROW: .clone() keeps the id in every list
@@ -309,7 +327,7 @@ fn absorb(
             if let Some(deadline) = deadline {
                 out.request_deadlines.push((request.clone(), deadline)); // BORROW: the list owns the id
             }
-            out.failed.push((request, message));
+            out.failed.push(super::FailedRequest { request, refusal });
         }
         BatchResult::Committed {
             request,
@@ -356,8 +374,7 @@ async fn core_only(
         let mut records = Vec::with_capacity(entries.len());
         for checked in entries {
             records.push(
-                write::not_applicable(&stamp, &checked.entry)
-                    .map_err(|error| Fault::new(error.to_string()))?,
+                write::not_applicable(&stamp, &checked.entry).map_err(|error| Fault::of(&error))?,
             );
         }
         publish(shared, stamp, records).await
@@ -387,7 +404,7 @@ fn settle(
         Ok(result) => result,
         Err(fault) => BatchResult::Failed {
             request: fault.request.unwrap_or(request),
-            message: fault.message,
+            refusal: *fault.refusal,
             deadline: sent,
         },
     }
@@ -425,14 +442,8 @@ async fn publish(
                 records,
             })
         }
-        Ok(None) => Err(Fault {
-            request: Some(request),
-            message: "the request was cancelled".to_owned(),
-        }),
-        Err(error) => Err(Fault {
-            request: Some(request),
-            message: error.to_string(),
-        }),
+        Ok(None) => Err(Fault::new("the request was cancelled").on(request)),
+        Err(error) => Err(Fault::of(&error).on(request)),
     }
 }
 
@@ -452,7 +463,9 @@ async fn run_batch(
         Err(error) => {
             return BatchResult::Failed {
                 request: RequestId::new_v7(),
-                message: format!("no evaluator slot could be taken: {error}"),
+                refusal: crate::refusal::fallback(format!(
+                    "no evaluator slot could be taken: {error}"
+                )),
                 deadline: None,
             };
         }
@@ -538,10 +551,7 @@ async fn attempt(
         remove_tree(dir).await;
         let (outcome, digest) = sent?;
         if shared.cancelled() {
-            return Err(Fault {
-                request: Some(outcome.request_id),
-                message: "the request was cancelled".to_owned(),
-            });
+            return Err(Fault::new("the request was cancelled").on(outcome.request_id));
         }
         (outcome.request_id, digest, outcome.items)
     };
@@ -554,21 +564,18 @@ async fn attempt(
         context_digest,
         request,
     };
-    let fail = |error: candler_schemas::outcome::OutcomeError| Fault {
-        request: Some(stamp.request.clone()), // BORROW: the fault owns the id
-        message: error.to_string(),
+    let fail = |error: candler_schemas::outcome::OutcomeError| {
+        Fault::of(&error).on(stamp.request.clone()) // BORROW: the fault owns the id
     };
     let mut rows: BTreeMap<&ExpectationId, OutcomeRecord> = BTreeMap::new();
     for (checked, item) in sendable.iter().zip(items) {
         if item.expectation_id() != checked.entry.id() {
-            return Err(Fault {
-                request: Some(stamp.request.clone()), // BORROW: the fault owns the id
-                message: format!(
-                    "the client answered {} where {} was expected",
-                    item.expectation_id(),
-                    checked.entry.id()
-                ),
-            });
+            return Err(Fault::new(format!(
+                "the client answered {} where {} was expected",
+                item.expectation_id(),
+                checked.entry.id()
+            ))
+            .on(stamp.request.clone())); // BORROW: the fault owns the id
         }
         // A dependency that ran earlier in this request may have ended without a pass.
         let record = match blocker(&checked.entry, &known, &BTreeSet::new()) {
@@ -626,24 +633,23 @@ async fn send(
     let records_dir = shared.record_dir.clone(); // BORROW: the blocking task owns the path
     let context = blocking(move || {
         std::fs::create_dir_all(&scratch).map_err(|error| {
-            format!(
+            Fault::new(format!(
                 "cannot create the scratch directory {}: {error}",
                 scratch.display()
-            )
+            ))
         })?;
         std::fs::create_dir_all(&records_dir).map_err(|error| {
-            format!(
+            Fault::new(format!(
                 "cannot create the record directory {}: {error}",
                 records_dir.display()
-            )
+            ))
         })?;
-        let assembled = assemble(&store, &key, &needs).map_err(|error| error.to_string())?;
-        let context = materialise(&assembled, &workspace).map_err(|error| error.to_string())?;
-        Ok::<_, String>((context, scratch))
+        let assembled = assemble(&store, &key, &needs).map_err(|error| Fault::of(&error))?;
+        let context = materialise(&assembled, &workspace).map_err(|error| Fault::of(&error))?;
+        Ok::<_, Fault>((context, scratch))
     })
     .await
-    .map_err(Fault::new)?
-    .map_err(Fault::new)?;
+    .map_err(Fault::new)??;
     let (context, scratch) = context;
     let digest = context.context_digest();
 
@@ -697,7 +703,7 @@ async fn send(
             if matches!(error, ClientError::Cancelled) {
                 Fault::new("the request was cancelled")
             } else {
-                Fault::new(error.to_string())
+                Fault::of(&error)
             }
         })?;
     Ok((outcome, digest))

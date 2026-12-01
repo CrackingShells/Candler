@@ -28,6 +28,7 @@ use candler_harness::spec::{
 use candler_schemas::primitives::RelPath;
 use candler_schemas::process::ExitStatus;
 use candler_schemas::raw::StreamName;
+use candler_schemas::refusal::{RefusalRecord, Side};
 use candler_schemas::trace::{EndedBy, Session};
 use serde_json::{Value, json};
 use support::job_orchestrate::{Probed, QuietDriver, Rig, run_to_end, spec};
@@ -306,22 +307,13 @@ fn run_ending(job: JobSpec, driver: Checking, output: ExecOutput) -> Ran {
     })
 }
 
-/// The supervisor's stderr of the job `child` runs when this test runs again as a child of the
-/// test binary, or `None` in the child itself, where `child` runs. The job's refusal is a line
-/// of that stderr.
-fn refusal_of(test: &str, child: impl FnOnce()) -> Option<String> {
-    if std::env::var_os("CANDLER_CONFIG_CHECK_CHILD").is_some() {
-        child();
-        return None;
-    }
-    let out = std::process::Command::new(std::env::current_exe().expect("the test binary"))
-        .args([test, "--exact", "--nocapture", "--test-threads=1"])
-        .env("CANDLER_CONFIG_CHECK_CHILD", "1")
-        .output()
-        .expect("the child ran");
-    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
-    assert!(out.status.success(), "the child's guards held: {stderr}");
-    Some(stderr)
+/// The refusal record a job that was refused at start carries, which the supervisor writes to
+/// the job's `refusal.json`; it fails the guard when the job carries none.
+fn recorded(outcome: &JobOutcome) -> &RefusalRecord {
+    outcome
+        .refusal
+        .as_ref()
+        .unwrap_or_else(|| panic!("the refused job carries no refusal record: {outcome:?}"))
 }
 
 /// The file `name` of the first run's directory, read as JSON.
@@ -355,109 +347,123 @@ fn mount_at<'m>(mounts: &'m [MountSpec], target: &str) -> Option<&'m MountSpec> 
 }
 
 /// Guards: a harness check that reports a finding refuses the job before its first run, and the
-/// refusal line names what was installed, where, the harness and the harness's output.
-/// Oracle: the literal `REJECT: unknown key hooks.Foo` the scripted check prints, and the file
-/// names the stand-in driver lists. The job runs in a child of this test binary, so its stderr
-/// line can be read.
-/// Bite: the refusal drops the harness's output, the check runs after the runs are scheduled, or the
-/// check plans its cell twice.
+/// job's refusal record carries the code `experiment.harness_rejected_input`, the side
+/// `experiment` and the pointer `/fixed`, with a message that names what was installed, where, the
+/// harness and the harness's output; the refusal is the record, not a line of a log.
+/// Oracle: the literal `REJECT: unknown key hooks.Foo` the scripted check prints, the file names
+/// the stand-in driver lists, and the contract's row for the code (side `experiment`, the
+/// setting the file comes from; the stand-in sets no hooks or instructions, so `/fixed`).
+/// Bite: the refusal drops the harness's output, is handed to `refused` as a string (the code
+/// falls back to `candler.internal`), the check runs after the runs are scheduled, or the check
+/// plans its cell twice.
 #[test]
 fn harness_finding_refuses_the_job_before_any_run() {
-    let line = refusal_of(
-        "guard_config_check::harness_finding_refuses_the_job_before_any_run",
-        || {
-            let driver = Checking::new(true);
-            let planned = Arc::clone(&driver.planned);
-            let ran = run(job(&["m1"]), driver, "REJECT: unknown key hooks.Foo");
-            assert_eq!(
-                planned.load(Ordering::SeqCst),
-                1,
-                "the check plans its cell once"
-            );
-            let probing = ran.host.probing();
-            assert_eq!(probing.executed().len(), 1, "the check ran once");
-            assert_eq!(probing.runs(), 0, "no run starts");
-            assert!(ran.outcome.runs.is_empty(), "no run is recorded");
-        },
+    let driver = Checking::new(true);
+    let planned = Arc::clone(&driver.planned);
+    let ran = run(job(&["m1"]), driver, "REJECT: unknown key hooks.Foo");
+    assert_eq!(
+        planned.load(Ordering::SeqCst),
+        1,
+        "the check plans its cell once"
     );
-    let Some(stderr) = line else { return };
+    let probing = ran.host.probing();
+    assert_eq!(probing.executed().len(), 1, "the check ran once");
+    assert_eq!(probing.runs(), 0, "no run starts");
+    assert!(ran.outcome.runs.is_empty(), "no run is recorded");
+    let record = recorded(&ran.outcome);
+    assert_eq!(record.code().as_str(), "experiment.harness_rejected_input");
+    assert_eq!(record.side(), Side::Experiment);
+    assert_eq!(record.path(), Some("/fixed"));
     assert!(
-        stderr.contains(
+        record.message().contains(
             "Candler installed the files `settings.json`, `AGENTS.md` at the agent's home and the workspace; claude-code rejects it: REJECT: unknown key hooks.Foo"
         ),
-        "the refusal line: {stderr}"
+        "the refusal's message: {}",
+        record.message()
     );
 }
 
 /// Guards: a harness check that exits non-zero with its finding on standard error refuses the
-/// job as a finding, quoting that text, and not as a check that could not run; the exit status
-/// does not decide the verdict.
+/// job as a finding, quoting that text in the refusal record, and not as a check that could not
+/// run; the exit status does not decide the verdict.
 /// Oracle: the literal `REJECT: unknown key hooks.Foo` the scripted check prints on standard
 /// error and the exit code `1`, which `OpenCode`'s check exits with for every report.
 /// Bite: read the verdict from standard output alone, or treat a non-zero exit as a check that
 /// could not run.
 #[test]
 fn finding_on_stderr_with_a_failing_exit_refuses_as_a_finding() {
-    let line = refusal_of(
-        "guard_config_check::finding_on_stderr_with_a_failing_exit_refuses_as_a_finding",
-        || {
-            let ran = run_ending(
-                job(&["m1"]),
-                Checking::new(true),
-                ExecOutput::exited(1, b"REJECT: unknown key hooks.Foo".to_vec()),
-            );
-            assert_eq!(ran.host.probing().runs(), 0, "no run starts");
-            assert!(ran.outcome.runs.is_empty(), "no run is recorded");
-        },
+    let ran = run_ending(
+        job(&["m1"]),
+        Checking::new(true),
+        ExecOutput::exited(1, b"REJECT: unknown key hooks.Foo".to_vec()),
     );
-    let Some(stderr) = line else { return };
-    assert!(
-        stderr.contains("claude-code rejects it: REJECT: unknown key hooks.Foo"),
-        "the refusal quotes the harness: {stderr}"
+    assert_eq!(ran.host.probing().runs(), 0, "no run starts");
+    assert!(ran.outcome.runs.is_empty(), "no run is recorded");
+    let record = recorded(&ran.outcome);
+    assert_eq!(
+        record.code().as_str(),
+        "experiment.harness_rejected_input",
+        "a finding is no failed check"
     );
     assert!(
-        !stderr.contains("could not run"),
-        "a finding is no failed check: {stderr}"
+        record
+            .message()
+            .contains("claude-code rejects it: REJECT: unknown key hooks.Foo"),
+        "the refusal quotes the harness: {}",
+        record.message()
     );
 }
 
 /// Guards: a check that did not run, printed nothing or printed more than the core keeps is
 /// refused as a check that could not run, whatever the stand-in's reader would say of the text:
 /// no output, a command that is missing (`127`), the in-container timeout (`124`), a signal and
-/// output cut at the capture limit.
-/// Oracle: the exit codes `127` and `124` that the shell and `timeout` give, signal 9, and the
-/// wording of the refusal written by hand.
-/// Bite: pass the empty or cut output to the driver, or read the exit code as a verdict.
+/// output cut at the capture limit. Each row's refusal record carries the code
+/// `jobs.config_check_failed`, the side `environment` and no pointer.
+/// Oracle: the exit codes `127` and `124` that the shell and `timeout` give, signal 9, the
+/// wording of the refusal written by hand, and the contract's row for the code.
+/// Bite: pass the empty or cut output to the driver, read the exit code as a verdict, or hand
+/// `refused` a string (the code falls back to `candler.internal`).
 #[test]
 fn a_check_that_did_not_run_or_printed_nothing_is_refused() {
     let mut killed = ExecOutput::printed(b"fine".to_vec());
     killed.status = ExitStatus::Signal { signal: 9 };
     let mut cut = ExecOutput::printed(b"fine".to_vec());
     cut.truncated = true;
-    let line = refusal_of(
-        "guard_config_check::a_check_that_did_not_run_or_printed_nothing_is_refused",
-        || {
-            for (case, output) in [
-                ("empty", ExecOutput::printed(Vec::new())),
-                ("missing", ExecOutput::exited(127, b"not found".to_vec())),
-                ("timeout", ExecOutput::exited(124, Vec::new())),
-                ("signal", killed),
-                ("cut", cut),
-            ] {
-                let ran = run_ending(job(&["m1"]), Checking::new(true), output);
-                assert_eq!(ran.host.probing().runs(), 0, "{case}: no run starts");
-            }
-        },
-    );
-    let Some(stderr) = line else { return };
-    for expected in [
-        "the harness check could not run: the check printed nothing",
-        "the harness check could not run: the check command did not run: it exited 127: not found",
-        "it exited 124",
-        "the check was ended by signal 9",
-        "the check printed more than the core keeps",
+    for (case, output, expected) in [
+        (
+            "empty",
+            ExecOutput::printed(Vec::new()),
+            "the harness check could not run: the check printed nothing",
+        ),
+        (
+            "missing",
+            ExecOutput::exited(127, b"not found".to_vec()),
+            "the harness check could not run: the check command did not run: it exited 127: not found",
+        ),
+        (
+            "timeout",
+            ExecOutput::exited(124, Vec::new()),
+            "it exited 124",
+        ),
+        ("signal", killed, "the check was ended by signal 9"),
+        ("cut", cut, "the check printed more than the core keeps"),
     ] {
-        assert!(stderr.contains(expected), "{expected}: {stderr}");
+        let ran = run_ending(job(&["m1"]), Checking::new(true), output);
+        assert_eq!(ran.host.probing().runs(), 0, "{case}: no run starts");
+        let record = recorded(&ran.outcome);
+        assert_eq!(
+            record.code().as_str(),
+            "jobs.config_check_failed",
+            "{case}: {}",
+            record.message()
+        );
+        assert_eq!(record.side(), Side::Environment, "{case}");
+        assert_eq!(record.path(), None, "{case}");
+        assert!(
+            record.message().contains(expected),
+            "{case}: {expected}: {}",
+            record.message()
+        );
     }
 }
 

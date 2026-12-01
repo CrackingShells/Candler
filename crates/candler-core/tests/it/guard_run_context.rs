@@ -673,7 +673,7 @@ fn store_inputs(store: &Store, vector: &toml::Value) -> Vec<HeldInput> {
 
 /// Seals a run beside `template` whose manifest names `comparable` in `comparable.inputs` and
 /// `evaluation` in `evaluation_inputs`, as `(kind, digest)` pairs, and has no outputs.
-fn seal_with_inputs(
+pub(crate) fn seal_with_inputs(
     store: &Store,
     template: &RunKey,
     attempt: u32,

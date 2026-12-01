@@ -34,6 +34,8 @@ Two lessons from the level are process, not code, and are in the [last section](
 
 ## O1. An ignored OpenCode guard has been broken on main since 8d88cb50
 
+**Closed** by the m6_gaps campaign, merge `e1a5769f` ([report](../m6_gaps/00-knowledge_transfer_v0.md)).
+
 **What was noticed.** `opencode_real_binary_is_interrupted_by_the_stop_script` (`#[ignore]`, needs `CANDLER_OPENCODE_IMAGE`) takes `driver.collect(..).first()` as the export `Exec` spec. Since 8d88cb50 (`fix(adapter-opencode): collect the files an OpenCode run wrote`, on `origin/main`) the first spec is the `**/*` file spec, so the guard fails with `no collect` before Docker starts. Without the variable it fails with `NotPresent`. CI skips it because it is ignored, so nobody sees it fail.
 
 **Location map.** `crates/candler-harness-opencode/tests/it/guard_opencode_driver.rs` (the guard); `crates/candler-harness-opencode/src/driver.rs` (`collect`).

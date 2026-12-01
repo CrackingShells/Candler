@@ -1,0 +1,25 @@
+schema = "suite/1"
+
+[[expectations]]
+id = "A1"
+role = "gate"
+kind = "reads_manifest"
+depends_on = []
+
+[expectations.evaluator]
+name = "engine"
+range = "^0.1"
+
+[expectations.params]
+
+[[expectations]]
+id = "B1"
+role = "gate"
+kind = "reads_trace"
+depends_on = []
+
+[expectations.evaluator]
+name = "engine"
+range = "^0.1"
+
+[expectations.params]

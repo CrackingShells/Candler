@@ -5,7 +5,7 @@ Read by `guard_engine`. The guard fills the `@...@` tokens at run time and runs 
 | Path | Holds |
 |---|---|
 | `plugin.toml` | the manifest of the `engine` plug-in; it runs the helper from `python/candler-evaluator` under `uv run --frozen`, with `PYTHONPATH` set to the helper's example plug-ins and `kinds/`. `@EXAMPLES@` and `@KINDS@` are absolute paths |
-| `kinds/engine_fixture.py` | the plug-in module: the helper's `ok` (synthetic) and `echo` kinds, the `fail` kind and the `counter` kind; `counter` keeps its count in the file its `file` param names. `echo` gets the needs of the parity suite so that it echoes the live context |
+| `kinds/engine_fixture.py` | the plug-in module: the helper's `ok` (synthetic) and `echo` kinds, the `fail` kind, the `counter` kind, and `reads_manifest` and `reads_trace`, which each declare one part of a run; `counter` keeps its count in the file its `file` param names. `echo` gets the needs of the parity suite so that it echoes the live context |
 | `suite_dependencies.toml` | five entries: one with an `applies_to` miss, a `fail` with a dependent, a `pass` with a dependent |
 | `plugin_bare.toml` | the same manifest with a bare `python -m candler_evaluator ...` command: it runs only inside the activated environment, with no `uv run` |
 | `suite_dependencies.json` | `suite_dependencies.toml` written as JSON; the engine reads `.json` files as JSON |
@@ -21,3 +21,5 @@ Read by `guard_engine`. The guard fills the `@...@` tokens at run time and runs 
 | `suite_pool_ok.toml` | one `ok` entry of `pool` |
 | `suite_pool_interval.toml` | one `interval` entry of `pool`; `@FILE@` is the interval file and `@SLEEP@` the sleep in seconds |
 | `suite_pool_stray.toml` | one `stray` entry of `pool`; `@PIDFILE@` is the file that receives the stray's pid |
+| `suite_needs_alone.toml` | A1, a `reads_manifest` entry of `engine`: it needs the manifest and nothing else |
+| `suite_needs_beside.toml` | A1 and B1, a `reads_trace` entry of `engine`: two independent entries whose kinds need different parts of a run |

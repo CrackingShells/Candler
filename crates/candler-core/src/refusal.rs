@@ -8,7 +8,7 @@
 
 use std::error::Error;
 
-use candler_schemas::refusal::{CatalogRow, Refusal, Side};
+use candler_schemas::refusal::{CatalogRow, Refusal, RefusalCode, RefusalRecord, Side};
 
 /// The rows of every coded error, in the order of the modules: the schemas', then the core's by
 /// module, then the harness interface's.
@@ -56,6 +56,45 @@ pub fn find<'e>(error: &'e (dyn Error + 'static)) -> Option<&'e dyn Refusal> {
         current = link.source();
     }
     None
+}
+
+/// The record of `error`: the code, side and path the walk of causes finds in it, or the fallback
+/// code `candler.internal` when it finds none, its message and the messages of its causes.
+///
+/// This is the one builder of a `refusal/1` record. A job that an error ended writes what it
+/// returns to `refusal.json`, and the evaluation engine attaches it to each request it refused, so
+/// the two never disagree on a code, side or path.
+#[must_use]
+pub fn record_of(error: &(dyn Error + 'static)) -> RefusalRecord {
+    let message = error.to_string();
+    let record = match find(error) {
+        Some(found) => {
+            let record = RefusalRecord::new(found.code(), found.side(), message);
+            match found.path() {
+                Some(pointer) => record.clone().at_path(pointer).unwrap_or(record),
+                None => record,
+            }
+        }
+        None => fallback(message),
+    };
+    let mut causes = Vec::new();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        causes.push(cause.to_string());
+        source = cause.source();
+    }
+    record.with_causes(causes)
+}
+
+/// The record of a failure that holds no coded error: the code `candler.internal`, side Candler,
+/// and `message`. [`record_of`] builds on it, so a job and a request share the one fallback.
+#[must_use]
+pub fn fallback(message: String) -> RefusalRecord {
+    RefusalRecord::new(
+        RefusalCode::from_checked("candler.internal"),
+        Side::Candler,
+        message,
+    )
 }
 
 /// The refusal that answers for `inner`: what the walk of causes finds from it, or `inner` itself

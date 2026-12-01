@@ -12,13 +12,13 @@ use std::time::Duration;
 
 use candler_schemas::execution::{EventPayload, JobEnd, JobState};
 use candler_schemas::primitives::JobId;
-use candler_schemas::refusal::{RefusalCode, RefusalRecord, Side};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use super::RuntimeError;
+use super::refusal::{end_job, write_refusal};
 use super::session::SPEC_FILE;
 use super::session::{ZombieTick, become_subreaper, detach_session, digest_of, note};
 use super::signals::SignalWatch;
@@ -32,6 +32,7 @@ use crate::jobs::events::JobEvents;
 use crate::jobs::lock::JobLock;
 use crate::jobs::model::{EvaluateSpec, JobCause, JobControl};
 use crate::jobs::slots::{default_evaluator_slots, evaluator_slots_dir};
+use crate::refusal::record_of;
 use crate::resolve::config::{ConfigEnv, UserConfig};
 use crate::store::Store;
 use crate::supervise::{EventSink, Supervisor};
@@ -39,11 +40,6 @@ use crate::supervise::{EventSink, Supervisor};
 /// The file of the job directory that holds the report of the evaluation, as the document
 /// `EvaluateReport::to_document` makes. It is written before `job.ended`.
 pub const REPORT_FILE: &str = "report.json";
-
-/// The file of the job directory that holds the `refusal/1` record of the error a failed job ended
-/// with, as the binary would print it. It is written, atomically, before `job.ended`, so that a
-/// command that waits for the job can answer with the same code, side and path.
-pub const REFUSAL_FILE: &str = "refusal.json";
 
 /// Everything the supervisor of one evaluate job starts from. The spec's digest was checked against
 /// `job.json` before this is built.
@@ -63,42 +59,6 @@ pub struct EvaluateJobOutcome {
     pub end: JobEnd,
     /// What the evaluation did; empty when the engine could not run.
     pub report: EvaluateReport,
-}
-
-/// Writes the record of `error` to [`REFUSAL_FILE`]: the code, side and path the walk of causes
-/// finds in it, or the fallback code when it finds none. A write that fails is noted and the job
-/// goes on: the command that waits then falls back to the text of the log.
-fn write_refusal(dir: &JobDir, error: &(dyn std::error::Error + 'static)) {
-    let message = error.to_string();
-    let record = match crate::refusal::find(error) {
-        Some(found) => {
-            let record = RefusalRecord::new(found.code(), found.side(), message);
-            match found.path() {
-                Some(pointer) => record.clone().at_path(pointer).unwrap_or(record),
-                None => record,
-            }
-        }
-        None => RefusalRecord::new(
-            RefusalCode::from_checked("candler.internal"),
-            Side::Candler,
-            message,
-        ),
-    };
-    let mut causes = Vec::new();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        causes.push(cause.to_string());
-        source = cause.source();
-    }
-    let record = record.with_causes(causes);
-    let written = serde_json::to_vec(&record)
-        .map_err(|e| e.to_string())
-        .and_then(|bytes| {
-            write_atomic(&dir.path().join(REFUSAL_FILE), &bytes).map_err(|e| e.to_string())
-        });
-    if let Err(reason) = written {
-        note(&format!("the refusal cannot be written: {reason}"));
-    }
 }
 
 fn session_error(detail: &impl ToString) -> RuntimeError {
@@ -215,10 +175,10 @@ async fn run(entry: EvaluateEntry) -> Result<EvaluateJobOutcome, RuntimeError> {
     }
     // The cause the handler set decides how a stopped job ends, whatever the body returns.
     let told_to_die = matches!(*seen.cancel.borrow(), Some(JobCause::Killed));
-    if let Err(error) = &result {
+    let refusal = result.as_ref().err().map(|error| {
         note(&error.to_string());
-        write_refusal(&dir, error);
-    }
+        record_of(error)
+    });
     let result = result.map(|outcome| {
         if told_to_die {
             EvaluateJobOutcome {
@@ -234,7 +194,7 @@ async fn run(entry: EvaluateEntry) -> Result<EvaluateJobOutcome, RuntimeError> {
         Ok(outcome) => outcome.end,
         Err(_) => JobEnd::Failed,
     };
-    sink.emit(None, EventPayload::job_ended(end));
+    end_job(sink.as_ref(), &dir, end, refusal.as_ref());
     let sealed = dir.set_state(JobState::Ended).map_err(|e| job_error(&e));
     drop(lock);
     match (result, sealed) {
@@ -328,7 +288,7 @@ async fn serve(
         }
         Err(error) => {
             note(&format!("the evaluation failed: {error}"));
-            write_refusal(dir, &error);
+            write_refusal(dir, &record_of(&error));
             Ok(EvaluateJobOutcome {
                 end: JobEnd::Failed,
                 report: EvaluateReport::default(),

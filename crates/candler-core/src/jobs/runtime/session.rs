@@ -15,6 +15,7 @@ use rustix::process::{getpid, setsid};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
+use super::refusal::end_job;
 use super::signals::SignalWatch;
 use super::sweep::{ProcMarkerSweeper, reap_confirmed, sweep_orphans};
 use super::{JobEntry, RuntimeError};
@@ -30,6 +31,7 @@ use crate::jobs::lost::{self, JobLiveness, RecoverReport};
 use crate::jobs::model::{JobBody, JobCause, JobControl, JobOutcome, JobSpec, JobSpecFile};
 use crate::jobs::slots::Slots;
 use crate::jobs::view::JobView;
+use crate::refusal::record_of;
 use crate::resolve::config::{ConfigEnv, UserConfig};
 use crate::runner::Runtime;
 use crate::supervise::{EventSink, Supervisor};
@@ -454,7 +456,12 @@ pub(crate) async fn run(entry: JobEntry, body: JobBody) -> Result<JobOutcome, Ru
         Ok(outcome) => outcome.end,
         Err(_) => JobEnd::Failed,
     };
-    sink.emit(None, EventPayload::job_ended(end));
+    // The record of the body's refusal, or of the error that ended the setup, as evaluate does.
+    let refusal = match &result {
+        Ok(outcome) => outcome.refusal.clone(), // BORROW: the outcome is returned to the caller
+        Err(error) => Some(record_of(error)),
+    };
+    end_job(sink.as_ref(), &dir, end, refusal.as_ref());
     let sealed = dir.set_state(JobState::Ended).map_err(|e| job_error(&e));
     drop(lock);
     match (result, sealed) {

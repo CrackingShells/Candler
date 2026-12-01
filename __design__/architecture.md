@@ -397,9 +397,12 @@ names.
   container. `candler evaluate` starts the job at once and waits for it; the job form is what lets
   `kill` and the recovery of a lost job reap evaluator processes after a crash, and lets one
   `events.jsonl` serve `watch`.
-  A finished evaluate job leaves `report.json`, or, when an error ended it, `refusal.json`: the
-  `refusal/1` record of that error, written before `job.ended`, which the command prints in place
-  of a report. The command stops the job on Ctrl-C only: SIGTERM or SIGHUP of the command leaves
+  Every job kind, run or evaluate, leaves `refusal.json` when an error ended it: the `refusal/1`
+  record of that error, written before `job.ended` by one function both supervisors call. A
+  finished evaluate job also leaves `report.json`, whose `failed_requests` each hold the request
+  id and the `refusal/1` record of the error that failed it, built by that same function (the code
+  `candler.internal` when the failure holds no coded error); the command prints the record in
+  place of a report. The command stops the job on Ctrl-C only: SIGTERM or SIGHUP of the command leaves
   the job running, as it does for any job. Two evaluations over the same runs at once may grade a
   run twice; the readers (`show`, `analyze`, `diff`, the pending selection) take the current
   record under each I4 key, so the run counts once. A claim per run is not in place.
@@ -1048,7 +1051,8 @@ snapshots[] (kinds), inputs[] (kinds), metadata[] (run-manifest field paths)}`; 
 without a run; an `inputs` need for `build_inputs` is refused there, by name. A need a run cannot
 meet, such as a kind the run holds in neither list, is refused for that run, by name.
 The core builds one context per request, from the union of the needs of the kinds the request
-sends; a part the run does not store refuses the whole request.
+sends. A request holds the kinds of one evaluator and stage whose entries, with those they depend
+on, have the same needs; a part the run does not store refuses only the requests that need it.
 
 **Run context:** `run` (key); `root` (a read-only, workspace-shaped view of the run: content-
 addressed blobs materialised under their workspace paths as private copies, so `domain.py`

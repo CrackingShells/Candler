@@ -1,4 +1,5 @@
-"""The kinds of the engine guards: the helper's `ok` and `echo` kinds, a `fail` and a `counter`.
+"""The kinds of the engine guards: the helper's `ok` and `echo` kinds, a `fail`, a `counter`, and
+`reads_manifest` and `reads_trace`, which declare one part of a run each.
 
 The echo kind is the helper's own, with the needs of the parity suite so that the context it
 echoes is the live one. `counter` keeps its count in the file named by its `file` param.
@@ -19,6 +20,8 @@ KIND_SPECS = {
             "metadata": ["plan.prompt_domain_name"],
         }
     },
+    "reads_manifest": {"needs": {"manifest": True}},
+    "reads_trace": {"needs": {"trace": True}},
 }
 
 
@@ -33,4 +36,19 @@ def counter(params, context, prior):
     return {"status": "pass", "value": {"kind": "count", "count": count}}
 
 
-KINDS = {"ok": ok, "echo": echo, "fail": fail, "counter": counter}
+def reads_manifest(params, context, prior):
+    return {"status": "pass", "evidence": [{"note": "manifest only"}]}
+
+
+def reads_trace(params, context, prior):
+    return {"status": "pass", "evidence": [{"note": "trace only"}]}
+
+
+KINDS = {
+    "ok": ok,
+    "echo": echo,
+    "fail": fail,
+    "counter": counter,
+    "reads_manifest": reads_manifest,
+    "reads_trace": reads_trace,
+}

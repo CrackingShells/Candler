@@ -38,12 +38,55 @@ struct Row {
 }
 
 /// The stdout of `docker <args>`, trimmed; empty when docker fails.
-fn docker(args: &[&str]) -> String {
+pub(crate) fn docker(args: &[&str]) -> String {
     let out = Command::new("docker")
         .args(args)
         .output()
         .expect("the docker CLI runs");
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+/// A base image the guard built under its own tag.
+pub(crate) struct BuiltImage {
+    /// The image id the build printed.
+    pub(crate) id: String,
+    /// Whether the tag named an image before the build, so that image is not the guard's to remove.
+    existed: bool,
+}
+
+impl Drop for BuiltImage {
+    /// Removes the image by its id when the tag did not exist before the build, so a failed
+    /// assertion leaves no image behind either.
+    fn drop(&mut self) {
+        if !self.existed {
+            docker(&["rmi", &self.id]);
+        }
+    }
+}
+
+/// Builds the base image `dir` under `assets/docker` as `tag`, with the build arguments `driver`
+/// pins, and panics unless the build printed an image id.
+pub(crate) fn build_base_image(driver: &dyn HarnessDriver, dir: &str, tag: &str) -> BuiltImage {
+    let context = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/docker")
+        .join(dir);
+    let context = context.to_str().expect("a UTF-8 path");
+    let existed = !docker(&["image", "inspect", "--format", "{{.Id}}", tag]).is_empty();
+    let build_args: Vec<String> = driver
+        .base_image()
+        .build_args
+        .iter()
+        .flat_map(|(name, value)| ["--build-arg".to_owned(), format!("{name}={value}")])
+        .collect();
+    let mut build = vec!["build", "--quiet", "-t", tag];
+    build.extend(build_args.iter().map(String::as_str));
+    build.push(context);
+    let id = docker(&build);
+    assert!(
+        id.starts_with("sha256:"),
+        "{dir}: the build printed an id: {id}"
+    );
+    BuiltImage { id, existed }
 }
 
 /// Guards: R01 §Harness drivers — preflight reads the version of each real base image: the probe
@@ -57,7 +100,6 @@ fn docker(args: &[&str]) -> String {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs Docker"]
 async fn opencode_probe_reads_each_real_base_image_version() {
-    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/docker");
     let rows = vec![
         Row {
             dir: "base-opencode",
@@ -83,23 +125,8 @@ async fn opencode_probe_reads_each_real_base_image_version() {
         want,
     } in rows
     {
-        let context = assets.join(dir);
-        let context = context.to_str().expect("a UTF-8 path");
-        let existing = docker(&["image", "inspect", "--format", "{{.Id}}", tag]);
-        let build_args: Vec<String> = driver
-            .base_image()
-            .build_args
-            .iter()
-            .flat_map(|(name, value)| ["--build-arg".to_owned(), format!("{name}={value}")])
-            .collect();
-        let mut build = vec!["build", "--quiet", "-t", tag];
-        build.extend(build_args.iter().map(String::as_str));
-        build.push(context);
-        let id = docker(&build);
-        assert!(
-            id.starts_with("sha256:"),
-            "{dir}: the build printed an id: {id}"
-        );
+        let built = build_base_image(driver.as_ref(), dir, tag);
+        let id = built.id.clone(); // BORROW: .clone() keeps the id the service image holds
         let writable_root = docker(&["run", "--rm", "--entrypoint", binary, &id, "--version"]);
         let label = docker(&[
             "image",
@@ -133,9 +160,6 @@ async fn opencode_probe_reads_each_real_base_image_version() {
         };
         let read = service.harness_version(&image).await;
 
-        if existing.is_empty() {
-            docker(&["rmi", &id]);
-        }
         assert!(
             writable_root.contains(want),
             "{dir}: the oracle read {writable_root}"
