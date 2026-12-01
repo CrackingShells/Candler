@@ -56,7 +56,7 @@ Every job kind that ends on a refusal leaves that refusal's code in `jobs/<id>/r
 graph TD
     opencode_stop_guard[OpenCode stop guard]:::done
     job_refusal_record[Job refusal record]:::done
-    needs_batches[Needs batches]:::inprogress
+    needs_batches[Needs batches]:::done
     review[Review]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -70,7 +70,7 @@ graph TD
 |:-----|:-----|:-------|
 | `opencode_stop_guard.md` | 📄 Leaf Task | ✅ Done |
 | `job_refusal_record.md` | 📄 Leaf Task | ✅ Done |
-| `needs_batches.md` | 📄 Leaf Task | 🔄 In Progress |
+| `needs_batches.md` | 📄 Leaf Task | ✅ Done |
 | `review/` | 📁 Directory | 🔄 In Progress |
 
 ## Amendment Log
