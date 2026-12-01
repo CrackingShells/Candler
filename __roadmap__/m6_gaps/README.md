@@ -14,7 +14,7 @@ Closing M6.5 and M6d left three gaps on `main` (v0.19.0, `ad74ff94`). Each is ju
 - **Branches and builds.** The integration branch is `fix/m6-gaps`, cut from `origin/main` at `ad74ff94`. The leaf branches are `test/opencode-stop-guard`, `fix/job-refusal-record` and `fix/needs-batches`, each in its own worktree made by `python3 scripts/worktree.py add <path> <branch>` from the `fix/m6-gaps` tip and removed at its merge. Every build sets `CARGO_TARGET_DIR=/Users/hacker/Documents/tmp/claude-worktrees/Candler/m6-gaps-target/<leaf>` and `RUSTC_WRAPPER=sccache` in its own environment, one dir per leaf, because a dir shared between worktrees reuses another checkout's test binaries. Never export `TMPDIR` around a sccache cargo command. At most three builds run at once, each leaf's dir is removed at its merge, and `df -h /System/Volumes/Data` is checked before each level. Docker is used by `opencode_stop_guard`, by `job_refusal_record`'s G6 run and by the close-out; each removes what it built by id, with scratch roots under `$HOME`. Nothing is pruned and Docker is never stopped.
 - **Conventions.** Each leaf loads the `designing-tests` skill before it writes a test. Guards come first and are seen red, on the base or under their named bite, before they pass; each carries a `Guards: / Oracle: / Bite:` doc comment. Test names that start with `confirm_` are build-step checks, deleted before their leaf merges or rewritten to guard standard. Leaf reports go to `__reports__/m6_gaps/leaves/<leaf>_v0.md`, review reports to `__reports__/m6_gaps/reviews/<leaf>_v0.md`, and the knowledge-transfer report to `__reports__/m6_gaps/`.
 - **Execution model.** The lead coordinates and does not implement. Every subagent runs on Claude Sonnet 5, with `model: "sonnet"` passed explicitly on each Agent call. A brief names the leaf's worktree, its own scratch subdirectory, its target dir, colgrep-only code reading, the whole-workspace gate, the Docker rules, cleanup on finish, and a full scope boundary instead of a call cap. Verification follows risk: the lead reads `opencode_stop_guard`'s Docker logs; `job_refusal_record` and `needs_batches` each get one cold adversarial review, one pass. The lead talks with a running leaf at its joints (after the fails-on-the-base run, and before the docs step). Each leaf branch is rebased onto `fix/m6-gaps`, then merged with `git merge --no-ff`; long commit and merge messages are written to a file and passed with `-F`. The lead runs the whole suite after each merge. The integration pull request follows CONTRIBUTING.md §Branches and integration.
-- **Version effect.** `JobOutcome` (`crates/candler-core/src/jobs/model.rs`) is a public struct without `non_exhaustive`, so adding its `refusal` field breaks construction outside the crate: the commit is `fix(jobs)!` and its body gives the migration (`refusal: None`). At `0.y` the core goes from 0.19.0 to 0.20.0 once; `needs_batches`' `fix(evaluation)` lands in the same release. `schemas@` and `candler-evaluator@` do not change. `docs/contract/codes.toml` does not change either (its rows hold no reason text), and there is no jobs contract page.
+- **Version effect.** `JobOutcome` (`crates/candler-core/src/jobs/model.rs`) is a public struct without `non_exhaustive`, so adding its `refusal` field breaks construction outside the crate: the commit is `fix(jobs)!` and its body gives the migration (`refusal: None`). At `0.y` the core goes from 0.19.0 to 0.20.0 once; `needs_batches`' `fix(evaluation)` lands in the same release. Amendment A1's `fix(evaluation)!` (`needs_refusal_code`) changes the public `EvaluateReport::failed_requests` and rides the same 0.20.0. `schemas@` and `candler-evaluator@` do not change. `docs/contract/codes.toml` does not change either (its rows hold no reason text), and there is no jobs contract page.
 
 ## Reference Documents
 - [R01 Observation round 05](../../__reports__/agent_config/05-observation_level2_out_of_scope_v0.md) — §O1, the broken stop-script guard, and §Process lessons on shared build dirs
@@ -35,13 +35,13 @@ Every job kind that ends on a refusal leaves that refusal's code in `jobs/<id>/r
 - [x] `[cmd]` `docker info` succeeds, and `df -h /System/Volumes/Data` shows at least 20 GiB free
 
 ## Success Gates
-- ✅ Every leaf is `done`, and each build leaf's report records every guard it owns seen red (on the base or under its named bite) and then green, with the failing message
-- ✅ `git grep -n confirm_ -- crates python` prints nothing on the `fix/m6-gaps` tip
-- ✅ `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo nextest run --workspace` and `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` pass on the tip
+- ⬜ Every leaf is `done`, and each build leaf's report records every guard it owns seen red (on the base or under its named bite) and then green, with the failing message
+- ⬜ `git grep -n confirm_ -- crates python` prints nothing on the `fix/m6-gaps` tip
+- ⬜ `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo nextest run --workspace` and `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` pass on the tip
 - ⬜ `container-e2e` on the integration pull request lists `opencode_real_binary_is_interrupted_by_the_stop_script` and `guard_harness_check_refuses` as PASS
 - ✅ A run job refused at job start leaves `jobs/<id>/refusal.json`, a `refusal/1` record that names its code, side and pointer, for each of `experiment.harness_rejected_input`, `jobs.config_check_failed` and `jobs.server_exited_at_start` (the code a server that exits at start raises; `jobs.server_check_failed` goes through the same `ServerCheckError` path and needs no row of its own)
-- ✅ For a plug-in with an artifacts- or manifest-only kind A and a trace kind B, on a run with no trace A is graded and only B's request fails, with the missing-part refusal (`run <key> stores no `trace``; the engine reports a failed request as text, so its code `evaluation.run_part_missing` is recorded as an observation, not carried); on a run with a trace, A's context digest is the same for suite {A} and suite {A, B}
-- ✅ Each review report answers both of its lenses with evidence, and each finding is fixed on the leaf branch or recorded as an observation with its reason before that leaf merges
+- ⬜ For a plug-in with an artifacts- or manifest-only kind A and a trace kind B, on a run with no trace A is graded and B carries `evaluation.run_part_missing`; on a run with a trace, A's context digest is the same for suite {A} and suite {A, B}
+- ⬜ Each review report answers both of its lenses with evidence, and each finding is fixed on the leaf branch or recorded as an observation with its reason before that leaf merges
 - ⬜ The pull request `merge(api): close three M6 gaps before M7` is opened only after the maintainer's go; after it merges, the CI release cuts 0.20.0
 - ✅ Spend is measured from transcripts per leaf, and no leaf passed its cap without stopping. Leaf estimates add to $10.6 and caps to $21.2; with the lead's $4–7, the campaign stays within the cap the maintainer approves
 
@@ -57,7 +57,8 @@ graph TD
     opencode_stop_guard[OpenCode stop guard]:::done
     job_refusal_record[Job refusal record]:::done
     needs_batches[Needs batches]:::done
-    review[Review]:::done
+    needs_refusal_code[Needs refusal code]:::amendment
+    review[Review]:::amendment
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -71,11 +72,13 @@ graph TD
 | `opencode_stop_guard.md` | 📄 Leaf Task | ✅ Done |
 | `job_refusal_record.md` | 📄 Leaf Task | ✅ Done |
 | `needs_batches.md` | 📄 Leaf Task | ✅ Done |
-| `review/` | 📁 Directory | ✅ Done |
+| `needs_refusal_code.md` | 📄 Leaf Task | 🔵 Amendment |
+| `review/` | 📁 Directory | 🔵 Amendment |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
 |:---|:-----|:-------|:------------|:----------|
+| A1 | 2026-12-01 | [gap report](../../__reports__/m6_gaps/01-gap_refusal_code_v0.md) | [ "needs_refusal_code", "review_needs_refusal_code" ] | The approved gate's refusal code was narrowed away at a joint; carry it into the evaluate report |
 
 ## Progress
 | Node | Branch | Commits | Notes |
