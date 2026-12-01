@@ -16,7 +16,7 @@ The `fix/m6-gaps` tip passes every gate, and one report closes the three gaps an
 ## Status
 ```mermaid
 graph TD
-    close_out[Close out]:::planned
+    close_out[Close out]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -27,7 +27,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `close_out.md` | 📄 Leaf Task | ⬜ Planned |
+| `close_out.md` | 📄 Leaf Task | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
