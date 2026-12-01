@@ -42,6 +42,12 @@ The Notes bullet of `docs/contract/evaluator-protocol.md` is now "Kinds with equ
 - O2. A refused request leaves no file, so the not_applicable records that the batch would have published also go missing (existing behaviour: the first batch of an evaluator publishes them). With split batches, a refusal of that first batch now loses them where before it lost them together with everything; not changed.
 - O3. Timing guard (O15 family): `guard_wiring::wiring_stop_execs_in_the_container_with_the_observed_id` failed in the first whole-workspace run (136.7 s, `children/container-000000000000.json did not appear`) and passed alone (91.9 s).
 
+- O4. Spend: $4.99 over 73 calls against a $2.5 estimate and a $5 cap, measured by the lead from the transcript. The overrun came from a context of about 155k tokens per call, kept alive through two joint reports that were written as text and not handed back, and from the fix round.
+
+## Review round
+
+The review (`__reports__/m6_gaps/reviews/needs_batches_v0.md`) found nothing blocking. F1 (`needs_key` fell back to `Null` on a serialisation error), F3 (needs listed in another order) and F6 (a doc comment past 100 columns) are answered in `22ed7d5c`. The key is now a typed `NeedsKey` of flags and `BTreeSet`s, with no fallback. List order reaches neither the key nor the stamped digest, because `context_digest` sorts its parts, so no test was added. F2 and F4 are O1 and O2 above, and F5 is O4. The review also found a second test that fails when every entry is keyed by its own needs: `e1_engine_emits_one_outcome_event_per_committed_record`.
+
 ## Gate on the final tree
 
 `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` pass. `cargo nextest run --workspace`: 774 passed, 0 failed (190.6 s; the wiring guard of O3 passed in this run). `git grep -n confirm_ -- crates python` prints nothing.

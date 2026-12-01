@@ -142,10 +142,11 @@ Measured from transcripts, counting each message id once. Sonnet rates are $2, $
 | review_job_refusal | 35 | $0.91 | $0.8 | $1.6 |
 | needs_batches builder | 73 | $4.99 | $2.5 | $5 |
 | review_needs_batches | 20 | $0.61 | $0.8 | $1.6 |
-| close_out writer | measured by the lead at close | | $2 | $4 |
-| Lead coordination (Opus), so far | 91 | $6.36 | $4 to $7 | |
+| close_out writer | 12 | $0.73 | $2 | $4 |
+| Lead coordination (Opus), at close | 108 | $7.28 | $4 to $7 | |
 | Lead planning and roadmap authoring (Opus), before the cap was set | 84 | $8.50 | not in the cap | |
-| Total | | to be filled by the lead at close | | |
+| Total within the cap (leaves, reviews, close-out, lead coordination) | 373 | $18.93 | $14.6 to $17.6 | $25.2 to $28.2 |
+| Total with planning | 457 | $27.43 | | |
 
 The leaf and review reports quote earlier figures given to their authors ($2.19 for the job refusal builder, $4.02 for the needs builder). The table above replaces them.
 
