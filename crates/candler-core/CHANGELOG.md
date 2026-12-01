@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.0](https://github.com/CrackingShells/Candler/compare/v0.19.0...v0.20.0) - 2026-12-01
+
+### Documentation
+
+- *(evaluation)* say a failed request carries its refusal
+- *(evaluator-protocol)* serve each kind the needs of its own request
+
+### Fixes
+
+- *(evaluation)* [**breaking**] carry a refused request's code in the report
+- *(evaluation)* split an evaluator's stage by its kinds' needs
+- *(jobs)* keep the record of a run job whose setup failed
+- *(jobs)* [**breaking**] keep a run job's refusal in its refusal record
+
+### Refactoring
+
+- *(evaluation)* key a stage's needs by a canonical set
+- *(jobs)* share the refusal record between job kinds
+
 ## [0.19.0](https://github.com/CrackingShells/Candler/compare/v0.18.0...v0.19.0) - 2026-12-01
 
 ### Refactoring
