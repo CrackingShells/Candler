@@ -54,7 +54,7 @@ Every job kind that ends on a refusal leaves that refusal's code in `jobs/<id>/r
 ## Status
 ```mermaid
 graph TD
-    opencode_stop_guard[OpenCode stop guard]:::inprogress
+    opencode_stop_guard[OpenCode stop guard]:::done
     job_refusal_record[Job refusal record]:::inprogress
     needs_batches[Needs batches]:::inprogress
     review[Review]:::planned
@@ -68,7 +68,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `opencode_stop_guard.md` | 📄 Leaf Task | 🔄 In Progress |
+| `opencode_stop_guard.md` | 📄 Leaf Task | ✅ Done |
 | `job_refusal_record.md` | 📄 Leaf Task | 🔄 In Progress |
 | `needs_batches.md` | 📄 Leaf Task | 🔄 In Progress |
 | `review/` | 📁 Directory | ⬜ Planned |
