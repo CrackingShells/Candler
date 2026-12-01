@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0](https://github.com/CrackingShells/Candler/compare/v0.18.0...v0.19.0) - 2026-12-01
+
+### Refactoring
+
+- *(evaluation)* [**breaking**] remove the unused regrade entry point
+
 ## [0.18.0](https://github.com/CrackingShells/Candler/compare/v0.17.0...v0.18.0) - 2026-11-25
 
 ### Documentation
