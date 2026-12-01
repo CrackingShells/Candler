@@ -397,9 +397,10 @@ names.
   container. `candler evaluate` starts the job at once and waits for it; the job form is what lets
   `kill` and the recovery of a lost job reap evaluator processes after a crash, and lets one
   `events.jsonl` serve `watch`.
-  A finished evaluate job leaves `report.json`, or, when an error ended it, `refusal.json`: the
-  `refusal/1` record of that error, written before `job.ended`, which the command prints in place
-  of a report. The command stops the job on Ctrl-C only: SIGTERM or SIGHUP of the command leaves
+  Every job kind, run or evaluate, leaves `refusal.json` when an error ended it: the `refusal/1`
+  record of that error, written before `job.ended` by one function both supervisors call. A
+  finished evaluate job also leaves `report.json`, and the command prints the record in place of
+  a report. The command stops the job on Ctrl-C only: SIGTERM or SIGHUP of the command leaves
   the job running, as it does for any job. Two evaluations over the same runs at once may grade a
   run twice; the readers (`show`, `analyze`, `diff`, the pending selection) take the current
   record under each I4 key, so the run counts once. A claim per run is not in place.
