@@ -1049,7 +1049,8 @@ snapshots[] (kinds), inputs[] (kinds), metadata[] (run-manifest field paths)}`; 
 without a run; an `inputs` need for `build_inputs` is refused there, by name. A need a run cannot
 meet, such as a kind the run holds in neither list, is refused for that run, by name.
 The core builds one context per request, from the union of the needs of the kinds the request
-sends; a part the run does not store refuses the whole request.
+sends. A request holds the kinds of one evaluator and stage whose entries, with those they depend
+on, have the same needs; a part the run does not store refuses only the requests that need it.
 
 **Run context:** `run` (key); `root` (a read-only, workspace-shaped view of the run: content-
 addressed blobs materialised under their workspace paths as private copies, so `domain.py`
