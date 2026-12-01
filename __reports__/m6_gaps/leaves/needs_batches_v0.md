@@ -1,6 +1,6 @@
 # Needs batches — Leaf report (v0)
 
-Leaf: `__roadmap__/m6_gaps/needs_batches.md`. Branch `fix/needs-batches`. Status: step 1 done.
+Leaf: `__roadmap__/m6_gaps/needs_batches.md`. Branch `fix/needs-batches`. Status: steps 1 to 4 done.
 
 ## Probe: does the engine assume one batch per (evaluator, stage)?
 
@@ -20,3 +20,28 @@ Red on the base, verbatim:
 ## Guard 2: `dependencies_and_applies_to_decide_what_is_sent`
 
 On the base it passes (PASS, 5.8 s). Its dependents already declare other needs than their dependencies (`echo` reads artifacts and metadata; `ok` and `fail` read nothing), so no fixture change was needed; its doc comment now says so and names its bite.
+
+## Fix (step 2)
+
+`plan()` keys a batch by `(stage, evaluator, needs_key)`, where `needs_key` is the set-equal text of `union_needs` over one dependency component, computed once per component. Nothing else changed. No existing test had to change (their kinds have equal needs or one component); the batching guard's doc comment and message now say the needs are equal. Outcomes stored from mixed batches miss reuse once.
+
+Green on the tip: `a_kinds_refusal_ignores_the_kinds_beside_it`, `a_kinds_reuse_key_ignores_the_kinds_beside_it`, `dependencies_and_applies_to_decide_what_is_sent`, `independent_entries_of_one_evaluator_share_one_request` (13 of 13 `guard_engine` tests pass).
+
+## Docs (step 3)
+
+The Notes bullet of `docs/contract/evaluator-protocol.md` is now "Kinds with equal needs share request and digest; a part the run lacks refuses only them." with stamp `v@0.19.0`; the Notes stay at 120 words (the old bullet was 16 words; a longer one that also named dependencies broke the limit, so the dependency rule is in the other two places). The doc comment of `assemble` and `__design__/architecture.md` (the paragraph under "Evaluator protocol", outside the leaf's file list, the one other statement of the union rule) say the same. The page regenerated with no other change; `contract_pages::` passes without the bless variable.
+
+## Bites (step 4), on a scratch branch since deleted
+
+- Restoring the `(stage, evaluator)` key: both new guards red with the same messages as on the base (A1 absent with `stores no `trace``; digests `sha256:5ac2394f…` against `sha256:5b92ae6d…`). The dependency guard and the batching guard stay green.
+- Keying every entry by its own needs: `dependencies_and_applies_to_decide_what_is_sent` red with `[(RequestId {...}, "F2 depends on F1, which has no outcome because its request failed")]` at `guard_engine.rs:384`. The new guards stay green.
+
+## Observations
+
+- O1. `evaluation.run_part_missing` is dropped at `send`'s `Fault::new(error.to_string())` in `crates/candler-core/src/evaluation/engine/run.rs`, so `EvaluateReport.failed_requests` holds text only. Carrying the code would change the report document, which this campaign does not own. The refusal guard asserts the text.
+- O2. A refused request leaves no file, so the not_applicable records that the batch would have published also go missing (existing behaviour: the first batch of an evaluator publishes them). With split batches, a refusal of that first batch now loses them where before it lost them together with everything; not changed.
+- O3. Timing guard (O15 family): `guard_wiring::wiring_stop_execs_in_the_container_with_the_observed_id` failed in the first whole-workspace run (136.7 s, `children/container-000000000000.json did not appear`) and passed alone (91.9 s).
+
+## Gate on the final tree
+
+`cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` pass. `cargo nextest run --workspace`: 774 passed, 0 failed (190.6 s; the wiring guard of O3 passed in this run). `git grep -n confirm_ -- crates python` prints nothing.

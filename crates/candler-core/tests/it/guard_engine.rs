@@ -330,7 +330,7 @@ fn reason_of(record: &OutcomeRecord) -> String {
 /// and `fail` read nothing), and still shares its dependency's request.
 /// Oracle: the hand literals below.
 /// Bite: splitting every entry by its own needs sends a dependent apart from its dependency, so
-/// the request ids differ and the dependent's `prior` lacks it.
+/// the dependent's request fails with "F2 depends on F1, which has no outcome".
 #[tokio::test]
 async fn dependencies_and_applies_to_decide_what_is_sent() {
     for (manifest, suite) in [
