@@ -79,6 +79,8 @@ jobs:
             graded_run_sees_trace \
             control_each_kind_runs_on_the_real_base \
             opencode_probe_reads_each_real_base_image_version \
+            opencode_real_binary_is_interrupted_by_the_stop_script \
+            guard_harness_check_refuses \
             plugin_environment_serves_live_mcp_tools \
             x1_env_image_prunes_the_named_file_and_reads_the_pin \
             x1_env_image_without_requirements_has_only_seed_packages; do
