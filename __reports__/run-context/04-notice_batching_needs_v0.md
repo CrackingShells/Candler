@@ -11,7 +11,9 @@ reversibility: engine-internal; no wire change in either idea
 evidence: verified
 spotted-during: the seam review after level 2 of the run context campaign (ruling 3 of `02-seam_review_v0.md`)
 date: 2026-11-25
-status: open
+status: accepted
+accepted: 2026-12-01 by the m6_gaps campaign; Idea A was narrowed (one request per evaluator, stage and dependency component's needs), merged as e4ee9cc6
+report: ../m6_gaps/00-knowledge_transfer_v0.md
 ---
 
 ## TL;DR

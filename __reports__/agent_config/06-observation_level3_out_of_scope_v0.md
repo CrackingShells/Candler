@@ -27,6 +27,8 @@ deferred-because: each lies outside the guard leaf's topic
 
 ## O11. A job-start refusal's code reaches no place a consumer reads
 
+**Closed** by the m6_gaps campaign, merge `022db6fd` ([report](../m6_gaps/00-knowledge_transfer_v0.md)).
+
 **What was noticed.** Since level 2 moved the harness check to job start (amendment A1), a rejected cell is refused inside the detached supervisor. The refusal is `DriverError::HarnessRejectedInput`, whose code is `experiment.harness_rejected_input`, but the job's `events.jsonl` ends with `job.ended {"reason": "failed"}` and `supervisor.log` carries the message only. `refusal.json` is documented for evaluate jobs only. A consumer, or the guard, can therefore not tell a rejected input from any other failure by its code. The same holds for `jobs.config_check_failed` and `jobs.server_check_failed`. G6 is met on the message; `guard_harness_check_refuses` asserts on it.
 
 **Location map.** `crates/candler-core/src/jobs/events.rs` (`job.ended`); `crates/candler-core/src/jobs/orchestrate/{config,servers}.rs`; `docs/contract/` error-model pages.
