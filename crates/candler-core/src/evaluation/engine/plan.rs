@@ -177,7 +177,7 @@ pub fn plan(run: &RunManifest, suite: &CheckedSuite) -> Result<RunPlan, PlanErro
     // each kind is served, and its digest covers, what its own component asks for. Components of
     // the same evaluator never depend on each other (such an edge would have joined them), so
     // splitting a stage by needs orders nothing the dependencies did not already order.
-    let mut groups: BTreeMap<(usize, &Name, String), Vec<usize>> = BTreeMap::new();
+    let mut groups: BTreeMap<(usize, &Name, NeedsKey), Vec<usize>> = BTreeMap::new();
     for (head, members) in &components {
         let stage = stage_of.get(head).copied().unwrap_or_default();
         if let Some(evaluator) = members.first().and_then(|at| evaluator_of(entries, *at)) {
@@ -224,15 +224,26 @@ pub fn plan(run: &RunManifest, suite: &CheckedSuite) -> Result<RunPlan, PlanErro
     })
 }
 
-/// The needs as a text that is equal for equal needs whatever the order of their lists.
-fn needs_key(needs: &Needs) -> String {
-    let mut value = serde_json::to_value(needs).unwrap_or_default();
-    if let Some(fields) = value.as_object_mut() {
-        for list in fields.values_mut().filter_map(|field| field.as_array_mut()) {
-            list.sort_by_key(ToString::to_string);
-        }
+/// What a request serves, as a key that is equal for equal needs whatever the order of their
+/// lists: the flags and the sets of artifact globs, snapshot kinds, input kinds and metadata paths.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct NeedsKey {
+    flags: (bool, bool, bool),
+    artifacts: BTreeSet<String>,
+    snapshots: BTreeSet<String>,
+    inputs: BTreeSet<String>,
+    metadata: BTreeSet<String>,
+}
+
+/// The key of `needs`.
+fn needs_key(needs: &Needs) -> NeedsKey {
+    NeedsKey {
+        flags: (needs.trace, needs.raw, needs.manifest),
+        artifacts: needs.artifacts.iter().cloned().collect(), // BORROW: the key owns its members
+        snapshots: needs.snapshots.iter().map(ToString::to_string).collect(),
+        inputs: needs.inputs.iter().map(ToString::to_string).collect(),
+        metadata: needs.metadata.iter().map(ToString::to_string).collect(),
     }
-    value.to_string()
 }
 
 /// The evaluator name of the entry at `at`.

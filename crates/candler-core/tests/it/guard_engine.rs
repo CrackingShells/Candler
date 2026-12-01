@@ -454,8 +454,8 @@ async fn dependency_verdicts(manifest: &str, suite: &str) {
 
 /// Guards: R6 (A1) — one request carries the entries of one evaluator at one stage that need the
 /// same parts of a run: two independent entries of one evaluator with equal needs share a request
-/// id, and the entry of a second evaluator has a request of its own. Oracle: the hand literals below, read from the outcome
-/// files.
+/// id, and the entry of a second evaluator has a request of its own. Oracle: the hand literals
+/// below, read from the outcome files.
 #[tokio::test]
 async fn independent_entries_of_one_evaluator_share_one_request() {
     let rig = rig().await;
