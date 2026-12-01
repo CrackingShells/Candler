@@ -6,7 +6,7 @@
 //! pointer from the job's own state and not from a log.
 
 use candler_schemas::execution::{EventPayload, JobEnd};
-use candler_schemas::refusal::{RefusalCode, RefusalRecord, Side};
+use candler_schemas::refusal::RefusalRecord;
 
 use super::session::note;
 use crate::jobs::dir::{JobDir, write_atomic};
@@ -16,34 +16,6 @@ use crate::supervise::EventSink;
 /// with, as the binary would print it. It is written, atomically, before `job.ended`, so that a
 /// command that waits for the job can answer with the same code, side and path.
 pub const REFUSAL_FILE: &str = "refusal.json";
-
-/// The record of `error`: the code, side and path the walk of causes finds in it, or the fallback
-/// code `candler.internal` when it finds none, its message and the messages of its causes.
-#[must_use]
-pub fn record_of(error: &(dyn std::error::Error + 'static)) -> RefusalRecord {
-    let message = error.to_string();
-    let record = match crate::refusal::find(error) {
-        Some(found) => {
-            let record = RefusalRecord::new(found.code(), found.side(), message);
-            match found.path() {
-                Some(pointer) => record.clone().at_path(pointer).unwrap_or(record),
-                None => record,
-            }
-        }
-        None => RefusalRecord::new(
-            RefusalCode::from_checked("candler.internal"),
-            Side::Candler,
-            message,
-        ),
-    };
-    let mut causes = Vec::new();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        causes.push(cause.to_string());
-        source = cause.source();
-    }
-    record.with_causes(causes)
-}
 
 /// Writes `record` to [`REFUSAL_FILE`] of `dir`. A write that fails is noted and the job goes on:
 /// the command that waits then falls back to the text of the log.

@@ -27,7 +27,7 @@ use self::session::{
 };
 use crate::isolation::model::{ImageId, ImageRef, SweepScope};
 use crate::jobs::model::{JobControl, JobOutcome, JobSpec};
-use crate::jobs::runtime::refusal::record_of;
+use crate::refusal::record_of;
 use crate::runner::plan::{Force, PlanCtx, PlanMode, experiment_of, plan_runs};
 use crate::runner::{JobMeter, Runtime};
 

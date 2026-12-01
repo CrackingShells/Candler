@@ -614,9 +614,11 @@ async fn the_persisted_context_digest_is_the_digest_of_what_the_plugin_received(
 /// Guards: a kind's result ignores the kinds sent beside it (refusal). On a run sealed with no
 /// trace, the manifest-only kind A1 is graded and the trace kind B1 alone is refused, so the
 /// report holds A1's record and exactly one failed request, whose reason names the missing
-/// `trace`. Oracle: the hand literals below.
+/// `trace` and whose `refusal/1` record, read from the report document, carries the code
+/// `evaluation.run_part_missing`. Oracle: the hand literals below.
 /// Bite: grouping a stage's entries by evaluator alone sends A1 and B1 in one request, which the
-/// missing trace refuses whole.
+/// missing trace refuses whole; turning a request's typed error into text before its record is
+/// built leaves the record with the fallback code `candler.internal`.
 #[tokio::test]
 async fn a_kinds_refusal_ignores_the_kinds_beside_it() {
     let sealed = rig().await;
@@ -646,10 +648,21 @@ async fn a_kinds_refusal_ignores_the_kinds_beside_it() {
         "B1 alone is refused: {:?}",
         report.failed_requests
     );
-    let reason = &report.failed_requests[0].1;
+    let failed = &report.failed_requests[0];
+    assert_eq!(
+        failed.refusal.code().as_str(),
+        "evaluation.run_part_missing",
+        "B1's failure carries the code of its refusal: {failed:?}"
+    );
+    let reason = failed.refusal.message();
     assert!(
         reason.contains("stores no `trace`") && reason.contains(&bare.to_string()),
         "the refusal names the missing trace and the run: {reason}"
+    );
+    let document = report.to_document();
+    assert_eq!(
+        document["failed_requests"][0]["refusal"]["code"], "evaluation.run_part_missing",
+        "the document carries the same code: {document}"
     );
 }
 
