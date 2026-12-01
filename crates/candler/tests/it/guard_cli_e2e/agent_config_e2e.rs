@@ -440,15 +440,18 @@ const PAYLOADS: [Payload; 2] = [
 /// Guards: README (the harness's own check refuses what it cannot read before a run starts) --
 /// a job of the real `candler run` on real images, with an invalid payload (a Claude Code hooks
 /// entry on an unknown event; an `OpenCode` plugin with no default export) is refused before its
-/// first run, the refusal quotes the harness's own output and no run is sealed; the same job with
-/// a valid payload is not refused and seals its run (G6).
+/// first run, its `jobs/<id>/refusal.json` is the `refusal/1` record that names the code
+/// `experiment.harness_rejected_input`, the side `experiment` and the pointer `/fixed/hooks`, the
+/// record's message quotes the harness's own output, and no run is sealed; the same job with a
+/// valid payload is not refused, leaves no `refusal.json` and seals its run (G6).
 ///
-/// Oracle: the harness outputs recorded for both cases (`fixtures/doctor` and `fixtures/check`
-/// of the two harness crates); the refusal line is the one the supervisor logs for
-/// `experiment.harness_rejected_input` (`Candler installed .. at ..; <harness> rejects it: ..`).
+/// Oracle: the contract's row for `experiment.harness_rejected_input` (side `experiment`, the
+/// setting the file comes from, `/fixed/hooks`) and the harness outputs recorded for both cases
+/// (`fixtures/doctor` and `fixtures/check` of the two harness crates), all written by hand.
 ///
-/// Bite: a job that starts its first run whatever the check says (a sealed run, no refusal line),
-/// or a check that refuses a payload the harness accepts.
+/// Bite: a job that starts its first run whatever the check says (a sealed run, no record), a job
+/// that keeps its refusal only in `supervisor.log` (no `refusal.json`), a record that falls back
+/// to `candler.internal`, or a check that refuses a payload the harness accepts.
 #[test]
 #[ignore = "needs Docker; run with --run-ignored only"]
 fn guard_harness_check_refuses() {
@@ -465,27 +468,34 @@ fn guard_harness_check_refuses() {
             let ran = run_job(&experiment, &model.endpoint, &model.ca, &mut made, |_| {});
             let job = made.jobs.last().cloned().unwrap_or_default(); // BORROW: the job id names its log
             jobs.push(job.clone()); // BORROW: the leftover check names every job
-            let supervisor =
-                fs::read_to_string(ran.store.join("jobs").join(&job).join("supervisor.log"))
-                    .unwrap_or_default();
+            let record = fs::read(ran.store.join("jobs").join(&job).join("refusal.json"))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+            let log = fs::read_to_string(ran.store.join("jobs").join(&job).join("supervisor.log"))
+                .unwrap_or_default();
             let sealed = fs::read_dir(ran.store.join("runs"))
                 .into_iter()
                 .flatten()
                 .flatten()
                 .filter(|entry| entry.path().join("run.done").is_file())
                 .count();
-            let rejects = format!("{} rejects it: ", payload.harness);
-            let refused = supervisor.contains(&rejects);
+            let held = |key: &str| record.as_ref().map(|record| shown(&record[key]));
+            let message = held("message").unwrap_or_default();
             if label == "invalid" {
-                if !refused || !supervisor.contains(payload.quoted) || sealed != 0 {
+                let fits = held("schema").as_deref() == Some("refusal/1")
+                    && held("code").as_deref() == Some("experiment.harness_rejected_input")
+                    && held("side").as_deref() == Some("experiment")
+                    && held("path").as_deref() == Some("/fixed/hooks")
+                    && message.contains(payload.quoted);
+                if !fits || sealed != 0 {
                     failures.push(format!(
-                        "{}: invalid payload: refused {refused}, sealed {sealed}\n{supervisor}",
+                        "{}: invalid payload: refusal record {record:?}, sealed {sealed}\n{log}",
                         payload.harness
                     ));
                 }
-            } else if refused || sealed == 0 {
+            } else if record.is_some() || sealed == 0 {
                 failures.push(format!(
-                    "{}: valid payload: refused {refused}, sealed {sealed}\n{supervisor}",
+                    "{}: valid payload: refusal record {record:?}, sealed {sealed}\n{log}",
                     payload.harness
                 ));
             }
