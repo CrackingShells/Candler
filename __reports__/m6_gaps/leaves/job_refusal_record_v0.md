@@ -50,4 +50,7 @@ G6 reused the cached images (none created today) and removes its own containers 
 ## Observations
 
 - `git grep -nE 'fn refusal_of' -- crates` still prints `crates/candler/src/commands/refusal.rs:416`, an unrelated `refusal_of(&CliError)`. The campaign gate's grep would list it; the gate text should name the test helper only.
-- `session::run` writes no record for a supervisor-level `RuntimeError` (a setup failure before the body returns); only a body outcome's refusal is written. Evaluate jobs do write one in that case. Location: `crates/candler-core/src/jobs/runtime/session.rs`, the `Err(_)` arm before `end_job`.
+- Review finding F2 (fixed): `session::run` wrote no record when the setup failed (the `Err` arm); it now builds one with `record_of` and ends through `end_job`, as evaluate does. No existing test or support reaches that arm and a new fake was ruled out, so the arm is covered by the shared `end_job` path only.
+- Review F1 (not fixed): dropping the record from `session::run` is caught only by G6. G6 runs in the CI container-e2e on every pull request that touches `crates/`; a non-Docker copy would catch the same bug a second time, only sooner.
+- Review F3 (not fixed): a refused job that is then killed ends `killed` and keeps its record. That is accurate history, not a defect.
+- Review F4 (not fixed): the leaf's `git grep` for `fn refusal_of` also matches the unrelated `refusal_of(&CliError)` in `crates/candler/src/commands/refusal.rs`.
