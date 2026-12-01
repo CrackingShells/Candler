@@ -112,8 +112,9 @@ pub struct FailedRequest {
 
 impl EvaluateReport {
     /// The report as the document `candler evaluate` prints: `request_ids`, `counts`,
-    /// `outcome_files` and `failed_requests`, each failure as `{request, refusal}`, where `refusal` is
-    /// its `refusal/1` record.
+    /// `outcome_files` and `failed_requests`, each failure as `{request, refusal}`,
+    /// where `refusal` is the `refusal/1` record of the error that failed the request: its `code`,
+    /// `side`, `path`, `message` and `causes`.
     #[must_use]
     pub fn to_document(&self) -> serde_json::Value {
         serde_json::json!({
