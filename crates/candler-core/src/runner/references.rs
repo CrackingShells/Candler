@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use crate::resolve::layers::{FileValues, Resolution};
 use crate::resolve::preflight::PreflightError;
 use crate::resolve::reference::{PinError, PinStore, Pinned};
+use crate::resolve::steps::ground_truth::GroundTruth;
 use crate::resolve::steps::reference_pin::ReferenceRefusal;
 use crate::runner::plan::{PlanError, differ};
 
@@ -60,6 +61,38 @@ impl ReferencePins {
             .iter()
             .find(|held| held.written == *written)
             .map(|held| &held.pin)
+    }
+
+    /// Refuses a reference whose extraction holds the bytes of an evaluator-only input, as
+    /// `ground_truth@1` refuses one the resolver pinned: the cells' references are pinned here,
+    /// after the resolver, and would otherwise reach the agent unscanned.
+    ///
+    /// # Errors
+    /// [`PlanError::GroundTruth`] naming each exposed file and where it sits, and
+    /// [`PlanError::Pin`] when an extraction cannot be read.
+    pub async fn refuse_ground_truth(
+        &self,
+        truth: &GroundTruth,
+        store: &PinStore,
+    ) -> Result<(), PlanError> {
+        if truth.is_empty() {
+            return Ok(());
+        }
+        let mut found = Vec::new();
+        for held in &self.0 {
+            let Some(pinned) = store.held(&held.pin) else {
+                continue;
+            };
+            let place = format!("the reference at `{}`", held.path);
+            found.extend(
+                truth
+                    .exposures_in(&place, &pinned)
+                    .await
+                    .map_err(PlanError::Pin)?,
+            );
+        }
+        GroundTruth::refusal_of(&found)
+            .map_or(Ok(()), |refusal| Err(PlanError::GroundTruth(refusal)))
     }
 
     /// Whether the plan holds no reference.

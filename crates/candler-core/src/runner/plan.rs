@@ -35,6 +35,7 @@ use crate::resolve::paths::refuse_unanswered;
 use crate::resolve::preflight::PreflightError;
 use crate::resolve::reference::PinStore;
 use crate::resolve::steps::egress::{self, EgressRefusal};
+use crate::resolve::steps::ground_truth::GroundTruthRefusal;
 use crate::resolve::steps::plugin_environment::{plugin_egress, unite_egress};
 use crate::resolve::steps::reference_pin::ReferenceRefusal;
 use crate::resolve::steps::session::{self, SessionRefusal};
@@ -224,6 +225,9 @@ pub enum PlanError {
     /// A reference names a source that is not a local directory.
     #[error(transparent)]
     Reference(#[from] ReferenceRefusal),
+    /// A reference holds the bytes of an evaluator-only input.
+    #[error(transparent)]
+    GroundTruth(#[from] GroundTruthRefusal),
     /// A reference cannot be pinned: its source, tag, commit or path cannot be read.
     #[error(transparent)]
     Pin(PreflightError),

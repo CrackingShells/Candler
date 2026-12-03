@@ -177,7 +177,7 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
     let driver = Registry::builtin().driver(&requested_harness(&input)?)?;
     let own_kinds: Vec<String> = file.inputs().iter().map(|i| i.kind().to_string()).collect();
     let truth = GroundTruth::from_inputs(declared.files.as_slice(), own_kinds.as_slice()); // BORROW: explicit .as_slice()
-    let services = foreground(Arc::clone(&config), &root, &driver, truth)?;
+    let services = foreground(Arc::clone(&config), &root, &driver, truth.clone())?; // BORROW: the scan of the cells' references reads it too
     ensure_sidecar(&services.cli, services.gateway_context).await?;
     let declared_levels = treatment_levels(&file);
     let mut resolutions = Vec::new();
@@ -202,6 +202,10 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
         }
     }
     let references = pin_references(&file, experiment_dir.as_path(), &services.pins)
+        .await
+        .map_err(CliError::refused_by)?;
+    references
+        .refuse_ground_truth(&truth, &services.pins)
         .await
         .map_err(CliError::refused_by)?;
     let spec = plan_job(

@@ -30,6 +30,7 @@ fn plan_error_path(error: &PlanError) -> Option<String> {
         PlanError::SettingAsFactor { .. } => Some(pointer_of(["factors"])),
         PlanError::Reference(inner) => Refusal::path(inner),
         PlanError::Pin(inner) => Refusal::path(inner),
+        PlanError::GroundTruth(inner) => Refusal::path(inner),
         PlanError::ReplicatesConflict { .. } => Some(pointer_of(["replicates"])),
         PlanError::NameCollision { .. }
         | PlanError::ExperimentLocked
@@ -94,6 +95,7 @@ wrapper_table! {
     ),
     Reference (inner) => delegate(inner, Side::Experiment),
     Pin (inner) => delegate(inner, Side::Experiment),
+    GroundTruth (inner) => delegate(inner, Side::Experiment),
     ReferenceNotLaidOut { .. } => row(
         "config.reference_not_laid_out",
         Side::Experiment,
@@ -230,6 +232,7 @@ fn plan_answer(error: &PlanError) -> &dyn Refusal {
         | PlanError::Egress(..)
         | PlanError::Reference(..)
         | PlanError::Pin(..)
+        | PlanError::GroundTruth(..)
         | PlanError::ReferenceNotLaidOut { .. }
         | PlanError::Store { .. }
         | PlanError::Lock { .. } => error,

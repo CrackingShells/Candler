@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use candler_core::resolve::layers::Resolution;
 use candler_core::resolve::reference::{PinStore, Pinned};
+use candler_core::resolve::steps::ground_truth::{GroundTruth, TruthFile};
 use candler_core::runner::plan::{
     Force, Levels, PlanError, PlanMode, PlanOutcome, check_cells, plan_runs,
 };
@@ -14,6 +15,7 @@ use candler_core::runner::references::pin_references;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_schemas::execution::{Comparable, ExperimentFile, ReferencePin};
+use candler_schemas::primitives::Digest;
 use candler_schemas::refusal::Refusal;
 use candler_schemas::values::{JsonValue, ResolvedValue};
 use serde_json::json;
@@ -229,4 +231,35 @@ async fn a_tree_of_the_other_kind_is_refused() {
             "{path}: {error}"
         );
     }
+}
+
+/// Guards: I8 — a factor-level reference whose file holds the bytes of an evaluator-only input is
+/// refused with the ground-truth code before the job is planned, as a fixed one is by
+/// `ground_truth@1`; the cells' references are pinned after the resolver and would otherwise
+/// reach the agent unscanned.
+/// Oracle: the digest of the bytes of `a.md` (`be brief`), written by hand as the truth file's.
+/// Bite: leave `refuse_ground_truth` out of `candler run`, and the level reaches the agent.
+#[tokio::test]
+async fn a_level_holding_an_evaluator_only_input_is_refused() {
+    let dir = references_dir();
+    let file = file_of("", TEXTS);
+    let store = pin_store();
+    let pins = pin_references(&file, dir.path(), &store)
+        .await
+        .expect("pinned");
+    let truth = GroundTruth::new(vec![TruthFile {
+        kind: "truth".to_owned(),
+        path: "gt.txt".to_owned(),
+        digest: Digest::of_bytes(b"be brief\n"),
+    }]);
+    let error = pins
+        .refuse_ground_truth(&truth, &store)
+        .await
+        .expect_err("the level holds the ground truth");
+    assert_eq!(
+        error.code().to_string(),
+        "isolation.ground_truth_exposed",
+        "{error}"
+    );
+    assert!(error.to_string().contains("gt.txt"), "{error}");
 }
