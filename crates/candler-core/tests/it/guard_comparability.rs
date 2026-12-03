@@ -483,3 +483,54 @@ fn imported_class_with_a_path_that_does_not_map_one_to_one_is_refused() {
         .collect();
     assert_eq!(got, Verdict::Refused(want));
 }
+
+/// An arm that holds `prompt.values` as one table, with nothing else that could differ.
+fn arm_holding(table: &Value) -> Result<ArmView, VerdictError> {
+    read_arm(&json!({
+        "comparable": {
+            "values": [{"path": "prompt.values", "value": table}],
+            "harness": {"name": "claude-code", "version": "2.1.0"},
+            "treatment": {"name": "skill", "tag": "v1", "commit": "a".repeat(40)},
+            "snapshots": [],
+            "inputs": [],
+            "environments": []
+        },
+        "init_tools": ["Read"]
+    }))
+}
+
+/// The verdict over two arms that hold `prompt.values` as `first` and `second`, with the one
+/// factor `prompt.values.a` declared.
+fn verdict_below_a_table(first: &Value, second: &Value) -> Verdict {
+    let arms = [arm_holding(first), arm_holding(second)];
+    let declared = [FieldPath::from_str("prompt.values.a").expect("a declared path")];
+    class_verdict(&arms, &declared)
+}
+
+/// Guards: I7 — a declared factor below a table owns only its own key: arms that differ at `b`
+/// beside `a` are refused, the differing table named, though `a` differs too.
+/// Oracle: I7 as the redesign words it, "every differing leaf is owned by a declared factor whose
+/// levels differ": `b` differs (2 against 3) and no declared factor owns it.
+/// Bite: accept any leaf below a declared path, and the arms are comparable.
+#[test]
+fn a_key_beside_the_declared_one_that_differs_is_refused() {
+    let verdict = verdict_below_a_table(&json!({"a": 1, "b": 2}), &json!({"a": 2, "b": 3}));
+    assert!(
+        matches!(&verdict, Verdict::Refused(paths) if !paths.is_empty()),
+        "a differing `b` is not owned by the factor `prompt.values.a`: {verdict:?}"
+    );
+}
+
+/// Guards: I7 — arms that differ only at the declared key `a` of a table are comparable.
+/// Oracle: I7 as above: the one differing leaf, `a`, is owned by the declared factor.
+/// Bite: refuse a table whose declared key differs, and this turns red; it is red today because
+/// the arms' differing path is the whole table, which the factor `prompt.values.a` does not cover.
+#[test]
+#[ignore = "red until treatment-record readers"]
+fn arms_differing_only_at_the_declared_key_are_comparable() {
+    let verdict = verdict_below_a_table(&json!({"a": 1, "b": 2}), &json!({"a": 2, "b": 2}));
+    assert!(
+        matches!(verdict, Verdict::Comparable),
+        "only `a` differs and it is declared: {verdict:?}"
+    );
+}
