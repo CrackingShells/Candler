@@ -7,16 +7,20 @@
 use std::str::FromStr as _;
 
 use candler_schemas::execution::paths::{INSTRUCTIONS_GLOBAL, INSTRUCTIONS_WORKSPACE, SKILLS};
+use candler_schemas::execution::takes_reference;
 use candler_schemas::primitives::{FieldPath, RelPath, plain_segment};
 
 use crate::driver::{HarnessDriver, Target};
 use crate::spec::FileRoot;
 
-/// The name of the skill a path `skills.<name>` holds: one plain segment below the root. A path
-/// deeper than that, `skills.a.b`, is no skill's.
+/// The name of the skill a path `skills.<name>` holds: a path that takes a reference below
+/// `skills` (one segment, as [`takes_reference`] decides), whose name is also a plain file name. A
+/// path deeper than that, `skills.a.b`, is no skill's.
 pub(crate) fn skill_name(path: &FieldPath) -> Option<&str> {
-    path.relative_to(SKILLS)
-        .filter(|name| !name.is_empty() && !name.contains('.') && plain_segment(name))
+    if !takes_reference(path) {
+        return None;
+    }
+    path.relative_to(SKILLS).filter(|name| plain_segment(name))
 }
 
 /// The rows of one harness: where its skills, its global instruction file and its workspace
