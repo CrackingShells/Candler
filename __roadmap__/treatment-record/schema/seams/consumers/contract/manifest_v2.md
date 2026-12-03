@@ -56,7 +56,7 @@ Write the native writer's call: the manifest's `treatment` comes from `treatment
 ## Step 4: Move the fixtures and sweep the old names
 **Goal**: Tests and fixtures speak the reference form, and no retired name is left.
 **Implementation Logic**:
-Rewrite every fixture and test file the inventory lists for the old form into the reference form, keeping each test's question. Run the retired-names sweep from the campaign README and fix what it prints. Run the scoped suites of gate 7.
+Rewrite every fixture and test file the inventory lists for the old form into the reference form, keeping each test's question. This includes the import oracle: `gen_vectors.py`'s legacy rules move to `[[reference]]` and `tests/oracle/vectors/cell_digest.toml` is regenerated, read by `guard_import_mini` and `guard_seams`. Run the retired-names sweep from the campaign README and fix what it prints. Run the scoped suites of gate 7.
 **Deliverables**: the migrated fixtures and tests; the inventory's rows for this leaf ticked
 **Consistency Checks**: the retired-names sweep prints nothing, and the suites of gate 7 pass (expected: PASS)
 **Commit**: `test(api): write every fixture in the reference form`
