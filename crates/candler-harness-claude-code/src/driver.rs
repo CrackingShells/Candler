@@ -487,3 +487,39 @@ impl HarnessDriver for ClaudeCodeDriver {
         specs
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::str::FromStr as _;
+
+    use candler_harness::driver::Target;
+    use candler_schemas::primitives::FieldPath;
+
+    use super::rows;
+    use crate::prepare::HOOK_DIR;
+
+    /// Guards: no target the layout names lies under the directory of Candler's hook files. The
+    /// instruction files are the one intended overlap with a rendered file: the layout names the
+    /// place the driver renders inline text, so a reference there replaces the text, never a hook.
+    /// Oracle: the hook directory constant the renderer uses.
+    /// Bite: lay a skill out under `.claude/hooks`.
+    #[test]
+    fn no_laid_out_target_lies_under_the_hook_directory() {
+        for text in [
+            "skills.s",
+            "instructions.workspace",
+            "instructions.global.claude-code",
+        ] {
+            let path = FieldPath::from_str(text).expect("a field path");
+            let (Target::Dir { dir: at, .. } | Target::File { path: at, .. }) =
+                rows().target(&path).expect("laid out")
+            else {
+                panic!("a target");
+            };
+            assert!(
+                !at.as_str().starts_with(&format!("{HOOK_DIR}/")) && at.as_str() != HOOK_DIR,
+                "{text} at {at:?}"
+            );
+        }
+    }
+}

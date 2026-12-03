@@ -505,3 +505,41 @@ fn ambiguous_prefixes(names: &[String]) -> Result<(), DriverError> {
 
 /// The placeholder the core fills with the root session id.
 const SESSION_ID: &str = candler_harness::spec::SESSION_ID_PLACEHOLDER;
+
+#[cfg(test)]
+mod tests {
+    use std::str::FromStr as _;
+
+    use candler_harness::driver::Target;
+    use candler_schemas::primitives::FieldPath;
+
+    use super::OpenCodeDriver;
+    use crate::prepare::{PLUGIN_DIR, config_path};
+
+    /// Guards: no target the layout names lies under the directory of the plugin files Candler
+    /// renders. The instruction files are the one intended overlap with a rendered file: the layout
+    /// names the place the driver renders inline text, so a reference there replaces the text,
+    /// never a plugin.
+    /// Oracle: the plugin directory constant the renderer uses.
+    /// Bite: lay a skill out under the plugin directory.
+    #[test]
+    fn no_laid_out_target_lies_under_the_plugin_directory() {
+        let plugins = config_path(OpenCodeDriver::state_subpath("XDG_CONFIG_HOME"), PLUGIN_DIR);
+        for text in [
+            "skills.s",
+            "instructions.workspace",
+            "instructions.global.opencode",
+        ] {
+            let path = FieldPath::from_str(text).expect("a field path");
+            let (Target::Dir { dir: at, .. } | Target::File { path: at, .. }) =
+                OpenCodeDriver::rows().target(&path).expect("laid out")
+            else {
+                panic!("a target");
+            };
+            assert!(
+                !at.as_str().starts_with(&format!("{plugins}/")) && at.as_str() != plugins,
+                "{text} at {at:?}"
+            );
+        }
+    }
+}

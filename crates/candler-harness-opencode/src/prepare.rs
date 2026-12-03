@@ -610,6 +610,9 @@ pub(crate) fn render_instructions(
     Ok((global, workspace))
 }
 
+/// The directory of `OpenCode`'s config directory the plugin files of a cell go under.
+pub(crate) const PLUGIN_DIR: &str = "plugins";
+
 /// The plugin files of a cell, each under `plugins/` in the config directory of the agent's home.
 ///
 /// # Errors
@@ -628,7 +631,7 @@ pub(crate) fn render_plugins(
             // BORROW: .to_vec() copies the text into the file
             config_file(
                 config_dir,
-                &format!("plugins/{name}"),
+                &format!("{PLUGIN_DIR}/{name}"),
                 text.as_bytes().to_vec(),
                 "hooks",
             )

@@ -1,12 +1,14 @@
 //! Where each driver lays out a reference, and what its `collect()` leaves out because of it.
 #![cfg(test)]
 
+use std::fs;
 use std::path::Path;
 use std::str::FromStr as _;
 
+use candler_core::runner::exec::gather::collect_files;
 use candler_harness::agent_config::names_another_harness;
 use candler_harness::driver::{HarnessDriver, Target};
-use candler_harness::spec::{CollectSpec, FileRoot, Observed, Workspace};
+use candler_harness::spec::{FileRoot, Observed, Workspace};
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_harness_opencode::driver::OpenCodeDriver;
 use candler_schemas::primitives::{FieldPath, RelPath};
@@ -91,30 +93,34 @@ fn both_drivers_lay_out_the_same_paths_in_their_own_places() -> Res<()> {
     Ok(())
 }
 
-/// Guards: `OpenCode`'s collect leaves out its skill tree and the workspace instruction file at the
-/// root only, besides the whole `.opencode` directory it always left out.
+/// Guards: `OpenCode`'s collect, run through the core's own matcher over a real tree, leaves out
+/// the skill tree and the workspace instruction file at the root only, and still returns a nested
+/// `AGENTS.md` the agent wrote and a file next to the skills.
 /// Oracle: the layout rows written by hand.
-/// Bite: leave the layout's exclusions out of `collect`.
+/// Bite: leave the layout's exclusions out of `collect`; the root `AGENTS.md` is then collected.
 #[test]
-fn opencode_collect_leaves_out_what_it_lays_out() {
-    let specs =
-        OpenCodeDriver::new().collect(&Workspace::new(Path::new(".")), &Observed::default());
-    let globs: Vec<&str> = specs
-        .iter()
-        .filter_map(|spec| {
-            let CollectSpec::File { glob, .. } = spec else {
-                return None;
-            };
-            Some(glob.as_str()) // BORROW: .as_str() borrows the glob
-        })
-        .collect();
-    for left_out in [
-        "!.opencode/**",
-        "!**/.opencode/**",
-        "!.opencode/skills/**",
-        "!AGENTS.md",
-    ] {
-        assert!(globs.contains(&left_out), "{left_out} in {globs:?}");
+fn opencode_collect_leaves_out_what_it_lays_out() -> Res<()> {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("opencode-laid-out-tree");
+    if root.exists() {
+        fs::remove_dir_all(&root)?;
     }
-    assert!(globs.contains(&"**/*"));
+    for path in [
+        ".opencode/skills/s/SKILL.md",
+        ".opencode/plugins/p.js",
+        "AGENTS.md",
+        "sub/AGENTS.md",
+        "out.txt",
+    ] {
+        let at = root.join(path);
+        fs::create_dir_all(at.parent().ok_or("a parent")?)?;
+        fs::write(at, "x\n")?;
+    }
+    let specs = OpenCodeDriver::new().collect(&Workspace::new(&root), &Observed::default());
+    let mut kept: Vec<String> = collect_files(&root, &specs)?
+        .into_iter()
+        .map(|file| file.path)
+        .collect();
+    kept.sort();
+    assert_eq!(kept, vec!["out.txt", "sub/AGENTS.md"]);
+    Ok(())
 }

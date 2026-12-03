@@ -77,21 +77,13 @@ impl HarnessLayout {
         None
     }
 
-    /// The directory the harness reads skills from, relative to the workspace.
-    #[must_use]
-    pub const fn skills_dir(&self) -> &'static str {
-        self.skills_dir
-    }
-
-    /// The globs of what a run's output leaves out because the layout puts it in the workspace: the
-    /// skill directory and the workspace instruction file. What the layout puts in the agent's home
-    /// is not in the workspace, so it adds none.
+    /// The globs of what a run's output leaves out because the layout puts it in the workspace
+    /// outside the harness's configuration directory: the workspace instruction file, at the root
+    /// only. The skill directory lies inside the configuration directory, which `collect()`
+    /// already leaves out whole, and the agent's home is not in the workspace.
     #[must_use]
     pub fn workspace_exclusions(&self) -> Vec<String> {
-        vec![
-            format!("{}/**", self.skills_dir),
-            self.workspace_file.to_owned(), // BORROW: .to_owned() makes the owned glob
-        ]
+        vec![self.workspace_file.to_owned()] // BORROW: .to_owned() makes the owned glob
     }
 }
 

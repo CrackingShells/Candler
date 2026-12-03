@@ -95,7 +95,7 @@ pub fn render_settings(cell: &Cell<'_>) -> Result<PreparedFile, DriverError> {
 }
 
 /// The directory the hook files of a cell go under, relative to the workspace.
-const HOOK_DIR: &str = ".claude/hooks";
+pub(crate) const HOOK_DIR: &str = ".claude/hooks";
 
 /// The hook files of a cell, each under `.claude/hooks/` and executable.
 ///
