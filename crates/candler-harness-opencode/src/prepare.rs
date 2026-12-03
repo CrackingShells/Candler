@@ -549,6 +549,11 @@ pub(crate) fn render_config(
     config_file(config_dir, "opencode.json", text.into_bytes(), MCP)
 }
 
+/// The home-relative path of the file `name` of `OpenCode`'s config directory `config_dir`.
+pub(crate) fn config_path(config_dir: &str, name: &str) -> String {
+    format!("{config_dir}/opencode/{name}")
+}
+
 /// The file `name` of `OpenCode`'s config directory, written into the agent's home. `config_dir`
 /// is the home-relative directory that `XDG_CONFIG_HOME` names, and `field` is the cell field the
 /// file comes from, which a refusal names.
@@ -558,7 +563,7 @@ fn config_file(
     contents: Vec<u8>,
     field: &str,
 ) -> Result<PreparedFile, DriverError> {
-    let path = RelPath::from_str(&format!("{config_dir}/opencode/{name}"))
+    let path = RelPath::from_str(&config_path(config_dir, name))
         .map_err(|error| invalid(field, error.to_string()))?; // BORROW: .to_string() gives owned text
     Ok(PreparedFile::in_home(path, contents, false))
 }

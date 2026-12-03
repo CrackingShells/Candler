@@ -4,12 +4,14 @@
 use std::str::FromStr as _;
 
 use candler_harness::agent_config::{hooks, inline, instructions};
-use candler_harness::driver::DriverError;
-use candler_harness::spec::Cell;
+use candler_harness::driver::{DriverError, HarnessDriver, Target};
+use candler_harness::spec::{Cell, FileRoot};
 use candler_schemas::agent_config::{ClaudeCodeHooks, OpenCodeHooks};
 use candler_schemas::primitives::FieldPath;
 use candler_schemas::values::{JsonValue, ResolvedValue};
 use serde_json::{Value, json};
+
+use crate::support::DocumentDriver;
 
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -112,5 +114,33 @@ fn an_entry_that_does_not_fit_its_envelope_is_refused() -> Res<()> {
     assert!(settings.contains("settings"), "{settings}");
     let path = refused(json!({"claude-code": {"files": {"../a": "x"}}}))?;
     assert!(path.contains("../a"), "{path}");
+    Ok(())
+}
+
+/// Guards: a driver that answers only `skills()` lays out `skills.<name>` where its skill tree is
+/// written and nothing else, so no fake driver changes.
+/// Oracle: the fake's `skills()` is `.claude/skills` for both roots, written by hand.
+/// Bite: make the default answer `Some` for another path, or ignore `target_root`.
+#[test]
+fn the_default_layout_is_the_skill_tree_of_skills() -> Res<()> {
+    let at = |text: &str| -> Res<Option<Target>> {
+        Ok(DocumentDriver.layout(&FieldPath::from_str(text)?))
+    };
+    assert_eq!(
+        at("skills.s")?,
+        Some(Target::Dir {
+            root: FileRoot::Workspace,
+            dir: candler_schemas::primitives::RelPath::from_str(".claude/skills/s")?,
+        })
+    );
+    for other in [
+        "skills",
+        "skills.a.b",
+        "instructions.workspace",
+        "instructions.global.claude-code",
+        "hooks.claude-code",
+    ] {
+        assert_eq!(at(other)?, None, "{other}");
+    }
     Ok(())
 }

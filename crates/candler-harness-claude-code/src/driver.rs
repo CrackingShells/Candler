@@ -6,7 +6,8 @@
 use std::str::FromStr as _;
 use std::time::Duration;
 
-use candler_harness::driver::{DriverError, HarnessDriver, Plan};
+use candler_harness::driver::{DriverError, HarnessDriver, Plan, Target};
+use candler_harness::layout::HarnessLayout;
 use candler_harness::reader::TraceReader;
 use candler_harness::skills::SkillTree;
 use candler_harness::spec::{
@@ -27,6 +28,8 @@ use crate::{ClaudeCodeReader, detect, discovery, prepare, session};
 
 /// The first line of every `claude doctor` report.
 const DOCTOR_TITLE: &str = "Claude Code doctor";
+/// The directory of the workspace Claude Code reads skills from.
+const SKILLS_DIR: &str = ".claude/skills";
 /// The program the driver runs.
 pub(crate) const PROGRAM: &str = "claude";
 /// The variable that carries the gateway's address.
@@ -39,6 +42,16 @@ const GATEWAY_RESERVED: [&str; 3] = [GATEWAY_BASE_URL, GATEWAY_AUTH_TOKEN, "ANTH
 /// gave every harness before it applied a driver's own stop (`DEFAULT_GRACE` of
 /// `supervise/spawn.rs` at 40ef2fe).
 const STOP_GRACE: Duration = Duration::from_secs(5);
+
+/// Where Claude Code reads what a cell lays out: the one table `layout` and `collect` read.
+fn rows() -> HarnessLayout {
+    HarnessLayout::new(
+        CLAUDE_CODE,
+        SKILLS_DIR,
+        prepare::GLOBAL_FILE,
+        prepare::WORKSPACE_FILE,
+    )
+}
 
 /// The error for a value of the cell that cannot be used.
 pub(crate) fn invalid(path: &str, detail: String) -> DriverError {
@@ -182,7 +195,11 @@ impl HarnessDriver for ClaudeCodeDriver {
     }
 
     fn skills(&self) -> SkillTree {
-        SkillTree::new(".claude/skills", ".claude/skills")
+        SkillTree::new(SKILLS_DIR, SKILLS_DIR)
+    }
+
+    fn layout(&self, path: &FieldPath) -> Option<Target> {
+        rows().target(path)
     }
 
     fn base_image(&self) -> BaseImage {
@@ -462,6 +479,7 @@ impl HarnessDriver for ClaudeCodeDriver {
         specs.extend(
             discovery::exclusion_patterns()
                 .into_iter()
+                .chain(rows().workspace_exclusions())
                 .map(|pattern| CollectSpec::file(format!("!{pattern}"))),
         );
         // EXPLICIT: the log's path and stream name are constants that parse; were they refused, the log would go uncollected

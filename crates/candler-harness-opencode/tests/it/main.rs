@@ -2,4 +2,5 @@
 #![cfg(test)]
 
 mod conformance;
+mod guard_layout;
 mod guard_opencode_driver;

@@ -17,6 +17,7 @@ pub mod agent_config;
 #[cfg(feature = "conformance")]
 pub mod conformance;
 pub mod driver;
+pub mod layout;
 pub mod mcp;
 pub mod reader;
 pub mod refusal;

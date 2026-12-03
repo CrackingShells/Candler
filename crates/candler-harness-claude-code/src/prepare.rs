@@ -156,7 +156,7 @@ pub fn has_global(cell: &Cell<'_>) -> Result<bool, DriverError> {
 }
 
 /// The global instruction file, relative to the agent's home.
-const GLOBAL_FILE: &str = ".claude/CLAUDE.md";
+pub(crate) const GLOBAL_FILE: &str = ".claude/CLAUDE.md";
 /// The workspace instruction file, at the workspace root.
 pub(crate) const WORKSPACE_FILE: &str = "CLAUDE.md";
 
