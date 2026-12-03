@@ -39,7 +39,7 @@ pub enum ReportError {
     },
     /// The factors of an experiment file are not the ones the manifests of a comparability class record.
     #[error(
-        "the experiment file declares {} and the manifests of experiment {experiment} record {}",
+        "the experiment file declares {} and the manifests of experiment {experiment} record {}{detail}",
         .file.join(", "),
         .manifests.join(", ")
     )]
@@ -50,18 +50,21 @@ pub enum ReportError {
         file: Vec<String>,
         /// The factors the manifests record.
         manifests: Vec<String>,
+        /// What else differs when the factors agree: the run whose levels the file does not write,
+        /// or empty.
+        detail: String,
     },
-    /// A recorded factor is a strict prefix of a path where two cells of a comparability class differ.
+    /// The runs of a comparability class record different factors or different owned leaves.
     #[error(
-        "experiment {experiment} records the factor {factor}, which is broader than {path}, where its cells differ"
+        "the runs of experiment {experiment} do not record the same treatment: run {run} differs from run {first} in its factors or the leaves they own"
     )]
-    FactorBroaderThanVariation {
+    TreatmentRecordsDisagree {
         /// The digest of the comparability class.
         experiment: String,
-        /// The recorded factor.
-        factor: String,
-        /// The path where two cells differ, under the factor.
-        path: String,
+        /// The first run of the class, whose record the others are read against.
+        first: String,
+        /// A run whose record differs.
+        run: String,
     },
     /// The store holds no outcome to analyse.
     #[error("the store holds no outcome to analyse")]
@@ -108,13 +111,13 @@ refusal_table! {
     ExperimentDisagrees { .. } => row(
         "analysis.experiment_disagrees",
         Side::Experiment,
-        "The factors of the file given with `--experiment` differ from the factors the manifests of a comparability class record, so the file is not the one that made these runs.",
+        "The factors of the file given with `--experiment`, or the levels it writes, differ from what the manifests of a comparability class record, so the file is not the one that made these runs.",
         "-",
     ),
-    FactorBroaderThanVariation { .. } => row(
-        "analysis.factor_broader_than_variation",
+    TreatmentRecordsDisagree { .. } => row(
+        "analysis.treatment_records_disagree",
         Side::Environment,
-        "A comparability class's manifests record a factor that is a strict prefix of a path where its cells differ, so the record cannot be trusted to declare the variation.",
+        "The runs of one comparability class record different factors or different owned leaves in their treatment, so the class has no one design to analyse.",
         "-",
     ),
     NoOutcomes { .. } => row(
