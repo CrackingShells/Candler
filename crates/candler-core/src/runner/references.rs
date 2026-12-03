@@ -56,7 +56,7 @@ pub struct ReferencePins(Vec<PinnedReference>);
 impl ReferencePins {
     /// The pin of the reference `written`, as the file wrote it.
     #[must_use]
-    pub fn pin_of(&self, written: &Reference) -> Option<&ReferencePin> {
+    pub(crate) fn pin_of(&self, written: &Reference) -> Option<&ReferencePin> {
         self.0
             .iter()
             .find(|held| held.written == *written)
@@ -125,7 +125,9 @@ impl ReferencePins {
                 let Some(reference) = pin_reference(source, &pin) else {
                     continue;
                 };
-                if !found.iter().any(|(_, held, _)| *held == reference) {
+                // a pin the file's references already gave is one extraction, not two: the
+                // resolver's reading of a tag-only reference carries the commit as well
+                if !found.iter().any(|(_, _, held)| *held == pin) {
                     found.push((value.path().clone(), reference, pin)); // BORROW: the list owns its entries
                 }
             }
@@ -140,7 +142,11 @@ impl ReferencePins {
     /// # Errors
     /// [`PlanError::Changed`] listing each reference whose pin moved, and the errors of
     /// [`pin_references`] for a reference that cannot be read.
-    pub async fn repin(&self, levels: &[Resolution], store: &PinStore) -> Result<(), PlanError> {
+    pub(crate) async fn repin(
+        &self,
+        levels: &[Resolution],
+        store: &PinStore,
+    ) -> Result<(), PlanError> {
         let mut moved = Vec::new();
         for (path, reference, recorded) in self.held(levels) {
             let pinned = pin_once(store, &path, &reference).await?;
@@ -350,4 +356,102 @@ fn failed(detail: impl std::fmt::Display) -> PlanError {
     PlanError::Pin(PreflightError::Failed {
         detail: detail.to_string(), // BORROW: .to_string() gives owned text
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use candler_schemas::execution::EventPayload;
+    use candler_schemas::primitives::RunKey;
+
+    use super::*;
+    use crate::supervise::{EventSink, Supervisor};
+
+    struct Silent;
+
+    impl EventSink for Silent {
+        fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
+    }
+
+    fn git(dir: &Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
+            .args(args)
+            .output()
+            .expect("git runs");
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    }
+
+    /// Guards: a tag-only reference the file fixes, which the resolver also pinned (with the
+    /// commit the tag names), is one reference to pin again in the supervisor, not two: the tree
+    /// is extracted once.
+    /// Oracle: one repository, one tag and one resolution of the same pin; `held` lists one
+    /// reference.
+    /// Bite: dedupe on the reference as rebuilt (tag and commit) and not on the pin, and the list
+    /// holds two.
+    #[tokio::test]
+    async fn a_pin_the_resolver_also_made_is_pinned_again_once() {
+        let repo = tempfile::tempdir().expect("a temp dir");
+        std::fs::create_dir_all(repo.path().join("s")).expect("a directory");
+        std::fs::write(repo.path().join("s/SKILL.md"), "# skill\n").expect("a file");
+        git(repo.path(), &["init", "-q"]);
+        git(repo.path(), &["add", "."]);
+        git(repo.path(), &["commit", "-q", "-m", "skill"]);
+        git(repo.path(), &["tag", "v1"]);
+        let source = repo.path().display().to_string();
+        let file = ExperimentFile::from_toml_str(&format!(
+            "schema = \"experiment/1\"\nreplicates = 1\n\n[fixed]\n\"skills.x\" = {{source = \"{source}\", path = \"s\", tag = \"v1\"}}\n\n[budget.per_run]\nwall_s = 5\n\n[harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"t\"\n"
+        ))
+        .expect("an experiment file");
+        // TRAIT_OBJECT: the supervisor reports to no job
+        let sink: Arc<dyn EventSink> = Arc::new(Silent);
+        let store = PinStore::new(Arc::new(Supervisor::new(sink)));
+        let pins = pin_references(&file, repo.path(), &store)
+            .await
+            .expect("pinned");
+        let pin = pins.0.first().expect("one reference").pin.clone();
+        let resolution: Resolution = serde_json::from_value(json!({
+            "values": [{"path": "skills.x", "value": pin}],
+            "settings": [],
+            "sources": [{"path": "skills.x", "source": {"kind": "derived", "step": "reference_pin@1", "from": source}}],
+            "preflight": [],
+        }))
+        .expect("a resolution");
+        assert_eq!(pins.held(&[resolution]).len(), 1);
+    }
+
+    /// Guards: the supervisor pins each source again and refuses a tree that is no longer the one
+    /// the plan pinned: a runner never stages other bytes than its cells hold the pin of.
+    /// Oracle: the file's bytes are changed between the pin of the plan and the pin of the
+    /// supervisor; the refusal is `PlanError::Changed` at the reference's path.
+    /// Bite: skip the comparison in `repin`, and the changed tree is staged under the old pin.
+    #[tokio::test]
+    async fn a_tree_that_moved_since_the_plan_is_refused_by_the_supervisor() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        std::fs::write(dir.path().join("a.md"), "be brief\n").expect("a file");
+        let file = ExperimentFile::from_toml_str(
+            "schema = \"experiment/1\"\nreplicates = 1\n\n[fixed]\n\"instructions.workspace\" = {source = \".\", path = \"a.md\"}\n\n[budget.per_run]\nwall_s = 5\n\n[harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"t\"\n",
+        )
+        .expect("an experiment file");
+        let new_store = || {
+            // TRAIT_OBJECT: the supervisor reports to no job
+            let sink: Arc<dyn EventSink> = Arc::new(Silent);
+            PinStore::new(Arc::new(Supervisor::new(sink)))
+        };
+        let pins = pin_references(&file, dir.path(), &new_store())
+            .await
+            .expect("pinned");
+        pins.repin(&[], &new_store()).await.expect("unchanged");
+        std::fs::write(dir.path().join("a.md"), "be thorough\n").expect("a file");
+        let error = pins
+            .repin(&[], &new_store())
+            .await
+            .expect_err("the tree moved");
+        assert!(
+            matches!(&error, PlanError::Changed(moved) if moved.iter().any(|d| d.path.as_str() == "instructions.workspace")),
+            "{error}"
+        );
+    }
 }

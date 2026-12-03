@@ -18,7 +18,7 @@ use candler_schemas::distinct::first_clash;
 use candler_schemas::execution::check_replicates;
 use candler_schemas::execution::{
     Comparable, Deviation, ExecutionError, ExperimentFile, Factor, Integrity, Level, Reference,
-    ReferencePin, RunManifest, SecretPresence, TreatmentRef, experiment_digest, takes_reference,
+    ReferencePin, RunManifest, SecretPresence, TreatmentRef, experiment_digest,
 };
 use candler_schemas::field_path;
 use candler_schemas::primitives::{Digest, FieldPath, JobId, RunKey, SecretName};
