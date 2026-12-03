@@ -156,7 +156,9 @@ async fn try_plan(file: &ExperimentFile, dir: &Path) -> Result<Planned, PlanErro
     let image = ImageIdStep::new(
         // TRAIT_OBJECT: the image service is a recording fake
         Arc::new(Recording(Arc::clone(&asked))),
-        Arc::new(Supervisor::new(sink)),
+        Arc::new(candler_core::resolve::reference::PinStore::new(Arc::new(
+            Supervisor::new(sink),
+        ))),
     )
     .expect("a step");
     let roots = OtherRoots {

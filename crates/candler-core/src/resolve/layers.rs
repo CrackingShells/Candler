@@ -460,7 +460,7 @@ fn source_under(dir: &Path, request: &Value) -> Result<Value, ResolveError> {
 
 /// `path` without its `.` segments and with each `..` applied to the segment before it, as text
 /// would read; no symbolic link is followed and no file is read.
-fn lexical(path: &Path) -> PathBuf {
+pub(crate) fn lexical(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for part in path.components() {
         match part {

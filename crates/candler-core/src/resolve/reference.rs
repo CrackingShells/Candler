@@ -24,7 +24,7 @@ use crate::supervise::Supervisor;
 use crate::supervise::git::{
     GitError, READ_DEADLINE, RecordDir, archive_argv, mark_executable, run_git, tree_at_commit,
 };
-use crate::tree::{Links, Names, Screen, Walk, tree_digest};
+use crate::tree::{BuildContext, Screen, tree_digest};
 
 /// The most bytes read from a short `git` answer.
 const GIT_OUTPUT_LIMIT: usize = 4096;
@@ -62,19 +62,38 @@ impl From<PinError> for PreflightError {
     fn from(error: PinError) -> Self {
         match error {
             PinError::NotLocal { source } => failed(format!(
-                "the source `{source}` is not a local directory: Candler fetches nothing"
+                "the source `{source}` is not a local directory: Candler fetches nothing; clone it and give its local directory as `source`"
             )),
             PinError::Failed(inner) => inner,
         }
     }
 }
 
-/// Whether `text` starts with a URL scheme (`https://`, `ssh://`): letters, then `://`.
+/// Whether `text` starts with a URL scheme, by RFC 3986: a letter, then letters, digits, `+`, `-`
+/// or `.`, then `://`. The scp-like `git@host:path` is no URL here.
 #[must_use]
 pub(crate) fn is_url(text: &str) -> bool {
     text.split_once("://").is_some_and(|(scheme, _)| {
-        !scheme.is_empty() && scheme.chars().all(|c| c.is_ascii_alphabetic())
+        let mut chars = scheme.chars();
+        chars
+            .next()
+            .is_some_and(|first| first.is_ascii_alphabetic())
+            && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
     })
+}
+
+/// `source` as the absolute, lexically normalised path the location rule gives a written source:
+/// a relative one is read against `cwd`, a URL is left as written. `reference_pin@1` and the
+/// shim call it for what `--set` gives, which `FileValues::relative_to` has not seen;
+/// `planner_cli` routes `--set` through `relative_to` and deletes this.
+#[must_use]
+pub(crate) fn absolute(cwd: &Path, source: &str) -> String {
+    if is_url(source) {
+        return source.to_owned(); // BORROW: the caller owns the text
+    }
+    crate::resolve::layers::lexical(&cwd.join(source))
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// A reference's source as a directory on this machine.
@@ -139,6 +158,78 @@ impl Pinned {
     #[must_use]
     pub fn root(&self) -> &Path {
         &self.extraction.root
+    }
+
+    /// `sub` inside the extraction, resolved: the extraction itself for `None`. A path into a
+    /// single-file reference, or one that leaves the extraction, is refused.
+    fn target(&self, sub: Option<&str>) -> Result<PathBuf, PreflightError> {
+        let Some(sub) = sub else {
+            return Ok(self.root().to_path_buf()); // BORROW: the caller owns the path
+        };
+        if !self.root().is_dir() {
+            return Err(failed(format!(
+                "`{sub}` is read inside the reference, which is a single file: name the reference alone"
+            )));
+        }
+        let target = self.root().join(sub);
+        let inside = std::fs::canonicalize(&target)
+            .ok()
+            .zip(std::fs::canonicalize(self.root()).ok())
+            .is_some_and(|(real, root)| real.starts_with(root));
+        if inside {
+            Ok(target)
+        } else {
+            Err(failed(format!(
+                "`{sub}` is not in the reference, or leaves it through a link"
+            )))
+        }
+    }
+
+    /// The directory `sub` of the extraction (the extraction for `None`), for a build context.
+    ///
+    /// # Errors
+    /// [`PreflightError::Failed`] when `sub` is absent, a link, a file, or into a single file.
+    pub(crate) fn dir_at(&self, sub: Option<&str>) -> Result<PathBuf, PreflightError> {
+        let target = self.target(sub)?;
+        match std::fs::symlink_metadata(&target) {
+            Ok(found) if found.is_dir() => Ok(target),
+            _ => Err(failed(format!("{} is not a directory", target.display()))),
+        }
+    }
+
+    /// The bytes of the file `sub` of the extraction (the extraction for `None`), for a
+    /// requirement source: at most [`SHOW_LIMIT`] bytes, as `show_file` reads a file of a commit,
+    /// and never a link.
+    ///
+    /// # Errors
+    /// [`PreflightError::Failed`] when `sub` is absent, a link, a directory, too large, or into a
+    /// single file.
+    pub(crate) async fn file_at(&self, sub: Option<&str>) -> Result<Vec<u8>, PreflightError> {
+        let target = self.target(sub)?;
+        let found = tokio::fs::symlink_metadata(&target)
+            .await
+            .map_err(|e| failed(format!("{} cannot be read: {e}", target.display())))?;
+        if found.is_dir() {
+            return Err(failed(format!(
+                "{} is a directory, and a requirement source is a file",
+                target.display()
+            )));
+        }
+        if !found.is_file() {
+            return Err(failed(format!(
+                "{} is not a regular file",
+                target.display()
+            )));
+        }
+        if found.len() > u64::try_from(SHOW_LIMIT).unwrap_or(u64::MAX) {
+            return Err(failed(format!(
+                "{} is larger than {SHOW_LIMIT} bytes",
+                target.display()
+            )));
+        }
+        tokio::fs::read(&target)
+            .await
+            .map_err(|e| failed(format!("{} cannot be read: {e}", target.display())))
     }
 }
 
@@ -361,19 +452,22 @@ fn as_it_stands(source: &Path, path: Option<&str>) -> Result<Extracted, Prefligh
     Ok(Extracted { _dir: None, root })
 }
 
+/// The name rule of a source read as it stands: its `.git` directory is not content.
+pub(crate) fn skip_git(name: &str) -> Screen {
+    if name == ".git" {
+        Screen::Skip
+    } else {
+        Screen::Keep
+    }
+}
+
 /// The content digest of an extraction: the tree digest of a directory (a `.git` directory left
 /// out, as the source read as it stands may hold one), the SHA-256 of the bytes of a file.
 async fn digest_of(root: &Path) -> Result<Digest, PreflightError> {
     let root = root.to_path_buf(); // BORROW: the blocking read owns its path
     tokio::task::spawn_blocking(move || {
         if root.is_dir() {
-            let walk = Walk::new(Links::Record, Names::Strict).screen(|name| {
-                if name == ".git" {
-                    Screen::Skip
-                } else {
-                    Screen::Keep
-                }
-            });
+            let walk = BuildContext::walk().screen(skip_git);
             let listing = walk.list(&root).map_err(std::io::Error::from)?;
             tree_digest(&listing)
         } else {
@@ -519,4 +613,34 @@ async fn tree_at(
         _dir: Some(base),
         root,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_url;
+
+    /// Guards: the scheme rule of RFC 3986 — a letter, then letters, digits, `+`, `-` or `.`, then
+    /// `://`; a path, a Windows drive and a name with a colon are no URL.
+    /// Oracle: RFC 3986 section 3.1, each row written by hand.
+    #[test]
+    fn a_url_has_an_rfc_3986_scheme() {
+        for (text, url) in [
+            ("https://h/x", true),
+            ("ssh://h/x", true),
+            ("git+ssh://h/x", true),
+            ("git+https://h/x", true),
+            ("s3://b", true),
+            ("https://", true),
+            ("./a", false),
+            ("../a", false),
+            ("C:/x", false),
+            ("/abs", false),
+            ("dir/a:b", false),
+            ("git@host:x", false),
+            ("1http://h", false),
+            ("a b://h", false),
+        ] {
+            assert_eq!(is_url(text), url, "{text}");
+        }
+    }
 }

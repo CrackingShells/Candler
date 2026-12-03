@@ -548,7 +548,11 @@ pub async fn comparables(file: &ExperimentFile, dir: &Path) -> Vec<Value> {
     let supervisor = Arc::new(Supervisor::new(sink));
     // TRAIT_OBJECT: the image service is a fixed fake
     let images: Arc<dyn ImageService> = Arc::new(Fixed);
-    let image = ImageIdStep::new(Arc::clone(&images), supervisor).expect("a step");
+    let image = ImageIdStep::new(
+        Arc::clone(&images),
+        Arc::new(candler_core::resolve::reference::PinStore::new(supervisor)),
+    )
+    .expect("a step");
     let supported = ClaudeCodeDriver::new().supported();
     let harness = HarnessIdentityStep::new(images, supported).expect("a step");
     let mut values: Vec<(FieldPath, JsonValue)> = file

@@ -213,16 +213,16 @@ async fn resolve(
     let built = Arc::new(Mutex::new(Built::default()));
     let config = Arc::new(Config::load(&repo.exp, &ConfigEnv::default()).expect("a config"));
     let sink: Arc<dyn EventSink> = Arc::new(Silent);
-    let supervisor = Arc::new(Supervisor::new(sink));
+    let pins = Arc::new(PinStore::new(Arc::new(Supervisor::new(sink))));
     let image = ImageIdStep::new(
         // TRAIT_OBJECT: the image service is a fake
         Arc::new(Fake(Arc::clone(&built))),
-        Arc::clone(&supervisor),
+        Arc::clone(&pins),
     )
     .expect("a step");
     let gate = GroundTruthStep::new(
         truth,
-        supervisor,
+        pins,
         SkillTree::new(".claude/skills", ".claude/skills"),
     )
     .expect("a step");
@@ -338,22 +338,19 @@ async fn resolve_ref(
     let built = Arc::new(Mutex::new(Built::default()));
     let config = Arc::new(Config::load(&repo.exp, &ConfigEnv::default()).expect("a config"));
     let sink: Arc<dyn EventSink> = Arc::new(Silent);
-    let supervisor = Arc::new(Supervisor::new(sink));
-    let pins = Arc::new(PinStore::new(Arc::clone(&supervisor)));
+    let pins = Arc::new(PinStore::new(Arc::new(Supervisor::new(sink))));
     let image = ImageIdStep::new(
         // TRAIT_OBJECT: the image service is a fake
         Arc::new(Fake(Arc::clone(&built))),
-        Arc::clone(&supervisor),
+        Arc::clone(&pins),
     )
-    .expect("a step")
-    .with_pins(Arc::clone(&pins));
+    .expect("a step");
     let gate = GroundTruthStep::new(
         truth,
-        supervisor,
+        Arc::clone(&pins),
         SkillTree::new(".claude/skills", ".claude/skills"),
     )
-    .expect("a step")
-    .with_pins(Arc::clone(&pins));
+    .expect("a step");
     let values = vec![
         (fp("isolation.build.dockerfile"), js(json!("Dockerfile"))),
         (

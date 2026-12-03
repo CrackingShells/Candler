@@ -10,6 +10,7 @@
 //! `manifest_v2` deletes this module, the identity step that calls it, and the one call
 //! `FileValues::relative_to` makes into it.
 
+use std::path::Path;
 use std::str::FromStr;
 
 use candler_harness::skills::SkillTree;
@@ -17,6 +18,7 @@ use candler_schemas::execution::{GitCommit, Reference, TreatmentRef, TreatmentSp
 use candler_schemas::primitives::{FieldPath, RelPath};
 
 use super::preflight::{PreflightError, ResolveContext};
+use super::reference::absolute;
 
 fn failed(detail: String) -> PreflightError {
     PreflightError::Failed { detail }
@@ -33,10 +35,11 @@ pub(crate) fn holds_source(path: &FieldPath) -> bool {
 ///
 /// # Errors
 /// [`PreflightError::Failed`] when the treatment names no source, or its name is not one plain
-/// path segment.
+/// path segment. A relative source is read against `cwd`, as a library caller wrote it.
 pub(crate) fn reference_of(
     spec: &TreatmentSpec,
     skills: SkillTree,
+    cwd: &Path,
 ) -> Result<(FieldPath, Reference), PreflightError> {
     let source = spec.source.as_deref().ok_or_else(|| {
         failed(
@@ -54,7 +57,12 @@ pub(crate) fn reference_of(
             spec.name
         ))
     })?;
-    let reference = reference_at(source, &subtree, spec.tag.as_deref(), spec.commit.as_ref())?;
+    let reference = reference_at(
+        &absolute(cwd, source),
+        &subtree,
+        spec.tag.as_deref(),
+        spec.commit.as_ref(),
+    )?;
     Ok((path, reference))
 }
 
@@ -91,7 +99,7 @@ pub(crate) fn pinned_reference(ctx: &ResolveContext, skills: SkillTree) -> Optio
     let spec: TreatmentSpec = read(ctx, paths::REQUEST_TREATMENT)?;
     let pinned: TreatmentRef = read(ctx, paths::TREATMENT)?;
     pinned.commit.as_ref()?;
-    let (path, mut reference) = reference_of(&spec, skills).ok()?;
+    let (path, mut reference) = reference_of(&spec, skills, &ctx.config.cwd).ok()?;
     if ctx.get(&path).is_some() {
         return None;
     }
@@ -132,6 +140,11 @@ pub(crate) fn entry_reference(
              `treatment.source`"
         ))
     })?;
-    reference_at(&source, inside, None, Some(&commit))
-        .map_err(|e| failed(format!("`{entry}`: {e}")))
+    reference_at(
+        &absolute(&ctx.config.cwd, &source),
+        inside,
+        None,
+        Some(&commit),
+    )
+    .map_err(|e| failed(format!("`{entry}`: {e}")))
 }

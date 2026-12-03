@@ -256,8 +256,13 @@ async fn resolved_inputs(
         Some(cwd.join("state")),
     ));
     let sink: Arc<dyn EventSink> = Arc::new(Silent);
-    let step =
-        ImageIdStep::new(Arc::new(OneImage), Arc::new(Supervisor::new(sink))).expect("a step");
+    let step = ImageIdStep::new(
+        Arc::new(OneImage),
+        Arc::new(candler_core::resolve::reference::PinStore::new(Arc::new(
+            Supervisor::new(sink),
+        ))),
+    )
+    .expect("a step");
     let values = settings
         .into_iter()
         .map(|(path, value)| (fp(path), js(value)))

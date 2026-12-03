@@ -23,8 +23,7 @@ use crate::isolation::image::{
 };
 use crate::resolve::legacy;
 use crate::resolve::preflight::{PreflightError, PreflightStep, ResolveContext, StepReport};
-use crate::resolve::reference::PinStore;
-use crate::supervise::Supervisor;
+use crate::resolve::reference::{PinStore, Pinned};
 use crate::tree::BuildContext;
 use candler_schemas::execution::paths;
 
@@ -73,28 +72,18 @@ pub struct ImageIdStep {
 }
 
 impl ImageIdStep {
-    /// A step that compiles the lock and asks `images` for the image it names; `supervisor` reads
-    /// the `treatment:` entries out of the pinned treatment commit, through a store of its own.
+    /// A step that compiles the lock and asks `images` for the image it names; `pins` is the
+    /// plan's store, where the pin steps put the extractions `ref:` entries read.
     ///
     /// # Errors
     /// [`FormatError`] when the step name is not a name token.
     // TRAIT_OBJECT: the service is docker, or a fake in tests
-    pub fn new(
-        images: Arc<dyn ImageService>,
-        supervisor: Arc<Supervisor>,
-    ) -> Result<Self, FormatError> {
+    pub fn new(images: Arc<dyn ImageService>, pins: Arc<PinStore>) -> Result<Self, FormatError> {
         Ok(Self {
             name: NameToken::from_str("image_id@1")?,
             images,
-            pins: Arc::new(PinStore::new(supervisor)),
+            pins,
         })
-    }
-
-    /// The step, reading the extractions of `pins`, the store the pin steps filled.
-    #[must_use]
-    pub fn with_pins(mut self, pins: Arc<PinStore>) -> Self {
-        self.pins = pins;
-        self
     }
 }
 
@@ -165,7 +154,7 @@ impl PreflightStep for ImageIdStep {
 
 /// The plug-in environment the experiment selects, if any. An environment that cannot be read is
 /// the plug-in environment step's to refuse, with its own code; this step goes on without it.
-fn fragment_of(ctx: &ResolveContext) -> Option<Fragment> {
+pub(super) fn fragment_of(ctx: &ResolveContext) -> Option<Fragment> {
     // BORROW: explicit .as_slice()
     Fragment::from_values(ctx.values.as_slice(), ctx.settings.as_slice())
         .ok() // EXPLICIT: an unreadable environment is refused by the plug-in environment step, not here
@@ -283,19 +272,19 @@ async fn extension_of(
     }
 }
 
-/// The file or directory a build entry reads from a reference's extraction, which the pin step
-/// made: `ref:<config path>/<subpath>` is `<subpath>` of the extraction of the reference the cell
-/// holds at `<config path>`; the retired `treatment:<path>` is `<path>` of the treatment's
-/// checkout at its pinned commit. `None` for an entry that is a path.
-async fn entry_path(
+/// What a build entry reads from a reference's extraction, which the pin step made:
+/// `ref:<config path>/<subpath>` is `<subpath>` of the extraction of the reference the cell holds
+/// at `<config path>`; the retired `treatment:<path>` is `<path>` of the treatment's checkout at
+/// its pinned commit, an extraction of its own. `None` for an entry that is a path.
+async fn entry_pinned(
     ctx: &ResolveContext,
     pins: &PinStore,
     entry: &str,
-) -> Result<Option<PathBuf>, PreflightError> {
+) -> Result<Option<(Arc<Pinned>, Option<String>)>, PreflightError> {
     if let Some(inside) = entry.strip_prefix(paths::TREATMENT_SOURCE_PREFIX) {
         let reference = legacy::entry_reference(ctx, entry, inside)?;
         let pinned = pins.pin(&reference).await.map_err(PreflightError::from)?;
-        return Ok(Some(pinned.root().to_path_buf()));
+        return Ok(Some((pinned, None)));
     }
     if !entry.starts_with(paths::REFERENCE_SOURCE_PREFIX) {
         return Ok(None);
@@ -316,20 +305,20 @@ async fn entry_path(
             parsed.config_path
         ))
     })?;
-    Ok(Some(pinned.root().join(parsed.subpath.as_str())))
+    Ok(Some((pinned, Some(parsed.subpath.to_string())))) // BORROW: .to_string() gives owned text
 }
 
 /// The directory a build context names: a path relative to the experiment file, or a directory
-/// of a reference's extraction (see [`entry_path`]).
+/// of a reference's extraction (see [`entry_pinned`]).
 pub(super) async fn context_dir(
     ctx: &ResolveContext,
     pins: &PinStore,
     text: &str,
 ) -> Result<PathBuf, PreflightError> {
-    Ok(match entry_path(ctx, pins, text).await? {
-        Some(dir) => dir,
-        None => ctx.config.cwd.join(text),
-    })
+    match entry_pinned(ctx, pins, text).await? {
+        Some((pinned, sub)) => pinned.dir_at(sub.as_deref()),
+        None => Ok(ctx.config.cwd.join(text)),
+    }
 }
 
 /// Whether the plug-in environment derived the value at `text`.
@@ -383,11 +372,8 @@ async fn lock_bytes(
             .await
             .map_err(|e| failed(format!("the lock {} cannot be read: {e}", path.display())));
     }
-    let own = fragment
-        .map(|f| f.list(paths::ISOLATION_BUILD_REQUIREMENTS))
-        .unwrap_or_default();
     let mut sources: Vec<LockSource> = Vec::new();
-    for entry in appended(own, requirements(ctx)?) {
+    for entry in requirement_entries(ctx, fragment)? {
         let source = source_of(ctx, pins, &entry).await?;
         if fragment.is_some() && sources.iter().any(|held| held.name == source.name) {
             return Err(failed(format!(
@@ -401,6 +387,17 @@ async fn lock_bytes(
         .lock(&LockRequest { sources })
         .await
         .map_err(|e| failed(e.to_string()))
+}
+
+/// Every requirement entry of a cell: the plug-in environment's, then the experiment's.
+pub(super) fn requirement_entries(
+    ctx: &ResolveContext,
+    fragment: Option<&Fragment>,
+) -> Result<Vec<String>, PreflightError> {
+    let own = fragment
+        .map(|f| f.list(paths::ISOLATION_BUILD_REQUIREMENTS))
+        .unwrap_or_default();
+    Ok(appended(own, requirements(ctx)?))
 }
 
 /// The entries of `isolation.build.requirements`; none when the setting is absent.
@@ -426,22 +423,27 @@ fn requirements(ctx: &ResolveContext) -> Result<Vec<String>, PreflightError> {
         .collect()
 }
 
-/// One requirement source: a file of a reference's extraction (see [`entry_path`]), or a path
+/// One requirement source: a file of a reference's extraction (see [`entry_pinned`]), or a path
 /// relative to the experiment file.
 async fn source_of(
     ctx: &ResolveContext,
     pins: &PinStore,
     entry: &str,
 ) -> Result<LockSource, PreflightError> {
-    let path = entry_path(ctx, pins, entry)
-        .await?
-        .unwrap_or_else(|| ctx.config.cwd.join(entry));
-    let bytes = tokio::fs::read(&path).await.map_err(|e| {
-        failed(format!(
-            "the requirement source {} cannot be read: {e}",
-            path.display()
-        ))
-    })?;
+    let (path, bytes) = if let Some((pinned, sub)) = entry_pinned(ctx, pins, entry).await? {
+        let bytes = pinned.file_at(sub.as_deref()).await?;
+        let named = sub.map_or_else(|| pinned.root().to_path_buf(), PathBuf::from);
+        (named, bytes)
+    } else {
+        let path = ctx.config.cwd.join(entry);
+        let bytes = tokio::fs::read(&path).await.map_err(|e| {
+            failed(format!(
+                "the requirement source {} cannot be read: {e}",
+                path.display()
+            ))
+        })?;
+        (path, bytes)
+    };
     let name = path
         .file_name()
         .and_then(|name| name.to_str())

@@ -818,7 +818,7 @@ async fn treatment_factor_needs_no_default() {
     let sink: Arc<dyn candler_core::supervise::EventSink> = Arc::new(Silent);
     let supervisor = Arc::new(candler_core::supervise::Supervisor::new(sink));
     let step = candler_core::resolve::steps::identity::TreatmentIdentityStep::new(
-        supervisor,
+        Arc::new(candler_core::resolve::reference::PinStore::new(supervisor)),
         candler_harness::skills::SkillTree::new(".claude/skills", ".claude/skills"),
     )
     .expect("a step");

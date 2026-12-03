@@ -96,7 +96,7 @@ async fn resolve(request: Value, cwd: &Path) -> Result<Resolution, String> {
         Some(cwd.join("state")),
     ));
     let treatment = TreatmentIdentityStep::new(
-        supervisor,
+        Arc::new(candler_core::resolve::reference::PinStore::new(supervisor)),
         SkillTree::new(".claude/skills", ".claude/skills"),
     )
     .expect("a step");

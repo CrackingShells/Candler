@@ -21,7 +21,6 @@ use crate::resolve::preflight::{
     CheckResult, PreflightError, PreflightStep, ResolveContext, StepReport,
 };
 use crate::resolve::reference::PinStore;
-use crate::supervise::Supervisor;
 use candler_schemas::execution::paths;
 
 fn failed(detail: String) -> PreflightError {
@@ -139,24 +138,17 @@ pub struct TreatmentIdentityStep {
 }
 
 impl TreatmentIdentityStep {
-    /// A step that pins through a store of its own, running git in `supervisor`, and checks the
-    /// skill tree at the pinned commit as `skills` lays it out.
+    /// A step that pins through `pins`, the plan's store, and checks the skill tree at the pinned
+    /// commit as `skills` lays it out.
     ///
     /// # Errors
     /// [`FormatError`] when the step name is not a name token.
-    pub fn new(supervisor: Arc<Supervisor>, skills: SkillTree) -> Result<Self, FormatError> {
+    pub fn new(pins: Arc<PinStore>, skills: SkillTree) -> Result<Self, FormatError> {
         Ok(Self {
             name: NameToken::from_str("treatment_identity@1")?,
-            pins: Arc::new(PinStore::new(supervisor)),
+            pins,
             skills,
         })
-    }
-
-    /// The step, pinning through `pins` so its extraction is shared with the other readers.
-    #[must_use]
-    pub fn with_pins(mut self, pins: Arc<PinStore>) -> Self {
-        self.pins = pins;
-        self
     }
 }
 
@@ -177,7 +169,7 @@ impl PreflightStep for TreatmentIdentityStep {
         Box::pin(async move {
             let spec: TreatmentSpec = read(&ctx, paths::REQUEST_TREATMENT)?;
             let mut treatment = spec.reference();
-            let (skills_path, reference) = legacy::reference_of(&spec, skills)?;
+            let (skills_path, reference) = legacy::reference_of(&spec, skills, &ctx.config.cwd)?;
             let source = reference.source.clone(); // BORROW: the report owns the source
             let mut report = StepReport::new(step);
             if reference.tag.is_some() || reference.commit.is_some() {

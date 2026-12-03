@@ -30,8 +30,7 @@ use crate::resolve::legacy;
 use crate::resolve::preflight::{
     CheckResult, PreflightError, PreflightStep, ResolveContext, StepReport,
 };
-use crate::resolve::reference::PinStore;
-use crate::supervise::Supervisor;
+use crate::resolve::reference::{PinStore, skip_git};
 use crate::tree::{BuildContext, Links, Names, Walk};
 use candler_schemas::values::{JsonValue, ValueSource};
 
@@ -154,28 +153,22 @@ pub struct GroundTruthStep {
 }
 
 impl GroundTruthStep {
-    /// The step over `truth`; `skills` is where the harness reads the treatment's skills.
+    /// The step over `truth`, reading the extractions of `pins`, the plan's store; `skills` is
+    /// where the harness reads the treatment's skills.
     ///
     /// # Errors
     /// [`FormatError`] when the step name is not a name token.
     pub fn new(
         truth: GroundTruth,
-        supervisor: Arc<Supervisor>,
+        pins: Arc<PinStore>,
         skills: SkillTree,
     ) -> Result<Self, FormatError> {
         Ok(Self {
             name: NameToken::from_str(STEP_NAME)?,
             truth: Arc::new(truth),
-            pins: Arc::new(PinStore::new(supervisor)),
+            pins,
             skills,
         })
-    }
-
-    /// The step, reading the extractions of `pins`, the store the pin steps filled.
-    #[must_use]
-    pub fn with_pins(mut self, pins: Arc<PinStore>) -> Self {
-        self.pins = pins;
-        self
     }
 }
 
@@ -206,10 +199,12 @@ fn from_plugin(ctx: &ResolveContext, text: &str) -> bool {
 
 /// The digest of every file below `path`, keyed by its path relative to `path`; a file gives its
 /// own name. A symbolic link is skipped.
-fn walk_files(path: &Path) -> Result<BTreeMap<String, Digest>, io::Error> {
+fn walk_files(path: &Path, screen: bool) -> Result<BTreeMap<String, Digest>, io::Error> {
     let mut out = BTreeMap::new();
     if fs::metadata(path)?.is_dir() {
-        for entry in Walk::new(Links::Skip, Names::Lossy).list(path)?.entries() {
+        let walk = Walk::new(Links::Skip, Names::Lossy);
+        let walk = if screen { walk.screen(skip_git) } else { walk };
+        for entry in walk.list(path)?.entries() {
             out.insert(
                 entry.rel.clone(), // BORROW: the map owns its keys
                 Digest::of_reader(fs::File::open(&entry.abs)?)?,
@@ -274,7 +269,7 @@ async fn input_exposures(
     let mut found = Vec::new();
     for input in &fragment.inputs {
         let root: PathBuf = fragment.dir.join(input.path());
-        let files = tokio::task::spawn_blocking(move || walk_files(&root))
+        let files = tokio::task::spawn_blocking(move || walk_files(&root, false))
             .await
             .map_err(|e| failed(format!("an input was not read: {e}")))?
             .map_err(|e| failed(format!("the agent input cannot be read: {e}")))?;
@@ -312,8 +307,8 @@ async fn reference_exposures(
     pins: &PinStore,
     skills: SkillTree,
 ) -> Result<Vec<String>, PreflightError> {
-    let mut found = Vec::new();
     let mut places = Vec::new();
+    let mut found = Vec::new();
     for resolved in &ctx.values {
         let path = resolved.path();
         let Some(value) = resolved.value().map(JsonValue::as_value) else {
@@ -322,10 +317,15 @@ async fn reference_exposures(
         if !takes_reference(path) || !value.is_object() {
             continue;
         }
-        if let Ok(pin) = serde_json::from_value::<ReferencePin>(value.clone()) // BORROW: `.clone()` hands the JSON to the deserializer
-            && let Some(pinned) = pins.held(&pin)
-        {
-            places.push((format!("the reference at `{path}`"), pinned));
+        let held = serde_json::from_value::<ReferencePin>(value.clone()) // BORROW: `.clone()` hands the JSON to the deserializer
+            .ok()
+            .and_then(|pin| pins.held(&pin));
+        match held {
+            Some(pinned) => places.push((format!("the reference at `{path}`"), pinned)),
+            // Closed: a table here that no pin step made was not scanned, so it is refused.
+            None => found.push(format!(
+                "the reference at `{path}` was not pinned, so its bytes were not scanned"
+            )),
         }
     }
     if let Some(reference) = legacy::pinned_reference(ctx, skills) {
@@ -334,17 +334,18 @@ async fn reference_exposures(
     }
     for (place, pinned) in places {
         let root = pinned.root().to_path_buf(); // BORROW: the blocking walk owns its path
-        let files = tokio::task::spawn_blocking(move || walk_files(&root))
+        let files = tokio::task::spawn_blocking(move || walk_files(&root, true))
             .await
             .map_err(|e| failed(format!("a reference was not read: {e}")))?
             .map_err(|e| failed(format!("a reference cannot be read: {e}")))?;
         let base = pinned.pin().path.as_ref().map(ToString::to_string);
         for (path, digest) in &files {
             if let Some(file) = truth.named(digest) {
-                let shown = match (&base, path.is_empty()) {
-                    (Some(base), false) => format!("{base}/{path}"),
-                    (Some(base), true) => base.clone(), // BORROW: owned text
-                    (None, _) => path.clone(),          // BORROW: owned text
+                // A file reference is shown by its own path; a tree by the path of the file in it.
+                let shown = match &base {
+                    Some(base) if !pinned.root().is_file() => format!("{base}/{path}"),
+                    Some(base) => base.clone(), // BORROW: owned text
+                    None => path.clone(),       // BORROW: owned text
                 };
                 found.push(describe(file, &format!("`{shown}` in {place}")));
             }

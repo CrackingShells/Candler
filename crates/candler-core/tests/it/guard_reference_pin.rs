@@ -5,17 +5,25 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use candler_core::isolation::image::{
+    BuildSetting, ImageError, ImageService, LockDigest, LockRequest,
+};
+use candler_core::isolation::model::{ImageId, ImageRef};
 use candler_core::resolve::config::{Config, UserConfig};
 use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput};
 use candler_core::resolve::preflight::{ResolveError, Resolver};
 use candler_core::resolve::reference::PinStore;
 use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep, TruthFile};
+use candler_core::resolve::steps::identity::TreatmentIdentityStep;
+use candler_core::resolve::steps::image::ImageIdStep;
 use candler_core::resolve::steps::reference_pin::{ReferencePinStep, ReferenceRefusal};
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_harness::skills::SkillTree;
 use candler_schemas::primitives::Digest;
 use candler_schemas::values::{JsonValue, ResolvedValue};
+use futures::future::BoxFuture;
 use serde_json::{Value, json};
+use std::sync::Mutex;
 
 use super::guard_treatment_source::{OtherRoots, Silent, comparable, fp, git, js, two_checkouts};
 
@@ -218,11 +226,10 @@ async fn ground_truth_in_a_referenced_file_is_refused() {
     let pins = Arc::new(PinStore::new(supervisor()));
     let step = GroundTruthStep::new(
         truth,
-        supervisor(),
+        Arc::clone(&pins),
         SkillTree::new(".claude/skills", ".claude/skills"),
     )
-    .expect("a step")
-    .with_pins(Arc::clone(&pins));
+    .expect("a step");
     let file = FileValues::new(vec![(
         fp("instructions.workspace"),
         js(json!({"source": "cfg", "path": "AGENTS.md"})),
@@ -237,11 +244,208 @@ async fn ground_truth_in_a_referenced_file_is_refused() {
         .resolve(ResolveInput::new(Vec::new()).file(file))
         .await
         .expect_err("the referenced file holds the ground truth");
-    let text = refused.to_string();
     assert!(
-        matches!(refused, ResolveError::GroundTruth(_))
-            && text.contains("instructions.workspace")
-            && text.contains("gt.txt"),
-        "{text}"
+        matches!(refused, ResolveError::GroundTruth(_)),
+        "{refused:?}"
+    );
+    assert!(
+        refused.to_string().contains(
+            "evaluator-only input `truth` (gt.txt) has the bytes of `AGENTS.md` in the reference at `instructions.workspace`"
+        ),
+        "{refused}"
+    );
+}
+
+/// The name and bytes of each lock source an image service was asked for.
+type Asked = Vec<(String, Vec<u8>)>;
+
+/// Records the sources of the lock it is asked for.
+struct Recorder(Arc<Mutex<Asked>>);
+
+impl ImageService for Recorder {
+    fn lock<'a>(&'a self, request: &'a LockRequest) -> BoxFuture<'a, Result<Vec<u8>, ImageError>> {
+        let mut held = self.0.lock().expect("the record");
+        for source in &request.sources {
+            held.push((source.name.clone(), source.bytes.clone())); // BORROW: the record owns its entries
+        }
+        Box::pin(async { Ok(b"lock\n".to_vec()) })
+    }
+
+    fn ensure<'a>(
+        &'a self,
+        _lock: &'a LockDigest,
+        _setting: &'a BuildSetting,
+    ) -> BoxFuture<'a, Result<ImageRef, ImageError>> {
+        Box::pin(async {
+            Ok(ImageRef {
+                id: ImageId(format!("sha256:{}", "7".repeat(64))),
+                harness_version: None,
+            })
+        })
+    }
+
+    fn harness_version<'a>(
+        &'a self,
+        _image: &'a ImageRef,
+    ) -> BoxFuture<'a, Result<semver::Version, ImageError>> {
+        Box::pin(async { Ok(semver::Version::new(2, 1, 311)) })
+    }
+}
+
+/// Resolves `values` through the pin step and the image step, and returns the lock sources the
+/// image service was asked for.
+async fn requirements(
+    values: Vec<(&str, Value)>,
+    cwd: &Path,
+) -> (Result<Resolution, ResolveError>, Asked) {
+    let pins = Arc::new(PinStore::new(supervisor()));
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let image = ImageIdStep::new(
+        // TRAIT_OBJECT: the image service is a recording fake
+        Arc::new(Recorder(Arc::clone(&asked))),
+        Arc::clone(&pins),
+    )
+    .expect("a step");
+    let file = FileValues::new(values.into_iter().map(|(p, v)| (fp(p), js(v))).collect())
+        .relative_to(cwd)
+        .expect("paths");
+    let outcome = Resolver::new(config(cwd))
+        .register(Box::new(ReferencePinStep::new(pins).expect("a step")))
+        .expect("registers")
+        .register(Box::new(image))
+        .expect("registers")
+        .resolve(ResolveInput::new(Vec::new()).file(file))
+        .await;
+    let found = asked.lock().expect("the record").clone(); // BORROW: the caller owns the sources
+    (outcome, found)
+}
+
+/// Guards: gate 4 — a `ref:` requirement is a file of the reference's extraction, read once: its
+/// bytes reach the lock; a directory, a link, a file past the size cap, a subpath into a
+/// single-file reference and a path with no reference are each refused with a message that says
+/// why.
+/// Oracle: the bytes written by hand; the cap is the 1 MiB `show_file` reads.
+/// Bite: read the requirement with `tokio::fs::read` and no check.
+#[tokio::test]
+async fn a_ref_requirement_is_a_bounded_regular_file() {
+    let root = tempfile::tempdir().expect("a temp dir");
+    let cfg = root.path().join("cfg");
+    std::fs::create_dir_all(cfg.join("req/sub")).expect("a directory");
+    std::fs::write(cfg.join("req/requirements.in"), "pkg==1\n").expect("a file");
+    std::fs::write(cfg.join("big.in"), vec![b'x'; 1024 * 1024 + 1]).expect("a file");
+    std::os::unix::fs::symlink("req/requirements.in", cfg.join("link.in")).expect("a link");
+    std::fs::write(cfg.join("AGENTS.md"), "x\n").expect("a file");
+    let held = [
+        ("skills.cfg", json!({"source": "cfg"})),
+        (
+            "instructions.workspace",
+            json!({"source": "cfg", "path": "AGENTS.md"}),
+        ),
+    ];
+    let with = |entry: &str| {
+        let mut values = held.to_vec();
+        values.push(("isolation.build.requirements", json!([entry])));
+        values
+    };
+    let (outcome, sources) =
+        requirements(with("ref:skills.cfg/req/requirements.in"), root.path()).await;
+    outcome.expect("a file of the extraction is read");
+    assert_eq!(
+        sources,
+        vec![("requirements.in".to_owned(), b"pkg==1\n".to_vec())]
+    );
+    for (entry, said) in [
+        ("ref:skills.cfg/req/sub", "is a directory"),
+        ("ref:skills.cfg/link.in", "not a regular file"),
+        ("ref:skills.cfg/big.in", "larger than"),
+        ("ref:instructions.workspace/x", "single file"),
+    ] {
+        let (outcome, _) = requirements(with(entry), root.path()).await;
+        let text = outcome.expect_err("refused").to_string();
+        assert!(text.contains(said), "{entry}: {text}");
+    }
+    let (outcome, _) = requirements(with("ref:skills.zzz/x"), root.path()).await;
+    let text = outcome.expect_err("refused").to_string();
+    assert!(
+        text.contains("set a reference table at `skills.zzz`"),
+        "no reference at the path: {text}"
+    );
+}
+
+/// Guards: a `--set` reference and the same reference written in the file, from the same working
+/// directory with `../` in the source, are one pin from one normalised source.
+/// Oracle: the directory written by hand; the expected source is its absolute path.
+/// Bite: join the source to the working directory without normalising it.
+#[tokio::test]
+async fn the_set_route_and_the_file_route_give_one_pin() {
+    let root = tempfile::tempdir().expect("a temp dir");
+    let plain = root.path().join("plain");
+    std::fs::create_dir_all(root.path().join("sub")).expect("a directory");
+    std::fs::create_dir_all(&plain).expect("a directory");
+    std::fs::write(plain.join("A.md"), "a\n").expect("a file");
+    let cwd = root.path().join("sub");
+    let reference = json!({"source": "../plain"});
+    let set = resolve(vec![], vec![("skills.p", reference.clone())], &cwd)
+        .await
+        .expect("resolves");
+    let written = resolve(vec![("skills.p", reference)], vec![], &cwd)
+        .await
+        .expect("resolves");
+    assert_eq!(value_at(&set, "skills.p"), value_at(&written, "skills.p"));
+    for resolution in [&set, &written] {
+        let entry = resolution
+            .sources
+            .iter()
+            .find(|e| e.path().as_str() == "skills.p")
+            .expect("a source");
+        assert_eq!(
+            serde_json::to_value(entry).expect("JSON")["source"]["from"],
+            json!(plain.to_str().expect("UTF-8"))
+        );
+    }
+}
+
+/// Guards: the production route of the ground truth — the identity step pins the treatment's
+/// skill tree at `skills.<name>`, and the ground truth reads that pin's extraction from the shared
+/// store, naming the file and the reference.
+/// Oracle: the digest of `# skill\n`, the one file of the skill at `v1`, written by hand.
+/// Bite: scan the skill tree only through the `treatment` root, so the pin is not read.
+#[tokio::test]
+async fn ground_truth_reads_the_pin_the_identity_step_made() {
+    let (root, one, _two) = two_checkouts();
+    let pins = Arc::new(PinStore::new(supervisor()));
+    let skills = SkillTree::new(".claude/skills", ".claude/skills");
+    let truth = GroundTruth::new(vec![TruthFile {
+        kind: "truth".to_owned(),
+        path: "gt.txt".to_owned(),
+        digest: Digest::of_bytes(b"# skill\n"),
+    }]);
+    let file = FileValues::new(vec![(
+        fp("request.treatment"),
+        js(json!({"name": "demo", "tag": "v1", "source": one.to_str().expect("UTF-8")})),
+    )])
+    .relative_to(root.path())
+    .expect("paths");
+    let refused = Resolver::new(config(root.path()))
+        .register(Box::new(
+            TreatmentIdentityStep::new(Arc::clone(&pins), skills).expect("a step"),
+        ))
+        .expect("registers")
+        .register(Box::new(
+            GroundTruthStep::new(truth, pins, skills).expect("a step"),
+        ))
+        .expect("registers")
+        .resolve(ResolveInput::new(Vec::new()).file(file))
+        .await
+        .expect_err("the skill holds the ground truth");
+    assert!(
+        matches!(refused, ResolveError::GroundTruth(_)),
+        "{refused:?}"
+    );
+    assert!(
+        refused.to_string().contains(
+            "evaluator-only input `truth` (gt.txt) has the bytes of `.claude/skills/demo/SKILL.md` in the reference at `skills.demo`"
+        ),
+        "{refused}"
     );
 }
