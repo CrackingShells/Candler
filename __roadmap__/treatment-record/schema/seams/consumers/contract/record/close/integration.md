@@ -1,6 +1,6 @@
 # Integration
 
-**Goal**: The campaign closes clean: no ignore, confirm or inventory left, the golden guards give the same numbers, the full gates pass once, the contract pages are regenerated, htn-eval-clean runs on the new form, and the campaign branch is ready for one PR (critical)
+**Goal**: The campaign closes clean: no ignore, confirm or inventory left, the golden guards give the same numbers, the full gates pass once, the contract pages show no drift, htn-eval-clean runs on the new form, and the campaign branch is ready for one PR (critical)
 **Estimate**: Sonnet, $3, cap $6, plus one golden corpus run. At the cap, stop, commit what is green, and list what is left in the leaf report. Builds use the leaf worktree's own `target/`, removed with the worktree at its merge.
 **Branch**: `chore/treatment-integration`, worktree from `feat/treatment-record` after depth 6 merged; the consumer migration on its own branch in htn-eval-clean
 **Pre-conditions**:
@@ -12,7 +12,7 @@
 - ⬜ `git grep -n 'confirm_\|red until treatment-record' -- crates python` prints nothing; C1 and C2 are deleted; `__reports__/treatment-record/inventory.md` is deleted in a commit whose parent holds every row ticked
 - ⬜ The retired-names sweep of the campaign README prints nothing
 - ⬜ `guard_golden_design` passes, and `CANDLER_GOLDEN_CORPUS=<corpus> cargo nextest run -p candler --run-ignored only -E 'test(/^guard_analyze_golden::/)'` passes once with the same numbers as on `df2fbd27`; only labels move to `skills.htn-creator`
-- ⬜ The contract pages are regenerated with `CANDLER_BLESS_CONTRACT=1 cargo nextest run -p candler -E 'test(/^contract_pages::/)'`, then the same without the variable passes
+- ⬜ The contract pages show no drift: `cargo nextest run -p candler -E 'test(/^contract_pages::/)'` passes without blessing, since each leaf regenerated the pages its change touched
 - ⬜ `cargo nextest run --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --check` pass once, here
 - ⬜ htn-eval-clean, on its own branch: `phase6-run2/experiment.toml`, `candler-plugin.toml`, `import/htn-results-rules.toml`, `tests/test_guard_agent_environment.py` and the two comments are in the reference form, and `uv run pytest` there passes against the campaign's binary; its roadmap and report text is marked stale, not rewritten
 - ⬜ The campaign branch is rebased onto `origin/main`; the PR description is drafted (title `merge(schemas): configure agents by reference, record treatments`, body from outside, naming no one) and the PR is opened only on Eliott's go
@@ -21,7 +21,7 @@
 **Removes**: C1 and C2; the inventory; any ignore left by mistake (reported to the leaf that owns it, not fixed silently)
 **Verifier**: none: CI on the PR and the consumer's run are the evidence; the coordinator reads the leaf report
 
-Scope boundary: test deletions, the inventory, regenerated contract pages, and the consumer's branch. A failure that needs production code goes back to the leaf that owns the file, through the coordinator.
+Scope boundary: test deletions, the inventory, a contract page re-bless only if drift is found, and the consumer's branch. A failure that needs production code goes back to the leaf that owns the file, through the coordinator.
 
 ## Step 1: Close the transient tests
 **Goal**: Nothing written only for the campaign is left.
@@ -34,10 +34,10 @@ Delete C1 and C2. Run the two `git grep` checks of gates 1 and 2; anything they 
 ## Step 2: Golden guards, contract pages and the full gates
 **Goal**: The campaign holds on the whole workspace and on the golden corpus.
 **Implementation Logic**:
-Run `guard_golden_design`, then the golden corpus once in the background, and compare its numbers with those quoted in `guards_v0.md` for the base. Regenerate the contract pages. Run the full workspace gates once.
-**Deliverables**: regenerated contract pages; the numbers in the leaf report
+Run `guard_golden_design`, then the golden corpus once in the background, and compare its numbers with those quoted in `guards_v0.md` for the base. Check that the contract pages show no drift; if they do, find the leaf that missed its bless and re-bless here. Run the full workspace gates once.
+**Deliverables**: the numbers in the leaf report; a re-blessed page only if drift was found
 **Consistency Checks**: the gates 3 to 5 commands (expected: PASS)
-**Commit**: `docs(api): regenerate the contract pages for the treatment record`
+**Commit**: `reports(analysis): confirm the golden numbers on the treatment record`
 
 ## Step 3: Migrate the consumer, report and hand over
 **Goal**: The first external consumer runs on the new form, and the campaign is ready for its PR.

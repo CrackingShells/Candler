@@ -13,7 +13,7 @@
 - ⬜ `blocking.rs::level_of` reads `record.level`; `factors_between` lists the factors whose recorded level differs; `check_factors` checks that the records of one class agree on `{factor, owns}`, else `analysis.treatment_records_disagree`; `analysis.factor_broader_than_variation` is lifted in `codes.toml`
 - ⬜ `analyze --experiment` compares `file.treatment_of(cell)` with the stored records and reports a difference as `analysis.experiment_disagrees`; `varying_paths` and the record accessor from `manifest_v2` are gone
 - ⬜ G1 to G5 and G7 are rewritten in the reference form and un-ignored, G10 is written here (a `run-manifest/1` store cannot be told apart on the base), and each passes for the reason its row states; `guard_golden_design` keeps its six version comparisons by model and three model comparisons by version, with the same signs
-- ⬜ `cargo nextest run -p candler-core -E 'test(/analysis::|manifest::compare/)'`, `cargo nextest run -p candler -E 'test(/^guard_analyze::|^guard_golden_design::/)'`, and `cargo clippy -p candler-core -p candler --all-targets -- -D warnings` pass; `git grep -n 'red until treatment-record readers' -- crates` prints nothing
+- ⬜ `cargo nextest run -p candler-core -E 'test(/analysis::|manifest::compare|guard_comparability/)'`, `cargo nextest run -p candler -E 'test(/^guard_analyze::|^guard_golden_design::/)'`, and `cargo clippy -p candler-core -p candler --all-targets -- -D warnings` pass; `git grep -n 'red until treatment-record readers' -- crates` prints nothing
 **References**: the campaign README's Context and Gotchas; `__reports__/treatment-record/leaves/guards_v0.md` (the rows and their red messages on `main`); `__reports__/treatment-record/leaves/manifest_v2_v0.md` (the accessor); R01 and R02; code: `crates/candler-core/src/manifest/compare.rs` (`declared_covers`, `treatment_explains`, `TREATMENT_EXPLAINED`, `tracks_treatment`), `crates/candler-core/src/analysis/blocking.rs` (`level_of`), `analysis/report.rs` (`factors_between`, `check_factors`, the level order), `crates/candler/src/commands/analyze.rs`, `crates/candler-schemas/src/execution.rs` (`leaves_of`, `varying_paths`, `treatment_of`, read only except the removal of `varying_paths`)
 **Reuses**: `leaves_of` for differing leaves; `treatment_of` for `--experiment`; the stored `treatment` record for levels and ownership; the existing natural level order (D6: a reference orders by tag, then commit, then digest); the refusal catalogue for the new codes
 **Removes**: `declared_covers`, `treatment_explains`, `TREATMENT_EXPLAINED`, `compare.rs::tracks_treatment`; the path logic of `level_of`, `factors_between` and `check_factors`; `varying_paths`; the record accessor; the ignores on G1 to G5, G6's twin and G7
@@ -40,8 +40,8 @@ Send it to the coordinator and wait for the go; the coordinator reads it against
 **Goal**: I7 is decided by ownership, not by path prefixes.
 **Implementation Logic**:
 Load the `designing-tests` skill. Un-ignore G6's twin and see it red. Compute differing leaves with `leaves_of`; accept each only inside an owned footprint whose levels differ; restate the kept rules over `owns`. Delete the prefix machinery.
-**Deliverables**: `manifest/compare.rs`; G6 and its twin green
-**Consistency Checks**: `cargo nextest run -p candler-core -E 'test(/manifest::compare/)'` (expected: PASS)
+**Deliverables**: `manifest/compare.rs`; G6 and its twin green (in `crates/candler-core/tests/it/guard_comparability.rs`)
+**Consistency Checks**: `cargo nextest run -p candler-core -E 'test(/manifest::compare|guard_comparability/)'` (expected: PASS)
 **Commit**: `feat(manifest): judge a comparison by what each factor owns`
 
 ## Step 3: The analysis readers and --experiment
