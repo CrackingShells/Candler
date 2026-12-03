@@ -16,7 +16,7 @@ Native runs and imports carry references end to end, beside the old form
 ```mermaid
 graph TD
     planner_cli[Planner and CLI]:::inprogress
-    import_rules[Import rules]:::inprogress
+    import_rules[Import rules]:::done
     contract[Contract]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -29,7 +29,7 @@ graph TD
 | Node | Type | Status |
 |:-----|:-----|:-------|
 | `planner_cli.md` | 📄 Leaf Task | 🔄 In Progress |
-| `import_rules.md` | 📄 Leaf Task | 🔄 In Progress |
+| `import_rules.md` | 📄 Leaf Task | ✅ Done |
 | `contract/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
