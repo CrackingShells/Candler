@@ -202,6 +202,37 @@ async fn production(values: Vec<(&str, Value)>, cwd: &Path) -> Result<Resolution
         .await
 }
 
+/// Guards: the question `skill_tree@1` asked and the reference form still owes — does the pinned
+/// commit hold the referenced path? A reference whose `path` is absent at its tag's commit is
+/// refused as `resolve.preflight_failed`, and the message names the path and the commit. This
+/// row replaces the `skill_tree@1` check that left with the typed root.
+/// Oracle: `git rev-parse v1` in the checkout, whose tree holds `.claude/skills/demo` and nothing
+/// at `.claude/skills/missing`; the code is the registered row of `codes.toml`, written by hand.
+/// Bite: leave the archive's failure unread, so the missing path pins an empty tree.
+#[tokio::test]
+async fn a_path_absent_at_the_pinned_commit_is_refused() {
+    let (root, one, _two) = two_checkouts();
+    let commit = git(&one, &["rev-parse", "v1"]).trim().to_owned();
+    let missing = json!({
+        "source": one.to_str().expect("UTF-8"),
+        "path": ".claude/skills/missing",
+        "tag": "v1"
+    });
+    let refused = resolve(vec![("skills.demo", missing)], vec![], root.path())
+        .await
+        .expect_err("refused");
+    assert_eq!(
+        refused.code().as_str(),
+        "resolve.preflight_failed",
+        "{refused}"
+    );
+    let text = refused.to_string();
+    assert!(
+        text.contains(".claude/skills/missing") && text.contains(&commit),
+        "the message names the path and the commit: {text}"
+    );
+}
+
 /// Guards: R2 — a reference whose `source` has a URL scheme is refused as
 /// `config.reference_source_not_local`, and a `ref:` entry with no reference at its path as
 /// `config.reference_absent`; through the pin step alone and through the production composition,
