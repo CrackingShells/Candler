@@ -512,3 +512,65 @@ fn run_two_instruction_cells(world: &World) {
         "no manifest holds the written source"
     );
 }
+
+/// Guards: a two-factor experiment, two instruction files by reference crossed with two models,
+/// is planned, run and recorded through the binary: four sealed runs, and each run's `treatment`
+/// names its level of both factors, so the four runs hold the four distinct pairs.
+///
+/// Oracle: the SHA-256 digests of the two files' bytes, computed here, and the two model names
+/// written in the experiment; the pairs are read from the manifests the store holds.
+///
+/// Bite: record a level from the cell's values and not the plan, or resolve the factor-level
+/// reference once, and two runs share a pair.
+#[test]
+fn a_reference_factor_crossed_with_models_is_recorded_level_by_level() {
+    let world = world();
+    let dir = world.experiment.parent().expect("a directory").join("refs");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("a.md"), "be brief\n").unwrap();
+    fs::write(dir.join("b.md"), "be thorough\n").unwrap();
+    let mut text = fs::read_to_string(&world.experiment).unwrap();
+    text = text.replace(
+        "levels = [\"fixture-model\"]",
+        "levels = [\"fixture-model\", \"other-model\"]",
+    );
+    text.push_str("\n[[factors]]\npath = \"instructions.global.claude-code\"\nlevels = [{source = \"refs\", path = \"a.md\"}, {source = \"refs\", path = \"b.md\"}]\n");
+    fs::write(&world.experiment, text).unwrap();
+    let out = world.launch();
+    assert!(
+        out.status.success(),
+        "the launcher exits 0\n{}",
+        stderr_of(&out)
+    );
+    wait_for(Duration::from_secs(120), || world.sealed_runs() >= 4);
+    world.assert_sealed(4);
+    let layout = StoreLayout::new(&world.store());
+    let mut pairs = std::collections::BTreeSet::new();
+    for text in manifests_under(&layout.runs_dir()) {
+        let manifest: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let record = manifest["treatment"].as_array().expect("a record");
+        let level = |factor: &str| {
+            record
+                .iter()
+                .find(|entry| entry["factor"] == factor)
+                .map_or_else(
+                    || panic!("no level of {factor}: {record:?}"),
+                    |entry| entry["level"][0]["value"].clone(),
+                )
+        };
+        assert_eq!(record.len(), 2, "one entry for each factor: {record:?}");
+        pairs.insert((
+            level("instructions.global.claude-code")["claude-code"]["digest"].to_string(),
+            level("model.id").to_string(),
+        ));
+    }
+    assert_eq!(pairs.len(), 4, "four distinct pairs of levels: {pairs:?}");
+    for bytes in [&b"be brief\n"[..], &b"be thorough\n"[..]] {
+        let digest = candler_schemas::primitives::Digest::of_bytes(bytes).to_string();
+        assert!(
+            pairs.iter().any(|(held, _)| held.contains(&digest)),
+            "a pair holds the pin {digest}"
+        );
+    }
+    world.remove();
+}
