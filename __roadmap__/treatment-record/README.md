@@ -49,7 +49,7 @@ Every piece of agent configuration under study is a reference at its configurati
 
 ## Pre-conditions
 - [x] `[nl]` Eliott approved the plan "configuration by reference, and the treatment record" (2026-12-03), with decisions D1 to D13 and §Sustainability
-- [ ] `[nl]` Eliott approves the campaign's spend cap before the first dispatch. Leaf estimates add to $44 and caps to $88; eight verifier passes at about $1.5 each and the coordinator's $10–15 bring the estimate to about $70. Proposed cap: $100
+- [x] `[nl]` Eliott approved a spend cap of $100 for the campaign (2026-12-03). Leaf estimates add to $44 and caps to $88; eight verifier passes at about $1.5 each and the coordinator's $10–15 bring the estimate to about $70
 - [x] `[cmd]` `git -C /Users/hacker/Documents/tmp/claude-worktrees/Candler/treatment-record merge-base --is-ancestor df2fbd27 feat/treatment-record` succeeds
 - [ ] `[cmd]` Before dispatching a leaf, the coordinator runs, in its worktree, `cargo metadata --format-version 1 --no-deps | jq -r '.workspace_root, .target_directory'`, and it prints that worktree and `<that worktree>/target`
 - [ ] `[cmd]` `df -h /System/Volumes/Data` shows at least 30 GiB free before each depth (three worktree builds of several GB each, plus the consumer)
