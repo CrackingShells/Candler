@@ -27,11 +27,29 @@ Leaf `manifest_v2`, branch `feat/manifest-v2`. Commits: 8232143d (schemas), 0957
 
 ## Findings
 
-- Imported cells change digest beyond the typed root: they gain `skills.<name>` `{tag}` and lose the `resolved_skill_version` leaf.
-- The `skill_tree@1` check was lost with the typed root.
+- Imported cells gain `skills.<name>` `{tag}` and keep `resolved_skill_version` (restored: `[[reference]]` takes an optional `resolved` key; the leaf stays beside the reference until `writers` makes the factor own it).
+- The `skill_tree@1` question (does the pinned commit hold the path?) is answered by `guard_reference_pin::a_path_absent_at_the_pinned_commit_is_refused`.
 - `JobSpec` has no tag; an old spec is refused through its `ExperimentFile` treatment key.
 - For writers: `JobSpec.levels`, `level_resolutions`, `treatment_levels`, `input_for_level`, `session::level_of`, `treatment_key` in `report.rs` are dead or provisional.
 - `guard_refusal_codes` r1 was red at base (missing delegate cases); fixed.
 - `field_paths.toml` still has a `treatment` typed-root row naming `TreatmentRef`.
 - `live_context_runs.toml` manifest hashes regenerated with `gen_live_context.py --store` (only hashes and their digests moved).
 - Step-2 schema tests read out-of-crate files (oracle vectors, `codes.toml`).
+
+## Digest gate (transient, against the vectors at `feat/treatment-record`)
+
+Each new comparable body equals the old one with `treatment` removed and, where a skill was held, `skills.<name>` added with the old tag and commit; nothing else moves (`bare-skill` held a name only, so no reference).
+
+```
+htn-creator-v0.2.3 cell   treatment ['skills.htn-creator'] OK
+htn-creator-0.2.6 cell    treatment ['skills.htn-creator'] OK
+synthetic_cell            treatment ['skills.htn-creator'] OK
+invented-1                treatment [] OK
+invented-2                treatment ['skills.skill-b'] OK
+invented-3                treatment ['skills.skill-c'] OK
+invented-4                treatment ['skills.skill-b'] OK
+```
+
+## Retired-names sweep (README command, amended regex)
+
+Output: empty.
