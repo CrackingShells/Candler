@@ -1243,6 +1243,7 @@ mod mapping {
     use candler_core::import::grading::map_grading;
     use candler_core::import::manifest::{MappedRun, map_runs};
     use candler_core::import::read::{LegacyFolder, SourceFile};
+    use candler_core::import::rules::ReferenceRule;
     use flate2::Compression;
     use flate2::read::MultiGzDecoder;
     use flate2::write::GzEncoder;
@@ -1480,6 +1481,124 @@ mod mapping {
             // BORROW: Value::as_str borrows the JSON string without copying
             .and_then(toml::Value::as_str)
             .unwrap_or_else(|| panic!("vector has no `{key}`"))
+    }
+
+    /// The mini-corpus rules with one `[[reference]]` row per `(path, pointer)` of `rows`.
+    fn rules_with_references(
+        rows: &[(&str, &str)],
+    ) -> Result<candler_core::import::rules::ImportRules, ImportError> {
+        let mut builder = legacy_rules::builder(RESOLVED)
+            .entry_params(legacy_rules::entry_params(&["scale", "text", "tier"]));
+        for (path, pointer) in rows {
+            builder = builder.reference(ReferenceRule::new(
+                path.parse().expect("a field path"),
+                (*pointer).to_owned(),
+            ));
+        }
+        builder.build()
+    }
+
+    /// The value at `path` of the manifest's comparable, and the source recorded for it.
+    fn value_and_source(manifest: &Value, path: &str) -> (Option<Value>, Option<Value>) {
+        let at = |list: &Value| {
+            list.as_array()
+                .and_then(|items| items.iter().find(|item| item["path"] == path))
+                .cloned()
+        };
+        (
+            at(field(field(manifest, "comparable"), "values")).map(|entry| entry["value"].clone()),
+            at(field(manifest, "sources")),
+        )
+    }
+
+    /// Guards: the import's stated limit — a `[[reference]]` row at `skills.htn-creator` that reads
+    /// `/plan/skill_version` stores `{"tag": <tag>}` there for each cell, with the tag the source
+    /// gives (`v0.2.3`, `0.2.6`) and no other key: no commit, no digest, no source. The value's
+    /// source is the cell's experiment file.
+    /// Oracle: the `plan.skill_version` of the two real cells read with `jq`: `htn-creator@v0.2.3`
+    /// and `htn-creator@0.2.6`.
+    /// Bite: a value that adds `commit`, `digest` or `source`, or keeps the `name@` part, fails.
+    #[test]
+    fn a_reference_row_stores_the_tag_and_nothing_else() {
+        let rules = rules_with_references(&[("skills.htn-creator", "/plan/skill_version")])
+            .expect("the rules build");
+        let folder = LegacyFolder::read(&mini(), &rules).expect("the folder reads");
+        let mapped = map_runs(&folder, &rules).expect("the runs map");
+        let manifests: Vec<Value> = mapped
+            .iter()
+            .map(|run| serde_json::to_value(&run.manifest).expect("a manifest serializes"))
+            .collect();
+        for (cell, tag) in [(V3, "v0.2.3"), (V6, "0.2.6")] {
+            let (_, run) = folder
+                .runs()
+                .find(|(c, _)| c.name == cell)
+                .expect("the cell has a run");
+            let index = mapped
+                .iter()
+                .position(|m| {
+                    folder
+                        .run(m.run)
+                        .is_some_and(|(c, r)| c.name == cell && r.number == run.number)
+                })
+                .expect("the run is mapped");
+            let (value, source) = value_and_source(&manifests[index], "skills.htn-creator");
+            assert_eq!(value, Some(serde_json::json!({ "tag": tag })), "{cell}");
+            assert!(source.is_some(), "{cell}: the value has a source");
+        }
+    }
+
+    /// Guards: two `[[reference]]` rows at different paths import side by side, each with its own
+    /// value. Oracle: the two paths and the tag of `/plan/skill_version` of the V3 cell.
+    #[test]
+    fn two_reference_rows_import_side_by_side() {
+        let rules = rules_with_references(&[
+            ("skills.htn-creator", "/plan/skill_version"),
+            ("instructions.workspace", "/plan/skill_version"),
+        ])
+        .expect("the rules build");
+        let folder = LegacyFolder::read(&mini(), &rules).expect("the folder reads");
+        let mapped = map_runs(&folder, &rules).expect("the runs map");
+        let manifest = serde_json::to_value(&mapped.first().expect("a run").manifest)
+            .expect("a manifest serializes");
+        for path in ["skills.htn-creator", "instructions.workspace"] {
+            let (value, _) = value_and_source(&manifest, path);
+            assert!(
+                value.is_some_and(|v| v.get("tag").is_some()),
+                "{path} holds no tag"
+            );
+        }
+    }
+
+    /// Guards: a `[[reference]]` row at a path that takes no reference, or two rows at one path, is
+    /// refused with `ImportError::Rules` (`config.import_rule_invalid`), and the detail names the
+    /// path. Oracle: `takes_reference` of `candler-schemas` (`model.id` is no reference path).
+    #[test]
+    fn a_reference_row_at_a_path_that_takes_none_is_refused() {
+        let error = rules_with_references(&[("model.id", "/plan/skill_version")])
+            .expect_err("the rules are refused");
+        assert!(matches!(error, ImportError::Rules { .. }), "{error}");
+        assert!(error.to_string().contains("model.id"), "{error}");
+        let error = rules_with_references(&[
+            ("skills.htn-creator", "/plan/skill_version"),
+            ("skills.htn-creator", "/plan/skill_version"),
+        ])
+        .expect_err("the rules are refused");
+        assert!(error.to_string().contains("skills.htn-creator"), "{error}");
+        let error = rules_with_references(&[("skills.htn-creator", "plan/skill_version")])
+            .expect_err("the rules are refused");
+        assert!(matches!(error, ImportError::Rules { .. }), "{error}");
+    }
+
+    /// Guards: a source value that is not written `<name>@<tag>` at a `[[reference]]` pointer is
+    /// refused at import, naming the file and the pointer. Oracle: `/plan/model` of the mini-corpus
+    /// holds a model name with no `@`.
+    #[test]
+    fn a_reference_value_without_a_tag_is_refused() {
+        let rules = rules_with_references(&[("skills.htn-creator", "/plan/model")])
+            .expect("the rules build");
+        let folder = LegacyFolder::read(&mini(), &rules).expect("the folder reads");
+        let error = map_runs(&folder, &rules).expect_err("the import is refused");
+        assert!(error.to_string().contains("/plan/model"), "{error}");
     }
 
     /// Guards: D6 — the mapped comparable and cell digest equal the `cell_digest.toml` vectors of the

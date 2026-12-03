@@ -8,7 +8,7 @@ use std::str::FromStr;
 use candler_core::import::assemble::import;
 use candler_core::import::raw::{RawIngestError, ingest_raw_with};
 use candler_core::import::rules::{
-    HarnessRule, ImportRules, MarkerCode, MarkerRule, SnapshotRule, TreatmentRule,
+    HarnessRule, ImportRules, MarkerCode, MarkerRule, ReferenceRule, SnapshotRule, TreatmentRule,
 };
 use candler_core::import::streams::ReaderFactory;
 use candler_core::store::Store;
@@ -50,6 +50,8 @@ struct RulesFile {
     harness: HarnessSection,
     treatment: TreatmentSection,
     #[serde(default)]
+    reference: Vec<ReferenceSection>,
+    #[serde(default)]
     snapshot: Vec<SnapshotSection>,
     #[serde(default)]
     marker: Vec<MarkerSection>,
@@ -69,6 +71,14 @@ struct HarnessSection {
 struct TreatmentSection {
     pointer: String,
     resolved: String,
+}
+
+/// `[[reference]]`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReferenceSection {
+    path: String,
+    pointer: String,
 }
 
 /// `[[snapshot]]`.
@@ -151,6 +161,12 @@ fn rules_from(path: &Path) -> Result<(ImportRules, String), CliError> {
     );
     for item in &file.metadata {
         builder = builder.metadata(primitive::<FieldPath>("metadata", item.as_str())?); // BORROW: explicit .as_str()
+    }
+    for item in &file.reference {
+        builder = builder.reference(ReferenceRule::new(
+            primitive::<FieldPath>("reference.path", item.path.as_str())?, // BORROW: explicit .as_str()
+            item.pointer.clone(), // BORROW: the rule owns the pointer
+        ));
     }
     for item in &file.snapshot {
         builder = builder.snapshot(SnapshotRule::new(
