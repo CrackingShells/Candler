@@ -78,3 +78,11 @@ Below a path that is not table-valued, such as `model.id`, the table flattens an
 - A non-table value at `skills.<name>` is not refused here: a value is a reference only when it is a table, and the driver or resolver judges the rest. Say if you want the type refused at parse.
 - The `Instructions` type is untouched; `instructions.global.claude-code = { source = ".", path = "x" }` parses and builds a plan (gate 1), and the harness reader that reads text refuses an object at depth 3.
 - One footnote: the second schemas commit also runs `cargo fmt` over the previous one.
+
+## Review fixes
+
+- `HELD_WHOLE_PATHS`, `Held`, `TakesReference` and `HeldPath` are `pub(crate)`; `takes_reference` is the one public question. `TABLE_VALUED_PATHS` leaving the public API goes in `manifest_v2`'s BREAKING footer.
+- The `agent_config.rs` module doc no longer links a private item (`cargo doc -p candler-schemas --no-deps` is clean) and names the free-key rows of `HELD_WHOLE_PATHS` in code.
+- `kept_whole` and `takes_reference` share `takes_reference_at`: a reference is held whole at exactly the depth the catalogue names (guard `a_table_two_segments_below_skills_is_not_held_whole`).
+- `Reference`, `ReferencePin` and `RefEntry` say the depth 3 resolver uses them; `ReferencePin::new` stays because the struct is `non_exhaustive`, and its doc says so.
+- The guard helper `held` reuses `value_at`.
