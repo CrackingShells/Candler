@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use candler_schemas::execution::{ExecutionError, ExperimentFile, varying_paths};
+use candler_schemas::execution::{ExecutionError, ExperimentFile, leaf_values, varying_paths};
 use candler_schemas::primitives::Digest;
 use candler_schemas::values::{JsonValue, ResolvedValue};
 use serde_json::{Value, json};
@@ -396,5 +396,42 @@ fn a_level_key_that_breaks_the_rule_is_refused_at_the_level() {
     assert!(
         ExperimentFile::from_toml_str(&free).is_ok(),
         "the same key below hooks is free"
+    );
+}
+
+/// Guards: `leaf_values` splits a table held at a table-valued path into its leaves with the value
+/// at each, keeps a kept-whole value and a scalar as one leaf, and keeps an unrecorded value.
+/// Oracle: the table written here, one leaf per key, sorted by path.
+/// Bite: return the held values unsplit, and `prompt.values` is one leaf.
+#[test]
+fn leaf_values_splits_a_held_table_into_its_leaves() {
+    let held = vec![
+        ResolvedValue::recorded(
+            "model.id".parse().expect("a path"),
+            JsonValue::new(json!("m")).expect("a value"),
+        ),
+        ResolvedValue::recorded(
+            "prompt.values".parse().expect("a path"),
+            JsonValue::new(json!({"a": 1, "b": {"c": 2}})).expect("a value"),
+        ),
+        ResolvedValue::unrecorded("budget.per_run.wall_s".parse().expect("a path")),
+    ];
+    let got: Vec<(String, Option<Value>)> = leaf_values(&held)
+        .iter()
+        .map(|leaf| {
+            (
+                leaf.path().to_string(),
+                leaf.value().map(|json| json.as_value().clone()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            ("budget.per_run.wall_s".to_owned(), None),
+            ("model.id".to_owned(), Some(json!("m"))),
+            ("prompt.values.a".to_owned(), Some(json!(1))),
+            ("prompt.values.b.c".to_owned(), Some(json!(2))),
+        ]
     );
 }

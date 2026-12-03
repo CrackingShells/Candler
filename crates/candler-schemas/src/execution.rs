@@ -1646,6 +1646,35 @@ impl TreatmentEntry {
     }
 }
 
+/// Every leaf the `values` give, with the value held at it, sorted by path: a table at or below a
+/// table-valued path is split into the leaves [`ExperimentFile`] owns by, and any other value is
+/// its own leaf. A value with nothing recorded is one leaf, unrecorded.
+///
+/// The verdict of `candler-core` reads it to find the leaves where two cells differ, so that a
+/// factor is judged by the leaves it owns and never by a path prefix.
+#[must_use]
+pub fn leaf_values(values: &[ResolvedValue]) -> Vec<ResolvedValue> {
+    let mut leaves: Vec<FieldPath> = Vec::new();
+    for value in values {
+        let mut own = Vec::new();
+        let split = value
+            .value()
+            .is_some_and(|json| leaves_of(value.path(), json.as_value(), &mut own).is_ok());
+        if split {
+            leaves.append(&mut own);
+        } else {
+            // BORROW: .clone() gives the list its own path
+            leaves.push(value.path().clone());
+        }
+    }
+    leaves.sort();
+    leaves.dedup();
+    leaves
+        .iter()
+        .filter_map(|leaf| value_at_leaf(values, leaf))
+        .collect()
+}
+
 /// The value a cell holds at `leaf`: the value at `leaf` itself, or the part of the table above
 /// it that lies at `leaf`. `None` when the cell holds nothing there.
 fn value_at_leaf(values: &[ResolvedValue], leaf: &FieldPath) -> Option<ResolvedValue> {
