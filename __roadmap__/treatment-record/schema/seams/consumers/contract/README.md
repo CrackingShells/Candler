@@ -15,7 +15,7 @@ The old form is gone, and the record is written by its single producer
 ## Status
 ```mermaid
 graph TD
-    manifest_v2[Manifest v2]:::planned
+    manifest_v2[Manifest v2]:::done
     record[Record]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -27,7 +27,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `manifest_v2.md` | 📄 Leaf Task | ⬜ Planned |
+| `manifest_v2.md` | 📄 Leaf Task | ✅ Done |
 | `record/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
