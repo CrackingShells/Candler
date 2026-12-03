@@ -33,6 +33,9 @@ use crate::trace::EndedBy;
 use crate::values::{JsonValue, MeasuredValue, ResolvedValue, SourceEntry, ValuesError};
 
 pub mod paths;
+mod reference;
+
+pub use reference::Reference;
 
 /// The version marker of an experiment file, written in its `schema` field.
 pub const EXPERIMENT_SCHEMA: &str = "experiment/1";
@@ -51,6 +54,7 @@ pub const JOB_RECORD_SCHEMA: &str = "job-record/1";
 pub(crate) fn roots() -> Vec<GeneratedSchema> {
     vec![
         GeneratedSchema::of::<ExperimentFile>("experiment"),
+        GeneratedSchema::of::<Reference>("reference"),
         GeneratedSchema::of::<RunManifest>("run-manifest"),
         GeneratedSchema::of::<RunTree>("run-tree"),
         GeneratedSchema::of::<JobRecord>("job-record"),
@@ -657,28 +661,161 @@ impl From<TreatmentRef> for TreatmentSpec {
     }
 }
 
-/// The paths whose values are tables kept whole, each with whether its keys are free: everything written at or below one reaches a cell as one object at that path, where any other table flattens into one value per leaf. A key below a path with free keys is the harness's own word (a harness id, a hook event, a file name), so the key rule of a field path does not apply to it.
-pub const TABLE_VALUED_PATHS: [(&str, bool); 3] = [
-    (paths::PROMPT_VALUES, false),
-    (paths::HOOKS, true),
-    (paths::INSTRUCTIONS_GLOBAL, true),
-];
-
-/// Whether the path text `path` is, or lies below, a table-valued path whose keys are free.
-fn free_keys(path: &str) -> bool {
-    TABLE_VALUED_PATHS.into_iter().any(|(root, free)| {
-        free && path
-            .strip_prefix(root)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
-    })
+/// How a row of [`HELD_WHOLE_PATHS`] holds the value at and below its root.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Held {
+    /// A table whose keys are field path segments, folded into one object at the root.
+    Table,
+    /// A table whose keys are the harness's own words (a harness id, a hook event, a file name),
+    /// folded into one object at the root; the key rule of a field path does not apply below it.
+    FreeTable,
+    /// Not folded: each value is kept whole where it is written.
+    Leaf,
 }
 
-/// The table-valued path that `path` is or lies below, if any.
+/// Where a row of [`HELD_WHOLE_PATHS`] takes a reference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TakesReference {
+    /// At no path of the row.
+    Nowhere,
+    /// At the root itself.
+    AtRoot,
+    /// At each path one segment below the root.
+    BelowRoot,
+}
+
+/// One row of [`HELD_WHOLE_PATHS`].
+#[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
+pub struct HeldPath {
+    /// The root of the row, a dotted path.
+    pub root: &'static str,
+    /// How the values at and below the root are folded.
+    pub held: Held,
+    /// Where the row takes a reference, a table `{source, path?, tag?, commit?}` read as one leaf.
+    pub reference: TakesReference,
+}
+
+/// The paths whose values are kept whole: everything written at or below one of a table row
+/// reaches a cell as one object at that root, a reference reaches it as one object at its own
+/// path, and any other table flattens into one value per leaf. A path takes a reference when its
+/// row says so; a value there is a reference when it is a table, so an inline text at
+/// `instructions.global.<harness>` stays valid, and no key ever makes a table a reference.
+pub const HELD_WHOLE_PATHS: [HeldPath; 5] = [
+    HeldPath {
+        root: paths::PROMPT_VALUES,
+        held: Held::Table,
+        reference: TakesReference::Nowhere,
+    },
+    HeldPath {
+        root: paths::HOOKS,
+        held: Held::FreeTable,
+        reference: TakesReference::Nowhere,
+    },
+    HeldPath {
+        root: paths::INSTRUCTIONS_GLOBAL,
+        held: Held::FreeTable,
+        reference: TakesReference::BelowRoot,
+    },
+    HeldPath {
+        root: paths::INSTRUCTIONS_WORKSPACE,
+        held: Held::Leaf,
+        reference: TakesReference::AtRoot,
+    },
+    HeldPath {
+        root: paths::SKILLS,
+        held: Held::Leaf,
+        reference: TakesReference::BelowRoot,
+    },
+];
+
+/// The part of the path text `path` below the root of `row`: empty at the root, `None` when the
+/// path is not at or below it.
+fn below_root<'a>(path: &'a str, row: &HeldPath) -> Option<&'a str> {
+    let rest = path.strip_prefix(row.root)?;
+    match rest.strip_prefix('.') {
+        Some(below) => Some(below),
+        None => rest.is_empty().then_some(rest),
+    }
+}
+
+/// Whether a reference goes at `path`: a path of a row that takes one at its root, or one segment
+/// below it. The resolver and the driver ask this, so no second list of these paths exists.
+#[must_use]
+pub fn takes_reference(path: &FieldPath) -> bool {
+    HELD_WHOLE_PATHS
+        .iter()
+        .any(|row| match (row.reference, below_root(path.as_str(), row)) {
+            (TakesReference::AtRoot, Some(below)) => below.is_empty(),
+            (TakesReference::BelowRoot, Some(below)) => {
+                !below.is_empty() && !below.contains('.')
+            }
+            _ => false,
+        })
+}
+
+/// Whether the path text `path` is, or lies below, a table whose keys are free.
+fn free_keys(path: &str) -> bool {
+    HELD_WHOLE_PATHS
+        .iter()
+        .any(|row| row.held == Held::FreeTable && below_root(path, row).is_some())
+}
+
+/// Whether a value at the path text `path` is kept whole, as one leaf: a free-key table or
+/// anything below one, and a path that takes a reference or lies below one. The one predicate the
+/// flattening of `[fixed]`, of a level's table and of [`leaves_of`] share.
+fn kept_whole(path: &str) -> bool {
+    free_keys(path)
+        || HELD_WHOLE_PATHS.iter().any(|row| {
+            below_root(path, row).is_some_and(|below| match row.reference {
+                TakesReference::Nowhere => false,
+                TakesReference::AtRoot => true,
+                TakesReference::BelowRoot => !below.is_empty(),
+            })
+        })
+}
+
+/// The folded table path that `path` is or lies below, if any.
 fn table_root(path: &FieldPath) -> Option<&'static str> {
-    TABLE_VALUED_PATHS
-        .into_iter()
-        .map(|(root, _)| root)
+    HELD_WHOLE_PATHS
+        .iter()
+        .filter(|row| row.held != Held::Leaf)
+        .map(|row| row.root)
         .find(|root| path.relative_to(root).is_some())
+}
+
+/// Refuses a table at `path` that takes a reference, or a table below `path` that does, unless it
+/// reads as a [`Reference`]. `pointer` is where the value sits in the document.
+fn check_references(
+    path: &FieldPath,
+    value: &Value,
+    pointer: &str,
+) -> Result<(), ExecutionError> {
+    let read = |value: &Value, pointer: String| match value {
+        Value::Object(_) => Reference::deserialize(value)
+            .map(drop)
+            .map_err(|error| ExecutionError::Document {
+                detail: error.to_string(),
+                path: pointer,
+            }),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => {
+            Ok(())
+        }
+    };
+    if takes_reference(path) {
+        return read(value, pointer.to_owned());
+    }
+    let holds_children = HELD_WHOLE_PATHS.iter().any(|row| {
+        row.reference == TakesReference::BelowRoot && row.root == path.as_str()
+    });
+    if let (true, Value::Object(table)) = (holds_children, value) {
+        for (key, child) in table {
+            read(child, format!("{pointer}/{}", key.replace('~', "~0").replace('/', "~1")))?;
+        }
+    }
+    Ok(())
 }
 
 /// Collects the leaves a value gives: its own path, or, for a table at or below a table-valued path, the path of each leaf of the table.
@@ -688,7 +825,7 @@ fn leaves_of(
     out: &mut Vec<FieldPath>,
 ) -> Result<(), ExecutionError> {
     match value {
-        Value::Object(table) if table_root(path).is_some() && !free_keys(path.as_str()) => {
+        Value::Object(table) if table_root(path).is_some() && !kept_whole(path.as_str()) => {
             if table.is_empty() {
                 return Err(ExecutionError::EmptyTable {
                     path: path.to_string(),
@@ -745,7 +882,11 @@ fn fold_tables(
     list: &'static str,
 ) -> Result<Vec<ResolvedValue>, ExecutionError> {
     let mut values = values;
-    for (root, _) in TABLE_VALUED_PATHS {
+    for root in HELD_WHOLE_PATHS
+        .iter()
+        .filter(|row| row.held != Held::Leaf)
+        .map(|row| row.root)
+    {
         let under: Vec<(usize, &ResolvedValue)> = values
             .iter()
             .enumerate()
@@ -850,7 +991,7 @@ impl Level {
     /// A level that is a table whose leaves fill paths.
     ///
     /// The keys are read against the factor's path when the factor's cells are built: below a path
-    /// of [`TABLE_VALUED_PATHS`] with free keys they are free, anywhere else each must be a field path segment.
+    /// of [`HELD_WHOLE_PATHS`] with free keys they are free, anywhere else each must be a field path segment.
     ///
     /// # Errors
     /// Returns [`ExecutionError::EmptyTable`] if the table holds no value.
@@ -921,7 +1062,7 @@ fn fill_leaves(
             path: base.to_string(),
         });
     }
-    if free_keys(base.as_str()) {
+    if kept_whole(base.as_str()) {
         // BORROW: .clone() gives the cell its own copy of the table
         let whole = JsonValue::new(Value::Object(table.clone()))?;
         // BORROW: .clone() gives the cell its own path
@@ -1330,6 +1471,9 @@ impl ExperimentFile {
         check_replicates(u64::from(replicates))?;
         budget.check()?;
         let fixed = fold_fixed(fixed)?;
+        for (path, value) in &fixed {
+            check_references(path, value.as_value(), format!("/fixed/{path}").as_str())?;
+        }
         let mut levels = Vec::with_capacity(factors.len());
         // Every path an owner touches: the leaves of `fixed` first, then one set per factor.
         let mut footprints: Vec<BTreeSet<FieldPath>> = vec![footprint(
@@ -1347,9 +1491,16 @@ impl ExperimentFile {
                 .iter()
                 .enumerate()
                 .map(|(at, level)| {
-                    level
+                    let filled = level
                         .fills(&factor.path)
-                        .map_err(|error| level_fault(error, factor_at, at))
+                        .map_err(|error| level_fault(error, factor_at, at))?;
+                    let pointer = format!("/factors/{factor_at}/levels/{at}");
+                    for value in &filled {
+                        if let Some(json) = value.value() {
+                            check_references(value.path(), json.as_value(), pointer.as_str())?;
+                        }
+                    }
+                    Ok::<_, ExecutionError>(filled)
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             footprints.push(footprint(filled.iter().flatten().filter_map(|value| {
@@ -1692,7 +1843,7 @@ fn flatten_into(
                 if inner.is_empty() {
                     return Err(ExecutionError::EmptyTable { path });
                 }
-                if free_keys(path.as_str()) {
+                if kept_whole(path.as_str()) {
                     // BORROW: explicit .as_str() instead of Deref coercion
                     let json = toml_to_json(toml::Value::Table(inner), path.as_str())?;
                     out.push((path, json));
@@ -4317,8 +4468,32 @@ impl EnvelopeBuilder {
 
 #[cfg(test)]
 mod guards {
-    use super::{Envelope, EventPayload, ExecutionError};
+    use super::{Envelope, EventPayload, ExecutionError, leaves_of};
+    use crate::primitives::FieldPath;
     use serde_json::json;
+    use std::str::FromStr as _;
+
+    /// Guards: a value held at a path that takes a reference, whether the reference as written or
+    /// the pin that replaces it in a cell, is one leaf at that path, and so is a table below a
+    /// free-key table. `manifest::compare` and the footprint read the same leaves.
+    /// Oracle: the paths are written by hand.
+    /// Bite: expand an object at `skills.<name>` into its keys: the leaves are `.source`, `.path`.
+    #[test]
+    fn a_reference_and_its_pin_are_one_leaf() {
+        let digest = format!("sha256:{}", "a".repeat(64));
+        let cases = [
+            ("skills.htn-creator", json!({"source": "..", "tag": "v1"})),
+            ("skills.htn-creator", json!({"path": "p", "digest": digest})),
+            ("instructions.workspace", json!({"source": ".", "path": "w.md"})),
+            ("instructions.global.claude-code", json!({"source": "."})),
+        ];
+        for (path, value) in cases {
+            let at = FieldPath::from_str(path).expect("a field path");
+            let mut leaves = Vec::new();
+            leaves_of(&at, &value, &mut leaves).expect("leaves");
+            assert_eq!(leaves, vec![at], "{path}");
+        }
+    }
 
     /// Guards: I18 — an envelope whose kind this version does not know is read with its payload intact and written back as the same bytes, and a known kind is never read as an unknown one. Oracle: a hand-written envelope line whose payload keys are in the sorted order the writer produces, with a `null` and a nested list inside the payload.
     #[test]

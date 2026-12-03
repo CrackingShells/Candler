@@ -36,6 +36,10 @@ pub const INSTRUCTIONS_WORKSPACE: &str = "instructions.workspace";
 /// The root of the hooks of each harness, a cell value.
 pub const HOOKS: &str = "hooks";
 
+/// The root of the skills, a cell value: each `skills.<name>` is a reference to the skill's
+/// directory, written in the experiment file and replaced by its pin in the cell.
+pub const SKILLS: &str = "skills";
+
 /// A cell value: the permission mode.
 pub const PERMISSION_MODE: &str = "permission_mode";
 
@@ -163,6 +167,7 @@ const _: () = {
     assert!(crate::primitives::is_field_path(TOOLS_ALLOWED));
     assert!(crate::primitives::is_field_path(TOOLS_DISALLOWED));
     assert!(crate::primitives::is_field_path(MCP));
+    assert!(crate::primitives::is_field_path(SKILLS));
     assert!(crate::primitives::is_field_path(PERMISSION_MODE));
     assert!(crate::primitives::is_field_path(REQUEST_HARNESS));
     assert!(crate::primitives::is_field_path(REQUEST_TREATMENT));
