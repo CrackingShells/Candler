@@ -33,6 +33,7 @@ use candler_core::jobs::orchestrate::orchestrate_with;
 use candler_core::jobs::orchestrate::schedule::{Clock, wall_clock};
 use candler_core::jobs::orchestrate::session::{JobHost, OrchestrateError};
 use candler_core::jobs::slots::Slots;
+use candler_core::resolve::reference::PinStore;
 use candler_core::runner::Runtime;
 use candler_core::runner::evidence::provenance::EvalInfra;
 use candler_core::store::Store;
@@ -686,6 +687,7 @@ impl Rig {
         );
         let slots_dir = self.dir.path().join("slots");
         fs::create_dir_all(&slots_dir).expect("a directory");
+        let pins = Arc::new(PinStore::new(Arc::clone(&supervisor)));
         Runtime {
             supervisor,
             store: self.store.clone(),
@@ -696,6 +698,7 @@ impl Rig {
             gateway: None,
             job: self.job.clone(),
             driver: Arc::new(QuietDriver),
+            pins,
             cells: BTreeMap::new(),
             eval_infra: EvalInfra::default(),
         }
@@ -809,6 +812,7 @@ pub fn spec(models: &[&str], facts: &Facts, wall_s: u32, parallel: u32) -> JobSp
     }))
     .expect("a budget");
     JobSpec {
+        references: candler_core::runner::references::ReferencePins::default(),
         experiment,
         resolution: serde_json::from_value(resolved).expect("a resolution"),
         levels: Vec::new(),

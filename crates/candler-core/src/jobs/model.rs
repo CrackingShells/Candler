@@ -13,6 +13,7 @@ use crate::evaluation::engine::RunSelection;
 use crate::resolve::layers::Resolution;
 use crate::runner::evidence::InputDigest;
 use crate::runner::plan::RunPlan;
+use crate::runner::references::ReferencePins;
 use crate::runner::{RunOutcome, Runtime};
 
 /// Everything the supervisor of a job needs, written to the job directory by `candler run` and
@@ -28,6 +29,10 @@ pub struct JobSpec {
     /// one level.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub levels: Vec<Resolution>,
+    /// The references the experiment's cells hold, each with the pin it was given when the job
+    /// was planned. The supervisor plans from them and pins each source again before it stages.
+    #[serde(default, skip_serializing_if = "ReferencePins::is_empty")]
+    pub references: ReferencePins,
     /// The plans of the runs to start, in order.
     pub plans: Vec<RunPlan>,
     /// The job's budget.

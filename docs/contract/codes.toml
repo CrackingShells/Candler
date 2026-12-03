@@ -536,6 +536,11 @@ side = "environment"
 enum = "CensusError"
 variant = "Malformed"
 
+[runner."config.reference_not_laid_out"]
+side = "experiment"
+enum = "PlanError"
+variant = "ReferenceNotLaidOut"
+
 [isolation]
 
 [isolation."isolation.mount_path_unsupported"]

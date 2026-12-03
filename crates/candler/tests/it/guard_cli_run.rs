@@ -512,3 +512,44 @@ fn t3_cli_stray_treatment_leaf_is_refused() {
     );
     world.remove();
 }
+
+/// Guards: references as the levels of a factor run through the binary: two instruction files
+/// named by reference at `instructions.global.claude-code` are pinned once each, laid out at the
+/// harness's instruction file, and run as two cells, beside the `[treatment]` table the file
+/// still requires.
+///
+/// Oracle: the SHA-256 digests of the two files' bytes, computed here with `Digest::of_bytes`; the
+/// manifests of the two sealed runs hold each digest and no `source`.
+///
+/// Bite: leave the cells' raw tables unpinned, and the run is refused at planning because the
+/// harness cannot read a table as an instruction text.
+#[test]
+fn instruction_references_as_factor_levels_run_as_two_cells() {
+    let world = world();
+    let dir = world.experiment.parent().expect("a directory").join("refs");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("a.md"), "be brief\n").unwrap();
+    fs::write(dir.join("b.md"), "be thorough\n").unwrap();
+    let mut text = fs::read_to_string(&world.experiment).unwrap();
+    text.push_str("\n[[factors]]\npath = \"instructions.global.claude-code\"\nlevels = [{source = \"refs\", path = \"a.md\"}, {source = \"refs\", path = \"b.md\"}]\n");
+    fs::write(&world.experiment, text).unwrap();
+    let out = world.launch();
+    let stderr = stderr_of(&out);
+    assert!(out.status.success(), "the launcher exits 0\n{stderr}");
+    wait_for(Duration::from_secs(90), || world.sealed_runs() >= 2);
+    world.assert_sealed(2);
+    let layout = StoreLayout::new(&world.store());
+    let manifests = manifests_under(&layout.runs_dir());
+    for bytes in [&b"be brief\n"[..], &b"be thorough\n"[..]] {
+        let digest = candler_schemas::primitives::Digest::of_bytes(bytes).to_string();
+        assert!(
+            manifests.iter().any(|text| text.contains(&digest)),
+            "a manifest holds the pin {digest}"
+        );
+    }
+    assert!(
+        manifests.iter().all(|text| !text.contains("\"refs\"")),
+        "no manifest holds the written source"
+    );
+    world.remove();
+}

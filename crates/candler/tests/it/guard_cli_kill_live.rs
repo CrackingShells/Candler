@@ -84,6 +84,7 @@ exit 1
         }))
         .expect("a resolution");
         JobSpec {
+            references: candler_core::runner::references::ReferencePins::default(),
             budget: file.budget().clone(), // BORROW: the spec owns its budget
             experiment: file,
             resolution,

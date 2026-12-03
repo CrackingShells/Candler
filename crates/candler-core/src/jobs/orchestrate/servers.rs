@@ -168,16 +168,7 @@ pub(super) async fn stage_container(
         })?;
     }
     let view = Cell::new(comparable.values());
-    let (staged, _written) = stage_cell(
-        rt,
-        cell,
-        comparable,
-        &view,
-        &workspace,
-        &home,
-        &root.join("scratch"),
-    )
-    .await?;
+    let (staged, _written) = stage_cell(rt, cell, comparable, &view, &workspace, &home).await?;
     let none = Inputs::default();
     let declared = if inputs { &cell.inputs } else { &none };
     let mounted = mounted_inputs(&rt.store, declared, &staged.workspace_files)?;

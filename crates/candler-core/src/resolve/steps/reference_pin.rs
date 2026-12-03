@@ -25,7 +25,7 @@ use super::image::{fragment_of, requirement_entries};
 use crate::resolve::preflight::{
     CheckResult, PreflightError, PreflightStep, ResolveContext, StepReport,
 };
-use crate::resolve::reference::{PinError, PinStore, absolute};
+use crate::resolve::reference::{PinError, PinStore};
 
 /// The name of the step.
 pub const STEP_NAME: &str = "reference_pin@1";
@@ -55,6 +55,17 @@ pub enum ReferenceRefusal {
 }
 
 impl ReferenceRefusal {
+    /// The refusal of a reference at `path` whose `source` is not a local directory. The step and
+    /// the planner's pre-pass both refuse a URL with this, so the cause has one message.
+    #[must_use]
+    pub fn not_local(path: &FieldPath, source: &str) -> Self {
+        Self::NotLocal {
+            detail: format!(
+                "the reference at `{path}` names the source `{source}`, which is not a local directory: Candler fetches nothing; clone it and give its local directory as `source`"
+            ),
+        }
+    }
+
     /// The refusal a failed check of the step stands for, when `check` names one.
     #[must_use]
     pub fn from_check(check: &str, detail: &str) -> Option<Self> {
@@ -79,8 +90,8 @@ pub struct ReferencePinStep {
 }
 
 impl ReferencePinStep {
-    /// A step pinning through `pins`. `register_m2b_steps` registers it; the planner (depth 4)
-    /// reaches it through the resolver it builds with that function.
+    /// A step pinning through `pins`. `register_m2b_steps` registers it with the store the plan's
+    /// other readers share.
     ///
     /// # Errors
     /// [`FormatError`] when the step name is not a name token.
@@ -137,9 +148,6 @@ impl PreflightStep for ReferencePinStep {
                 }
                 let reference: Reference = serde_json::from_value(value.clone()) // BORROW: `.clone()` hands the JSON to the deserializer
                     .map_err(|e| failed(format!("`{path}` is not a reference: {e}")))?;
-                // A value `--set` gives is relative to the working directory; see `absolute`.
-                let mut reference = reference;
-                reference.source = absolute(&ctx.config.cwd, &reference.source);
                 match pins.pin(&reference).await {
                     Ok(pinned) => {
                         let pin = serde_json::to_value(pinned.pin())
@@ -151,9 +159,7 @@ impl PreflightStep for ReferencePinStep {
                         held.insert(path.clone()); // BORROW: the set owns its path
                     }
                     Err(PinError::NotLocal { source }) => {
-                        let detail = format!(
-                            "the reference at `{path}` names the source `{source}`, which is not a local directory: Candler fetches nothing; clone it and give its local directory as `source`"
-                        );
+                        let detail = ReferenceRefusal::not_local(path, &source).to_string(); // BORROW: .to_string() gives owned text
                         report = report.check(CheckResult::new(
                             NameToken::from_str(CHECK_NOT_LOCAL)
                                 .map_err(|e| failed(e.to_string()))?, // BORROW: .to_string() gives owned text

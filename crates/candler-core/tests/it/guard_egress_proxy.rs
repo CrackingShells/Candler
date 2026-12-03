@@ -100,7 +100,6 @@ fn cell(egress: Option<&[&str]>, network: Option<&str>) -> Arc<CellRun> {
         Vec::new(),
         Vec::new(),
         Vec::new(),
-        None,
         Inputs::default(),
     ))
 }

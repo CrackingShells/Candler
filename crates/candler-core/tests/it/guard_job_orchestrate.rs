@@ -453,7 +453,7 @@ fn t3_each_cell_runs_its_own_treatment() {
     ];
     let cells = cells_by_tag(&two_level_file(&["htn", "other"]), &levels);
     assert_eq!(cells.len(), 2, "one cell per level");
-    for (tag, source, version, root, other) in [
+    for (tag, _source, version, root, other) in [
         ("v1", "/src/a", "2.1.0", "inputs", "environments"),
         ("v2", "/src/b", "2.2.0", "environments", "inputs"),
     ] {
@@ -471,11 +471,6 @@ fn t3_each_cell_runs_its_own_treatment() {
             !held.contains(&other),
             "the sources of {tag} hold {other}: {held:?}"
         );
-        assert_eq!(
-            cell.treatment_source,
-            Some(PathBuf::from(source)),
-            "the checkout of {tag}"
-        );
         let harness = serde_json::to_value(cell.comparable.harness()).expect("JSON");
         assert_eq!(harness["version"], json!(version), "the harness of {tag}");
     }
@@ -491,7 +486,6 @@ fn t3_one_level_job_unchanged() {
     let cells = cells_by_tag(&two_level_file(&["htn"]), &levels);
     assert_eq!(cells.len(), 1, "one level, one cell");
     let cell = cells.get("v1").expect("the cell");
-    assert_eq!(cell.treatment_source, Some(PathBuf::from("/src/a")));
     let harness = serde_json::to_value(cell.comparable.harness()).expect("JSON");
     assert_eq!(harness["version"], json!("2.1.0"));
 }

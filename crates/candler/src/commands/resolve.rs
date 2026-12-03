@@ -25,7 +25,8 @@ use candler_core::resolve::layers::Resolution;
 use candler_core::resolve::preflight::{ResolveError, StepError, StepReport};
 use candler_core::resolve::steps::gateway::register_gateway_step;
 use candler_core::resolve::steps::secrets::register_secret_step;
-use candler_core::runner::plan::{check_cells, treatment_levels};
+use candler_core::runner::plan::{Levels, check_cells, treatment_levels};
+use candler_core::runner::references::pin_references;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::{EventPayload, ExperimentFile};
 use candler_schemas::primitives::{FieldPath, RunKey};
@@ -266,6 +267,7 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
         Arc::new(Supervisor::new(sink))
     };
     let present = EnvSecrets::new(file.secrets()).present();
+    let pins = Arc::clone(&services.pins);
     let resolver = register_secret_step(services.resolver, file.secrets().to_vec(), present)
         .and_then(|resolver| register_gateway_step(resolver, supervisor))
         .map_err(failed_here)?;
@@ -309,7 +311,11 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
     let Some(resolution) = levels.first().cloned() else {
         return Ok(Exit::Success);
     };
-    check_cells(&file, levels.as_slice(), driver.as_ref()).map_err(CliError::refused_by)?; // BORROW: explicit .as_slice()
+    let references = pin_references(&file, experiment_dir.as_path(), &pins)
+        .await
+        .map_err(CliError::refused_by)?;
+    let planned = Levels::from(levels.as_slice()).with_references(&references, &pins); // BORROW: explicit .as_slice()
+    check_cells(&file, planned, driver.as_ref()).map_err(CliError::refused_by)?;
     if text {
         for line in render_values(&resolution, Paint::detect()) {
             writeln!(stdout, "{line}").map_err(failed_here)?;

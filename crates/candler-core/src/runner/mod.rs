@@ -8,6 +8,7 @@ pub mod evidence;
 pub mod exec;
 mod order;
 pub mod plan;
+pub mod references;
 pub(crate) mod refusal;
 
 use std::collections::BTreeMap;
@@ -26,6 +27,7 @@ use crate::isolation::gateway::Gateway;
 use crate::isolation::model::{GatewayHandle, Inspect};
 use crate::jobs::model::JobCause;
 use crate::jobs::slots::Slots;
+use crate::resolve::reference::PinStore;
 use crate::store::Store;
 use crate::supervise::{EventSink, Supervisor};
 
@@ -65,6 +67,9 @@ pub struct Runtime {
     // TRAIT_OBJECT: the driver is the harness's, or a recording fake in tests
     /// What the runner needs from the harness, as data.
     pub driver: Arc<dyn HarnessDriver>,
+    /// The pins of the job's references and their extractions: each distinct reference is
+    /// extracted once, and every cell stages from it.
+    pub pins: Arc<PinStore>,
     /// What each cell of the job is, by its digest.
     pub cells: BTreeMap<CellId, Arc<CellRun>>,
     /// The build of the evaluation infrastructure that runs the job.

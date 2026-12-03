@@ -169,7 +169,7 @@ impl PreflightStep for TreatmentIdentityStep {
         Box::pin(async move {
             let spec: TreatmentSpec = read(&ctx, paths::REQUEST_TREATMENT)?;
             let mut treatment = spec.reference();
-            let (skills_path, reference) = legacy::reference_of(&spec, skills, &ctx.config.cwd)?;
+            let (skills_path, reference) = legacy::reference_of(&spec, skills)?;
             let source = reference.source.clone(); // BORROW: the report owns the source
             let mut report = StepReport::new(step);
             if reference.tag.is_some() || reference.commit.is_some() {

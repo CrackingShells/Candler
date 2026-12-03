@@ -11,9 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use candler_schemas::container::ContainerRole;
-use candler_schemas::execution::{
-    Comparable, EventPayload, SecretPresence, TreatmentRef, TreatmentSpec,
-};
+use candler_schemas::execution::{Comparable, EventPayload, SecretPresence, TreatmentRef};
 use candler_schemas::primitives::{Digest, FieldPath, Marker, NameToken, SecretName};
 use candler_schemas::values::{ResolvedValue, SourceEntry, ValueSource};
 use futures::future::BoxFuture;
@@ -46,7 +44,7 @@ use crate::runner::{JobGateway, Runtime};
 use crate::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::paths::{
     ENVIRONMENTS, HARNESS, INPUTS, ISOLATION_EGRESS, ISOLATION_IMAGE, ISOLATION_RECORD_PACKAGES,
-    MODEL_ENDPOINT, MODEL_TOKEN_SECRET, REQUEST_TREATMENT, RUNNER_IDLE_S, TREATMENT,
+    MODEL_ENDPOINT, MODEL_TOKEN_SECRET, RUNNER_IDLE_S, TREATMENT,
 };
 
 /// The roots of a cell that hold typed records; their sources are not value paths.
@@ -273,19 +271,6 @@ fn text_at(resolution: &Resolution, path: &str) -> Option<String> {
         .and_then(ResolvedValue::value)
         .and_then(|value| value.as_value().as_str())
         .map(str::to_owned) // BORROW: the caller owns the text
-}
-
-/// The treatment a resolution's `request.treatment` setting holds.
-fn treatment_of(resolution: &Resolution) -> Result<TreatmentSpec, OrchestrateError> {
-    resolution
-        .settings
-        .iter()
-        // BORROW: .as_str() compares the path with the one asked for
-        .find(|value| value.path().as_str() == REQUEST_TREATMENT)
-        .and_then(ResolvedValue::value)
-        // BORROW: .clone() hands the JSON to the deserializer, which takes it by value
-        .and_then(|value| serde_json::from_value(value.as_value().clone()).ok())
-        .ok_or(OrchestrateError::Treatment)
 }
 
 /// The names a resolution lists at `path`, among its values and its settings; none when the path
@@ -547,7 +532,7 @@ pub fn level_of<'a>(
         .ok_or(OrchestrateError::Treatment)
 }
 
-/// The cells of a job: what each one is, with the secrets it needs and where its treatment is.
+/// The cells of a job: what each one is, with the secrets it needs.
 ///
 /// # Errors
 /// [`OrchestrateError::Treatment`] when the setting that holds the treatment is not set to a
@@ -587,7 +572,6 @@ pub fn cells_of(
             .and_then(|plan| plan.stored.as_ref())
             .unwrap_or(comparable);
         let level = level_of(spec, comparable)?;
-        let source = treatment_of(level)?.source.map(PathBuf::from);
         let names = record_packages(level);
         let cell = CellRun::new(
             comparable.clone(),         // BORROW: the cell owns its comparable
@@ -595,8 +579,7 @@ pub fn cells_of(
             factors.clone(),            // BORROW: the cell owns its factors
             sources_of(written, level, outcome.idle_derived.contains(digest)),
             secrets.clone(), // BORROW: the cell owns its secrets
-            source,
-            inputs.clone(), // BORROW: the cell owns its inputs
+            inputs.clone(),  // BORROW: the cell owns its inputs
         )
         // BORROW: the cell owns the evaluator-only inputs
         .with_evaluation_inputs(spec.evaluation_inputs.clone())

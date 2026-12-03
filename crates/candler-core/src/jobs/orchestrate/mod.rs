@@ -28,7 +28,7 @@ use self::session::{
 use crate::isolation::model::{ImageId, ImageRef, SweepScope};
 use crate::jobs::model::{JobControl, JobOutcome, JobSpec};
 use crate::refusal::record_of;
-use crate::runner::plan::{Force, PlanCtx, PlanMode, experiment_of, plan_runs};
+use crate::runner::plan::{Force, Levels, PlanCtx, PlanMode, experiment_of, plan_runs};
 use crate::runner::{JobMeter, Runtime};
 
 /// Runs the runs of `spec` under `rt` on the machine's docker and says how the job ended.
@@ -114,7 +114,17 @@ async fn run_job(
     host: Arc<dyn JobHost>,
 ) -> JobOutcome {
     let secrets = EnvSecrets::new(spec.experiment.secrets());
-    let fresh = match experiment_of(&spec.experiment, spec.level_resolutions()) {
+    // the supervisor pins each source again: it stages only the tree the plan pinned
+    if let Err(error) = spec
+        .references
+        .repin(spec.level_resolutions(), &rt.pins)
+        .await
+    {
+        return refused("a reference changed since the job was planned", &error);
+    }
+    let levels =
+        || Levels::from(spec.level_resolutions()).with_references(&spec.references, &rt.pins);
+    let fresh = match experiment_of(&spec.experiment, levels()) {
         Ok(fresh) => fresh,
         Err(error) => return refused("the experiment cannot be identified", &error),
     };
@@ -132,13 +142,7 @@ async fn run_job(
             .collect(),
     };
     let force = if spec.force { Force::Yes } else { Force::No };
-    let outcome = match plan_runs(
-        &ctx,
-        &spec.experiment,
-        spec.level_resolutions(),
-        force,
-        PlanMode::Hold,
-    ) {
+    let outcome = match plan_runs(&ctx, &spec.experiment, levels(), force, PlanMode::Hold) {
         Ok(outcome) => outcome,
         Err(error) => return refused("the plan was refused", &error),
     };

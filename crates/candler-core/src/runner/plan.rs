@@ -10,15 +10,15 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use candler_harness::agent_config;
-use candler_harness::driver::{DriverError, HarnessDriver};
+use candler_harness::agent_config::{self, names_another_harness};
+use candler_harness::driver::{DriverError, HarnessDriver, Target};
 use candler_harness::spec::{AgentSetting, Cell};
 
 use candler_schemas::distinct::first_clash;
 use candler_schemas::execution::check_replicates;
 use candler_schemas::execution::{
-    Comparable, Deviation, ExecutionError, ExperimentFile, Factor, Integrity, Level, RunManifest,
-    SecretPresence, TreatmentRef, experiment_digest,
+    Comparable, Deviation, ExecutionError, ExperimentFile, Factor, Integrity, Level, Reference,
+    ReferencePin, RunManifest, SecretPresence, TreatmentRef, experiment_digest, takes_reference,
 };
 use candler_schemas::field_path;
 use candler_schemas::primitives::{Digest, FieldPath, JobId, RunKey, SecretName};
@@ -32,10 +32,14 @@ use crate::jobs::dir::JobDir;
 use crate::jobs::lock::{JobLock, LockState};
 use crate::resolve::layers::{Resolution, is_setting};
 use crate::resolve::paths::refuse_unanswered;
+use crate::resolve::preflight::PreflightError;
+use crate::resolve::reference::PinStore;
 use crate::resolve::steps::egress::{self, EgressRefusal};
 use crate::resolve::steps::plugin_environment::{plugin_egress, unite_egress};
+use crate::resolve::steps::reference_pin::ReferenceRefusal;
 use crate::resolve::steps::session::{self, SessionRefusal};
 use crate::runner::order::{run_order, seed_of};
+use crate::runner::references::{ReferencePins, references_in, replace_in};
 use crate::store::Store;
 use candler_schemas::execution::paths::{
     self, HARNESS, HARNESS_VERSION, ISOLATION_IMAGE, SECRETS, TREATMENT,
@@ -217,6 +221,23 @@ pub enum PlanError {
     /// Another supervisor holds the experiment, or a job that owns an unfinished attempt is alive.
     #[error("the experiment is held by another supervisor")]
     ExperimentLocked,
+    /// A reference names a source that is not a local directory.
+    #[error(transparent)]
+    Reference(#[from] ReferenceRefusal),
+    /// A reference cannot be pinned: its source, tag, commit or path cannot be read.
+    #[error(transparent)]
+    Pin(PreflightError),
+    /// A reference sits at a path the harness lays out nowhere, or as the other kind of tree than
+    /// the layout makes of it.
+    #[error("the reference at `{path}` cannot be laid out for {harness}: {why}")]
+    ReferenceNotLaidOut {
+        /// The configuration path of the reference.
+        path: String,
+        /// The harness that lays nothing out there.
+        harness: String,
+        /// What the layout says.
+        why: String,
+    },
     /// A re-checked fact differs from the stored cell and the plan was not forced.
     #[error("a re-checked fact differs from the stored cell: {}", describe_all(.0))]
     Changed(Vec<Deviation>),
@@ -367,12 +388,15 @@ fn probe_lock(path: &Path) -> Result<(), PlanError> {
 pub struct Levels<'a> {
     /// The resolution of each level, first level first.
     resolutions: Vec<&'a Resolution>,
+    /// The pins of the references the cells hold, and the store that extracted them.
+    references: Option<(&'a ReferencePins, &'a PinStore)>,
 }
 
 impl<'a> From<&'a Resolution> for Levels<'a> {
     fn from(resolution: &'a Resolution) -> Self {
         Self {
             resolutions: vec![resolution],
+            references: None,
         }
     }
 }
@@ -381,11 +405,39 @@ impl<'a> From<&'a [Resolution]> for Levels<'a> {
     fn from(resolutions: &'a [Resolution]) -> Self {
         Self {
             resolutions: resolutions.iter().collect(),
+            references: None,
         }
     }
 }
 
 impl<'a> Levels<'a> {
+    /// The levels with the pins of the references the cells hold: a cell then holds each
+    /// reference as its pin, and `store` says what each pin extracted.
+    #[must_use]
+    pub const fn with_references(mut self, pins: &'a ReferencePins, store: &'a PinStore) -> Self {
+        self.references = Some((pins, store));
+        self
+    }
+
+    /// `value` with the pin in place of each reference table it holds, when the pins know it.
+    fn pinned(&self, value: ResolvedValue) -> ResolvedValue {
+        let Some((pins, _)) = self.references else {
+            return value;
+        };
+        let Some(json) = value.value() else {
+            return value;
+        };
+        let swap = |_: &FieldPath, table: &Value| {
+            // BORROW: .clone() hands the JSON to the deserializer
+            let written = serde_json::from_value::<Reference>(table.clone()).ok()?;
+            Some(serde_json::json!(pins.pin_of(&written)?))
+        };
+        let swapped = replace_in(value.path(), json.as_value(), &swap);
+        JsonValue::new(swapped).map_or(value.clone(), |held| {
+            ResolvedValue::recorded(value.path().clone(), held) // BORROW: the cell owns its path
+        })
+    }
+
     /// The resolution of the level at `index`, if there is one.
     fn get(&self, index: usize) -> Option<&'a Resolution> {
         self.resolutions.get(index).copied()
@@ -524,6 +576,111 @@ fn unresolved_level(level: &str) -> PlanError {
     }
 }
 
+/// The plan error for two levels of one factor whose references pin to one content.
+fn equal_references(path: &FieldPath, first: &Value, second: &Value) -> PlanError {
+    PlanError::Cell {
+        source: ExecutionError::Document {
+            detail: format!(
+                "the levels {first} and {second} of `{path}` pin to one reference, so their cells \
+                 would be one"
+            ),
+            path: String::from("/factors"),
+        },
+    }
+}
+
+/// Refuses a factor of references two of whose levels give one pin, as two treatment levels with
+/// one reference are refused.
+///
+/// # Errors
+/// [`PlanError::Cell`] naming the factor and the two levels.
+fn refuse_equal_references(file: &ExperimentFile, levels: &Levels<'_>) -> Result<(), PlanError> {
+    let Some((pins, _)) = levels.references else {
+        return Ok(());
+    };
+    for factor in file
+        .factors()
+        .iter()
+        .filter(|factor| takes_reference(&factor.path))
+    {
+        let mut seen: Vec<(&ReferencePin, Value)> = Vec::new();
+        for level in &factor.levels {
+            // a table level at a path that takes a reference is that one reference
+            let table = match level {
+                Level::Value(value) => value.as_value().clone(), // BORROW: the list owns its levels
+                Level::Fill(table) => Value::Object(table.clone()), // BORROW: the list owns its levels
+                _ => continue, // EXPLICIT: a level of another kind holds no reference
+            };
+            let Some(pin) = serde_json::from_value::<Reference>(table.clone()) // BORROW: .clone() hands the JSON to the deserializer
+                .ok()
+                .and_then(|written| pins.pin_of(&written))
+            else {
+                continue;
+            };
+            if let Some((_, first)) = seen.iter().find(|(held, _)| *held == pin) {
+                return Err(equal_references(&factor.path, first, &table));
+            }
+            seen.push((pin, table));
+        }
+    }
+    Ok(())
+}
+
+/// Refuses a reference the harness cannot lay out: at a path it lays out nowhere (unless the path
+/// holds another harness's instruction text, which is unused), or as the other kind of tree than
+/// its layout makes of it. `store` says whether a pin extracted a directory or a file; without
+/// one only the path is checked.
+///
+/// # Errors
+/// [`PlanError::ReferenceNotLaidOut`] naming the path and what the layout says.
+fn refuse_unlaid(
+    driver: &dyn HarnessDriver, // TRAIT_OBJECT: the registry's driver, selected at run time
+    values: &[ResolvedValue],
+    store: Option<&PinStore>,
+) -> Result<(), PlanError> {
+    let harness = driver.id().to_string(); // BORROW: .to_string() gives owned text
+    let held = values.iter().filter_map(|value| {
+        value
+            .value()
+            .map(|json| references_in(value.path(), json.as_value()))
+    });
+    for (path, table) in held.flatten() {
+        // an inline text is no reference
+        let Ok(pin) = serde_json::from_value::<ReferencePin>(table) else {
+            continue;
+        };
+        let path = &path;
+        let refuse = |why: &str| PlanError::ReferenceNotLaidOut {
+            path: path.to_string(),   // BORROW: .to_string() gives owned text
+            harness: harness.clone(), // BORROW: the error owns the harness name
+            why: why.to_owned(),      // BORROW: the error owns the reason
+        };
+        let Some(target) = driver.layout(path) else {
+            if names_another_harness(path, harness.as_str()) {
+                continue;
+            }
+            return Err(refuse("the harness lays out no reference there"));
+        };
+        let Some(is_dir) = store
+            .and_then(|held| held.held(&pin))
+            .map(|pinned| pinned.root().is_dir())
+        else {
+            continue;
+        };
+        if is_dir && matches!(target, Target::File { .. }) {
+            return Err(refuse(
+                "a directory cannot be laid out as a file: name the file",
+            ));
+        }
+        if !is_dir && matches!(target, Target::Dir { .. }) {
+            return Err(refuse(
+                "a file cannot be laid out as a directory: name the directory",
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// A cell of the experiment under the fresh resolution of its treatment level.
 struct FreshCell<'r> {
     /// The resolution of the cell's treatment level.
@@ -651,6 +808,7 @@ fn fresh_cells<'r>(
             }
         }
     }
+    refuse_equal_references(file, levels)?;
     let egress_path = paths::ISOLATION_EGRESS
         .parse::<FieldPath>()
         .map_err(|error| PlanError::Cell {
@@ -682,6 +840,7 @@ fn fresh_cells<'r>(
                     && !is_setting(value.path())
                     && !is_treatment_leaf(value.path())
             })
+            .map(|value| levels.pinned(value))
             .collect();
         let mut values: Vec<ResolvedValue> = resolution
             .values
@@ -773,6 +932,11 @@ fn fresh_cells<'r>(
             // The envelope is the driver's to read: here only the keys and the harness's entry.
             agent_config::hooks::<serde_json::Value>(&view, harness.as_str())?; // BORROW: explicit .as_str()
             refuse_unanswered(driver, &view)?;
+            refuse_unlaid(
+                driver,
+                cell.comparable.values(),
+                levels.references.map(|(_, store)| store),
+            )?;
             driver.check_settings(&view)?;
         }
     }
@@ -1029,7 +1193,11 @@ fn resolved_json<'a>(resolution: &'a Resolution, path: &str) -> Option<&'a Value
 }
 
 /// A deviation at `path` when the two facts differ.
-fn differ(path: &str, stored: Option<Value>, observed: Option<Value>) -> Option<Deviation> {
+pub(crate) fn differ(
+    path: &str,
+    stored: Option<Value>,
+    observed: Option<Value>,
+) -> Option<Deviation> {
     if stored == observed {
         return None;
     }

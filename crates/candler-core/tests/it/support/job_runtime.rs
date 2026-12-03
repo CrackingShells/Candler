@@ -77,6 +77,7 @@ pub fn services() -> JobServices {
 pub fn job_spec() -> JobSpec {
     let file = experiment(&["m"], 1);
     JobSpec {
+        references: candler_core::runner::references::ReferencePins::default(),
         budget: file.budget().clone(), // BORROW: the spec owns its budget
         experiment: file,
         resolution: resolution(&Facts::base()),

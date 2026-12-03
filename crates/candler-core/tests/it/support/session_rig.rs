@@ -608,7 +608,6 @@ pub async fn execute_controlled(
         Vec::new(),
         sources,
         Vec::new(),
-        None,
         Inputs::default(),
     );
     let cell = match control {
