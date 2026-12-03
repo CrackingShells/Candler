@@ -15,7 +15,7 @@ use candler_core::analysis::report::{
 };
 use candler_core::analysis::tally::{Omitted, RunFacts};
 use candler_core::evaluation::selection::select::{Selection, select};
-use candler_schemas::execution::RunManifest;
+use candler_schemas::execution::{RunManifest, TreatmentEntry};
 use candler_schemas::outcome::{OutcomeRecord, Role};
 use candler_schemas::primitives::{FieldPath, NameVersion};
 use candler_schemas::refusal::Refusal as _;
@@ -318,6 +318,15 @@ fn cell_of(runs: &[RunView], model: &str) -> String {
 fn paths(list: &[&str]) -> Vec<FieldPath> {
     list.iter()
         .map(|p| p.parse().expect("a field path"))
+        .collect()
+}
+
+/// What a cell of an experiment file records for factors that each own their own path, with no
+/// level written.
+fn file_cell(factors: &[&str]) -> Vec<TreatmentEntry> {
+    paths(factors)
+        .into_iter()
+        .map(|factor| TreatmentEntry::new(factor.clone(), vec![factor], Vec::new()))
         .collect()
 }
 
@@ -972,18 +981,17 @@ fn two_by_two(factors: &[&'static str]) -> (Selection, Vec<RunView>) {
     (select(records), runs)
 }
 
-/// Guards: A2 — the factors of a comparability class come from its manifests, and an experiment file is a
-/// cross-check: on a 2 by 2 store whose manifests record `plan.model` and `plan.other`, two
-/// comparisons are made, one per factor, and the two cell pairs that differ in both are counted
-/// and not compared; a file that
-/// declares the parent path `plan` or an unrelated path is refused as
-/// `analysis.experiment_disagrees`, naming both sets; a file with the recorded factors is
-/// accepted; and manifests that record the parent `plan` are refused as
-/// `analysis.factor_broader_than_variation`.
+/// Guards: A2 — the factors of a comparability class come from its manifests' treatment records,
+/// and an experiment file is a cross-check: on a 2 by 2 store whose manifests record `plan.model`
+/// and `plan.other`, two comparisons are made, one per factor, and the two cell pairs that differ
+/// in both are counted and not compared; a file that declares the parent path `plan` or an
+/// unrelated path is refused as `analysis.experiment_disagrees`, naming both sets; a file with the
+/// recorded factors is accepted; and a class whose runs record different factors is refused as
+/// `analysis.treatment_records_disagree`.
 /// Oracle: the factors written into the manifests and the files by the test, and the codes of
 /// `codes.toml`.
-/// Bite: skip the cross-check, and the parent-path and unrelated-path files are accepted; skip
-/// the prefix check, and the broad record is accepted.
+/// Bite: skip the cross-check, and the parent-path and unrelated-path files are accepted; skip the
+/// agreement check, and the mixed class is accepted.
 #[test]
 fn a2_a_wrong_experiment_is_refused() {
     let (selection, runs) = two_by_two(&["plan.model", "plan.other"]);
@@ -992,11 +1000,11 @@ fn a2_a_wrong_experiment_is_refused() {
     assert_eq!(report.pairs_not_one_factor, 2);
     assert_eq!(check_factors(&runs, None), Ok(()));
     assert_eq!(
-        check_factors(&runs, Some(&paths(&["plan.model", "plan.other"]))),
+        check_factors(&runs, Some(&[file_cell(&["plan.model", "plan.other"])])),
         Ok(())
     );
     for wrong in [&["plan"][..], &["plan.zzz"], &["plan.model"]] {
-        let refusal = check_factors(&runs, Some(&paths(wrong))).expect_err("a wrong file");
+        let refusal = check_factors(&runs, Some(&[file_cell(wrong)])).expect_err("a wrong file");
         assert_eq!(
             refusal.code().as_str(),
             "analysis.experiment_disagrees",
@@ -1012,11 +1020,13 @@ fn a2_a_wrong_experiment_is_refused() {
             "the file's factors: {text}"
         );
     }
-    let (_, broad) = two_by_two(&["plan"]);
-    let refusal = check_factors(&broad, None).expect_err("a record broader than the variation");
+    let (_, narrow) = two_by_two(&["plan.model"]);
+    let mut mixed = runs;
+    mixed[0] = narrow[0].clone();
+    let refusal = check_factors(&mixed, None).expect_err("a class with two records");
     assert_eq!(
         refusal.code().as_str(),
-        "analysis.factor_broader_than_variation"
+        "analysis.treatment_records_disagree"
     );
 }
 
@@ -1590,10 +1600,7 @@ fn c6_a_reference_level_is_its_pin() {
 /// Oracle: the paths the manifests differ in, written by the test, and the `t5_` rows of
 /// `verdicts.json`.
 /// Bite: refuse every such store for its lock, image and input.
-///
-/// Red today: no declared reference factor explains those paths until the readers know the record.
 #[test]
-#[ignore = "red until treatment-record readers"]
 fn c6_a_reference_store_with_new_locks_and_image_is_comparable() {
     let mut cells = Vec::new();
     for (tag, image, lock, input, passes) in
@@ -1603,6 +1610,10 @@ fn c6_a_reference_store_with_new_locks_and_image_is_comparable() {
         spec.factors = vec!["skills.t"];
         spec.extra = vec![
             ("isolation.image", json!(digest_text(image))),
+            (
+                "isolation.build.requirements",
+                json!(["ref:skills.t/requirements.txt"]),
+            ),
             (
                 "skills.t",
                 json!({"digest": digest_text(image), "tag": tag, "commit": "a".repeat(40)}),

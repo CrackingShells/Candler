@@ -175,7 +175,11 @@ fn manifest_doc(arm: &Value, declared: &[String]) -> Value {
     let value_at = |leaf: &str| -> Option<Value> {
         held.iter().find_map(|(path, value)| {
             let rest = leaf.strip_prefix(path.as_str())?;
-            let below = if rest.is_empty() { "" } else { rest.strip_prefix('.')? };
+            let below = if rest.is_empty() {
+                ""
+            } else {
+                rest.strip_prefix('.')?
+            };
             below
                 .split('.')
                 .filter(|segment| !segment.is_empty())
@@ -199,7 +203,10 @@ fn manifest_doc(arm: &Value, declared: &[String]) -> Value {
                 .iter()
                 .map(|(path, _)| path.as_str())
                 .filter(|path| {
-                    *path == factor || path.strip_prefix(factor.as_str()).is_some_and(|r| r.starts_with('.'))
+                    *path == factor
+                        || path
+                            .strip_prefix(factor.as_str())
+                            .is_some_and(|r| r.starts_with('.'))
                 })
                 .collect();
             if owns.is_empty() {

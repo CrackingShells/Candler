@@ -12,9 +12,7 @@ use candler_core::analysis::report::{
 };
 use candler_core::analysis::tally::RunFacts;
 use candler_schemas::analysis::{AnalysisReport, Entry, Reading};
-use candler_schemas::execution::{ExperimentFile, varying_paths};
-use candler_schemas::primitives::FieldPath;
-use candler_schemas::values::ResolvedValue;
+use candler_schemas::execution::{ExperimentFile, TreatmentEntry};
 use serde_json::Value;
 
 use super::{CliError, Exit, common, write_record};
@@ -88,10 +86,10 @@ pub async fn run(cli: &Cli, args: &AnalyzeArgs) -> Result<Exit, CliError> {
     let store = common::open_store(VERB, cli).await?;
     let selection = common::read_selection(VERB, &store)?;
     let evaluator = choose_evaluator(&selection, args.evaluator.as_deref()).map_err(refused)?;
-    let file_factors = args
+    let file_treatments = args
         .experiment
         .as_deref()
-        .map(experiment_factors)
+        .map(experiment_treatments)
         .transpose()?;
     let mut runs = Vec::new();
     let mut unsealed = Vec::new();
@@ -115,7 +113,7 @@ pub async fn run(cli: &Cli, args: &AnalyzeArgs) -> Result<Exit, CliError> {
             manifest,
         });
     }
-    check_factors(runs.as_slice(), file_factors.as_deref()).map_err(refused)?;
+    check_factors(runs.as_slice(), file_treatments.as_deref()).map_err(refused)?;
     let report = Report::build(ReportInput {
         selection,
         evaluator,
@@ -137,8 +135,9 @@ fn refused(error: ReportError) -> CliError {
     CliError::refused_by(error)
 }
 
-/// The paths that vary across the cells of the experiment file: the factors a manifest records.
-fn experiment_factors(file: &std::path::Path) -> Result<Vec<FieldPath>, CliError> {
+/// The treatment record each cell of the experiment file would give a run: what a stored record is
+/// compared with.
+fn experiment_treatments(file: &std::path::Path) -> Result<Vec<Vec<TreatmentEntry>>, CliError> {
     let unreadable = |detail: String| {
         refused(ReportError::ExperimentUnreadable {
             file: file.display().to_string(),
@@ -149,12 +148,11 @@ fn experiment_factors(file: &std::path::Path) -> Result<Vec<FieldPath>, CliError
     let text = std::fs::read_to_string(file).map_err(|e| unreadable(e.to_string()))?;
     let experiment =
         ExperimentFile::from_toml_str(text.as_str()).map_err(|e| unreadable(e.to_string()))?;
-    let lists: Vec<Vec<ResolvedValue>> = experiment
+    Ok(experiment
         .cells()
-        .into_iter()
-        .map(|cell| cell.values)
-        .collect();
-    Ok(varying_paths(lists.as_slice()))
+        .iter()
+        .map(|cell| experiment.treatment_of(cell))
+        .collect())
 }
 
 /// A number as a CSV field, empty when there is none.

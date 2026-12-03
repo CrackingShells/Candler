@@ -1049,12 +1049,10 @@ fn two_by_two(factors: &[&'static str]) -> Vec<Seeded> {
 /// by the other, and counts the two cell pairs that differ in two, from the factors its manifests
 /// record; a file
 /// that declares the parent path `plan` or an unrelated path is refused with the record of
-/// `analysis.experiment_disagrees` (side `experiment`); the file with the recorded factors is
-/// accepted; and manifests that record the parent `plan` are refused with the record of
-/// `analysis.factor_broader_than_variation`.
+/// `analysis.experiment_disagrees` (side `experiment`); and the file with the recorded factors is
+/// accepted.
 /// Oracle: the factors written into the manifests and the files by the test.
-/// Bite: skip the cross-check, and the wrong files run; skip the prefix check, and the broad
-/// record runs.
+/// Bite: skip the cross-check, and the wrong files run.
 #[test]
 fn a2_a_wrong_experiment_is_refused_through_the_binary() {
     let (dir, store) = fixture(&two_by_two(&["plan.model", "plan.other"]));
@@ -1342,14 +1340,6 @@ mod factor_shapes {
             .replacen("[fixed]\n", &format!("[fixed]\n{fixed}"), 1)
     }
 
-    /// The world's file without its `[treatment]` table: no skill is configured.
-    fn no_treatment(text: &str) -> String {
-        let at = text
-            .find("\n[treatment]")
-            .expect("the file holds a treatment");
-        text[..=at].to_owned()
-    }
-
     /// Runs `candler run` on the world's file as `edit` rewrites it, waits for `runs` sealed
     /// runs, then sets each run's `integrity` to valid and writes one passing `E1` outcome for
     /// it. The fake agent leaves no harness stream, so the runner seals each run `invalid`; the
@@ -1399,9 +1389,9 @@ mod factor_shapes {
 
     /// What both verbs must show for `expected`, the factors the file declares with the levels
     /// it writes: one comparison of each, between exactly those levels, and no pair left
-    /// uncompared. Panics with every disagreement. A level holds what the run recorded beyond
+    /// uncompared but the `diagonal` ones, the cell pairs that differ in two factors at once. Panics with every disagreement. A level holds what the run recorded beyond
     /// what the file writes (the treatment's commit), so only the keys the file writes are read.
-    fn analysed_as_declared(world: &World, expected: &[(&str, Vec<Value>)]) {
+    fn analysed_as_declared(world: &World, expected: &[(&str, Vec<Value>)], diagonal: u64) {
         let file = world.experiment.display().to_string();
         let mut failures = Vec::new();
         for (verb, args) in [
@@ -1422,7 +1412,7 @@ mod factor_shapes {
                 .as_array()
                 .cloned()
                 .unwrap_or_default();
-            if pairs.len() != expected.len() || report["pairs_not_one_factor"] != json!(0) {
+            if pairs.len() != expected.len() || report["pairs_not_one_factor"] != json!(diagonal) {
                 failures.push(format!(
                     "{verb} gave {} comparisons (pairs_not_one_factor {}), {} expected",
                     pairs.len(),
@@ -1465,37 +1455,31 @@ mod factor_shapes {
     }
 
     /// Guards: G1 — a skill factor, two tags of one skill, is one factor of the declared path
-    /// `request.treatment` through both verbs: one comparison between the two levels as the file
-    /// writes them.
-    /// Oracle: the file written here, one pair for its two levels.
-    /// Bite: read the factors of the file with `varying_paths` in the CLI cross-check, and
-    /// `--experiment` is refused `analysis.experiment_disagrees`.
+    /// `skills.demo` through both verbs: one comparison between the two levels as the file writes
+    /// them.
+    /// Oracle: the file written here, one pair for its two tags.
+    /// Bite: read the levels of the file by their pins instead of their tags in the cross-check,
+    /// and `--experiment` is refused `analysis.experiment_disagrees`.
     #[test]
-    #[ignore = "red until treatment-record readers"]
     fn g1_a_skill_factor_is_analysed_by_its_tags() {
         let world = world();
         world.tag_new_commit("v2");
         let source = world.skills.display().to_string();
+        let level = |tag: &str| {
+            format!("{{source = \"{source}\", path = \".claude/skills/demo\", tag = \"{tag}\"}}")
+        };
+        world.declare_skill_levels(&format!("[{}, {}]", level("v1"), level("v2")));
         ran(&world, 4, |text| {
-            let block = format!(
-                "[[factors]]\npath = \"request.treatment\"\nlevels = [{{name = \"demo\", tag = \"v1\", source = \"{source}\"}}, {{name = \"demo\", tag = \"v2\", source = \"{source}\"}}]\n"
-            );
-            let kept = factors(
-                &no_treatment(text),
-                &block,
-                "\"model.id\" = \"fixture-model\"\n",
-            );
-            kept.replace("replicates = 1", "replicates = 2")
+            factors(text, "", "\"model.id\" = \"fixture-model\"\n")
+                .replace("replicates = 1", "replicates = 2")
         });
         analysed_as_declared(
             &world,
             &[(
-                "request.treatment",
-                vec![
-                    json!({"name": "demo", "tag": "v1"}),
-                    json!({"name": "demo", "tag": "v2"}),
-                ],
+                "skills.demo",
+                vec![json!({"tag": "v1"}), json!({"tag": "v2"})],
             )],
+            0,
         );
     }
 
@@ -1505,7 +1489,6 @@ mod factor_shapes {
     /// Bite: keep the prefix refusal for a factor broader than the path that varies, and both
     /// verbs are refused `analysis.factor_broader_than_variation`.
     #[test]
-    #[ignore = "red until treatment-record readers"]
     fn g2_a_table_level_is_one_factor_in_both_verbs() {
         let world = world();
         ran(&world, 4, |text| {
@@ -1525,6 +1508,7 @@ mod factor_shapes {
                     json!({"id": "b", "effort": "high"}),
                 ],
             )],
+            0,
         );
     }
 
@@ -1534,7 +1518,6 @@ mod factor_shapes {
     /// Bite: take the factor as the folded root `prompt.values`, and plain `analyze` gives no
     /// comparison with `pairs_not_one_factor` 1 while `--experiment` is refused.
     #[test]
-    #[ignore = "red until treatment-record readers"]
     fn g3_a_factor_below_a_held_table_is_compared() {
         let world = world();
         ran(&world, 4, |text| {
@@ -1545,7 +1528,11 @@ mod factor_shapes {
             )
             .replace("replicates = 1", "replicates = 2")
         });
-        analysed_as_declared(&world, &[("prompt.values.a", vec![json!("x"), json!("y")])]);
+        analysed_as_declared(
+            &world,
+            &[("prompt.values.a", vec![json!("x"), json!("y")])],
+            0,
+        );
     }
 
     /// Guards: G4 — a fixed `model.effort` beside a factor `model` whose levels write only `id`
@@ -1553,7 +1540,6 @@ mod factor_shapes {
     /// Oracle: the file written here; the factor's footprint is `model.id`.
     /// Bite: refuse any fixed leaf under the factor's path, and the run is refused.
     #[test]
-    #[ignore = "red until treatment-record readers"]
     fn g4_a_fixed_leaf_beside_a_factor_key_is_held() {
         let world = world();
         ran(&world, 4, |text| {
@@ -1567,16 +1553,17 @@ mod factor_shapes {
         analysed_as_declared(
             &world,
             &[("model", vec![json!({"id": "a"}), json!({"id": "b"})])],
+            0,
         );
     }
 
     /// Guards: G5 — two factors, `model` over `{id}` and `model.effort`, are each compared with
     /// the other as block: two comparisons, none left uncompared.
     /// Oracle: the file written here, a 2 by 2 of one replicate each.
-    /// Bite: let a factor's path exclude the other from its blocks, and the pairs are dropped
-    /// with `not_one_factor`.
+    /// Bite: let a factor's path exclude the other from its blocks, and the comparisons are
+    /// dropped. The two diagonal pairs of the 2 by 2 differ in both factors and are counted, not
+    /// compared.
     #[test]
-    #[ignore = "red until treatment-record readers"]
     fn g5_two_factors_block_each_other() {
         let world = world();
         ran(&world, 4, |text| {
@@ -1592,6 +1579,7 @@ mod factor_shapes {
                 ("model", vec![json!({"id": "a"}), json!({"id": "b"})]),
                 ("model.effort", vec![json!("low"), json!("high")]),
             ],
+            2,
         );
     }
 
@@ -1601,19 +1589,14 @@ mod factor_shapes {
     /// Guards: G7 — a study with no skill, only two global instruction texts, is written, run and
     /// compared: one comparison of `instructions.global`.
     /// Oracle: the file written here, one pair for its two texts.
-    /// Bite: require a `[treatment]` table in every experiment, and the file is refused
-    /// `MissingField{treatment}`.
+    /// Bite: require a reference at `skills.<name>` in every experiment, and the file is refused.
     #[test]
-    #[ignore = "red until treatment-record readers"]
     fn g7_a_study_without_a_skill_is_compared() {
         let world = world();
+        world.drop_skill();
         ran(&world, 4, |text| {
-            factors(
-                &no_treatment(text),
-                INSTRUCTIONS,
-                "\"model.id\" = \"fixture-model\"\n",
-            )
-            .replace("replicates = 1", "replicates = 2")
+            factors(text, INSTRUCTIONS, "\"model.id\" = \"fixture-model\"\n")
+                .replace("replicates = 1", "replicates = 2")
         });
         analysed_as_declared(
             &world,
@@ -1624,11 +1607,12 @@ mod factor_shapes {
                     json!({"claude-code": "be thorough"}),
                 ],
             )],
+            0,
         );
     }
 
     /// Guards: C1 (confirm, deleted at integration) — the same two instruction texts under the
-    /// world's skill are compared today, so G7's red is the missing treatment and nothing else.
+    /// world's skill are compared, so G7 differs from it by the missing skill and nothing else.
     /// Oracle: the file written here, one pair for its two texts.
     #[test]
     fn confirm_c1_instruction_texts_with_a_skill_are_compared() {
@@ -1646,6 +1630,7 @@ mod factor_shapes {
                     json!({"claude-code": "be thorough"}),
                 ],
             )],
+            0,
         );
     }
 
@@ -1663,6 +1648,38 @@ mod factor_shapes {
             )
             .replace("replicates = 1", "replicates = 2")
         });
-        analysed_as_declared(&world, &[("model.id", vec![json!("a"), json!("b")])]);
+        analysed_as_declared(&world, &[("model.id", vec![json!("a"), json!("b")])], 0);
     }
+}
+
+/// Guards: G10 — a store that holds a `run-manifest/1` manifest, the form before the treatment
+/// record, is refused, naming its schema tag and the way out, and gives no report: the old `factors` list is
+/// never read as a record.
+/// Oracle: decision D7, which refuses a version-1 store and names no migration.
+/// Bite: accept the tag `run-manifest/1` in the manifest reader, and the store is analysed (or
+/// refused for another code) instead.
+#[test]
+fn g10_a_run_manifest_1_store_is_refused() {
+    let (dir, store) = fixture(&layout(&[EVALUATOR], false));
+    let opened = Store::open(&store).expect("the store opens");
+    let entry = opened.runs().expect("the runs list").remove(0);
+    let path = opened.layout().manifest(&entry.key);
+    let mut manifest: Value =
+        serde_json::from_str(&fs::read_to_string(&path).expect("the manifest reads"))
+            .expect("the manifest is JSON");
+    manifest["schema"] = json!("run-manifest/1");
+    fs::write(
+        &path,
+        serde_json::to_string(&manifest).expect("JSON writes"),
+    )
+    .expect("the manifest writes");
+    let out = analyze(dir.path(), &store, &[]);
+    let text = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_ne!(out.status.code(), Some(0), "{text}");
+    assert!(
+        text.contains("schema tag differs from `run-manifest/2`")
+            && text.contains("re-import")
+            && text.contains(&path.display().to_string()),
+        "the store is refused for its schema tag, naming the manifest and the way out: {text}"
+    );
 }

@@ -59,12 +59,13 @@ Surfaces that name no page of their own: configuration, resolving, running, isol
 | Code | When | Path at fault | Side to fix |
 |---|---|---|---|
 | `analysis.ambiguous_evaluator_name` | A bare version is held by several evaluators; write `name@version`. | - | config |
-| `analysis.experiment_disagrees` | The factors of the file given with `--experiment` differ from the factors the manifests of a comparability class record, so the file is not the one that made these runs. | - | experiment |
+| `analysis.experiment_disagrees` | The factors of the file given with `--experiment`, or the levels it writes, differ from what the manifests of a comparability class record, so the file is not the one that made these runs. | - | experiment |
 | `analysis.experiment_unreadable` | The file given with `--experiment` cannot be read as an experiment file. | - | experiment |
-| `analysis.factor_broader_than_variation` | A comparability class's manifests record a factor that is a strict prefix of a path where its cells differ, so the record cannot be trusted to declare the variation. | - | environment |
+| `analysis.factor_broader_than_variation` | Lifted, no refusal emits it: A factor owns leaves, never a path prefix, so a recorded factor cannot be broader than the variation it names. | - | environment |
 | `analysis.mixed_evaluator_versions` | The store holds outcomes of several evaluator versions and the request names none; name one with `--evaluator`. | - | config |
 | `analysis.no_outcomes` | The store holds no outcome record, so there is nothing to analyse; run `evaluate` first. | - | environment |
 | `analysis.no_stored_trace` | The run given to `inspect --transcript` has no stored normalised trace, or the target is a job, which holds none. | - | config |
+| `analysis.treatment_records_disagree` | The runs of one comparability class record different factors or different owned leaves in their treatment, so the class has no one design to analyse. | - | environment |
 | `analysis.unknown_evaluator` | The evaluator, or the version, named has no outcome in the store. | - | config |
 | `cli.usage_invalid` | The command line is not one the parser accepts: an unknown option, a missing argument, or a value such as a `--set` without `=`. | - | config |
 | `config.ambiguous_run` | More than one run of the store has a key that starts with the prefix given to `inspect`. | - | config |

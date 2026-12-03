@@ -1367,6 +1367,7 @@ variant = "ExperimentDisagrees"
 side = "environment"
 enum = "ReportError"
 variant = "FactorBroaderThanVariation"
+lifted = "A factor owns leaves, never a path prefix, so a recorded factor cannot be broader than the variation it names."
 
 [analysis."analysis.no_outcomes"]
 side = "environment"
@@ -1377,6 +1378,11 @@ variant = "NoOutcomes"
 side = "config"
 enum = "ReportError"
 variant = "NoStoredTrace"
+
+[analysis."analysis.treatment_records_disagree"]
+side = "environment"
+enum = "ReportError"
+variant = "TreatmentRecordsDisagree"
 
 [internal]
 

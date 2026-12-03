@@ -359,7 +359,12 @@ fn references_read(arm: &ArmView) -> Vec<RefEntry> {
         if path == ISOLATION_BUILD_CONTEXT {
             texts.extend(json.as_str());
         } else if path == ISOLATION_BUILD_REQUIREMENTS {
-            texts.extend(json.as_array().into_iter().flatten().filter_map(Value::as_str));
+            texts.extend(
+                json.as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str),
+            );
         }
     }
     texts
