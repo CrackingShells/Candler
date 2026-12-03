@@ -8,11 +8,14 @@ use std::sync::Arc;
 use candler_core::resolve::layers::Resolution;
 use candler_core::resolve::reference::{PinStore, Pinned};
 use candler_core::resolve::steps::ground_truth::{GroundTruth, TruthFile};
+use candler_core::runner::evidence::Inputs;
+use candler_core::runner::exec::{CellRun, stage_cell};
 use candler_core::runner::plan::{
     Force, Levels, PlanError, PlanMode, PlanOutcome, check_cells, plan_runs,
 };
 use candler_core::runner::references::pin_references;
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_harness::spec::Cell;
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_schemas::execution::{Comparable, ExperimentFile, ReferencePin};
 use candler_schemas::primitives::Digest;
@@ -22,6 +25,7 @@ use serde_json::json;
 
 use crate::guard_treatment_source::{Silent, fp, js};
 use crate::support::job_orchestrate::QuietDriver;
+use crate::support::job_orchestrate::Rig;
 use crate::support::run_plan::{Facts, experiment, fresh_store, plan_ctx, resolution};
 
 /// A resolution that holds a pin at each of `paths`, as `reference_pin@1` leaves a reference.
@@ -307,4 +311,51 @@ async fn two_levels_of_a_whole_table_factor_with_one_pin_are_refused() {
             .contains("of `instructions.global` pin to one reference"),
         "{error}"
     );
+}
+
+/// Guards: gate 5's staging half — each cell of a factor of instruction references is staged
+/// with its own reference's bytes at the harness's instruction file in the agent's home, read
+/// from the one extraction the plan's store holds.
+/// Oracle: the bytes of `a.md` and `b.md`, written by hand in the fixture; claude-code's global
+/// instruction file is `.claude/CLAUDE.md` (its driver row).
+/// Bite: lay the extraction out nowhere, and no cell has the file.
+#[tokio::test]
+async fn each_cell_is_staged_with_its_own_instruction_file() {
+    let dir = references_dir();
+    let file = file_of(
+        "\"prompt.template\" = \"say hello\"\n\"model.endpoint\" = \"http://127.0.0.1:9\"\n\"model.id\" = \"m\"\n",
+        TEXTS,
+    );
+    let rig = Rig::new(0);
+    let mut rt = rig.runtime();
+    rt.driver = Arc::new(ClaudeCodeDriver::new());
+    let outcome = plan(&file, dir.path(), &rt.pins).await.expect("a plan");
+    let mut staged = Vec::new();
+    for comparable in outcome.fresh.values() {
+        let cell = CellRun::new(
+            comparable.clone(),
+            outcome.experiment.clone(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Inputs::default(),
+        );
+        let (workspace, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        stage_cell(
+            &rt,
+            &cell,
+            comparable,
+            &Cell::new(comparable.values()),
+            workspace.path(),
+            home.path(),
+        )
+        .await
+        .expect("the cell is staged");
+        staged.push(
+            std::fs::read_to_string(home.path().join(".claude/CLAUDE.md"))
+                .expect("the instruction file"),
+        );
+    }
+    staged.sort();
+    assert_eq!(staged, ["be brief\n", "be thorough\n"]);
 }
