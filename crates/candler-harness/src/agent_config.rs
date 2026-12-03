@@ -5,7 +5,7 @@
 //! holds `instructions.global` and `hooks` as tables whose keys are harness ids, spelled as
 //! registered, and every such key must be one of [`HARNESS_IDS`].
 
-use candler_schemas::agent_config::Instructions;
+use candler_schemas::agent_config::{InstructionText, Instructions};
 use candler_schemas::field_path;
 use candler_schemas::primitives::FieldPath;
 use serde::de::DeserializeOwned;
@@ -64,6 +64,23 @@ pub fn instructions(cell: &Cell<'_>, harness: &str) -> Result<Option<Instruction
         return Err(DriverError::MissingValue { path: global });
     }
     Ok(Some(found))
+}
+
+/// The text of `value` when it is written inline, `None` when it is the pin of a file.
+///
+/// A driver renders what this returns. The runner places a pinned file at the target that
+/// [`crate::driver::HarnessDriver::layout`] names, from the resolver's extraction.
+#[must_use]
+pub fn inline(value: &InstructionText) -> Option<&str> {
+    match value {
+        InstructionText::Inline(text) => Some(text.as_str()), // BORROW: explicit .as_str()
+        InstructionText::Pinned(_) => None,
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "InstructionText is non-exhaustive; a form this driver does not know is not rendered"
+        )]
+        _ => None,
+    }
 }
 
 /// The hooks of a cell for `harness`, read as the envelope `T` of that harness. `None` when the

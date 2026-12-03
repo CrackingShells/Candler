@@ -9,7 +9,7 @@
 
 use std::str::FromStr as _;
 
-use candler_harness::agent_config::{hooks, instructions};
+use candler_harness::agent_config::{hooks, inline, instructions};
 use candler_harness::driver::DriverError;
 use candler_harness::spec::{
     AgentSetting, Answer, Cell, EffortLevel, InstructionScope, OPENCODE, PermissionMode,
@@ -580,6 +580,7 @@ pub(crate) fn render_instructions(
     let global = found
         .global
         .get(OPENCODE)
+        .and_then(inline)
         .map(|text| {
             // BORROW: .to_vec() copies the text into the file
             config_file(
@@ -593,6 +594,7 @@ pub(crate) fn render_instructions(
     let workspace = found
         .workspace
         .as_ref()
+        .and_then(inline)
         .map(|text| {
             RelPath::from_str(INSTRUCTION_FILE)
                 // BORROW: .to_vec() copies the text into the file

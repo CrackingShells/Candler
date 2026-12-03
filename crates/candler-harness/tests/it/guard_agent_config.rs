@@ -3,7 +3,7 @@
 
 use std::str::FromStr as _;
 
-use candler_harness::agent_config::{hooks, instructions};
+use candler_harness::agent_config::{hooks, inline, instructions};
 use candler_harness::driver::DriverError;
 use candler_harness::spec::Cell;
 use candler_schemas::agent_config::{ClaudeCodeHooks, OpenCodeHooks};
@@ -57,10 +57,36 @@ fn a_cell_gives_each_harness_its_own_envelope() -> Res<()> {
         return Err("instructions".into());
     };
     assert_eq!(
-        text.global.get("claude-code").map(String::as_str),
+        text.global.get("claude-code").and_then(inline),
         Some("global")
     );
-    assert_eq!(text.workspace.as_deref(), Some("workspace"));
+    assert_eq!(text.workspace.as_ref().and_then(inline), Some("workspace"));
+    Ok(())
+}
+
+/// Guards: an instruction value that is the pin of a reference is read, not refused, and renders no
+/// text, while its neighbour written inline still does; another harness's pin is read the same.
+/// Oracle: the values are written by hand.
+/// Bite: read only strings (the pin is refused as not text), or give a pin the text of its path.
+#[test]
+fn a_pinned_instruction_is_read_and_has_no_inline_text() -> Res<()> {
+    let pin = json!({"path": "variants/b.md", "digest": format!("sha256:{}", "b".repeat(64))});
+    let values = cell(&[
+        (
+            "instructions.global",
+            json!({"claude-code": pin.clone(), "opencode": "text"}),
+        ),
+        ("instructions.workspace", pin),
+    ])?;
+    let view = Cell::new(&values);
+    let Some(found) = instructions(&view, "claude-code")? else {
+        return Err("instructions".into());
+    };
+    assert_eq!(found.global.get("claude-code").and_then(inline), None);
+    assert!(found.global.contains_key("claude-code"));
+    assert_eq!(found.global.get("opencode").and_then(inline), Some("text"));
+    assert_eq!(found.workspace.as_ref().and_then(inline), None);
+    assert!(found.workspace.is_some());
     Ok(())
 }
 
