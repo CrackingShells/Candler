@@ -210,4 +210,4 @@ step 2 reads it before the edit.
 
 ## Go
 
-Pending.
+Go, 2026-12-03 (coordinator). Rulings: the design is accepted as written, with `PinStore` shared through `M2bServices`; the shim lives only in `resolve/legacy.rs` and `relative_to` only calls into it; Q1 (a git directory with neither tag nor commit is read as it stands) and Q2 (a `ref:` entry names a subpath, for context and requirements) are in the spec; Q3 (references in fragments) is out of scope and listed as not covered.

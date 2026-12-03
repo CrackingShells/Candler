@@ -28,8 +28,8 @@ No step before `reference_pin@1` reads a value at a path that takes a reference.
 
 ## Decisions that differ from, or add to, the architecture report
 
-- The store is made in `register_m2b_steps`, not carried by `M2bServices`, so the CLI crate's `compose_resolver` does not change. One registered resolver is one store; the planner (depth 4) must resolve its cells through one resolver, or build the steps itself with `with_pins`.
-- `reference_pin@1` joins a relative `source` to `config.cwd`: a `--set` reference is not rewritten by `relative_to` (the CLI does that for `request.treatment` only). Planner_cli may keep that, or absolutise at the CLI.
+- The store is carried by `M2bServices.pins` (changed in review fix 8; first it was made in `register_m2b_steps`). One `services` is one plan's store.
+- `reference_pin@1` joins a relative `source` to `config.cwd` (now lexically, through `reference::absolute`, which the shim also uses; see Review fixes): a `--set` reference is not rewritten by `relative_to` (the CLI does that for `request.treatment` only). Planner_cli may keep that, or absolutise at the CLI.
 - A treatment with neither tag nor commit pins nothing, as before, so existing resolutions are unchanged.
 - The ground truth keeps a fallback for a treatment whose `treatment` root carries a commit and no pin at `skills.<name>` (the existing guard derives it with a fake step); it is the shim's, with the same deleter.
 - Steps 2 and 3 are one commit: the pin store, the image reader and the ground-truth reader were one compile unit once `tree_at` moved.
@@ -37,6 +37,7 @@ No step before `reference_pin@1` reads a value at a path that takes a reference.
 ## Not covered
 
 - Reference tables in plug-in fragments at `skills.*`: out of scope as ruled; only `ref:` entries in fragments read a reference.
+- scp-style `git@host:path` sources: not recognised as URLs, so they are read as a path and refused as a missing directory.
 - The CLI's `request_settings` and `input_for_level` still carry `request.treatment` (planner_cli).
 - No end-to-end guard of a `ref:` requirements entry; it shares `entry_path` with the context, which is tested.
 - `reference_not_laid_out` belongs to planner_cli.
@@ -45,3 +46,24 @@ No step before `reference_pin@1` reads a value at a path that takes a reference.
 
 - `Reference` has no constructor and is non-exhaustive, so code outside `candler-schemas` builds one only by deserialising it. A `Reference::new` in schemas would remove `legacy::reference_at`; left as it is because schemas are out of this scope.
 - The spec named `resolve/preflight.rs` for the shim and for the old special cases; none was there (see the architecture report).
+
+## Review fixes
+
+Head after the fixes is the commit that follows this section; no rebase was made.
+
+| # | Fix | Where |
+|:--|:--|:--|
+| 1 | `is_url` follows RFC 3986 (letter, then letters, digits, `+-.`, then `://`); a unit table covers `git+ssh://`, `git+https://`, `s3://b`, `https://`, `./a`, `../a`, `C:/x`, `/abs`, a name with a colon, `git@host:x`, `1http://` | `reference.rs::tests` |
+| 2 | Refusals say what to do: "set a reference table at `<path>`", "clone it and give its local directory as `source`" (codes and pages unchanged, so no `docs(api)` commit) | `reference_pin.rs`, `reference.rs` |
+| 3 | The go and its rulings are recorded | architecture report § Go |
+| 4 | `entries()` reads the build entries as the image step does (`fragment_of`, `requirement_entries`), so a plug-in's own `ref:` entry is checked; test `a_plugins_ref_entry_with_no_reference_is_refused` covers a requirement and a context | `reference_pin.rs`, `image.rs`, `guard_plugin_environment.rs` |
+| 5 | `Pinned::file_at` and `dir_at` read a `ref:` entry: a directory, a link, a file over the 1 MiB cap, a path leaving the extraction and a subpath into a single-file reference are each refused with a clear message; test `a_ref_requirement_is_a_bounded_regular_file` (also the absent reference) | `reference.rs`, `image.rs` |
+| 6 | Ground truth fails closed: a table at a reference path that is not a held pin is a failed check, never skipped; a file reference is shown by its own path; the dead arm is gone; `.git` is skipped as the digest skips it; the test asserts the whole place text | `ground_truth.rs`, `guard_reference_pin.rs` |
+| 7 | `digest_of` walks with `BuildContext::walk().screen(skip_git)` | `reference.rs` |
+| 8 | `ImageIdStep::new`, `GroundTruthStep::new` and `TreatmentIdentityStep::new` take an `Arc<PinStore>`; `with_pins` and the private stores are gone; `M2bServices` gains `pins` (and the two CLI sites that build it or the ground-truth step are updated: `crates/candler/src/commands/preflight.rs`, outside the leaf's scope, two lines) | steps, tests |
+| 9 | `reference::absolute(cwd, source)` joins and normalises with the `lexical` helper of the location rule; `reference_pin@1` and the shim both call it; its doc names `planner_cli` as its deleter; test `the_set_route_and_the_file_route_give_one_pin` | `reference.rs`, `legacy.rs` |
+| 10 | Production route test `ground_truth_reads_the_pin_the_identity_step_made`: the identity step pins `skills.demo`, the ground truth reads it from the shared store and names it | `guard_reference_pin.rs` |
+
+One consequence of fix 6: when the pin step and the ground truth both fail in one resolution, the refusal is `resolve.preflight_failed` listing both, not the single code of the pin step; each failure's message is in the list.
+
+Results: 96 scoped tests pass; `cargo clippy -p candler-core --all-targets -- -D warnings`, `cargo check --workspace --tests` and `contract_pages::` (with `guard_driver_answers`) are clean.
