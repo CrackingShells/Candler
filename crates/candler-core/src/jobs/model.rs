@@ -17,8 +17,10 @@ use crate::runner::references::ReferencePins;
 use crate::runner::{RunOutcome, Runtime};
 
 /// Everything the supervisor of a job needs, written to the job directory by `candler run` and
-/// read back by the detached supervisor.
+/// read back by the detached supervisor. A spec that holds a key this version does not know (a
+/// `levels` list an older launcher wrote) is refused, not read without it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct JobSpec {
     /// The experiment file.
     pub experiment: ExperimentFile,

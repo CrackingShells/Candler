@@ -366,6 +366,24 @@ fn b34_run_entering_after_a_stop_hears_it() {
     );
 }
 
+/// Guards: C3 -- a spec file written with the retired `levels` key is refused, as a spec and as
+/// the file of a job, instead of being read without the key.
+/// Oracle: the spec's own JSON with a `levels` list added by hand.
+/// Bite: drop `deny_unknown_fields` from `JobSpec`, and the old spec reads.
+#[test]
+fn t3_an_old_spec_holding_levels_is_refused() {
+    let mut doc = serde_json::to_value(spec(&["m1"], &facts(), 3600, 1)).expect("JSON");
+    assert!(
+        serde_json::from_value::<candler_core::jobs::model::JobSpec>(doc.clone()).is_ok(),
+        "the spec as written reads"
+    );
+    doc.as_object_mut()
+        .expect("an object")
+        .insert("levels".to_owned(), serde_json::json!([]));
+    assert!(serde_json::from_value::<candler_core::jobs::model::JobSpec>(doc.clone()).is_err());
+    assert!(serde_json::from_value::<candler_core::jobs::model::JobSpecFile>(doc).is_err());
+}
+
 /// Guards: C3 -- a spec serialises with the keys it has, and no `levels` key: a cell's levels
 /// are the cell's own (`Cell.levels`), never the job's.
 /// Oracle: the key list written below, which is the spec's field list.
