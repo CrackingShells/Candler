@@ -858,3 +858,90 @@ fn i4_an_unsealed_run_is_replaced() {
         3
     );
 }
+
+/// The mini-corpus rules file with `extra` appended, written into `dir`.
+fn rules_with(dir: &Path, extra: &str) -> PathBuf {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let fixture = fs::read_to_string(root.join("tests/fixtures/cli/mini-corpus-rules.toml"))
+        .expect("the rules fixture reads");
+    let rules = dir.join("rules-with-a-reference.toml");
+    fs::write(&rules, format!("{fixture}\n{extra}\n")).expect("the copy writes");
+    rules
+}
+
+/// Guards: a `[[reference]]` row of a rules file reaches the stored manifests: the six runs of the
+/// mini-corpus each hold `{"tag": ...}` at `skills.htn-creator`, with no other key.
+/// Oracle: the `plan.skill_version` of the three cells (`htn-creator@v0.2.3`, `@0.2.6`,
+/// `@v0.0.0-synthetic`), read with `jq`.
+/// Bite: a row that the TOML section does not read leaves the value out.
+#[test]
+fn i2_a_reference_row_is_stored_as_a_tag() {
+    let dir = TempDir::new().expect("a directory");
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let corpus = root.join("../candler-core/tests/fixtures/mini-corpus");
+    let rules = rules_with(
+        dir.path(),
+        "[[reference]]\npath = \"skills.htn-creator\"\npointer = \"/plan/skill_version\"\n",
+    );
+    let store = dir.path().join("store");
+    let out = candler(
+        dir.path(),
+        &store,
+        &[
+            "ingest",
+            corpus.to_str().expect("a UTF-8 path"),
+            "--rules",
+            rules.to_str().expect("a UTF-8 path"),
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let mut tags = std::collections::BTreeSet::new();
+    for manifest in manifests(&store).values() {
+        let value = manifest["comparable"]["values"]
+            .as_array()
+            .and_then(|values| values.iter().find(|v| v["path"] == "skills.htn-creator"))
+            .map(|entry| entry["value"].clone())
+            .expect("the manifest holds the reference value");
+        let object = value.as_object().expect("an object");
+        assert_eq!(object.keys().collect::<Vec<_>>(), ["tag"], "{value}");
+        tags.insert(value["tag"].as_str().expect("a tag").to_owned());
+    }
+    assert_eq!(
+        tags,
+        ["0.2.6", "v0.0.0-synthetic", "v0.2.3"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    );
+}
+
+/// Guards: a `[[reference]]` row at a path that takes no reference is refused with exit 2 and
+/// `config.import_rule_invalid`, and the message names the path.
+/// Oracle: `model.id` is no path that takes a reference (`takes_reference`).
+#[test]
+fn i2_a_reference_row_at_no_reference_path_is_refused() {
+    let dir = TempDir::new().expect("a directory");
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let corpus = root.join("../candler-core/tests/fixtures/mini-corpus");
+    let rules = rules_with(
+        dir.path(),
+        "[[reference]]\npath = \"model.id\"\npointer = \"/plan/skill_version\"\n",
+    );
+    let out = candler(
+        dir.path(),
+        &dir.path().join("store"),
+        &[
+            "ingest",
+            corpus.to_str().expect("a UTF-8 path"),
+            "--rules",
+            rules.to_str().expect("a UTF-8 path"),
+        ],
+    );
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let record: Value = serde_json::from_slice(&out.stderr).expect("one JSON record");
+    assert_eq!(record["code"], "config.import_rule_invalid", "{record}");
+    assert!(
+        record["message"].to_string().contains("model.id"),
+        "{record}"
+    );
+}

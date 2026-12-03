@@ -1,5 +1,8 @@
 //! The caller-supplied rules that name a legacy folder's domain.
 
+use std::collections::BTreeSet;
+
+use candler_schemas::execution::takes_reference;
 use candler_schemas::primitives::{Digest, FieldPath, Name, NameToken, ReasonCode};
 use regex::Regex;
 
@@ -27,6 +30,11 @@ impl HarnessRule {
 }
 
 /// Where the treatment of a cell comes from: the JSON pointer into `experiment.json` to a value written `<name>@<tag>`, and the top-level key of `experiment.json` that holds the version the treatment resolved to.
+///
+/// This is the old rule of the expand phase. It fills the typed `treatment` root and writes no
+/// reference value, so the cell digest of an imported run is what it was. `manifest_v2` deletes it
+/// and rewrites `gen_vectors.py`'s legacy rules and `tests/oracle/vectors/cell_digest.toml` in the reference form; until then it reads `<name>@<tag>`
+/// through the same reader as [`ReferenceRule`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct TreatmentRule {
@@ -41,6 +49,29 @@ impl TreatmentRule {
     #[must_use]
     pub const fn new(pointer: String, resolved: FieldPath) -> Self {
         Self { pointer, resolved }
+    }
+}
+
+/// One configuration reference of a cell: the JSON pointer into `experiment.json` to a value
+/// written `<name>@<tag>`, and the configuration path that holds the reference in the cell.
+///
+/// The cell stores `{"tag": <tag>}` at `path` and nothing else: the import has a tag and no
+/// commit, no digest and no source, and that is its stated limit. The path is the authority for
+/// what the reference is, so the `<name>` before the `@` is not checked against it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ReferenceRule {
+    /// The configuration path of the reference; a path that takes a reference.
+    pub path: FieldPath,
+    /// The JSON pointer into `experiment.json`.
+    pub pointer: String,
+}
+
+impl ReferenceRule {
+    /// A reference rule.
+    #[must_use]
+    pub const fn new(path: FieldPath, pointer: String) -> Self {
+        Self { path, pointer }
     }
 }
 
@@ -100,6 +131,8 @@ pub struct ImportRules {
     pub harness: HarnessRule,
     /// Where the treatment comes from.
     pub treatment: TreatmentRule,
+    /// The references of a cell, each at a path that takes one, written beside `treatment`.
+    pub references: Vec<ReferenceRule>,
     /// The name of the instrument that graded the folder, whose version and digest come from the folder's pinned evaluator.
     pub instrument: Name,
     /// The catalog digests of a cell, written into `comparable.snapshots`. The importer is the only
@@ -132,6 +165,7 @@ pub struct ImportRulesBuilder {
     format: Option<NameToken>,
     harness: Option<HarnessRule>,
     treatment: Option<TreatmentRule>,
+    references: Vec<ReferenceRule>,
     instrument: Option<Name>,
     snapshots: Vec<SnapshotRule>,
     markers: Vec<MarkerRule>,
@@ -160,6 +194,13 @@ impl ImportRulesBuilder {
     #[must_use]
     pub fn treatment(mut self, treatment: TreatmentRule) -> Self {
         self.treatment = Some(treatment);
+        self
+    }
+
+    /// Adds a reference rule.
+    #[must_use]
+    pub fn reference(mut self, reference: ReferenceRule) -> Self {
+        self.references.push(reference);
         self
     }
 
@@ -218,13 +259,14 @@ impl ImportRulesBuilder {
     /// # Errors
     /// Returns [`ImportError::MissingField`] if the format, the harness, the treatment, the
     /// instrument, the suite kind or the entry params was not set, and [`ImportError::Rules`] if a pointer is not a
-    /// JSON pointer or a marker captures a group its pattern lacks.
+    /// JSON pointer, a reference path takes no reference or is named twice, or a marker captures a group its pattern lacks.
     pub fn build(self) -> Result<ImportRules, ImportError> {
         let missing = |field| ImportError::MissingField { field };
         let rules = ImportRules {
             format: self.format.ok_or_else(|| missing("format"))?,
             harness: self.harness.ok_or_else(|| missing("harness"))?,
             treatment: self.treatment.ok_or_else(|| missing("treatment"))?,
+            references: self.references,
             instrument: self.instrument.ok_or_else(|| missing("instrument"))?,
             snapshots: self.snapshots,
             markers: self.markers,
@@ -252,6 +294,11 @@ impl ImportRules {
                 &self.treatment.pointer,
             )))
             .chain(
+                self.references
+                    .iter()
+                    .map(|reference| ("reference.pointer", &reference.pointer)),
+            )
+            .chain(
                 self.snapshots
                     .iter()
                     .map(|snapshot| ("snapshots.pointer", &snapshot.pointer)),
@@ -270,6 +317,19 @@ impl ImportRules {
             return Err(ImportError::Rules {
                 detail: format!("`treatment.resolved` is not a top-level key (got {resolved:?})"),
             });
+        }
+        let mut seen = BTreeSet::new();
+        for reference in &self.references {
+            if !takes_reference(&reference.path) {
+                return Err(ImportError::Rules {
+                    detail: format!("`reference.path` {} takes no reference", reference.path),
+                });
+            }
+            if !seen.insert(&reference.path) {
+                return Err(ImportError::Rules {
+                    detail: format!("`reference.path` {} is named twice", reference.path),
+                });
+            }
         }
         for marker in &self.markers {
             if let MarkerCode::Capture(group) = &marker.code

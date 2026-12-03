@@ -11,7 +11,7 @@ use candler_schemas::primitives::{
     Digest, FieldPath, InstrumentDigest, Name, NameVersion, RelPath, RequestId, RunKey, Timestamp,
 };
 use candler_schemas::values::{JsonValue, MeasuredValue, ResolvedValue, SourceEntry, ValueSource};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::Digest as _;
 
 use crate::manifest::compare::maps_one_to_one;
@@ -232,6 +232,31 @@ fn declared_factors(
     Ok(factors)
 }
 
+/// The `(name, tag)` of the string at `pointer` of the cell's `experiment.json`, written
+/// `<name>@<tag>`. The one reader of that form: `[treatment]` and every `[[reference]]` row use it.
+///
+/// What a reference row stores is the tag alone, as `{"tag": <tag>}`. The import knows no commit,
+/// no digest and no source, and writes none.
+fn name_and_tag<'c>(
+    cell: &'c LegacyCell,
+    pointer: &str,
+) -> Result<(&'c str, &'c str), ImportError> {
+    cell.experiment
+        .value
+        .pointer(pointer)
+        // BORROW: Value::as_str borrows the JSON string without copying
+        .and_then(Value::as_str)
+        .and_then(|text| text.split_once('@'))
+        .ok_or_else(|| {
+            layout(
+                // BORROW: explicit .as_str() instead of Deref coercion
+                cell.experiment.path.as_str(),
+                &cell.name,
+                format!("`{pointer}` is not a string written `<name>@<tag>`"),
+            )
+        })
+}
+
 /// Builds what every run of `cell` shares.
 fn cell_model(
     folder: &LegacyFolder,
@@ -247,7 +272,22 @@ fn cell_model(
             "the experiment file is outside the cell",
         )
     })?)?;
-    let (provenance_leaves, all) = experiment_leaves(cell, rules)?;
+    let (provenance_leaves, mut all) = experiment_leaves(cell, rules)?;
+    for reference in &rules.references {
+        let (_, tag) = name_and_tag(cell, reference.pointer.as_str())?; // BORROW: explicit .as_str()
+        if tag.is_empty() {
+            return Err(layout(
+                experiment_file,
+                &cell.name,
+                format!(
+                    "`{}` at `{}` gives no tag after the `@`",
+                    reference.pointer, reference.path
+                ),
+            ));
+        }
+        // BORROW: .to_string() makes the leaf text of the path
+        all.push((reference.path.to_string(), json!({ "tag": tag })));
+    }
     let mut builder = Comparable::builder();
     for (path, value) in all {
         let path = FieldPath::from_str(&path)?;
@@ -288,22 +328,7 @@ fn cell_model(
     })?;
     // BORROW: .clone() copies the harness name into the cell
     builder = builder.harness(HarnessIdentity::new(rules.harness.name.clone(), version));
-    // BORROW: explicit .as_str() instead of Deref coercion
-    let pointer = rules.treatment.pointer.as_str();
-    let treatment = cell
-        .experiment
-        .value
-        .pointer(pointer)
-        // BORROW: Value::as_str borrows the JSON string without copying
-        .and_then(Value::as_str)
-        .and_then(|text| text.split_once('@'))
-        .ok_or_else(|| {
-            layout(
-                experiment_file,
-                &cell.name,
-                format!("`{pointer}` is not a string written `<name>@<tag>`"),
-            )
-        })?;
+    let treatment = name_and_tag(cell, rules.treatment.pointer.as_str())?; // BORROW: explicit .as_str()
     let mut treatment_ref = TreatmentRef::new(Name::from_str(treatment.0)?);
     // BORROW: .to_owned() makes the owned tag
     treatment_ref.tag = Some(treatment.1.to_owned());
