@@ -70,6 +70,7 @@ struct HarnessSection {
 struct ReferenceSection {
     path: String,
     pointer: String,
+    resolved: Option<String>,
 }
 
 /// `[[snapshot]]`.
@@ -150,10 +151,14 @@ fn rules_from(path: &Path) -> Result<(ImportRules, String), CliError> {
         builder = builder.metadata(primitive::<FieldPath>("metadata", item.as_str())?); // BORROW: explicit .as_str()
     }
     for item in &file.reference {
-        builder = builder.reference(ReferenceRule::new(
+        let mut rule = ReferenceRule::new(
             primitive::<FieldPath>("reference.path", item.path.as_str())?, // BORROW: explicit .as_str()
             item.pointer.clone(), // BORROW: the rule owns the pointer
-        ));
+        );
+        if let Some(key) = &item.resolved {
+            rule = rule.with_resolved(key.as_str()); // BORROW: explicit .as_str()
+        }
+        builder = builder.reference(rule);
     }
     for item in &file.snapshot {
         builder = builder.snapshot(SnapshotRule::new(

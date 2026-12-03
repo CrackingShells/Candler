@@ -252,6 +252,17 @@ fn cell_model(
         }
         // BORROW: .to_string() makes the leaf text of the path
         all.push((reference.path.to_string(), json!({ "tag": tag })));
+        if let Some(key) = &reference.resolved {
+            let version = cell
+                .experiment
+                .value
+                .get(key.as_str()) // BORROW: explicit .as_str()
+                .ok_or_else(|| {
+                    layout(experiment_file, &cell.name, format!("`{key}` is missing"))
+                })?;
+            // BORROW: .clone() makes the owned leaf
+            all.push((key.clone(), version.clone()));
+        }
     }
     let mut builder = Comparable::builder();
     for (path, value) in all {

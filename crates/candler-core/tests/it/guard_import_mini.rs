@@ -892,6 +892,7 @@ fn it_two_versions_record_each_varying_path() {
         "plan.model",
         "plan.skill_version",
         "provenance.skill_version",
+        "resolved_skill_version",
         "skills.htn-creator",
     ]
     .map(str::to_owned)
@@ -1054,10 +1055,10 @@ fn rules_without_markers(
             name("claude-code"),
             "/claude_code_version".into(),
         ))
-        .reference(ReferenceRule::new(
-            path(reference),
-            "/plan/skill_version".into(),
-        ))
+        .reference(
+            ReferenceRule::new(path(reference), "/plan/skill_version".into())
+                .with_resolved("resolved_skill_version"),
+        )
         .instrument(name(instrument))
         .snapshot(SnapshotRule::new(name("catalog"), "/catalog/sha256".into()))
         .suite_kind(name("legacy-check"))
@@ -1458,6 +1459,7 @@ mod mapping {
                     "plan.runs",
                     "plan.skill_version",
                     "provenance.skill_version",
+                    "resolved_skill_version",
                     "skills.htn-creator",
                 ]
             );

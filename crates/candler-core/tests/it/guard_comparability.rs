@@ -326,23 +326,21 @@ fn class_verdict_table() {
 }
 
 /// The factors the runs of the mini-corpus' two real cells differ in as far as the skill goes: the
-/// reference the import rule stores and the two spellings of its version.
-const SKILL_FACTORS: [&str; 3] = [
+/// reference the import rule stores and the three spellings of its version.
+const SKILL_FACTORS: [&str; 4] = [
     "skills.htn-creator",
     "plan.skill_version",
     "provenance.skill_version",
+    "resolved_skill_version",
 ];
 
-/// Guards: the rows of `verdicts.json` that wait for the readers: a declared reference factor
+/// Guards: the rows of `verdicts.json` tagged `pending`: a declared reference factor
 /// that differs explains the environment locks, the image and the build inputs, as a declared
 /// tools factor explains the tool list.
 /// Oracle: the R01 sentence each row cites; the expected verdict is a literal in the row.
 /// Bite: the table's own bite, plus dropping the explanation for a reference factor.
-///
-/// Red today: the verdict knows no reference factor that explains those paths.
 #[test]
-#[ignore = "red until treatment-record readers"]
-fn pending_rows_wait_for_the_readers() {
+fn a_differing_reference_factor_explains_locks_image_and_inputs() {
     let (_, waiting) = rows();
     assert!(!waiting.is_empty(), "a row waits for the readers");
     let failures = disagreements(&waiting);
@@ -427,11 +425,7 @@ fn skill_factors() -> Vec<FieldPath> {
 /// that version travels in.
 /// Bite: read the measured provenance only (the importer records none there), so the comparability class is
 /// refused for its unrecorded commit.
-///
-/// Red today: the two cells also differ in their build `inputs`, which a declared reference
-/// explains once the readers know the record; until then the verdict names `inputs`.
 #[test]
-#[ignore = "red until treatment-record readers"]
 fn imported_class_of_the_mini_corpus_is_comparable() {
     let arms = mini_arms("1");
     assert!(

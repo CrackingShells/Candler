@@ -43,6 +43,13 @@ const IMPORT_RULES_PATH: &str = "import.rules";
 /// so exempt `census.init_tools`.
 const TOOL_FACTOR_ROOTS: &[&str] = &["tools", "mcp"];
 
+/// The paths a differing declared reference factor accounts for: the plug-in environment locks,
+/// the image and the build inputs, which follow from which configuration a cell mounts.
+const REFERENCE_EXPLAINED: &[&str] = &["environments", "isolation.image", "inputs"];
+
+/// The configuration roots whose paths hold references.
+const REFERENCE_ROOTS: &[&str] = &["skills", "instructions"];
+
 /// The roots a value of `comparable` never takes: the typed fields own them.
 const TYPED_ROOTS: &[&str] = &["harness", "snapshots", "inputs", "environments"];
 
@@ -335,12 +342,49 @@ fn declared_covers(declared: &[FieldPath], path: &FieldPath) -> bool {
 }
 
 /// The paths where `arm` differs from `first` outside the declared factors.
+///
+/// A difference in the environment locks, the image or the build inputs is also dropped when a
+/// declared reference factor differs between the two arms: see `reference_explains`.
 fn residual(first: &ArmView, arm: &ArmView, declared: &[FieldPath]) -> Vec<FieldPath> {
-    compare(first.comparable(), arm.comparable())
+    let deviations = compare(first.comparable(), arm.comparable());
+    let treated = reference_explains(&deviations, declared);
+    deviations
         .into_iter()
         .map(|d| d.path)
         .filter(|path| !declared_covers(declared, path))
+        .filter(|path| !(treated && reference_explained(path)))
         .collect()
+}
+
+/// Whether a path is one a differing declared reference accounts for, by whole segments.
+fn reference_explained(path: &FieldPath) -> bool {
+    let own: Vec<&str> = path.segments().collect();
+    REFERENCE_EXPLAINED.iter().any(|explained| {
+        let prefix: Vec<&str> = explained.split('.').collect();
+        // BORROW: `.as_slice()` views each vector as a slice
+        covers(prefix.as_slice(), own.as_slice())
+    })
+}
+
+/// Whether a declared factor under a reference root varies between the two arms: a deviation sits
+/// at or under the factor.
+fn reference_explains(deviations: &[Deviation], declared: &[FieldPath]) -> bool {
+    declared
+        .iter()
+        .filter(|factor| {
+            factor
+                .segments()
+                .next()
+                .is_some_and(|root| REFERENCE_ROOTS.contains(&root))
+        })
+        .any(|factor| {
+            let prefix: Vec<&str> = factor.segments().collect();
+            deviations.iter().any(|d| {
+                let own: Vec<&str> = d.path.segments().collect();
+                // BORROW: `.as_slice()` views each vector as a slice
+                covers(prefix.as_slice(), own.as_slice())
+            })
+        })
 }
 
 /// Whether two arms differ in `census.init_tools` without a declared `tools.*` or `mcp.*` factor

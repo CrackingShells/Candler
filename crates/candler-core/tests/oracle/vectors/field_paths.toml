@@ -170,11 +170,6 @@ class = "typed_root"
 source = "derived HarnessIdentity {name, version, driver?}"
 
 [[path]]
-path = "treatment"
-class = "typed_root"
-source = "derived TreatmentRef {name, tag, commit}"
-
-[[path]]
 path = "inputs[]"
 class = "typed_root"
 source = "derived digests: server sources and the Dockerfile"

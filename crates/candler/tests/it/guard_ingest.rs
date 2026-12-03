@@ -913,6 +913,54 @@ fn i2_a_reference_row_is_stored_as_a_tag() {
     );
 }
 
+/// Guards: a `[[reference]]` row with `resolved` reaches the stored manifests: each run holds the
+/// version at `resolved_skill_version` beside the tag at `skills.htn-creator`.
+/// Oracle: the `resolved_skill_version` of the three cells' `experiment.json` (`v0.2.3`, `v0.2.6`,
+/// `v0.0.0-synthetic`), read with `jq`.
+/// Bite: a row whose `resolved` the TOML section does not read leaves the leaf out.
+#[test]
+fn i2_a_resolved_key_stores_the_version_beside_the_reference() {
+    let dir = TempDir::new().expect("a directory");
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let corpus = root.join("../candler-core/tests/fixtures/mini-corpus");
+    let rules = rules_with(
+        dir.path(),
+        "[[reference]]\npath = \"skills.htn-creator\"\npointer = \"/plan/skill_version\"\nresolved = \"resolved_skill_version\"\n",
+    );
+    let store = dir.path().join("store");
+    let out = candler(
+        dir.path(),
+        &store,
+        &[
+            "ingest",
+            corpus.to_str().expect("a UTF-8 path"),
+            "--rules",
+            rules.to_str().expect("a UTF-8 path"),
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let mut versions = std::collections::BTreeSet::new();
+    for manifest in manifests(&store).values() {
+        let value = manifest["comparable"]["values"]
+            .as_array()
+            .and_then(|values| {
+                values
+                    .iter()
+                    .find(|v| v["path"] == "resolved_skill_version")
+            })
+            .map(|entry| entry["value"].clone())
+            .expect("the manifest holds the resolved version");
+        versions.insert(value.as_str().expect("a version").to_owned());
+    }
+    assert_eq!(
+        versions,
+        ["v0.0.0-synthetic", "v0.2.3", "v0.2.6"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    );
+}
+
 /// Guards: a `[[reference]]` row at a path that takes no reference is refused with exit 2 and
 /// `config.import_rule_invalid`, and the message names the path.
 /// Oracle: `model.id` is no path that takes a reference (`takes_reference`).

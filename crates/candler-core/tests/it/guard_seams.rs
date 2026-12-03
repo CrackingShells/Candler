@@ -41,9 +41,9 @@ const JOB: &str = "018f2b3c-4d5e-7a6b-8c7d-9e0f1a2b3c4d";
 /// The secret that goes in through the fake harness's environment and nowhere else.
 const CANARY: &str = "canary-5e0a91c37b2d4f68";
 /// The hex of the digest of the first vector of `cell_digest.toml`.
-const CELL_HEX: &str = "0c938acf1e3fd298e0105d6ede483c6c6ee286b0f43f96ddd5623cb01fccaa07";
+const CELL_HEX: &str = "e950a25cadca1b826b28ff1ffd5129cd5445cb3ed31ec6e8c1dd5d4d0b9bd8e0";
 /// The directory of the run, `<cell hex>-r<replicate>-a<attempt>` with attempt 1.
-const RUN_DIR: &str = "0c938acf1e3fd298e0105d6ede483c6c6ee286b0f43f96ddd5623cb01fccaa07-r1-a1";
+const RUN_DIR: &str = "e950a25cadca1b826b28ff1ffd5129cd5445cb3ed31ec6e8c1dd5d4d0b9bd8e0-r1-a1";
 /// The evaluator that grades the run, as `name@version`.
 const EVALUATOR: &str = "htn-creator-eval@0.4.2";
 /// The request id of the outcome file: a version 7 UUID.

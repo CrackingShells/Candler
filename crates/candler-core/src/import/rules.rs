@@ -35,6 +35,10 @@ impl HarnessRule {
 /// The cell stores `{"tag": <tag>}` at `path` and nothing else: the import has a tag and no
 /// commit, no digest and no source, and that is its stated limit. The path is the authority for
 /// what the reference is, so the `<name>` before the `@` is not checked against it.
+///
+/// A rule may name a `resolved` key: the member of `experiment.json`, beside `plan` and
+/// `provenance`, that holds the version the reference resolved to. The cell keeps it as a value
+/// leaf under that name, as it always did; a reference factor owns it with the reference.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ReferenceRule {
@@ -42,13 +46,26 @@ pub struct ReferenceRule {
     pub path: FieldPath,
     /// The JSON pointer into `experiment.json`.
     pub pointer: String,
+    /// The member of `experiment.json` that holds the version the reference resolved to, if any.
+    pub resolved: Option<String>,
 }
 
 impl ReferenceRule {
-    /// A reference rule.
+    /// A reference rule with no resolved-version key.
     #[must_use]
     pub const fn new(path: FieldPath, pointer: String) -> Self {
-        Self { path, pointer }
+        Self {
+            path,
+            pointer,
+            resolved: None,
+        }
+    }
+
+    /// The rule, reading the resolved version from the member `key` of `experiment.json`.
+    #[must_use]
+    pub fn with_resolved(mut self, key: impl Into<String>) -> Self {
+        self.resolved = Some(key.into());
+        self
     }
 }
 

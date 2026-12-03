@@ -13,7 +13,8 @@ The spellings below are the most literal reading where R01 or a leaf leaves one 
 ASSUMED (also listed under Findings in the leaf report)
  1. Imported cells (`cell_digest.toml`, the three mini-corpus cells; rules of
     legacy_mapping.md Step 2 item 3): `comparable.values` holds each JSON leaf of
-    `experiment.json` under `plan.*` (without `plan.out_dir`) and `provenance.*`, as a dotted path, a `null` leaf without `value`; the root
+    `experiment.json` under `plan.*` (without `plan.out_dir`), `provenance.*` and
+    `resolved_skill_version`, as a dotted path, a `null` leaf without `value`; the root
     `schema_version` is left out. `harness` is `{name: "claude-code", version: <init line
     claude_code_version>}` without `driver`. The skill is the value
     `{tag}` at `skills.<name>`, `<name>@<tag>` split from `/plan/skill_version`
@@ -169,8 +170,8 @@ def sort_comparable(c):
 def comparable(values, harness, snapshots, inputs, environments):
     """The hashed body of a cell. The typed root `treatment` left it with `run-manifest/2`: a skill
     is a value at `skills.<name>`, hashed as every value is. Nothing else in the body moved, so
-    each digest is the digest of the former body with its `treatment` key deleted (the rows that
-    carried a treatment now carry its reference among their values)."""
+    each body is the former body with its `treatment` key deleted and, where a skill was held, that
+    skill's reference added among the values at `skills.<name>`."""
     unsorted = {
         "values": values,
         "harness": harness,
@@ -227,6 +228,7 @@ def mini_cell(cell):
     found = []
     leaves(experiment["plan"], "plan", found)
     leaves(experiment["provenance"], "provenance", found)
+    found.append(("resolved_skill_version", experiment["resolved_skill_version"]))
     values = []
     for path, value in found:
         if path == "plan.out_dir":
@@ -262,6 +264,10 @@ def invented_cells():
             {"path": "plan.max_int", "value": 9007199254740991},
             {"path": "plan.min_int", "value": -9007199254740991},
             {"path": "plan.negative_zero", "value": -0.0},
+            {
+                "path": "skills.skill-b",
+                "value": {"tag": "v1.2.0", "commit": "0123456789abcdef0123456789abcdef01234567"},
+            },
         ],
         {"name": "claude-code", "version": "2.1.220", "driver": "headless@0.3.0"},
         [
@@ -288,6 +294,7 @@ def invented_cells():
             {"path": "plan.whole_float", "value": 100.0},
             {"path": "plan.list", "value": [True, None, 1.5, "x", {"k": []}]},
             {"path": "plan.empty_text", "value": ""},
+            {"path": "skills.skill-c", "value": {"commit": "fedcba9876543210fedcba9876543210fedcba98"}},
         ],
         {"name": "claude-code", "version": "2.2.0-rc.1+build.5"},
         [{"kind": "tool-catalog", "digest": hexd("catalog-c")}],

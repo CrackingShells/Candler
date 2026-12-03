@@ -61,10 +61,13 @@ pub fn builder() -> ImportRulesBuilder {
             name("claude-code"),
             "/claude_code_version".into(),
         ))
-        .reference(ReferenceRule::new(
-            FieldPath::from_str("skills.htn-creator").unwrap_or_else(|e| panic!("{e}")),
-            "/plan/skill_version".into(),
-        ))
+        .reference(
+            ReferenceRule::new(
+                FieldPath::from_str("skills.htn-creator").unwrap_or_else(|e| panic!("{e}")),
+                "/plan/skill_version".into(),
+            )
+            .with_resolved("resolved_skill_version"),
+        )
         .instrument(name("htn-creator-eval"))
         .snapshot(SnapshotRule::new(name("catalog"), "/catalog/sha256".into()))
         .marker(MarkerRule::new(
