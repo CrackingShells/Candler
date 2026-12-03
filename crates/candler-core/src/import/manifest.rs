@@ -275,6 +275,16 @@ fn cell_model(
     let (provenance_leaves, mut all) = experiment_leaves(cell, rules)?;
     for reference in &rules.references {
         let (_, tag) = name_and_tag(cell, reference.pointer.as_str())?; // BORROW: explicit .as_str()
+        if tag.is_empty() {
+            return Err(layout(
+                experiment_file,
+                &cell.name,
+                format!(
+                    "`{}` at `{}` gives no tag after the `@`",
+                    reference.pointer, reference.path
+                ),
+            ));
+        }
         // BORROW: .to_string() makes the leaf text of the path
         all.push((reference.path.to_string(), json!({ "tag": tag })));
     }

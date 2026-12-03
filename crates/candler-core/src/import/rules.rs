@@ -33,7 +33,7 @@ impl HarnessRule {
 ///
 /// This is the old rule of the expand phase. It fills the typed `treatment` root and writes no
 /// reference value, so the cell digest of an imported run is what it was. `manifest_v2` deletes it
-/// and rewrites the import oracle in the reference form; until then it reads `<name>@<tag>`
+/// and rewrites `gen_vectors.py`'s legacy rules and `tests/oracle/vectors/cell_digest.toml` in the reference form; until then it reads `<name>@<tag>`
 /// through the same reader as [`ReferenceRule`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]

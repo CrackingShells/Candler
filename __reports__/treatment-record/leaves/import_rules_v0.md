@@ -19,6 +19,7 @@ prior-version: import_rules_architecture_v0
 | `reports(importer): withdraw R3 and record the old rule's ruling` | R3 withdrawn, R6 (option A) |
 | `feat(importer): name a reference in the import rules` | `import/rules.rs`, `import/manifest.rs`, `commands/ingest.rs`, two guard files |
 | `reports(importer): close the import rules` | this report |
+| `fix(importer): refuse an empty reference tag` | verifier fixes: the `TreatmentRule` doc names `gen_vectors.py` and `cell_digest.toml`; a `[[reference]]` value `x@` is refused (`ImportError::Layout`, `import.layout_invalid`, naming path and pointer); the source assertion is an equality with the imported `experiment.json` |
 
 ## Gates (as reworded by the coordinator, d96f8739)
 

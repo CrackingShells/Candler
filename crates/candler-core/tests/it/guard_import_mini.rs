@@ -1514,7 +1514,7 @@ mod mapping {
     /// Guards: the import's stated limit — a `[[reference]]` row at `skills.htn-creator` that reads
     /// `/plan/skill_version` stores `{"tag": <tag>}` there for each cell, with the tag the source
     /// gives (`v0.2.3`, `0.2.6`) and no other key: no commit, no digest, no source. The value's
-    /// source is the cell's experiment file.
+    /// source is the imported `experiment.json`, a path relative to its cell.
     /// Oracle: the `plan.skill_version` of the two real cells read with `jq`: `htn-creator@v0.2.3`
     /// and `htn-creator@0.2.6`.
     /// Bite: a value that adds `commit`, `digest` or `source`, or keeps the `name@` part, fails.
@@ -1543,7 +1543,11 @@ mod mapping {
                 .expect("the run is mapped");
             let (value, source) = value_and_source(&manifests[index], "skills.htn-creator");
             assert_eq!(value, Some(serde_json::json!({ "tag": tag })), "{cell}");
-            assert!(source.is_some(), "{cell}: the value has a source");
+            let wanted = serde_json::json!({
+                "path": "skills.htn-creator",
+                "source": { "kind": "imported", "file": "experiment.json" },
+            });
+            assert_eq!(source, Some(wanted), "{cell}");
         }
     }
 
@@ -1599,6 +1603,26 @@ mod mapping {
         let folder = LegacyFolder::read(&mini(), &rules).expect("the folder reads");
         let error = map_runs(&folder, &rules).expect_err("the import is refused");
         assert!(error.to_string().contains("/plan/model"), "{error}");
+
+        // A value written `name@` gives no tag, and a reference does not record one: the one
+        // cell of the copy whose version is cut to `htn-creator@` is refused, naming the path.
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let corpus = dir.path().join("results");
+        copy_tree(&mini(), &corpus);
+        let experiment = corpus.join(V3).join("experiment.json");
+        let text = fs::read_to_string(&experiment).expect("the experiment file reads");
+        let cut = text.replace("htn-creator@v0.2.3", "htn-creator@");
+        assert_ne!(cut, text, "the experiment file names no such version");
+        fs::write(&experiment, cut).expect("the experiment file writes");
+        let rules = rules_with_references(&[("skills.htn-creator", "/plan/skill_version")])
+            .expect("the rules build");
+        let folder = LegacyFolder::read(&corpus, &rules).expect("the folder reads");
+        let error = map_runs(&folder, &rules).expect_err("the import is refused");
+        let message = error.to_string();
+        assert!(
+            message.contains("skills.htn-creator") && message.contains("/plan/skill_version"),
+            "{message}"
+        );
     }
 
     /// Guards: D6 — the mapped comparable and cell digest equal the `cell_digest.toml` vectors of the
