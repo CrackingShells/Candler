@@ -51,6 +51,11 @@ impl SkillTree {
         }
     }
 
+    /// The directory of the workspace the skill `name` is written to: `<target_root>/<name>`.
+    pub(crate) fn target_dir(&self, name: &str) -> String {
+        format!("{}/{name}", self.target_root)
+    }
+
     /// The name of `treatment`, which must be one plain path segment.
     fn name<'t>(treatment: &'t TreatmentRef) -> Result<&'t str, DriverError> {
         // BORROW: explicit .as_str() instead of Deref coercion

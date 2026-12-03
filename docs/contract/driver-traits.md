@@ -35,6 +35,7 @@ Core line: `v0.20.0`; the `candler-harness` crate has the same version.
 | `HarnessDriver::census_from_gateway` | `(&self) -> bool` | optional | `false` |
 | `HarnessDriver::loaded_instructions` | `(&self, stream: &StreamName, bytes: &[u8]) -> Vec<LoadedFile>` | optional | `Vec::new()` |
 | `HarnessDriver::skills` | `(&self) -> SkillTree` | required | - |
+| `HarnessDriver::layout` | `(&self, path: &FieldPath) -> Option<Target>` | optional | `crate::layout::from_skills(self, path)` |
 | `HarnessDriver::base_image` | `(&self) -> BaseImage` | required | - |
 | `HarnessDriver::offline_streams` | `(&self) -> Vec<StreamName>` | optional | `Vec::new()` |
 | `HarnessDriver::detect` | `(&self, sample: &[u8]) -> Option<semver::Version>` | required | - |

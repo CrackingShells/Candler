@@ -373,24 +373,12 @@ fn matches(pattern: &str, path: &str) -> bool {
     glob(&pattern, &path)
 }
 
-/// Guards: I8 — output discovery leaves out `.claude/` at any depth.
-/// Oracle: `SANDBOX_REFERENCE.md` v5 lines 166-167 (htn-creator-eval@0.4.2): any path under a
-/// `.claude/` directory is excluded from discovery.
-/// Bite: remove `.claude` from the excluded directories.
-#[test]
-fn b23_output_discovery_exclusions() -> Res<()> {
-    let root = scratch("b23-fixture-tree")?;
-    for path in [
-        "out/a.txt",
-        "domain.py",
-        ".claude/x",
-        "a/.claude/y",
-        "x/.claudeish/q",
-    ] {
-        put(&root, path, "x\n")?;
+/// The files of `paths` the driver's collect specs keep: wanted by a glob and left out by none.
+fn collected(root: &std::path::Path, paths: &[&str]) -> Res<Vec<String>> {
+    for path in paths {
+        put(root, path, "x\n")?;
     }
-    let paths = file_list(&root);
-    let specs = ClaudeCodeDriver::new().collect(&Workspace::new(&root), &Observed::default());
+    let specs = ClaudeCodeDriver::new().collect(&Workspace::new(root), &Observed::default());
     let globs: Vec<&str> = specs
         .iter()
         .filter_map(|spec| {
@@ -400,9 +388,8 @@ fn b23_output_discovery_exclusions() -> Res<()> {
             Some(glob.as_str()) // BORROW: .as_str() borrows the glob
         })
         .collect();
-    let kept: Vec<&str> = paths
-        .iter()
-        .map(String::as_str) // BORROW: .as_str() borrows the text
+    Ok(file_list(root)
+        .into_iter()
         .filter(|path| {
             let wanted = globs
                 .iter()
@@ -412,14 +399,54 @@ fn b23_output_discovery_exclusions() -> Res<()> {
                 .any(|g| g.strip_prefix('!').is_some_and(|rest| matches(rest, path)));
             wanted && !left_out
         })
-        .collect();
+        .collect())
+}
+
+/// Guards: I8 — output discovery leaves out `.claude/` at any depth.
+/// Oracle: `SANDBOX_REFERENCE.md` v5 lines 166-167 (htn-creator-eval@0.4.2): any path under a
+/// `.claude/` directory is excluded from discovery.
+/// Bite: remove `.claude` from the excluded directories.
+#[test]
+fn b23_output_discovery_exclusions() -> Res<()> {
+    let root = scratch("b23-fixture-tree")?;
+    let paths = [
+        "out/a.txt",
+        "domain.py",
+        ".claude/x",
+        "a/.claude/y",
+        "x/.claudeish/q",
+    ];
     // Provenance: the reference lines above; `.claudeish` is no `.claude` directory.
-    assert_eq!(kept, vec!["domain.py", "out/a.txt", "x/.claudeish/q"]);
+    assert_eq!(
+        collected(&root, &paths)?,
+        vec!["domain.py", "out/a.txt", "x/.claudeish/q"]
+    );
     // Positive control: without the exclusions every path is a candidate.
     assert_eq!(
-        paths.iter().filter(|p| matches("**/*", p)).count(),
+        file_list(&root)
+            .iter()
+            .filter(|p| matches("**/*", p))
+            .count(),
         paths.len()
     );
+    Ok(())
+}
+
+/// Guards: a laid-out skill tree and the laid-out workspace instruction file never come back as
+/// agent output, while the same file name below the root is the agent's own.
+/// Oracle: the layout rows (`.claude/skills/<name>/`, `CLAUDE.md` at the root) written by hand.
+/// Bite: leave the layout's exclusions out of `collect`; the root `CLAUDE.md` is then collected.
+#[test]
+fn a_laid_out_tree_and_file_are_not_collected() -> Res<()> {
+    let root = scratch("laid-out-fixture-tree")?;
+    let paths = [
+        ".claude/skills/s/SKILL.md",
+        ".claude/hooks/guard.sh",
+        "CLAUDE.md",
+        "sub/CLAUDE.md",
+        "out.txt",
+    ];
+    assert_eq!(collected(&root, &paths)?, vec!["out.txt", "sub/CLAUDE.md"]);
     Ok(())
 }
 
