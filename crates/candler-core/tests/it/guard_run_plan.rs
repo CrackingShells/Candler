@@ -963,3 +963,41 @@ fn set_replicates_is_honoured() {
         "the source of `replicates`: {sources}"
     );
 }
+
+/// Guards: a forced resume keeps the treatment record stored in the run: it never rebuilds it
+/// from an experiment file edited since.
+/// Oracle: the stored manifest's record (factor `model.id`), and a file that now declares the
+/// same cells through the table factor `model`, whose own record would name `model`.
+/// Bite: take a matched cell's record from `treatment_of` in `plan_runs` and the record is
+/// `model`'s.
+#[test]
+fn a_forced_resume_keeps_the_stored_record() {
+    let (_dir, store, lock) = two_cells();
+    let facts = Facts::base();
+    let edited = candler_schemas::execution::ExperimentFile::from_toml_str(
+        "schema = \"experiment/1\"\nreplicates = 2\n\n[[factors]]\npath = \"model\"\nlevels = [{ id = \"m1\" }, { id = \"m2\" }]\n\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n",
+    )
+    .expect("an edited experiment file");
+    let out = plan_runs(
+        &plan_ctx(&store, &lock, &facts),
+        &edited,
+        &resolution(&facts),
+        Force::Yes,
+        PlanMode::Hold,
+    )
+    .map_err(|e| e.to_string())
+    .expect("a forced plan");
+    assert_eq!(out.treatments.len(), 2, "one record for each stored cell");
+    for model in ["m1", "m2"] {
+        let record = out
+            .treatments
+            .get(&stored_cell(model, &facts).digest())
+            .expect("a record for the stored cell");
+        let factors: Vec<String> = record.iter().map(|e| e.factor.to_string()).collect();
+        assert_eq!(
+            factors,
+            ["model.id"],
+            "{model}: the stored record, not the edited file's"
+        );
+    }
+}

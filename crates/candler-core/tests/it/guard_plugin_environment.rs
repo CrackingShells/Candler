@@ -11,7 +11,7 @@ use crate::support;
 
 use std::fs;
 use std::os::unix::fs::symlink;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use candler_core::experiment::inputs::resolve_input_groups;
@@ -24,14 +24,12 @@ use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput};
 use candler_core::resolve::preflight::{
     PreflightError, PreflightStep, ResolveContext, ResolveError, Resolver, StepReport,
 };
-use candler_core::resolve::reference::PinStore;
 use candler_core::resolve::steps::image::ImageIdStep;
 use candler_core::resolve::steps::plugin_environment::{
     Fragment, FragmentError, PluginEnvironmentStep, plugin_egress, unite_egress,
 };
 use candler_core::resolve::steps::reference_pin::ReferencePinStep;
 use candler_core::runner::plan::{Force, Levels, PlanError, PlanMode, plan_runs};
-use candler_core::runner::references::pin_references;
 use candler_core::store::Store;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_harness::driver::HarnessDriver as _;
@@ -264,25 +262,22 @@ async fn resolve(
 /// Resolves and plans `file`.
 async fn plan(rig: &Rig, file: &ExperimentFile) -> Result<Planned, PlanError> {
     let (resolution, asked) = resolve(rig, file).await.expect("resolves");
-    plan_resolved(file, resolution, asked).await
+    plan_resolved(file, resolution, asked)
 }
 
 /// Plans `file` over `resolution` with the references pinned, as `candler run` does: the skill's
 /// source is absolute, so no directory is read against.
-async fn plan_resolved(
+fn plan_resolved(
     file: &ExperimentFile,
     resolution: Resolution,
     asked: Arc<Mutex<Asked>>,
 ) -> Result<Planned, PlanError> {
     let (_keep, store, lock) = fresh_store();
     let ctx = plan_ctx(&store, &lock, &Facts::base());
-    let sink: Arc<dyn EventSink> = Arc::new(Silent);
-    let pins = PinStore::new(Arc::new(Supervisor::new(sink)));
-    let references = pin_references(file, Path::new("/"), &pins).await?;
     let outcome = plan_runs(
         &ctx,
         file,
-        Levels::from(&resolution).with_references(&references, &pins),
+        Levels::from(&resolution),
         Force::No,
         PlanMode::Check,
     )?;
@@ -719,9 +714,7 @@ async fn layer_egress_merge_reads_the_plugin_report_only() {
         serde_json::from_slice(&serde_json::to_vec(&resolution).expect("JSON"))
             .expect("reads back");
     for (label, held) in [("fresh", resolution), ("stored", stored)] {
-        let planned = plan_resolved(&file, held, Arc::clone(&asked))
-            .await
-            .expect("plans");
+        let planned = plan_resolved(&file, held, Arc::clone(&asked)).expect("plans");
         assert_eq!(
             egress_in(&planned),
             Some(json!(["pypi.org:443"])),

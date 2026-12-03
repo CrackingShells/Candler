@@ -13,7 +13,6 @@ use candler_core::runner::exec::{CellRun, stage_cell};
 use candler_core::runner::plan::{
     Force, Levels, PlanError, PlanMode, PlanOutcome, check_cells, plan_runs,
 };
-use candler_core::runner::references::pin_references;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_harness::spec::Cell;
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
@@ -26,6 +25,7 @@ use serde_json::json;
 use crate::guard_reference_pin::{Silent, fp, js};
 use crate::support::job_orchestrate::QuietDriver;
 use crate::support::job_orchestrate::Rig;
+use crate::support::pins::resolve_references;
 use crate::support::run_plan::{Facts, experiment, fresh_store, plan_ctx, resolution};
 
 /// A resolution that holds a pin at each of `paths`, as `reference_pin@1` leaves a reference.
@@ -115,10 +115,10 @@ fn file_of(fixed: &str, factors: &str) -> ExperimentFile {
     ExperimentFile::from_toml_str(&text).expect("an experiment file")
 }
 
-fn pin_store() -> PinStore {
+fn pin_store() -> Arc<PinStore> {
     // TRAIT_OBJECT: the supervisor reports to no job
     let sink: Arc<dyn EventSink> = Arc::new(Silent);
-    PinStore::new(Arc::new(Supervisor::new(sink)))
+    Arc::new(PinStore::new(Arc::new(Supervisor::new(sink))))
 }
 
 /// Plans `file` over the references in `dir` the way `candler run` does: pin them once, then plan
@@ -126,19 +126,20 @@ fn pin_store() -> PinStore {
 async fn plan(
     file: &ExperimentFile,
     dir: &Path,
-    store: &PinStore,
+    store: &Arc<PinStore>,
 ) -> Result<PlanOutcome, PlanError> {
-    let pins = pin_references(file, dir, store).await?;
     let (_root, state, lock) = fresh_store();
     let facts = Facts::base();
     let mut ctx = plan_ctx(&state, &lock, &facts);
     // TRAIT_OBJECT: the planner reads the registry's driver
     ctx.driver = Some(Arc::new(ClaudeCodeDriver::new()));
-    let held = resolution(&facts);
+    let held = resolve_references(file, dir, store, &resolution(&facts), None)
+        .await
+        .expect("the references resolve");
     plan_runs(
         &ctx,
         file,
-        Levels::from(&held).with_references(&pins, store),
+        Levels::from(held.as_slice()).with_store(store),
         Force::No,
         PlanMode::Check,
     )
@@ -266,24 +267,26 @@ async fn a_tree_of_the_other_kind_is_refused() {
 /// `ground_truth@1`; the cells' references are pinned after the resolver and would otherwise
 /// reach the agent unscanned.
 /// Oracle: the digest of the bytes of `a.md` (`be brief`), written by hand as the truth file's.
-/// Bite: leave `refuse_ground_truth` out of `candler run`, and the level reaches the agent.
+/// Bite: leave `ground_truth@1` out of the resolver `candler run` builds, and the level reaches the agent.
 #[tokio::test]
 async fn a_level_holding_an_evaluator_only_input_is_refused() {
     let dir = references_dir();
     let file = file_of("", TEXTS);
     let store = pin_store();
-    let pins = pin_references(&file, dir.path(), &store)
-        .await
-        .expect("pinned");
     let truth = GroundTruth::new(vec![TruthFile {
         kind: "truth".to_owned(),
         path: "gt.txt".to_owned(),
         digest: Digest::of_bytes(b"be brief\n"),
     }]);
-    let error = pins
-        .refuse_ground_truth(&truth, &store)
-        .await
-        .expect_err("the level holds the ground truth");
+    let error = resolve_references(
+        &file,
+        dir.path(),
+        &store,
+        &resolution(&Facts::base()),
+        Some(truth),
+    )
+    .await
+    .expect_err("the level holds the ground truth");
     assert_eq!(
         error.code().to_string(),
         "isolation.ground_truth_exposed",

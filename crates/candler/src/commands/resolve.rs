@@ -26,7 +26,7 @@ use candler_core::resolve::preflight::{ResolveError, StepError, StepReport};
 use candler_core::resolve::steps::gateway::register_gateway_step;
 use candler_core::resolve::steps::secrets::register_secret_step;
 use candler_core::runner::plan::{Levels, check_cells};
-use candler_core::runner::references::pin_references;
+use candler_core::runner::references::resolve_each;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::{EventPayload, ExperimentFile};
 use candler_schemas::primitives::{FieldPath, RunKey};
@@ -273,8 +273,8 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
     let mut failures = plugin_dir_failures(&config);
     let mut summary = None;
     let mut found = None;
-    match resolver.resolve(input).await {
-        Ok(resolution) => found = Some(resolution),
+    match resolve_each(&file, experiment_dir.as_path(), &resolver, &input).await {
+        Ok(each) => found = Some(each),
         Err(ResolveError::Preflight { reports, errors }) => {
             failures.extend(render_failures(&reports, &errors));
             summary = Some(ResolveError::Preflight { reports, errors });
@@ -293,20 +293,22 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
             )),
         });
     }
-    let Some(resolution) = found else {
+    let Some(each) = found else {
         return Ok(Exit::Success);
     };
-    let references = pin_references(&file, experiment_dir.as_path(), &pins)
-        .await
-        .map_err(CliError::refused_by)?;
-    let planned = Levels::from(&resolution).with_references(&references, &pins);
+    let planned = Levels::from(each.as_slice()).with_store(&pins);
     check_cells(&file, planned, driver.as_ref()).map_err(CliError::refused_by)?;
+    // the settings are the same under every tuple; the values shown are the first tuple's
+    let Some(first) = each.first() else {
+        return Ok(Exit::Success);
+    };
+    let resolution = &first.resolution;
     if text {
-        for line in render_values(&resolution, Paint::detect()) {
+        for line in render_values(resolution, Paint::detect()) {
             writeln!(stdout, "{line}").map_err(failed_here)?;
         }
     } else {
-        let document = serde_json::to_string_pretty(&resolution).map_err(failed_here)?;
+        let document = serde_json::to_string_pretty(resolution).map_err(failed_here)?;
         writeln!(stdout, "{document}").map_err(failed_here)?;
     }
     Ok(Exit::Success)

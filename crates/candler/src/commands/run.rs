@@ -30,12 +30,12 @@ use candler_core::jobs::orchestrate::session::EnvSecrets;
 use candler_core::jobs::runtime::detach::{DetachArgs, detach};
 use candler_core::jobs::runtime::launch::{mint_job_id, own_identity, spec_digest};
 use candler_core::resolve::config::{Config, ConfigEnv};
-use candler_core::resolve::layers::{FileValues, Layered, Resolution, ResolveInput};
+use candler_core::resolve::layers::{FileValues, Layered, ResolveInput};
 use candler_core::resolve::reference::PinStore;
 use candler_core::resolve::steps::ground_truth::GroundTruth;
 use candler_core::resolve::steps::plugin_environment::Fragment;
 use candler_core::runner::plan::{Force, Levels, PlanCtx, PlanMode, experiment_of, plan_runs};
-use candler_core::runner::references::{ReferencePins, pin_references};
+use candler_core::runner::references::{Resolved, resolve_each};
 use candler_core::store::Store;
 use candler_harness::driver::HarnessDriver;
 use candler_schemas::execution::paths;
@@ -177,23 +177,14 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
     let truth = GroundTruth::from_inputs(declared.files.as_slice(), own_kinds.as_slice()); // BORROW: explicit .as_slice()
     let services = foreground(Arc::clone(&config), &root, &driver, truth.clone())?; // BORROW: the scan of the cells' references reads it too
     ensure_sidecar(&services.cli, services.gateway_context).await?;
-    let resolution = services
-        .resolver
-        .resolve(input)
-        .await
-        .map_err(CliError::refused_by)?;
-    let references = pin_references(&file, experiment_dir.as_path(), &services.pins)
-        .await
-        .map_err(CliError::refused_by)?;
-    references
-        .refuse_ground_truth(&truth, &services.pins)
+    let resolved = resolve_each(&file, experiment_dir.as_path(), &services.resolver, &input)
         .await
         .map_err(CliError::refused_by)?;
     let spec = plan_job(
         &store,
         &file,
-        resolution,
-        (&references, &services.pins),
+        resolved,
+        &services.pins,
         force,
         declared,
         &driver,
@@ -253,14 +244,14 @@ fn with_declared_inputs(
 fn plan_job(
     store: &Store,
     file: &ExperimentFile,
-    resolution: Resolution,
-    (references, pins): (&ReferencePins, &PinStore),
+    resolved: Vec<Resolved>,
+    pins: &PinStore,
     force: bool,
     declared: ResolvedInputs,
     // TRAIT_OBJECT: the registry selects the driver at runtime
     driver: &Arc<dyn HarnessDriver>,
 ) -> Result<JobSpec, CliError> {
-    let pinned = || Levels::from(&resolution).with_references(references, pins);
+    let pinned = || Levels::from(resolved.as_slice()).with_store(pins);
     let experiment = experiment_of(file, pinned()).map_err(|e| refuse_plan(e, file))?;
     let ctx = PlanCtx {
         store: store.clone(), // BORROW: the context owns its handle on the store
@@ -274,8 +265,7 @@ fn plan_job(
         plan_runs(&ctx, file, pinned(), mode, PlanMode::Check).map_err(|e| refuse_plan(e, file))?;
     Ok(JobSpec {
         experiment: file.clone(), // BORROW: the spec owns its file
-        resolution,
-        references: references.clone(), // BORROW: the spec owns its references
+        resolutions: resolved,
         plans: outcome.plans,
         budget: file.budget().clone(), // BORROW: the spec owns its budget
         force,

@@ -408,7 +408,25 @@ fn t3_spec_has_no_levels_key() {
             "force",
             "inputs",
             "plans",
-            "resolution"
+            "resolutions"
         ]
     );
+}
+
+/// Guards: a spec an older launcher wrote, with the one `resolution` and the `references` it
+/// kept beside it, is refused, not read as a job with no resolution.
+/// Oracle: the current spec's JSON with its `resolutions` replaced by the old keys.
+/// Bite: accept an unknown key, or default `resolutions`, and the old spec reads.
+#[test]
+fn t3_a_spec_with_one_resolution_is_refused() {
+    let one = spec(&["m1"], &facts(), 3600, 1);
+    let mut doc = serde_json::to_value(&one).expect("JSON");
+    let object = doc.as_object_mut().expect("an object");
+    let first = object
+        .remove("resolutions")
+        .and_then(|held| held.get(0).cloned())
+        .expect("a resolution");
+    object.insert("resolution".to_owned(), first["resolution"].clone());
+    object.insert("references".to_owned(), serde_json::json!([]));
+    assert!(serde_json::from_value::<candler_core::jobs::model::JobSpec>(doc).is_err());
 }

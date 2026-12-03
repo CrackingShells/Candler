@@ -818,9 +818,11 @@ pub fn spec(models: &[&str], facts: &Facts, wall_s: u32, parallel: u32) -> JobSp
     }))
     .expect("a budget");
     JobSpec {
-        references: candler_core::runner::references::ReferencePins::default(),
         experiment,
-        resolution: serde_json::from_value(resolved).expect("a resolution"),
+        resolutions: vec![candler_core::runner::references::Resolved {
+            tuple: Vec::new(),
+            resolution: serde_json::from_value(resolved).expect("a resolution"),
+        }],
         plans: Vec::new(),
         budget,
         force: false,

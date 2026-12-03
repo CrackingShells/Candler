@@ -18,9 +18,9 @@ use serde_json::Value;
 
 use super::config::Config;
 use super::preflight::{ResolveError, StepReport};
-use super::reference::is_url;
+use super::reference::{is_url, replace_in};
 use candler_schemas::execution::paths::{
-    ISOLATION_BUILD_CONTEXT, ISOLATION_BUILD_DOCKERFILE, ISOLATION_BUILD_LOCK,
+    INSTRUCTIONS_GLOBAL, ISOLATION_BUILD_CONTEXT, ISOLATION_BUILD_DOCKERFILE, ISOLATION_BUILD_LOCK,
     ISOLATION_BUILD_REQUIREMENTS, PLUGINS_DIRS, REFERENCE_SOURCE_PREFIX, SLOTS_COUNT,
     SLOTS_EVALUATORS, STORE_ROOT,
 };
@@ -74,6 +74,14 @@ impl FileValues {
         for (path, value) in &mut self.values {
             if takes_reference(path) {
                 *value = JsonValue::new(source_under(dir, value.as_value())?)?;
+                continue;
+            }
+            if path.as_str() == INSTRUCTIONS_GLOBAL {
+                // the members of the whole table are references: each source is read against `dir`
+                let swapped = replace_in(path, value.as_value(), &|_, member| {
+                    source_under(dir, member).ok()
+                });
+                *value = JsonValue::new(swapped)?;
                 continue;
             }
             if !is_location(path) {

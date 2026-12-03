@@ -10,11 +10,11 @@ use crate::support;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
+use crate::support::pins::resolve_references;
 use candler_core::isolation::StartProbe;
 use candler_core::jobs::model::{JobOutcome, JobSpec};
 use candler_core::jobs::orchestrate::session::JobHost;
 use candler_core::resolve::reference::PinStore;
-use candler_core::runner::references::pin_references;
 use candler_core::supervise::Supervisor;
 use candler_schemas::execution::ExperimentFile;
 use candler_schemas::refusal::Side;
@@ -59,14 +59,17 @@ fn job_of(servers: &[(&str, Value)], skill: bool) -> JobSpec {
     job.experiment = ExperimentFile::from_toml_str(&text).expect("an experiment file");
     if skill {
         let supervisor = Arc::new(Supervisor::new(Arc::new(support::job_orchestrate::Silent)));
-        job.references = tokio::runtime::Builder::new_current_thread()
+        let base = job.resolutions[0].resolution.clone(); // BORROW: the job keeps its facts
+        job.resolutions = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .expect("a runtime")
-            .block_on(pin_references(
+            .block_on(resolve_references(
                 &job.experiment,
                 repo,
-                &PinStore::new(supervisor),
+                &Arc::new(PinStore::new(supervisor)),
+                &base,
+                None,
             ))
             .expect("the skill is pinned");
     }

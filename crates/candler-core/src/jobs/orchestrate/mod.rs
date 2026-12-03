@@ -29,6 +29,7 @@ use crate::isolation::model::{ImageId, ImageRef, SweepScope};
 use crate::jobs::model::{JobControl, JobOutcome, JobSpec};
 use crate::refusal::record_of;
 use crate::runner::plan::{Force, Levels, PlanCtx, PlanMode, experiment_of, plan_runs};
+use crate::runner::references::repin;
 use crate::runner::{JobMeter, Runtime};
 
 /// Runs the runs of `spec` under `rt` on the machine's docker and says how the job ended.
@@ -115,14 +116,10 @@ async fn run_job(
 ) -> JobOutcome {
     let secrets = EnvSecrets::new(spec.experiment.secrets());
     // the supervisor pins each source again: it stages only the tree the plan pinned
-    if let Err(error) = spec
-        .references
-        .repin(std::slice::from_ref(&spec.resolution), &rt.pins)
-        .await
-    {
+    if let Err(error) = repin(&spec.resolutions, &rt.pins).await {
         return refused("a reference changed since the job was planned", &error);
     }
-    let levels = || Levels::from(&spec.resolution).with_references(&spec.references, &rt.pins);
+    let levels = || Levels::from(spec.resolutions.as_slice()).with_store(&rt.pins);
     let fresh = match experiment_of(&spec.experiment, levels()) {
         Ok(fresh) => fresh,
         Err(error) => return refused("the experiment cannot be identified", &error),
@@ -145,7 +142,11 @@ async fn run_job(
         Ok(outcome) => outcome,
         Err(error) => return refused("the plan was refused", &error),
     };
-    let mut names: Vec<String> = record_packages(&spec.resolution);
+    let mut names: Vec<String> = spec
+        .resolutions
+        .iter()
+        .flat_map(|held| record_packages(&held.resolution))
+        .collect();
     names.sort();
     names.dedup();
     let mut packages = BTreeMap::new();

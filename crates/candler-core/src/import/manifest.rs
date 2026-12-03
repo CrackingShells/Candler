@@ -22,7 +22,7 @@ use super::legacy::{
     VERDICT,
 };
 use super::read::{LegacyCell, LegacyFolder, LegacyRun, rel_path};
-use super::rules::ImportRules;
+use super::rules::{ImportRules, ReferenceRule};
 
 /// A legacy run mapped to its manifest: the key, the manifest and the run's index in [`LegacyFolder::runs`].
 #[derive(Debug, Clone)]
@@ -175,24 +175,152 @@ fn copied_inputs(run: &LegacyRun) -> Result<BTreeSet<DigestRef>, ImportError> {
     Ok(inputs)
 }
 
-/// The treatment record of an imported run: one factor for each path that varies across the
-/// experiment's cells, owning that path alone, with the value the run's cell holds there. An
-/// import knows no design, so this is the closest record to what it can see.
-///
-/// This is the provisional record of the `manifest_v2` leaf. `writers` replaces it with the record
-/// the experiment's own design gives, and this function goes.
-fn provisional_record(factors: &[FieldPath], cell: &Comparable) -> Vec<TreatmentEntry> {
+/// Whether the levels of a value map one to one onto the treatments: each entry is the treatment
+/// of one cell and the level the value takes there, `None` when the cell records no value. Two
+/// cells share a treatment exactly when they share the level. No entry, or an entry without a
+/// level, does not map.
+fn maps_one_to_one(cells: &[(String, Option<String>)]) -> bool {
+    let mut pairs: BTreeSet<(&str, &str)> = BTreeSet::new();
+    for (treatment, level) in cells {
+        let Some(level) = level else {
+            return false;
+        };
+        // BORROW: explicit .as_str() instead of Deref coercion
+        pairs.insert((treatment.as_str(), level.as_str()));
+    }
+    let treatments: BTreeSet<&str> = pairs.iter().map(|(treatment, _)| *treatment).collect();
+    let levels: BTreeSet<&str> = pairs.iter().map(|(_, level)| *level).collect();
+    !pairs.is_empty() && treatments.len() == pairs.len() && levels.len() == pairs.len()
+}
+
+/// The text of the value `cell` records at `path`, `None` when it records none.
+fn text_at(cell: &Comparable, path: &FieldPath) -> Option<String> {
+    cell.values()
+        .iter()
+        .find(|value| value.path() == path)
+        .and_then(ResolvedValue::value)
+        .map(|json| json.as_value().to_string())
+}
+
+/// The input leaves of `cell`: each kind's entries, in the cell's order, as one list at
+/// `inputs.<kind>`, or at `inputs` for a kind that is no path segment. This mirrors
+/// `manifest/compare.rs::flatten` of the readers, which owns the rule.
+fn input_leaves(cell: &Comparable) -> BTreeMap<FieldPath, Value> {
+    let mut found: BTreeMap<FieldPath, Vec<Value>> = BTreeMap::new();
+    for held in cell.inputs() {
+        let path = FieldPath::from_str(&format!("inputs.{}", held.kind))
+            .or_else(|_| FieldPath::from_str("inputs"));
+        if let (Ok(path), Ok(entry)) = (path, serde_json::to_value(held)) {
+            found.entry(path).or_default().push(entry);
+        }
+    }
+    found
+        .into_iter()
+        .map(|(path, list)| (path, Value::Array(list)))
+        .collect()
+}
+
+/// The factors of an imported experiment, each with the leaves it owns: one factor for each leaf
+/// that varies across the cells, except that a reference the rules name that varies is one factor
+/// owning, beside its own path, the leaf its rule's `resolved` key names and every other varying
+/// leaf that maps one to one onto its levels (a native run of the design owns the reference
+/// alone, the leaves being what the legacy writer recorded beside it). The leaves come sorted.
+fn imported_factors(
+    references: &[ReferenceRule],
+    cells: &[&Comparable],
+) -> Vec<(FieldPath, Vec<FieldPath>)> {
+    let lists: Vec<Vec<ResolvedValue>> = cells.iter().map(|cell| cell.values().to_vec()).collect();
+    let varying = varying_paths(&lists);
+    let mut taken: BTreeSet<FieldPath> = BTreeSet::new();
+    let mut factors: Vec<(FieldPath, Vec<FieldPath>)> = Vec::new();
+    for reference in references {
+        if !varying.contains(&reference.path) {
+            continue;
+        }
+        let mut owned = vec![reference.path.clone()]; // BORROW: the factor owns its leaves
+        let named = reference
+            .resolved
+            .as_deref()
+            .and_then(|key| FieldPath::from_str(key).ok());
+        for path in &varying {
+            let free = !taken.contains(path) && *path != reference.path;
+            let is_reference = references.iter().any(|other| other.path == *path);
+            let mapped = || {
+                let levels: Vec<(String, Option<String>)> = cells
+                    .iter()
+                    .map(|cell| {
+                        (
+                            text_at(cell, &reference.path).unwrap_or_default(),
+                            text_at(cell, path),
+                        )
+                    })
+                    .collect();
+                maps_one_to_one(levels.as_slice()) // BORROW: explicit .as_slice()
+            };
+            if free && !is_reference && (named.as_ref() == Some(path) || mapped()) {
+                owned.push(path.clone()); // BORROW: the factor owns its leaves
+            }
+        }
+        // the legacy writer copied the skill into each run's inputs: an input leaf whose list
+        // follows the reference's levels is the reference's doing
+        let leaves: Vec<BTreeMap<FieldPath, Value>> =
+            cells.iter().map(|cell| input_leaves(cell)).collect();
+        let paths: BTreeSet<&FieldPath> = leaves.iter().flat_map(BTreeMap::keys).collect();
+        for path in paths.into_iter().filter(|path| !taken.contains(*path)) {
+            let levels: Vec<(String, Option<String>)> = cells
+                .iter()
+                .zip(&leaves)
+                .map(|(cell, own)| {
+                    (
+                        text_at(cell, &reference.path).unwrap_or_default(),
+                        own.get(path).map(ToString::to_string),
+                    )
+                })
+                .collect();
+            if maps_one_to_one(levels.as_slice()) {
+                owned.push(path.clone()); // BORROW: the factor owns its leaves
+            }
+        }
+        taken.extend(owned.iter().cloned()); // BORROW: the set owns its paths
+        owned.sort();
+        factors.push((reference.path.clone(), owned)); // BORROW: the factor owns its path
+    }
+    for path in varying {
+        if !taken.contains(&path) {
+            factors.push((path.clone(), vec![path])); // BORROW: the factor owns its path
+        }
+    }
+    factors.sort();
+    factors
+}
+
+/// The treatment record of an imported run: each factor with the values its cell holds at the
+/// leaves the factor owns.
+fn treatment_record(
+    factors: &[(FieldPath, Vec<FieldPath>)],
+    cell: &Comparable,
+) -> Vec<TreatmentEntry> {
     factors
         .iter()
-        .map(|path| {
-            let level = cell
+        .map(|(factor, owns)| {
+            let mut level: Vec<ResolvedValue> = cell
                 .values()
                 .iter()
-                .filter(|value| value.path() == path)
+                .filter(|value| owns.contains(value.path()))
                 .cloned() // BORROW: the record owns its level
                 .collect();
-            // BORROW: .clone() gives the record its own path
-            TreatmentEntry::new(path.clone(), vec![path.clone()], level)
+            let inputs = input_leaves(cell);
+            for path in owns {
+                if let Some(json) = inputs
+                    .get(path)
+                    .and_then(|v| JsonValue::new(v.clone()).ok())
+                {
+                    level.push(ResolvedValue::recorded(path.clone(), json)); // BORROW: the record owns its level
+                }
+            }
+            level.sort_by(|a, b| a.path().cmp(b.path()));
+            // BORROW: .clone() gives the record its own path and leaves
+            TreatmentEntry::new(factor.clone(), owns.clone(), level)
         })
         .collect()
 }
@@ -649,12 +777,9 @@ pub fn map_runs(folder: &LegacyFolder, rules: &ImportRules) -> Result<Vec<Mapped
     for cell in &folder.cells {
         models.push(cell_model(folder, rules, cell)?);
     }
-    let lists: Vec<Vec<ResolvedValue>> = models
-        .iter()
-        // BORROW: .to_vec() copies the cell's values for the comparison across cells
-        .map(|model| model.comparable.values().to_vec())
-        .collect();
-    let factors = varying_paths(&lists);
+    let comparables: Vec<&Comparable> = models.iter().map(|model| &model.comparable).collect();
+    // BORROW: explicit .as_slice() instead of Deref coercion
+    let factors = imported_factors(rules.references.as_slice(), comparables.as_slice());
     let digests: Vec<Digest> = models
         .iter()
         .map(|model| model.comparable.digest())
@@ -685,7 +810,7 @@ pub fn map_runs(folder: &LegacyFolder, rules: &ImportRules) -> Result<Vec<Mapped
                 .comparable(model.comparable.clone())
                 // BORROW: .clone() copies the value into the owned result
                 .integrity(integrity.clone());
-            for entry in provisional_record(&factors, &model.comparable) {
+            for entry in treatment_record(&factors, &model.comparable) {
                 builder = builder.treatment(entry);
             }
             for value in model.comparable.values() {
@@ -757,4 +882,60 @@ pub fn map_runs(folder: &LegacyFolder, rules: &ImportRules) -> Result<Vec<Mapped
         }
     }
     Ok(mapped)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cell(tag: &str, kind: &str, digest_char: char) -> Comparable {
+        let value = |path: &str, text: &str| {
+            ResolvedValue::recorded(
+                FieldPath::from_str(path).expect("a path"),
+                JsonValue::new(json!({ "tag": text })).expect("a value"),
+            )
+        };
+        Comparable::builder()
+            .value(value("skills.a", tag))
+            .value(value("skills.b", tag))
+            .harness(HarnessIdentity::new(
+                Name::from_str("claude-code").expect("a name"),
+                semver::Version::new(1, 0, 0),
+            ))
+            .input(DigestRef::new(
+                Name::from_str(kind).expect("a name"),
+                Digest::from_hex(&digest_char.to_string().repeat(64)).expect("a digest"),
+            ))
+            .build()
+            .expect("a cell")
+    }
+
+    /// Guards: two reference factors whose levels both map one to one onto one input list do not
+    /// both own it: the first reference takes it, as it takes a value leaf.
+    /// Oracle: two cells that differ in both references and in the `skill` input, so the list
+    /// maps onto either; the leaf is named once, under `skills.a`.
+    /// Bite: drop the `taken` check of the input loop, and `skills.b` owns the list too.
+    #[test]
+    fn two_references_do_not_own_one_input_list() {
+        let first = cell("v1", "skill", 'a');
+        let second = cell("v2", "skill", 'b');
+        let references = [
+            ReferenceRule::new(
+                FieldPath::from_str("skills.a").expect("a path"),
+                "/a".to_owned(),
+            ),
+            ReferenceRule::new(
+                FieldPath::from_str("skills.b").expect("a path"),
+                "/b".to_owned(),
+            ),
+        ];
+        let factors = imported_factors(&references, &[&first, &second]);
+        let input = FieldPath::from_str("inputs.skill").expect("a path");
+        let owners: Vec<&FieldPath> = factors
+            .iter()
+            .filter(|(_, owns)| owns.contains(&input))
+            .map(|(factor, _)| factor)
+            .collect();
+        assert_eq!(owners.len(), 1, "one owner: {factors:?}");
+    }
 }
