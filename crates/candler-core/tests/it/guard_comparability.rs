@@ -28,13 +28,10 @@ struct Row {
     expected: Value,
     #[serde(default)]
     malformed_because: Option<String>,
-    /// The leaf whose logic the row waits for; the table does not read it.
-    #[serde(default)]
-    pending: Option<String>,
 }
 
-/// The rows of the data file, the pending ones apart: `(read by the table, waiting)`.
-fn rows() -> (Vec<Row>, Vec<Row>) {
+/// The rows of the data file.
+fn rows() -> Vec<Row> {
     #[derive(Deserialize)]
     struct Table {
         rows: Vec<Row>,
@@ -46,8 +43,6 @@ fn rows() -> (Vec<Row>, Vec<Row>) {
     serde_json::from_str::<Table>(text.as_str())
         .expect("the verdict table parses")
         .rows
-        .into_iter()
-        .partition(|row| row.pending.is_none())
 }
 
 /// A digest text of sixty-four copies of `c`.
@@ -58,7 +53,7 @@ fn digest_text(c: char) -> String {
 /// The manifest document of one arm of a row: its literal `comparable`, a source for every value
 /// and typed root the cell holds, the measured tool list when the arm records one, and the
 /// manifest fields outside the hash the arm sets.
-fn manifest_doc(arm: &Value) -> Value {
+fn manifest_doc(arm: &Value, declared: &[String]) -> Value {
     // BORROW: explicit conversion makes the owned or borrowed form the next line needs
     let get = |key: &str| arm.get(key).cloned();
     let mut comparable = get("comparable").expect("an arm holds a comparable");
@@ -170,11 +165,53 @@ fn manifest_doc(arm: &Value) -> Value {
             .cloned()
             .unwrap_or_else(|| json!(digest_text('0'))),
     );
-    let claimed: Vec<Value> = get("claimed")
-        .and_then(|list| list.as_array().cloned())
-        .unwrap_or_default()
-        .into_iter()
-        .map(|factor| json!({"factor": factor, "owns": [factor], "level": []}))
+    let held: Vec<(String, Value)> = comparable
+        .get("values")
+        .and_then(Value::as_array)
+        .expect("values")
+        .iter()
+        .filter_map(|v| Some((v.get("path")?.as_str()?.to_owned(), v.get("value")?.clone())))
+        .collect();
+    let value_at = |leaf: &str| -> Option<Value> {
+        held.iter().find_map(|(path, value)| {
+            let rest = leaf.strip_prefix(path.as_str())?;
+            let below = if rest.is_empty() { "" } else { rest.strip_prefix('.')? };
+            below
+                .split('.')
+                .filter(|segment| !segment.is_empty())
+                .try_fold(value, |at, segment| at.get(segment))
+                .cloned()
+        })
+    };
+    // The arm's own record when it writes one in `claimed`, else the row's declaration. A declared
+    // path owns the leaves of the arm at or below it, or itself when the arm holds none.
+    let factors: Vec<String> = match get("claimed").and_then(|list| list.as_array().cloned()) {
+        Some(list) if !list.is_empty() => list
+            .iter()
+            .filter_map(|factor| factor.as_str().map(str::to_owned))
+            .collect(),
+        _ => declared.to_vec(),
+    };
+    let claimed: Vec<Value> = factors
+        .iter()
+        .map(|factor| {
+            let mut owns: Vec<&str> = held
+                .iter()
+                .map(|(path, _)| path.as_str())
+                .filter(|path| {
+                    *path == factor || path.strip_prefix(factor.as_str()).is_some_and(|r| r.starts_with('.'))
+                })
+                .collect();
+            if owns.is_empty() {
+                owns.push(factor);
+            }
+            owns.sort_unstable();
+            let level: Vec<Value> = owns
+                .iter()
+                .filter_map(|leaf| Some(json!({"path": leaf, "value": value_at(leaf)?})))
+                .collect();
+            json!({"factor": factor, "owns": owns, "level": level})
+        })
         .collect();
     doc.insert("treatment".into(), Value::Array(claimed));
     doc.insert("comparable".into(), comparable);
@@ -219,8 +256,8 @@ fn manifest_doc(arm: &Value) -> Value {
 
 /// What reading one arm gives: its view, or the reason it is malformed. A document the manifest
 /// reader refuses is malformed, with the reader's own words.
-fn read_arm(arm: &Value) -> Result<ArmView, VerdictError> {
-    match serde_json::from_value::<RunManifest>(manifest_doc(arm)) {
+fn read_arm(arm: &Value, declared: &[String]) -> Result<ArmView, VerdictError> {
+    match serde_json::from_value::<RunManifest>(manifest_doc(arm, declared)) {
         Ok(manifest) => ArmView::from_manifest(&manifest),
         Err(error) => Err(VerdictError::Malformed {
             problem: "the manifest reader refused the arm",
@@ -233,15 +270,12 @@ fn read_arm(arm: &Value) -> Result<ArmView, VerdictError> {
 fn disagreements(rows: &[Row]) -> Vec<String> {
     let mut failures = Vec::new();
     for row in rows {
-        let declared: Vec<FieldPath> = row
-            .declared
+        let arms: Vec<Result<ArmView, VerdictError>> = row
+            .arms
             .iter()
-            // BORROW: explicit conversion makes the owned or borrowed form the next line needs
-            .map(|p| FieldPath::from_str(p.as_str()).expect("a declared path"))
+            .map(|arm| read_arm(arm, row.declared.as_slice()))
             .collect();
-        let arms: Vec<Result<ArmView, VerdictError>> = row.arms.iter().map(read_arm).collect();
-        // BORROW: explicit conversion makes the owned or borrowed form the next line needs
-        let got = class_verdict(arms.as_slice(), declared.as_slice());
+        let got = class_verdict(arms.as_slice());
         let ok = match (&row.expected, &got) {
             (Value::String(word), Verdict::Comparable) => word == "comparable",
             (Value::String(word), Verdict::Malformed(errors)) => {
@@ -297,7 +331,7 @@ fn disagreements(rows: &[Row]) -> Vec<String> {
 /// across commits (`imported_commit_differs_refused`).
 #[test]
 fn class_verdict_table() {
-    let (rows, _) = rows();
+    let rows = rows();
     // BORROW: explicit conversion makes the owned or borrowed form the next line needs
     let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
     let lead: Vec<String> = (1..=23).map(|n| format!("C{n:02}")).collect();
@@ -318,32 +352,6 @@ fn class_verdict_table() {
         "the D7 rows are in the table, one or more per class: {imported:?}"
     );
     let failures = disagreements(&rows);
-    assert!(
-        failures.is_empty(),
-        "rows that disagree:\n{}",
-        failures.join("\n")
-    );
-}
-
-/// The factors the runs of the mini-corpus' two real cells differ in as far as the skill goes: the
-/// reference the import rule stores and the three spellings of its version.
-const SKILL_FACTORS: [&str; 4] = [
-    "skills.htn-creator",
-    "plan.skill_version",
-    "provenance.skill_version",
-    "resolved_skill_version",
-];
-
-/// Guards: the rows of `verdicts.json` tagged `pending`: a declared reference factor
-/// that differs explains the environment locks, the image and the build inputs, as a declared
-/// tools factor explains the tool list.
-/// Oracle: the R01 sentence each row cites; the expected verdict is a literal in the row.
-/// Bite: the table's own bite, plus dropping the explanation for a reference factor.
-#[test]
-fn a_differing_reference_factor_explains_locks_image_and_inputs() {
-    let (_, waiting) = rows();
-    assert!(!waiting.is_empty(), "a row waits for the readers");
-    let failures = disagreements(&waiting);
     assert!(
         failures.is_empty(),
         "rows that disagree:\n{}",
@@ -406,18 +414,10 @@ fn arms_of(rules: &str, replicates: &[u32], live: bool) -> Vec<Result<ArmView, V
         .collect()
 }
 
-/// The declared factors of the mini-corpus' comparability class.
-fn skill_factors() -> Vec<FieldPath> {
-    SKILL_FACTORS
-        .iter()
-        .map(|path| FieldPath::from_str(path).expect("a declared path"))
-        .collect()
-}
-
 /// Guards: I7 and R01 §Run manifest (imported comparability classes, D7) — three runs of the mini-corpus, read
 /// by the real importer under one import-rules digest, differ only in the skill version of their
-/// two cells; with that factor declared the comparability class is comparable, though the legacy build they
-/// record is dirty.
+/// two cells; the treatment record the import writes owns what differs, so the comparability class
+/// is comparable, though the legacy build they record is dirty.
 /// Oracle: the mini-corpus' two `experiment.json` files, diffed by hand with `jq -S`: they differ
 /// in `plan.out_dir` (which the importer files under `import`), `plan.skill_version` and
 /// `provenance.skill_version`; both record `eval_infra` commit `0e84a75`, `dirty: true` and
@@ -434,7 +434,7 @@ fn imported_class_of_the_mini_corpus_is_comparable() {
         "every arm reads as imported: {arms:?}"
     );
     // BORROW: explicit conversion makes the owned or borrowed form the next line needs
-    let got = class_verdict(arms.as_slice(), skill_factors().as_slice());
+    let got = class_verdict(arms.as_slice());
     assert_eq!(got, Verdict::Comparable);
 }
 
@@ -454,31 +454,45 @@ fn imported_class_with_other_rules_is_refused() {
     arms.truncate(2);
     arms.push(flipped);
     // BORROW: explicit conversion makes the owned or borrowed form the next line needs
-    let got = class_verdict(arms.as_slice(), skill_factors().as_slice());
+    let got = class_verdict(arms.as_slice());
     let want = FieldPath::from_str("import.rules").expect("a path");
     assert_eq!(got, Verdict::Refused(vec![want]));
 }
 
-/// An arm that holds `prompt.values` as one table, with nothing else that could differ.
+/// An arm that holds `prompt.values` as one table, with nothing else that could differ, and the
+/// factor `prompt.values.a` declared: it owns that leaf and records the value it holds there.
 fn arm_holding(table: &Value) -> Result<ArmView, VerdictError> {
-    read_arm(&json!({
-        "comparable": {
-            "values": [{"path": "prompt.values", "value": table}],
-            "harness": {"name": "claude-code", "version": "2.1.0"},
-            "snapshots": [],
-            "inputs": [],
-            "environments": []
-        },
-        "init_tools": ["Read"]
-    }))
+    let mut doc = manifest_doc(
+        &json!({
+            "comparable": {
+                "values": [{"path": "prompt.values", "value": table}],
+                "harness": {"name": "claude-code", "version": "2.1.0"},
+                "snapshots": [],
+                "inputs": [],
+                "environments": []
+            },
+            "init_tools": ["Read"]
+        }),
+        &[],
+    );
+    doc["treatment"] = json!([{
+        "factor": "prompt.values.a",
+        "owns": ["prompt.values.a"],
+        "level": [{"path": "prompt.values.a", "value": table["a"]}]
+    }]);
+    match serde_json::from_value::<RunManifest>(doc) {
+        Ok(manifest) => ArmView::from_manifest(&manifest),
+        Err(error) => Err(VerdictError::Malformed {
+            problem: "the manifest reader refused the arm",
+            path: error.to_string(),
+        }),
+    }
 }
 
 /// The verdict over two arms that hold `prompt.values` as `first` and `second`, with the one
 /// factor `prompt.values.a` declared.
 fn verdict_below_a_table(first: &Value, second: &Value) -> Verdict {
-    let arms = [arm_holding(first), arm_holding(second)];
-    let declared = [FieldPath::from_str("prompt.values.a").expect("a declared path")];
-    class_verdict(&arms, &declared)
+    class_verdict(&[arm_holding(first), arm_holding(second)])
 }
 
 /// Guards: I7 — a declared factor below a table owns only its own key: arms that differ at `b`
@@ -497,10 +511,8 @@ fn a_key_beside_the_declared_one_that_differs_is_refused() {
 
 /// Guards: I7 — arms that differ only at the declared key `a` of a table are comparable.
 /// Oracle: I7 as above: the one differing leaf, `a`, is owned by the declared factor.
-/// Bite: refuse a table whose declared key differs, and this turns red; it is red today because
-/// the arms' differing path is the whole table, which the factor `prompt.values.a` does not cover.
+/// Bite: refuse a table whose declared key differs, and this turns red.
 #[test]
-#[ignore = "red until treatment-record readers"]
 fn arms_differing_only_at_the_declared_key_are_comparable() {
     let verdict = verdict_below_a_table(&json!({"a": 1, "b": 2}), &json!({"a": 2, "b": 2}));
     assert!(

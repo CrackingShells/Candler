@@ -1,15 +1,21 @@
 //! Whether two runs may be compared: their comparable records and the verdict per comparability class.
 //!
-//! Paths are compared by whole segments, never by characters: `model.id` covers `model.id.x` and
-//! never `model.idx`. A value's path is its own dotted path; the harness contributes
-//! `harness.<field>`, and the treatment, the snapshots, the inputs and the environments each
-//! contribute one leaf at their root name.
+//! Two cells are compared leaf by leaf: a value's leaves are its own path, or, for a table held at
+//! a table-valued path, one path per key; the harness contributes `harness.<field>`, and the
+//! snapshots, the inputs and the environments each contribute one leaf at their root name. A
+//! differing leaf is accepted only when a declared factor owns it, by the `owns` of the arms'
+//! treatment records, and the levels of that factor differ.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
 
 use candler_schemas::canonical;
-use candler_schemas::execution::{Comparable, Deviation, RunManifest};
+use candler_schemas::execution::paths::{
+    ISOLATION_BUILD_CONTEXT, ISOLATION_BUILD_REQUIREMENTS, REFERENCE_SOURCE_PREFIX,
+};
+use candler_schemas::execution::{
+    Comparable, Deviation, RefEntry, RunManifest, TreatmentEntry, leaf_values, takes_reference,
+};
 use candler_schemas::primitives::{Digest, FieldPath};
 use candler_schemas::values::JsonValue;
 use serde_json::Value;
@@ -39,16 +45,15 @@ const IMPORT_PATH: &str = "import";
 /// rules, or an arm does not record them.
 const IMPORT_RULES_PATH: &str = "import.rules";
 
-/// The first segments of the declared factors that change the tool list the harness reports, and
-/// so exempt `census.init_tools`.
+/// The first segments of the owned leaves that change the tool list the harness reports, and so
+/// exempt `census.init_tools`.
 const TOOL_FACTOR_ROOTS: &[&str] = &["tools", "mcp"];
 
-/// The paths a differing declared reference factor accounts for: the plug-in environment locks,
-/// the image and the build inputs, which follow from which configuration a cell mounts.
-const REFERENCE_EXPLAINED: &[&str] = &["environments", "isolation.image", "inputs"];
-
-/// The configuration roots whose paths hold references.
-const REFERENCE_ROOTS: &[&str] = &["skills", "instructions"];
+/// The paths derived from what a build reads: the plug-in environment locks, the image and the
+/// build inputs. They differ because a reference they are built from differs, so such a path is
+/// accepted only once the ownership gate holds: an owned reference differs and a `ref:` build
+/// entry reads it. The list says which derived paths a reference explains, never who owns a leaf.
+const BUILT_FROM_REFERENCE: &[&str] = &["environments", "isolation.image", "inputs"];
 
 /// The roots a value of `comparable` never takes: the typed fields own them.
 const TYPED_ROOTS: &[&str] = &["harness", "snapshots", "inputs", "environments"];
@@ -83,7 +88,7 @@ pub enum Verdict {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ArmView {
     comparable: Comparable,
-    claimed_factors: Vec<FieldPath>,
+    treatment: Vec<TreatmentEntry>,
     init_tools: Option<JsonValue>,
     init_source: Option<JsonValue>,
     provenance: BTreeMap<String, JsonValue>,
@@ -102,7 +107,7 @@ fn gates_verdict(path: &str) -> bool {
 }
 
 impl ArmView {
-    /// Reads what a verdict needs from a manifest: `comparable`, `factors`, the measured
+    /// Reads what a verdict needs from a manifest: `comparable`, `treatment`, the measured
     /// `census.init_tools` (absent is `unrecorded`) and, for an imported run, the digest of the
     /// import rules.
     ///
@@ -165,7 +170,8 @@ impl ArmView {
         Ok(Self {
             // BORROW: .clone() gives the view its own cell
             comparable: comparable.clone(),
-            claimed_factors: super::factors_of(manifest),
+            // BORROW: .to_vec() gives the view its own record
+            treatment: manifest.treatment().to_vec(),
             init_tools,
             init_source,
             provenance,
@@ -179,14 +185,6 @@ impl ArmView {
     #[must_use]
     pub const fn comparable<'a>(&'a self) -> &'a Comparable {
         &self.comparable
-    }
-
-    /// The factors the arm's own manifest claims. A verdict never reads them: a manifest cannot
-    /// vouch for itself.
-    #[must_use]
-    pub fn claimed_factors<'a>(&'a self) -> &'a [FieldPath] {
-        // BORROW: explicit .as_slice() instead of Deref coercion
-        self.claimed_factors.as_slice()
     }
 
     /// Whether the run was imported: its manifest holds an import record.
@@ -230,13 +228,6 @@ pub const NUISANCE_PATHS: &[&str] = &[
     "import",
 ];
 
-/// Whether `declared` names `path` or an ancestor of it, comparing whole segments.
-#[must_use]
-pub fn covers(declared: &[&str], path: &[&str]) -> bool {
-    let mut own = path.iter();
-    declared.iter().all(|segment| own.next() == Some(segment))
-}
-
 /// The leaves of one arm by path segments; a path two parts both claim holds both leaves.
 type Leaves = BTreeMap<Vec<String>, Vec<Option<Value>>>;
 
@@ -248,14 +239,14 @@ fn part_json<T: serde::Serialize>(part: &T) -> Value {
     }
 }
 
-/// Flattens a cell to its leaves: every value at its own path, each field of the harness at
+/// Flattens a cell to its leaves: every value split into the leaves it holds, each field of the harness at
 /// `harness.<field>`, and the treatment, snapshots, inputs and environments each at their root.
 fn flatten(cell: &Comparable) -> Leaves {
     let mut leaves = Leaves::new();
     let mut put = |path: Vec<String>, leaf: Option<Value>| {
         leaves.entry(path).or_default().push(leaf);
     };
-    for value in cell.values() {
+    for value in leaf_values(cell.values()) {
         put(
             // BORROW: .to_owned() makes the owned segment
             value.path().segments().map(str::to_owned).collect(),
@@ -279,7 +270,7 @@ fn flatten(cell: &Comparable) -> Leaves {
     leaves
 }
 
-/// The text two leaves are equal by: their RFC 8785 form, as the factors of a manifest are found.
+/// The text two leaves are equal by: their RFC 8785 form.
 fn leaf_key(leaf: Option<&Value>) -> Option<String> {
     leaf.map(|value| canonical::to_jcs(value).unwrap_or_else(|_| value.to_string()))
 }
@@ -302,12 +293,11 @@ fn as_json(held: &[Option<Value>]) -> Option<JsonValue> {
     JsonValue::new(value).ok()
 }
 
-/// The paths where two cells differ, sorted by path and without duplicates.
+/// The leaves where two cells differ, sorted by path and without duplicates.
 ///
-/// A path held by one side only differs, and so does a value recorded on one side and
+/// A leaf held by one side only differs, and so does a value recorded on one side and
 /// `unrecorded` on the other. Lists are compared in their stored order.
-#[must_use]
-pub fn compare(stored: &Comparable, observed: &Comparable) -> Vec<Deviation> {
+fn differing_leaves(stored: &Comparable, observed: &Comparable) -> Vec<Deviation> {
     let left = flatten(stored);
     let right = flatten(observed);
     let mut paths: Vec<&Vec<String>> = left.keys().chain(right.keys()).collect();
@@ -331,65 +321,83 @@ pub fn compare(stored: &Comparable, observed: &Comparable) -> Vec<Deviation> {
     out
 }
 
-/// Whether some declared factor covers the path.
-fn declared_covers(declared: &[FieldPath], path: &FieldPath) -> bool {
-    let own: Vec<&str> = path.segments().collect();
-    declared.iter().any(|factor| {
-        let prefix: Vec<&str> = factor.segments().collect();
-        // BORROW: `.as_slice()` views each vector as a slice
-        covers(prefix.as_slice(), own.as_slice())
-    })
+/// Whether two records declare the same factors with the same owned leaves, whatever the levels.
+#[must_use]
+pub fn same_declaration(one: &[TreatmentEntry], other: &[TreatmentEntry]) -> bool {
+    one.len() == other.len()
+        && one
+            .iter()
+            .zip(other)
+            .all(|(x, y)| x.factor == y.factor && x.owns == y.owns)
 }
 
-/// The paths where `arm` differs from `first` outside the declared factors.
-///
-/// A difference in the environment locks, the image or the build inputs is also dropped when a
-/// declared reference factor differs between the two arms: see `reference_explains`.
-fn residual(first: &ArmView, arm: &ArmView, declared: &[FieldPath]) -> Vec<FieldPath> {
-    let deviations = compare(first.comparable(), arm.comparable());
-    let treated = reference_explains(&deviations, declared);
-    deviations
-        .into_iter()
-        .map(|d| d.path)
-        .filter(|path| !declared_covers(declared, path))
-        .filter(|path| !(treated && reference_explained(path)))
+/// The leaves owned by a factor whose recorded level differs between the two arms. A factor the
+/// other arm does not record counts as differing.
+fn owned_where_levels_differ<'a>(one: &'a ArmView, other: &ArmView) -> BTreeSet<&'a FieldPath> {
+    one.treatment
+        .iter()
+        .filter(|entry| {
+            other
+                .treatment
+                .iter()
+                .find(|held| held.factor == entry.factor)
+                .is_none_or(|held| held.level != entry.level)
+        })
+        .flat_map(|entry| &entry.owns)
         .collect()
 }
 
-/// Whether a path is one a differing declared reference accounts for, by whole segments.
-fn reference_explained(path: &FieldPath) -> bool {
-    let own: Vec<&str> = path.segments().collect();
-    REFERENCE_EXPLAINED.iter().any(|explained| {
-        let prefix: Vec<&str> = explained.split('.').collect();
-        // BORROW: `.as_slice()` views each vector as a slice
-        covers(prefix.as_slice(), own.as_slice())
-    })
+/// The `ref:` entries the arm's held build settings read.
+fn references_read(arm: &ArmView) -> Vec<RefEntry> {
+    let mut texts: Vec<&str> = Vec::new();
+    for value in arm.comparable.values() {
+        // BORROW: explicit .as_str() instead of Deref coercion
+        let path = value.path().as_str();
+        let Some(json) = value.value().map(JsonValue::as_value) else {
+            continue;
+        };
+        if path == ISOLATION_BUILD_CONTEXT {
+            texts.extend(json.as_str());
+        } else if path == ISOLATION_BUILD_REQUIREMENTS {
+            texts.extend(json.as_array().into_iter().flatten().filter_map(Value::as_str));
+        }
+    }
+    texts
+        .into_iter()
+        .filter(|text| text.starts_with(REFERENCE_SOURCE_PREFIX))
+        .filter_map(|text| RefEntry::from_str(text).ok())
+        .collect()
 }
 
-/// Whether a declared factor under a reference root varies between the two arms: a deviation sits
-/// at or under the factor.
-fn reference_explains(deviations: &[Deviation], declared: &[FieldPath]) -> bool {
-    declared
-        .iter()
-        .filter(|factor| {
-            factor
-                .segments()
-                .next()
-                .is_some_and(|root| REFERENCE_ROOTS.contains(&root))
-        })
-        .any(|factor| {
-            let prefix: Vec<&str> = factor.segments().collect();
-            deviations.iter().any(|d| {
-                let own: Vec<&str> = d.path.segments().collect();
-                // BORROW: `.as_slice()` views each vector as a slice
-                covers(prefix.as_slice(), own.as_slice())
-            })
-        })
+/// The paths where `arm` differs from `first` and no declared factor accounts for it.
+///
+/// A leaf is accounted for when a factor that owns it has different levels in the two arms. A
+/// difference in the environment locks, the image or the build inputs is also accounted for when
+/// such a factor owns a reference that differs and a `ref:` build entry of either arm reads it.
+fn residual(first: &ArmView, arm: &ArmView) -> Vec<FieldPath> {
+    let deviations = differing_leaves(first.comparable(), arm.comparable());
+    let owned = owned_where_levels_differ(first, arm);
+    let entries: Vec<RefEntry> = references_read(first)
+        .into_iter()
+        .chain(references_read(arm))
+        .collect();
+    let treated = deviations.iter().any(|d| {
+        owned.contains(&d.path)
+            && takes_reference(&d.path)
+            && entries.iter().any(|entry| entry.config_path == d.path)
+    });
+    deviations
+        .into_iter()
+        .map(|d| d.path)
+        .filter(|path| !owned.contains(path))
+        // BORROW: explicit .as_str() instead of Deref coercion
+        .filter(|path| !(treated && BUILT_FROM_REFERENCE.contains(&path.as_str())))
+        .collect()
 }
 
-/// Whether two arms differ in `census.init_tools` without a declared `tools.*` or `mcp.*` factor
-/// that differs between them to account for it.
-fn tools_unexplained(one: &ArmView, other: &ArmView, declared: &[FieldPath]) -> bool {
+/// Whether two arms differ in `census.init_tools` without an owned `tools.*` or `mcp.*` leaf that
+/// differs between them, under a factor whose levels differ, to account for it.
+fn tools_unexplained(one: &ArmView, other: &ArmView) -> bool {
     // A tool list is the same observation only from the same source: a list the gateway saw is
     // never the harness's own, nor an unrecorded one.
     let key = |arm: &ArmView| {
@@ -399,10 +407,11 @@ fn tools_unexplained(one: &ArmView, other: &ArmView, declared: &[FieldPath]) -> 
         )
     };
     let differ = key(one) != key(other);
-    let factor_varies = compare(one.comparable(), other.comparable())
+    let owned = owned_where_levels_differ(one, other);
+    let factor_varies = differing_leaves(one.comparable(), other.comparable())
         .iter()
         .any(|d| {
-            declared_covers(declared, &d.path)
+            owned.contains(&d.path)
                 && d.path
                     .segments()
                     .next()
@@ -514,12 +523,14 @@ fn imported_refused(views: &[&ArmView]) -> Vec<FieldPath> {
         .collect()
 }
 
-/// Whether the arms of a comparability class are comparable, given the factors the experiment declares.
+/// Whether the arms of a comparability class are comparable, given the factors their records declare.
 ///
-/// Every arm is diffed against the first. A deviation is dropped when a declared factor covers
-/// it; the arms' own `factors[]` is never read. `census.init_tools` differing between any two
-/// arms is a deviation unless a declared `tools.*` or `mcp.*` factor itself differs between those
-/// two arms, so two arms that agree on every such factor must agree on the tool list. The check
+/// The arms must agree on `{factor, owns}`, else the comparability class is malformed. Every arm
+/// is diffed against the first, leaf by leaf. A differing leaf is dropped when a factor that owns
+/// it has different levels in the two arms. `census.init_tools` differing between any two arms is a
+/// deviation unless an owned `tools.*` or `mcp.*` leaf under a factor whose levels differ itself
+/// differs between those two arms, so two arms that agree on every such factor must agree on the
+/// tool list. The check
 /// always runs. A comparability class of live arms is also refused on the provenance that says whether the
 /// runs came from the same Candler: see `provenance_refused`. An arm that could not be read gives
 /// no verdict, whatever the other arms hold, and a comparability class with no arm has none either.
@@ -531,7 +542,7 @@ fn imported_refused(views: &[&ArmView]) -> Vec<FieldPath> {
 /// does not refuse: arms that agree on commit, flag, contract and rules pool, on the assumption
 /// that one legacy launch is one checkout; no declared factor pools arms of two legacy builds.
 #[must_use]
-pub fn class_verdict(arms: &[Result<ArmView, VerdictError>], declared: &[FieldPath]) -> Verdict {
+pub fn class_verdict(arms: &[Result<ArmView, VerdictError>]) -> Verdict {
     let errors: Vec<VerdictError> = arms
         .iter()
         .filter_map(|arm| arm.as_ref().err())
@@ -547,15 +558,21 @@ pub fn class_verdict(arms: &[Result<ArmView, VerdictError>], declared: &[FieldPa
             path: String::new(),
         }]);
     };
-    let mut refused: Vec<FieldPath> = rest
+    if rest
         .iter()
-        .flat_map(|arm| residual(first, arm, declared))
-        .collect();
+        .any(|arm| !same_declaration(first.treatment.as_slice(), arm.treatment.as_slice()))
+    {
+        return Verdict::Malformed(vec![VerdictError::Malformed {
+            problem: "the arms' treatment records disagree on their factors or the leaves they own",
+            path: String::new(),
+        }]);
+    }
+    let mut refused: Vec<FieldPath> = rest.iter().flat_map(|arm| residual(first, arm)).collect();
     let unexplained = views.iter().enumerate().any(|(at, one)| {
         views
             .iter()
             .skip(at + 1)
-            .any(|other| tools_unexplained(one, other, declared))
+            .any(|other| tools_unexplained(one, other))
     });
     let imported = views.iter().filter(|arm| arm.is_imported()).count();
     if imported == 0 {
