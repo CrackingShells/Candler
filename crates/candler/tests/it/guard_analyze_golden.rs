@@ -61,8 +61,19 @@ fn candler(home: &Path, store: &Path, args: &[&std::ffi::OsStr]) -> std::process
 fn analysed() -> (TempDir, Value) {
     let dir = TempDir::new().expect("a temporary directory");
     let store = dir.path().join("store");
-    let rules =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cli/mini-corpus-rules.toml");
+    // The mini corpus rules hold no skill; the golden design's skill is a reference at its path.
+    let rules = dir.path().join("golden-rules.toml");
+    let fixture = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cli/mini-corpus-rules.toml"),
+    )
+    .expect("the rules fixture reads");
+    fs::write(
+        &rules,
+        format!(
+            "{fixture}\n[[reference]]\npath = \"skills.htn-creator\"\npointer = \"/plan/skill_version\"\nresolved = \"resolved_skill_version\"\n"
+        ),
+    )
+    .expect("the golden rules write");
     let imported = Command::new(env!("CARGO_BIN_EXE_candler"))
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .env_remove("CANDLER_STORE")
@@ -298,7 +309,7 @@ fn a4_status_totals_equal_the_oracle_counts() {
 /// Guards: A8 — the imported golden runs declare the factors of the native experiment, the model
 /// and the treatment, and no spelling of the skill version, so `analyze` compares each version
 /// pair blocked by model and each model pair blocked by version. Shape only, no p-value: the
-/// factors the comparisons are made on are exactly `plan.model` and `request.treatment`; the 4
+/// factors the comparisons are made on are exactly `plan.model` and `skills.htn-creator`; the 4
 /// versions give 6 version comparisons, each in 3 blocks (the models); the 3 models give 3 model
 /// comparisons, each in 4 blocks (the versions); every comparability class reads as comparable.
 /// The expectations a comparison does not test carry no block count and are left out.
@@ -316,9 +327,12 @@ fn declared_golden_factors() {
         .iter()
         .map(|comparison| comparison["factor"].as_str().expect("factor"))
         .collect();
-    assert_eq!(factors, BTreeSet::from(["plan.model", "request.treatment"]));
+    assert_eq!(
+        factors,
+        BTreeSet::from(["plan.model", "skills.htn-creator"])
+    );
     for (factor, comparisons_of, blocks) in
-        [("request.treatment", 6_usize, 3_u64), ("plan.model", 3, 4)]
+        [("skills.htn-creator", 6_usize, 3_u64), ("plan.model", 3, 4)]
     {
         let of: Vec<&Value> = comparisons
             .iter()
