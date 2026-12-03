@@ -408,6 +408,17 @@ impl World {
         fs::write(&self.experiment, text.replace(&written, &line)).unwrap();
     }
 
+    /// Removes the experiment's fixed reference at `skills.demo`: no skill is configured.
+    pub fn drop_skill(&self) {
+        let text = fs::read_to_string(&self.experiment).unwrap();
+        let fixed = format!(
+            "\"skills.demo\" = {{ source = \"{}\", path = \".claude/skills/demo\", tag = \"v1\" }}\n",
+            self.skills.display()
+        );
+        assert!(text.contains(&fixed), "the experiment fixes its skill");
+        fs::write(&self.experiment, text.replace(&fixed, "")).unwrap();
+    }
+
     /// Replaces the experiment's fixed reference at `skills.demo` by the factor `skills.demo`
     /// with the table levels `levels` (TOML text).
     pub fn declare_skill_levels(&self, levels: &str) {

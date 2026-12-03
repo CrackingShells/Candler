@@ -455,6 +455,37 @@ fn t3_cli_equal_reference_levels_are_refused() {
 #[test]
 fn instruction_references_as_factor_levels_run_as_two_cells() {
     let world = world();
+    run_two_instruction_cells(&world);
+    world.remove();
+}
+
+/// Guards: gate 7 of `manifest_v2` — an experiment that configures no skill, whose only factor is
+/// an `instructions.global.claude-code` reference with two files, plans, stages and runs through
+/// the binary: two sealed runs, each pinning one file, and no manifest names a skill.
+///
+/// Oracle: the SHA-256 digests of the two files' bytes, computed here with `Digest::of_bytes`; the
+/// sealed-run count and the manifests the store holds.
+///
+/// Bite: require a skill at planning (the run is refused and seals nothing), or lay the second
+/// file over the first (one digest is missing).
+#[test]
+fn an_experiment_with_no_skill_runs_on_instruction_references_alone() {
+    let world = world();
+    world.drop_skill();
+    run_two_instruction_cells(&world);
+    let layout = StoreLayout::new(&world.store());
+    assert!(
+        manifests_under(&layout.runs_dir())
+            .iter()
+            .all(|text| !text.contains("skills.")),
+        "no manifest names a skill"
+    );
+    world.remove();
+}
+
+/// Adds the factor `instructions.global.claude-code` over two files to the world's experiment,
+/// runs it, and checks two sealed runs, each holding one file's digest and no written source.
+fn run_two_instruction_cells(world: &World) {
     let dir = world.experiment.parent().expect("a directory").join("refs");
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("a.md"), "be brief\n").unwrap();
@@ -480,5 +511,4 @@ fn instruction_references_as_factor_levels_run_as_two_cells() {
         manifests.iter().all(|text| !text.contains("\"refs\"")),
         "no manifest holds the written source"
     );
-    world.remove();
 }
