@@ -17,15 +17,19 @@ use candler_core::isolation::ExecOutput;
 use candler_core::isolation::container::mounts::{MountMode, MountSpec};
 use candler_core::jobs::model::{JobOutcome, JobSpec};
 use candler_core::jobs::orchestrate::session::JobHost;
-use candler_harness::driver::{DriverError, HarnessDriver, Plan};
+use candler_core::resolve::reference::PinStore;
+use candler_core::runner::references::pin_references;
+use candler_core::supervise::Supervisor;
+use candler_harness::driver::{DriverError, HarnessDriver, Plan, Target};
 use candler_harness::reader::TraceReader;
 use candler_harness::spec::StateKind;
 use candler_harness::spec::{
     AgentSetting, Answer, Cell, CheckVerdict, CollectSpec, CommandSpec, DriverFact, EnvEntry,
-    EnvValue, HarnessId, Observed, Prepared, PreparedFile, ProcessExit, StatePath, StopSpec,
-    Workspace,
+    EnvValue, FileRoot, HarnessId, Observed, Prepared, PreparedFile, ProcessExit, StatePath,
+    StopSpec, Workspace,
 };
-use candler_schemas::primitives::RelPath;
+use candler_schemas::execution::ExperimentFile;
+use candler_schemas::primitives::{FieldPath, RelPath};
 use candler_schemas::process::ExitStatus;
 use candler_schemas::raw::StreamName;
 use candler_schemas::refusal::{RefusalRecord, Side};
@@ -136,6 +140,14 @@ impl HarnessDriver for Checking {
 
     fn skills(&self) -> candler_harness::skills::SkillTree {
         self.inner.skills()
+    }
+
+    /// The reference at `skills.demo` is a file laid out where the plan renders `notes.md`.
+    fn layout(&self, path: &FieldPath) -> Option<Target> {
+        (path.as_str() == "skills.demo").then(|| Target::File {
+            root: FileRoot::Workspace,
+            path: "notes.md".parse().expect("a path"),
+        })
     }
 
     fn base_image(&self) -> candler_harness::spec::BaseImage {
@@ -581,5 +593,48 @@ fn the_checks_own_variable_wins_over_the_runs() {
     assert!(
         env.iter().all(|(name, _)| name != STATE_VARIABLE),
         "the check container keeps the run's variable: {env:?}"
+    );
+}
+
+/// Guards: a reference laid out at a path the plan also renders is refused when the cell is staged,
+/// and no run starts: the reference's file would overwrite the harness's own.
+/// Oracle: the stand-in renders `notes.md` for a cell of `ListOfFile`, and lays the file
+/// reference `skills.demo` out at `notes.md`; the refusal quotes that path.
+/// Bite: drop the collision check of `stage_cell`, and the second write of `notes.md` fails
+/// without the refusal's words, or the file is overwritten.
+#[test]
+fn a_reference_laid_out_over_a_rendered_file_is_refused() {
+    let refs = tempfile::tempdir().expect("a temp dir");
+    fs::write(refs.path().join("a.md"), "a skill\n").expect("a file");
+    let text = format!(
+        "schema = \"experiment/1\"\nreplicates = 1\n\n[[factors]]\npath = \"model.id\"\nlevels = [\"m1\"]\n\n[fixed]\n\"skills.demo\" = {{source = \"{}\", path = \"a.md\"}}\n\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"htn\"\n",
+        refs.path().display()
+    );
+    let file = ExperimentFile::from_toml_str(&text).expect("an experiment file");
+    let mut job = job(&["m1"]);
+    let supervisor = Arc::new(Supervisor::new(Arc::new(support::job_orchestrate::Silent)));
+    let references = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime")
+        .block_on(pin_references(
+            &file,
+            refs.path(),
+            &PinStore::new(supervisor),
+        ))
+        .expect("the reference is pinned");
+    job.experiment = file;
+    job.references = references;
+    let mut driver = Checking::new(true);
+    driver.vary = Vary::ListOfFile;
+    let ran = run(job, driver, "ok");
+    assert_eq!(ran.host.probing().runs(), 0, "no run starts");
+    let record = recorded(&ran.outcome);
+    assert!(
+        record
+            .message()
+            .contains("a reference holds `notes.md`, which prepare renders"),
+        "the refusal's message: {}",
+        record.message()
     );
 }

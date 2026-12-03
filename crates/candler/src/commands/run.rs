@@ -31,11 +31,13 @@ use candler_core::jobs::runtime::detach::{DetachArgs, detach};
 use candler_core::jobs::runtime::launch::{mint_job_id, own_identity, spec_digest};
 use candler_core::resolve::config::{Config, ConfigEnv};
 use candler_core::resolve::layers::{FileValues, Layered, Resolution, ResolveInput};
+use candler_core::resolve::reference::PinStore;
 use candler_core::resolve::steps::ground_truth::GroundTruth;
 use candler_core::resolve::steps::plugin_environment::Fragment;
 use candler_core::runner::plan::{
-    Force, PlanCtx, PlanMode, experiment_of, plan_runs, treatment_levels,
+    Force, Levels, PlanCtx, PlanMode, experiment_of, plan_runs, treatment_levels,
 };
+use candler_core::runner::references::{ReferencePins, pin_references};
 use candler_core::store::Store;
 use candler_harness::driver::HarnessDriver;
 use candler_schemas::execution::paths;
@@ -175,7 +177,7 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
     let driver = Registry::builtin().driver(&requested_harness(&input)?)?;
     let own_kinds: Vec<String> = file.inputs().iter().map(|i| i.kind().to_string()).collect();
     let truth = GroundTruth::from_inputs(declared.files.as_slice(), own_kinds.as_slice()); // BORROW: explicit .as_slice()
-    let services = foreground(Arc::clone(&config), &root, &driver, truth)?;
+    let services = foreground(Arc::clone(&config), &root, &driver, truth.clone())?; // BORROW: the scan of the cells' references reads it too
     ensure_sidecar(&services.cli, services.gateway_context).await?;
     let declared_levels = treatment_levels(&file);
     let mut resolutions = Vec::new();
@@ -199,7 +201,22 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
             );
         }
     }
-    let spec = plan_job(&store, &file, resolutions, force, declared, &driver)?;
+    let references = pin_references(&file, experiment_dir.as_path(), &services.pins)
+        .await
+        .map_err(CliError::refused_by)?;
+    references
+        .refuse_ground_truth(&truth, &services.pins)
+        .await
+        .map_err(CliError::refused_by)?;
+    let spec = plan_job(
+        &store,
+        &file,
+        resolutions,
+        (&references, &services.pins),
+        force,
+        declared,
+        &driver,
+    )?;
     start(&store, &file, &spec, &root).await
 }
 
@@ -256,6 +273,7 @@ fn plan_job(
     store: &Store,
     file: &ExperimentFile,
     resolutions: Vec<Resolution>,
+    (references, pins): (&ReferencePins, &PinStore),
     force: bool,
     declared: ResolvedInputs,
     // TRAIT_OBJECT: the registry selects the driver at runtime
@@ -266,7 +284,8 @@ fn plan_job(
         .first()
         .cloned() // BORROW: the spec owns its primary level
         .ok_or_else(|| refused(String::from("the experiment has no resolution")))?;
-    let experiment = experiment_of(file, levels.as_slice()).map_err(|e| refuse_plan(e, file))?; // BORROW: explicit .as_slice()
+    let pinned = || Levels::from(levels.as_slice()).with_references(references, pins); // BORROW: explicit .as_slice()
+    let experiment = experiment_of(file, pinned()).map_err(|e| refuse_plan(e, file))?;
     let ctx = PlanCtx {
         store: store.clone(), // BORROW: the context owns its handle on the store
         experiment_lock: store.layout().experiment_lock(&experiment),
@@ -275,8 +294,8 @@ fn plan_job(
         input_targets: declared.targets.clone(), // BORROW: the context owns the paths the inputs mount
     };
     let mode = if force { Force::Yes } else { Force::No };
-    let outcome = plan_runs(&ctx, file, levels.as_slice(), mode, PlanMode::Check) // BORROW: explicit .as_slice()
-        .map_err(|e| refuse_plan(e, file))?;
+    let outcome =
+        plan_runs(&ctx, file, pinned(), mode, PlanMode::Check).map_err(|e| refuse_plan(e, file))?;
     if levels.len() < 2 {
         levels.clear();
     }
@@ -284,6 +303,7 @@ fn plan_job(
         experiment: file.clone(), // BORROW: the spec owns its file
         resolution,
         levels,
+        references: references.clone(), // BORROW: the spec owns its references
         plans: outcome.plans,
         budget: file.budget().clone(), // BORROW: the spec owns its budget
         force,

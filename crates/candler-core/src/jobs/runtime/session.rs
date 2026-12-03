@@ -33,6 +33,7 @@ use crate::jobs::slots::Slots;
 use crate::jobs::view::JobView;
 use crate::refusal::record_of;
 use crate::resolve::config::{ConfigEnv, UserConfig};
+use crate::resolve::reference::PinStore;
 use crate::runner::Runtime;
 use crate::supervise::{EventSink, Supervisor};
 
@@ -356,6 +357,7 @@ async fn serve(
         gateway: None,
         job: job.clone(), // BORROW: the runtime owns its job id
         driver: services.driver,
+        pins: Arc::new(PinStore::new(Arc::clone(&sup))),
         cells: BTreeMap::new(),
         eval_infra: services.eval_infra,
     };

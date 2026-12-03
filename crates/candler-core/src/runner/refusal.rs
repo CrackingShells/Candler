@@ -28,6 +28,9 @@ fn plan_error_path(error: &PlanError) -> Option<String> {
         PlanError::Egress(inner) => Refusal::path(inner),
         PlanError::Driver(inner) => Refusal::path(inner),
         PlanError::SettingAsFactor { .. } => Some(pointer_of(["factors"])),
+        PlanError::Reference(inner) => Refusal::path(inner),
+        PlanError::Pin(inner) => Refusal::path(inner),
+        PlanError::GroundTruth(inner) => Refusal::path(inner),
         PlanError::ReplicatesConflict { .. } => Some(pointer_of(["replicates"])),
         PlanError::NameCollision { .. }
         | PlanError::ExperimentLocked
@@ -36,6 +39,7 @@ fn plan_error_path(error: &PlanError) -> Option<String> {
         | PlanError::StoredCellAmbiguous { .. }
         | PlanError::AttemptOverflow { .. }
         | PlanError::Store { .. }
+        | PlanError::ReferenceNotLaidOut { .. }
         | PlanError::Lock { .. } => None,
     }
 }
@@ -87,6 +91,15 @@ wrapper_table! {
         "candler.internal",
         Side::Candler,
         "The highest attempt number of a replicate is the largest value, so no next attempt exists.",
+        "-",
+    ),
+    Reference (inner) => delegate(inner, Side::Experiment),
+    Pin (inner) => delegate(inner, Side::Experiment),
+    GroundTruth (inner) => delegate(inner, Side::Experiment),
+    ReferenceNotLaidOut { .. } => row(
+        "config.reference_not_laid_out",
+        Side::Experiment,
+        "A reference sits at a path the harness lays out nowhere, or its tree is the other kind (a directory where the layout makes a file, a file where it makes a directory); another harness's instruction text is no mistake and stays unused.",
         "-",
     ),
     Session (inner) => delegate(inner, Side::Experiment),
@@ -217,6 +230,10 @@ fn plan_answer(error: &PlanError) -> &dyn Refusal {
         | PlanError::ReplicatesConflict { .. }
         | PlanError::Session(..)
         | PlanError::Egress(..)
+        | PlanError::Reference(..)
+        | PlanError::Pin(..)
+        | PlanError::GroundTruth(..)
+        | PlanError::ReferenceNotLaidOut { .. }
         | PlanError::Store { .. }
         | PlanError::Lock { .. } => error,
     }

@@ -70,12 +70,12 @@ fn b35_run_returns_supervisor_outlives() {
         fs::read_to_string(dir.path().join("supervisor.log")).unwrap_or_default()
     );
 
-    // No process carries a marker of this job's: the gateway, the skill archive, a control
+    // No process carries a marker of this job's: the gateway, a reference pin, a control
     // container of the supervisor, or a run key the fake saw.
     let calls = world.calls();
     let mut markers = vec![
         "CANDLER_RUN=gateway ".to_owned(),
-        "CANDLER_RUN=skill-archive ".to_owned(),
+        "CANDLER_RUN=reference-pin ".to_owned(),
         format!("CANDLER_RUN=control-{}-", supervisor.pid()),
     ];
     for key in cli_run::run_keys(&calls) {
@@ -509,6 +509,81 @@ fn t3_cli_stray_treatment_leaf_is_refused() {
     assert!(
         String::from_utf8_lossy(&out.stdout).trim().is_empty(),
         "no job id is printed"
+    );
+    world.remove();
+}
+
+/// Guards: references as the levels of a factor run through the binary: two instruction files
+/// named by reference at `instructions.global.claude-code` are pinned once each, laid out at the
+/// harness's instruction file, and run as two cells, beside the `[treatment]` table the file
+/// still requires.
+///
+/// Oracle: the SHA-256 digests of the two files' bytes, computed here with `Digest::of_bytes`; the
+/// manifests of the two sealed runs hold each digest and no `source`.
+///
+/// Bite: leave the cells' raw tables unpinned, and the run is refused at planning because the
+/// harness cannot read a table as an instruction text.
+#[test]
+fn instruction_references_as_factor_levels_run_as_two_cells() {
+    let world = world();
+    let dir = world.experiment.parent().expect("a directory").join("refs");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("a.md"), "be brief\n").unwrap();
+    fs::write(dir.join("b.md"), "be thorough\n").unwrap();
+    let mut text = fs::read_to_string(&world.experiment).unwrap();
+    text.push_str("\n[[factors]]\npath = \"instructions.global.claude-code\"\nlevels = [{source = \"refs\", path = \"a.md\"}, {source = \"refs\", path = \"b.md\"}]\n");
+    fs::write(&world.experiment, text).unwrap();
+    let out = world.launch();
+    let stderr = stderr_of(&out);
+    assert!(out.status.success(), "the launcher exits 0\n{stderr}");
+    wait_for(Duration::from_secs(90), || world.sealed_runs() >= 2);
+    world.assert_sealed(2);
+    let layout = StoreLayout::new(&world.store());
+    let manifests = manifests_under(&layout.runs_dir());
+    for bytes in [&b"be brief\n"[..], &b"be thorough\n"[..]] {
+        let digest = candler_schemas::primitives::Digest::of_bytes(bytes).to_string();
+        assert!(
+            manifests.iter().any(|text| text.contains(&digest)),
+            "a manifest holds the pin {digest}"
+        );
+    }
+    assert!(
+        manifests.iter().all(|text| !text.contains("\"refs\"")),
+        "no manifest holds the written source"
+    );
+    world.remove();
+}
+
+/// Guards: I7, I12 — a tag moved in the checkout of a reference the experiment file fixes is
+/// refused when the experiment is run again, the refusal names the reference's path and shows the
+/// commit the run pinned and the one the tag names now, whether or not a `[treatment]` pins the
+/// same checkout; the moved pin is no new cell.
+/// Oracle: `git rev-parse` before and after the move, as the treatment's own guard reads them.
+/// Bite: leave the pins out of `check_facts`, and the run plans a new cell instead of refusing.
+#[test]
+fn a_moved_tag_of_a_fixed_reference_is_refused_on_resume() {
+    let world = world();
+    let mut text = fs::read_to_string(&world.experiment).unwrap();
+    text = text.replacen(
+        "permission_mode = \"plan\"\n",
+        &format!(
+            "permission_mode = \"plan\"\n\"skills.extra\" = {{source = \"{}\", tag = \"v1\", path = \".claude/skills/demo\"}}\n",
+            world.skills.display()
+        ),
+        1,
+    );
+    fs::write(&world.experiment, text).unwrap();
+    let out = world.launch();
+    finish(&world, &out);
+
+    let (before, after) = world.move_tag();
+    assert_ne!(before, after, "the tag moved");
+    let refused = world.launch();
+    let stderr = stderr_of(&refused);
+    assert!(!refused.status.success(), "the launcher refuses\n{stderr}");
+    assert!(
+        stderr.contains("skills.extra") && stderr.contains(&before) && stderr.contains(&after),
+        "the refusal names the reference and both commits ({before}, {after})\n{stderr}"
     );
     world.remove();
 }

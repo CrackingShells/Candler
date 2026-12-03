@@ -20,7 +20,7 @@ use candler_core::resolve::steps::{M2bServices, register_m2b_steps};
 use candler_core::runner::plan::{PlanError, experiment_of};
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::paths;
-use candler_schemas::execution::{EventPayload, ExperimentFile, Level};
+use candler_schemas::execution::{EventPayload, ExperimentFile, Level, takes_reference};
 use candler_schemas::primitives::{FieldPath, RunKey};
 use candler_schemas::refusal::pointer_of;
 use candler_schemas::values::JsonValue;
@@ -334,7 +334,7 @@ pub fn request_settings(
     check_set_paths(fields)?;
     for (path, text) in fields {
         let mut value = value_of(text)?;
-        if path.as_str() == paths::REQUEST_TREATMENT {
+        if path.as_str() == paths::REQUEST_TREATMENT || takes_reference(path) {
             // BORROW: .clone() gives the file values their own path
             let given = FileValues::new(vec![(path.clone(), value.clone())])
                 .relative_to(cwd)
@@ -351,6 +351,8 @@ pub fn request_settings(
 /// The services the foreground preflight runs on.
 pub(crate) struct Foreground {
     pub(crate) cli: DockerCli,
+    /// The pins of the references this command's plan and its resolutions share.
+    pub(crate) pins: Arc<PinStore>,
     pub(crate) resolver: Resolver,
     pub(crate) gateway_context: PathBuf,
 }
@@ -427,6 +429,7 @@ pub(crate) fn foreground(
     let resolver = compose_resolver(config, &services, truth).map_err(failed)?;
     Ok(Foreground {
         cli,
+        pins: Arc::clone(&services.pins),
         resolver,
         gateway_context: assets.gateway,
     })
@@ -518,5 +521,47 @@ x = \"y\"
                 "{channel}: {error}"
             );
         }
+    }
+
+    /// Guards: a reference that `--set` gives is read against the working directory, as the one
+    /// `source` of a `[fixed]` reference is read against the file's directory: the two spellings
+    /// of one directory reach the resolver as one absolute source, so they give one pin.
+    /// Oracle: the working directory is `/work` and the file's directory is `/work/study`; the
+    /// directory is written by hand as `shared` from the first and `../shared` from the second.
+    /// Bite: leave the `--set` value as written, and its source stays `shared`.
+    #[test]
+    fn a_set_reference_and_a_file_reference_read_one_directory() {
+        let fixed = file("[fixed]\n\"skills.demo\" = {source = \"../shared\"}\n");
+        let fields = vec![(
+            "skills.demo".parse().expect("a field path"),
+            "{\"source\": \"shared\"}".to_owned(),
+        )];
+        let input = request_settings(
+            &fixed,
+            Path::new("/work/study"),
+            &fields,
+            Path::new("/work"),
+        )
+        .expect("an input");
+        let source_of = |values: &[(FieldPath, JsonValue)]| {
+            values
+                .iter()
+                .find(|(path, _)| path.as_str() == "skills.demo")
+                .map(|(_, value)| value.as_value()["source"].clone())
+        };
+        let from_file = input
+            .file
+            .iter()
+            .flat_map(|file| file.values.iter())
+            .cloned()
+            .collect::<Vec<_>>();
+        assert_eq!(
+            source_of(&from_file),
+            Some(serde_json::json!("/work/shared"))
+        );
+        assert_eq!(
+            source_of(&input.explicit),
+            Some(serde_json::json!("/work/shared"))
+        );
     }
 }

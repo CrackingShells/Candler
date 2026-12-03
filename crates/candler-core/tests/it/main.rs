@@ -38,6 +38,7 @@ mod guard_known_truth;
 mod guard_plugin_environment;
 mod guard_protocol_client;
 mod guard_reference_pin;
+mod guard_reference_plan;
 mod guard_refusal_codes;
 mod guard_registry;
 mod guard_resolve;

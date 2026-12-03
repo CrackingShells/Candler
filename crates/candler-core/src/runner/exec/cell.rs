@@ -1,7 +1,5 @@
 //! What `exec_run` is given about a cell, and why a run cannot be executed.
 
-use std::path::PathBuf;
-
 use candler_harness::driver::DriverError;
 use candler_schemas::execution::{Comparable, DigestRef, ExecutionError, SecretPresence};
 use candler_schemas::primitives::{Digest, FieldPath};
@@ -28,9 +26,6 @@ pub struct CellRun {
     pub sources: Vec<SourceEntry>,
     /// The secrets the cell needs, and whether each was present.
     pub secrets: Vec<SecretPresence>,
-    /// The checkout the treatment's skill tree is archived from; none when the treatment names
-    /// no source.
-    pub treatment_source: Option<PathBuf>,
     /// The input files the cell declares, by workspace path, with their digests.
     pub inputs: Inputs,
     /// The import packages the experiment names, as the cell's env image holds them; empty when
@@ -56,7 +51,6 @@ impl CellRun {
         factors: Vec<FieldPath>,
         sources: Vec<SourceEntry>,
         secrets: Vec<SecretPresence>,
-        treatment_source: Option<PathBuf>,
         inputs: Inputs,
     ) -> Self {
         Self {
@@ -65,7 +59,6 @@ impl CellRun {
             factors,
             sources,
             secrets,
-            treatment_source,
             inputs,
             packages: PackageReadings::new(),
             evaluation_inputs: Vec::new(),

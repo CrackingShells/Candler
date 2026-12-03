@@ -930,6 +930,7 @@ fn o3_ps_shows_the_experiment_or_the_suite() {
     let file =
         ExperimentFile::from_toml_str(&fs::read_to_string(&world.experiment).unwrap()).unwrap();
     let spec = JobSpec {
+        references: candler_core::runner::references::ReferencePins::default(),
         experiment: file.clone(),
         resolution: resolution.clone(),
         levels: Vec::new(),

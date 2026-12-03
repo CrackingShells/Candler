@@ -189,7 +189,6 @@ fn cell(mode: &str, model: &str, idle: bool) -> CellRun {
         Vec::new(),
         Vec::new(),
         Vec::new(),
-        None,
         Inputs::default(),
     )
 }

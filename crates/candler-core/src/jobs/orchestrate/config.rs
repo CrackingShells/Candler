@@ -11,7 +11,7 @@ use std::sync::Arc;
 use candler_harness::agent_config;
 use candler_harness::driver::{DriverError, Plan};
 use candler_harness::spec::{Cell, CheckVerdict, CommandSpec, EnvValue, FileRoot, PreparedFile};
-use candler_schemas::execution::paths;
+use candler_schemas::execution::{Comparable, paths};
 use candler_schemas::primitives::Digest;
 use candler_schemas::process::ExitStatus;
 use candler_schemas::refusal::pointer_of;
@@ -23,6 +23,7 @@ use crate::isolation::{ExecOutput, Isolation};
 use crate::runner::Runtime;
 use crate::runner::evidence::Inputs;
 use crate::runner::plan::{CellId, RunPlan};
+use crate::runner::references::references_in;
 
 /// Why the check refused the job.
 #[derive(Debug, thiserror::Error)]
@@ -124,7 +125,8 @@ fn add_files(bytes: &mut Vec<u8>, tag: &str, files: &[PreparedFile]) {
 /// The digest of what the check reads, which is the one thing the cells of a group share: the
 /// files of the agent's home and, apart from them, the read-only files of the workspace, each
 /// with its root, path, mode and bytes; the check command's words, working directory and
-/// environment overlay; the treatment; and the environment the check container is given.
+/// environment overlay; the pin of each reference the cell holds, which is what the files laid out
+/// from it are; and the environment the check container is given.
 ///
 /// The cell's declared inputs are mounted in the check container as in a run, so each one's
 /// workspace path and content digest is in the key.
@@ -133,7 +135,7 @@ fn files_digest(
     inputs: &Inputs,
     container: &ContainerPlan,
     command: &CommandSpec,
-    treatment: &str,
+    comparable: &Comparable,
 ) -> Digest {
     let mut bytes = Vec::new();
     add_files(&mut bytes, "home", &plan.prepared.files);
@@ -159,7 +161,12 @@ fn files_digest(
     for (name, value) in &container.env {
         bytes.extend_from_slice(format!("container-env\0{name}\0{value}\0").as_bytes());
     }
-    bytes.extend_from_slice(treatment.as_bytes());
+    for value in comparable.values() {
+        let Some(json) = value.value() else { continue };
+        for (path, held) in references_in(value.path(), json.as_value()) {
+            bytes.extend_from_slice(format!("reference\0{path}\0{held}\0").as_bytes());
+        }
+    }
     Digest::of_bytes(&bytes)
 }
 
@@ -321,11 +328,10 @@ fn group_key(
 ) -> Result<GroupKey, ConfigCheckError> {
     let cell = rt.cells.get(&plan.cell).ok_or_else(|| failed(&"no cell"))?;
     let comparable = plan.stored.as_ref().unwrap_or(&cell.comparable);
-    let treatment = serde_json::to_string(comparable.treatment()).map_err(|e| failed(&e))?;
     Ok((
         rt.driver.id().to_string(), // BORROW: .to_string() gives owned text
         image_of(comparable),
-        files_digest(staged, &cell.inputs, container, command, &treatment),
+        files_digest(staged, &cell.inputs, container, command, comparable),
     ))
 }
 

@@ -304,6 +304,7 @@ async fn planned(
     };
     let outcome = plan_runs(&ctx, file, &resolution, Force::No, PlanMode::Check)?;
     let spec = JobSpec {
+        references: candler_core::runner::references::ReferencePins::default(),
         experiment: file.clone(),
         resolution,
         levels: Vec::new(),

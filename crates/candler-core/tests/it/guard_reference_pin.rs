@@ -64,8 +64,14 @@ async fn resolve(
     .relative_to(cwd)
     .expect("paths");
     let mut input = ResolveInput::new(Vec::new()).file(file);
+    // `--set` values are read against the working directory, as `request_settings` does
     for (path, value) in explicit {
-        input = input.explicit(fp(path), js(value));
+        let located = FileValues::new(vec![(fp(path), js(value))])
+            .relative_to(cwd)
+            .expect("paths");
+        for (path, value) in located.values {
+            input = input.explicit(path, value);
+        }
     }
     Resolver::new(config(cwd))
         .register(Box::new(ReferencePinStep::new(pins).expect("a step")))
@@ -427,7 +433,8 @@ async fn a_ref_requirement_is_a_bounded_regular_file() {
 }
 
 /// Guards: a `--set` reference and the same reference written in the file, from the same working
-/// directory with `../` in the source, are one pin from one normalised source.
+/// directory with `../` in the source, are one pin from one normalised source, each read through
+/// `FileValues::relative_to` (the step no longer joins a source to the working directory).
 /// Oracle: the directory written by hand; the expected source is its absolute path.
 /// Bite: join the source to the working directory without normalising it.
 #[tokio::test]

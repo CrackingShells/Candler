@@ -30,7 +30,7 @@ use crate::resolve::legacy;
 use crate::resolve::preflight::{
     CheckResult, PreflightError, PreflightStep, ResolveContext, StepReport,
 };
-use crate::resolve::reference::{PinStore, skip_git};
+use crate::resolve::reference::{PinStore, Pinned, skip_git};
 use crate::tree::{BuildContext, Links, Names, Walk};
 use candler_schemas::values::{JsonValue, ValueSource};
 
@@ -130,6 +130,48 @@ impl GroundTruth {
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         self.files.is_empty()
+    }
+
+    /// The evaluator-only files whose bytes are in the extraction `pinned`, each described as
+    /// found in `place`. The one scan of a reference's extraction: the step and the planner's
+    /// pre-pass both read it.
+    ///
+    /// # Errors
+    /// [`PreflightError::Failed`] when the extraction cannot be read.
+    pub(crate) async fn exposures_in(
+        &self,
+        place: &str,
+        pinned: &Pinned,
+    ) -> Result<Vec<String>, PreflightError> {
+        let root = pinned.root().to_path_buf(); // BORROW: the blocking walk owns its path
+        let files = tokio::task::spawn_blocking(move || walk_files(&root, true))
+            .await
+            .map_err(|e| failed(format!("a reference was not read: {e}")))?
+            .map_err(|e| failed(format!("a reference cannot be read: {e}")))?;
+        let base = pinned.pin().path.as_ref().map(ToString::to_string);
+        let mut found = Vec::new();
+        for (path, digest) in &files {
+            if let Some(file) = self.named(digest) {
+                // A file reference is shown by its own path; a tree by the path of the file in it.
+                let shown = match &base {
+                    Some(base) if !pinned.root().is_file() => format!("{base}/{path}"),
+                    Some(base) => base.clone(), // BORROW: owned text
+                    None => path.clone(),       // BORROW: owned text
+                };
+                found.push(describe(file, &format!("`{shown}` in {place}")));
+            }
+        }
+        Ok(found)
+    }
+
+    /// The error that refuses the exposures `found`, when there are any.
+    pub(crate) fn refusal_of(found: &[String]) -> Option<GroundTruthRefusal> {
+        (!found.is_empty()).then(|| GroundTruthRefusal::Exposed {
+            detail: format!(
+                "{}: the agent would read the ground truth; remove the copy from what the agent receives",
+                found.join("; ")
+            ),
+        })
     }
 
     /// The evaluator-only file whose bytes have `digest`.
@@ -333,23 +375,7 @@ async fn reference_exposures(
         places.push(("the treatment's skill tree".to_owned(), pinned)); // BORROW: owned place
     }
     for (place, pinned) in places {
-        let root = pinned.root().to_path_buf(); // BORROW: the blocking walk owns its path
-        let files = tokio::task::spawn_blocking(move || walk_files(&root, true))
-            .await
-            .map_err(|e| failed(format!("a reference was not read: {e}")))?
-            .map_err(|e| failed(format!("a reference cannot be read: {e}")))?;
-        let base = pinned.pin().path.as_ref().map(ToString::to_string);
-        for (path, digest) in &files {
-            if let Some(file) = truth.named(digest) {
-                // A file reference is shown by its own path; a tree by the path of the file in it.
-                let shown = match &base {
-                    Some(base) if !pinned.root().is_file() => format!("{base}/{path}"),
-                    Some(base) => base.clone(), // BORROW: owned text
-                    None => path.clone(),       // BORROW: owned text
-                };
-                found.push(describe(file, &format!("`{shown}` in {place}")));
-            }
-        }
+        found.extend(truth.exposures_in(&place, &pinned).await?);
     }
     Ok(found)
 }
@@ -393,10 +419,8 @@ impl PreflightStep for GroundTruthStep {
                 return Ok(report);
             }
             let name = NameToken::from_str(CHECK_EXPOSED).map_err(|e| failed(e.to_string()))?;
-            let detail = format!(
-                "{}: the agent would read the ground truth; remove the copy from what the agent receives",
-                found.join("; ")
-            );
+            let detail = GroundTruth::refusal_of(&found)
+                .map_or_else(String::new, |refusal| refusal.to_string());
             Ok(report.check(CheckResult::new(name, false, detail)))
         })
     }

@@ -692,6 +692,7 @@ impl DockerControlRunner {
             gateway: None,
             job: job.clone(), // BORROW: the runtime owns its job id
             driver: Arc::clone(&rt.driver),
+            pins: Arc::clone(&rt.pins),
             cells: std::collections::BTreeMap::new(),
             eval_infra: rt.eval_infra.clone(), // BORROW: the runtime owns its build identity
         };
@@ -944,7 +945,6 @@ fn control_cell(
         Vec::new(),
         sources,
         secrets,
-        None,
         Inputs::default(),
     );
     let plan = RunPlan {

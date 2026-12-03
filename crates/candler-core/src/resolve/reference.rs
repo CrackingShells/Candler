@@ -82,20 +82,6 @@ pub(crate) fn is_url(text: &str) -> bool {
     })
 }
 
-/// `source` as the absolute, lexically normalised path the location rule gives a written source:
-/// a relative one is read against `cwd`, a URL is left as written. `reference_pin@1` and the
-/// shim call it for what `--set` gives, which `FileValues::relative_to` has not seen;
-/// `planner_cli` routes `--set` through `relative_to` and deletes this.
-#[must_use]
-pub(crate) fn absolute(cwd: &Path, source: &str) -> String {
-    if is_url(source) {
-        return source.to_owned(); // BORROW: the caller owns the text
-    }
-    crate::resolve::layers::lexical(&cwd.join(source))
-        .to_string_lossy()
-        .into_owned()
-}
-
 /// A reference's source as a directory on this machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalSource {
@@ -246,8 +232,8 @@ struct Extracted {
 ///
 /// The key is the reference as the cell holds it, after the location rule. Cells that hold an
 /// equal reference wait on one pin; a tag is resolved once per plan. The extractions are removed
-/// when the store is dropped. `register_m2b_steps` makes one store per resolver; the planner
-/// (depth 4) resolves every cell of a plan through that resolver and so shares it.
+/// when the store is dropped. One store serves a plan: the resolver's steps, the planner's
+/// `pin_references` and the runner's staging all pin and read through it.
 #[derive(Debug)]
 pub struct PinStore {
     supervisor: Arc<Supervisor>,
