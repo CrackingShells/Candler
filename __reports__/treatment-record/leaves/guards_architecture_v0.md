@@ -73,3 +73,6 @@ C1 against G7 isolates one variable (the `[treatment]` table). C2 against G2 and
 | Q1 | `compare.rs` has no `#[cfg(test)]` module and no test constructs an `ArmView` there; the existing verdict tests are in `crates/candler-core/tests/it/guard_comparability.rs`, which builds arms from literals through `read_arm`/`manifest_doc`. A `compare.rs` module would copy that builder | write G6 and its twin in `guard_comparability.rs` beside `class_verdict_table`, reusing `read_arm` (one file outside the two named); or confirm the copy |
 | Q2 | `--set model.endpoint=<stub>` is a no-op for `run` (the world's file already fixes it; the probe says only `resolve` needs an answer) | pass it as the spec says unless you prefer it dropped |
 | Q3 | G4's oracle (a fixed leaf beside a factor key is accepted) rests on the plan's table, not on code I have read; step 2 records the actual refusal stage | agree that G4 asserts acceptance with one comparison on `model` |
+
+## Coordinator's go
+Go for steps 2 and 3. Q1: G6 and its twin go in `crates/candler-core/tests/it/guard_comparability.rs`, built through `read_arm`/`manifest_doc`. Q2: no `--set` that does nothing. Q3: G4 asserts acceptance with one comparison on `model`; its footprint is `{model.id}`.

@@ -1302,3 +1302,352 @@ fn c6_json_and_csv_name_the_test_and_blocks() {
         assert_eq!(row[23], "2");
     }
 }
+
+/// The factor shapes of the treatment record, over stores that `candler run` made on the fake
+/// world and then analysed with and without the experiment file.
+#[cfg(unix)]
+mod factor_shapes {
+    use std::fs;
+    use std::time::Duration;
+
+    use candler_core::store::Store;
+    use candler_core::store::outcome::OutcomeWriter;
+    use candler_schemas::primitives::NameVersion;
+    use serde_json::{Value, json};
+
+    use super::{EVALUATOR, analyze, record, request};
+    use crate::support::cli_run::{World, wait_for, world};
+
+    /// The world's file with its `model.id` factor replaced by `blocks`, and `fixed` added to
+    /// its `[fixed]` table.
+    fn factors(text: &str, blocks: &str, fixed: &str) -> String {
+        let own = "[[factors]]\npath = \"model.id\"\nlevels = [\"fixture-model\"]\n";
+        assert!(text.contains(own), "the world's file holds its factor");
+        text.replace(own, blocks)
+            .replacen("[fixed]\n", &format!("[fixed]\n{fixed}"), 1)
+    }
+
+    /// The world's file without its `[treatment]` table: no skill is configured.
+    fn no_treatment(text: &str) -> String {
+        let at = text
+            .find("\n[treatment]")
+            .expect("the file holds a treatment");
+        text[..=at].to_owned()
+    }
+
+    /// Runs `candler run` on the world's file as `edit` rewrites it, waits for `runs` sealed
+    /// runs, then sets each run's `integrity` to valid and writes one passing `E1` outcome for
+    /// it. The fake agent leaves no harness stream, so the runner seals each run `invalid`; the
+    /// harness reader is not under test, and `integrity` is outside the cell digest, so that one
+    /// field is the only thing set by hand.
+    fn ran(world: &World, runs: usize, edit: impl FnOnce(&str) -> String) {
+        let text = fs::read_to_string(&world.experiment).expect("the world's file reads");
+        fs::write(&world.experiment, edit(&text)).expect("the file writes");
+        let out = world.launch();
+        assert!(
+            out.status.success(),
+            "the run was refused: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        wait_for(Duration::from_secs(90), || world.sealed_runs() >= runs);
+        world.assert_sealed(runs);
+        let store = Store::open(&world.store()).expect("the store opens");
+        let evaluator: NameVersion = EVALUATOR.parse().expect("name@version");
+        for (at, entry) in store.runs().expect("the runs list").iter().enumerate() {
+            let path = store.layout().manifest(&entry.key);
+            let mut manifest: Value =
+                serde_json::from_str(&fs::read_to_string(&path).expect("the manifest reads"))
+                    .expect("the manifest is JSON");
+            manifest["integrity"] = json!({"kind": "valid"});
+            fs::write(
+                &path,
+                serde_json::to_string(&manifest).expect("JSON writes"),
+            )
+            .expect("the manifest writes");
+            let id = request(at + 1);
+            let status = if at % 3 == 0 { "fail" } else { "pass" };
+            let mut writer =
+                OutcomeWriter::create(&store, &entry.key, &evaluator, &id).expect("a writer");
+            writer
+                .append(&record(
+                    EVALUATOR,
+                    &entry.key,
+                    &id,
+                    "E1",
+                    "gate",
+                    (status, None, None),
+                ))
+                .expect("a record appends");
+            writer.commit().expect("the outcomes commit");
+        }
+    }
+
+    /// What both verbs must show for `expected`, the factors the file declares with the levels
+    /// it writes: one comparison of each, between exactly those levels, and no pair left
+    /// uncompared. Panics with every disagreement. A level holds what the run recorded beyond
+    /// what the file writes (the treatment's commit), so only the keys the file writes are read.
+    fn analysed_as_declared(world: &World, expected: &[(&str, Vec<Value>)]) {
+        let file = world.experiment.display().to_string();
+        let mut failures = Vec::new();
+        for (verb, args) in [
+            ("analyze", vec![]),
+            ("analyze --experiment", vec!["--experiment", file.as_str()]),
+        ] {
+            let out = analyze(&world.work, &world.store(), &args);
+            if out.status.code() != Some(0) {
+                let text = String::from_utf8_lossy(&out.stderr).into_owned();
+                let code = serde_json::from_str::<Value>(text.trim_end())
+                    .ok()
+                    .and_then(|held| held["code"].as_str().map(str::to_owned));
+                failures.push(format!("{verb} was refused with {}", code.unwrap_or(text)));
+                continue;
+            }
+            let report: Value = serde_json::from_slice(&out.stdout).expect("the output is JSON");
+            let pairs = report["comparisons"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            if pairs.len() != expected.len() || report["pairs_not_one_factor"] != json!(0) {
+                failures.push(format!(
+                    "{verb} gave {} comparisons (pairs_not_one_factor {}), {} expected",
+                    pairs.len(),
+                    report["pairs_not_one_factor"],
+                    expected.len()
+                ));
+            }
+            for (path, written) in expected {
+                let Some(pair) = pairs.iter().find(|pair| pair["factor"] == json!(path)) else {
+                    failures.push(format!("{verb} compared no factor {path}"));
+                    continue;
+                };
+                let mut held: Vec<String> = pair["levels"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|level| match (level, &written[0]) {
+                        (Value::Object(have), Value::Object(want)) => Value::Object(
+                            have.iter()
+                                .filter(|(key, _)| want.contains_key(*key))
+                                .map(|(key, value)| (key.clone(), value.clone()))
+                                .collect(),
+                        )
+                        .to_string(),
+                        _ => level.to_string(),
+                    })
+                    .collect();
+                held.sort();
+                let mut wanted: Vec<String> = written.iter().map(Value::to_string).collect();
+                wanted.sort();
+                if held != wanted {
+                    failures.push(format!(
+                        "{verb} compared levels {held:?} of {path}, the file writes {wanted:?}"
+                    ));
+                }
+            }
+        }
+        assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+    }
+
+    /// Guards: G1 — a skill factor, two tags of one skill, is one factor of the declared path
+    /// `request.treatment` through both verbs: one comparison between the two levels as the file
+    /// writes them.
+    /// Oracle: the file written here, one pair for its two levels.
+    /// Bite: read the factors of the file with `varying_paths` in the CLI cross-check, and
+    /// `--experiment` is refused `analysis.experiment_disagrees`.
+    #[test]
+    #[ignore = "red until treatment-record readers"]
+    fn g1_a_skill_factor_is_analysed_by_its_tags() {
+        let world = world();
+        world.tag_new_commit("v2");
+        let source = world.skills.display().to_string();
+        ran(&world, 4, |text| {
+            let block = format!(
+                "[[factors]]\npath = \"request.treatment\"\nlevels = [{{name = \"demo\", tag = \"v1\", source = \"{source}\"}}, {{name = \"demo\", tag = \"v2\", source = \"{source}\"}}]\n"
+            );
+            let kept = factors(
+                &no_treatment(text),
+                &block,
+                "\"model.id\" = \"fixture-model\"\n",
+            );
+            kept.replace("replicates = 1", "replicates = 2")
+        });
+        analysed_as_declared(
+            &world,
+            &[(
+                "request.treatment",
+                vec![
+                    json!({"name": "demo", "tag": "v1"}),
+                    json!({"name": "demo", "tag": "v2"}),
+                ],
+            )],
+        );
+    }
+
+    /// Guards: G2 — a factor whose levels are tables over `{id, effort}` is one factor of the
+    /// path `model`, through both verbs.
+    /// Oracle: the file written here, one pair for its two levels.
+    /// Bite: keep the prefix refusal for a factor broader than the path that varies, and both
+    /// verbs are refused `analysis.factor_broader_than_variation`.
+    #[test]
+    #[ignore = "red until treatment-record readers"]
+    fn g2_a_table_level_is_one_factor_in_both_verbs() {
+        let world = world();
+        ran(&world, 4, |text| {
+            factors(
+                text,
+                "[[factors]]\npath = \"model\"\nlevels = [{id = \"a\", effort = \"low\"}, {id = \"b\", effort = \"high\"}]\n",
+                "",
+            )
+            .replace("replicates = 1", "replicates = 2")
+        });
+        analysed_as_declared(
+            &world,
+            &[(
+                "model",
+                vec![
+                    json!({"id": "a", "effort": "low"}),
+                    json!({"id": "b", "effort": "high"}),
+                ],
+            )],
+        );
+    }
+
+    /// Guards: G3 — a factor below a held table, `prompt.values.a`, is compared at its own path
+    /// through both verbs, and no pair is dropped.
+    /// Oracle: the file written here, one pair for its two scalar levels.
+    /// Bite: take the factor as the folded root `prompt.values`, and plain `analyze` gives no
+    /// comparison with `pairs_not_one_factor` 1 while `--experiment` is refused.
+    #[test]
+    #[ignore = "red until treatment-record readers"]
+    fn g3_a_factor_below_a_held_table_is_compared() {
+        let world = world();
+        ran(&world, 4, |text| {
+            factors(
+                text,
+                "[[factors]]\npath = \"prompt.values.a\"\nlevels = [\"x\", \"y\"]\n",
+                "\"model.id\" = \"fixture-model\"\n",
+            )
+            .replace("replicates = 1", "replicates = 2")
+        });
+        analysed_as_declared(&world, &[("prompt.values.a", vec![json!("x"), json!("y")])]);
+    }
+
+    /// Guards: G4 — a fixed `model.effort` beside a factor `model` whose levels write only `id`
+    /// is held equal and owned by no factor: the run is accepted and `model` is one comparison.
+    /// Oracle: the file written here; the factor's footprint is `model.id`.
+    /// Bite: refuse any fixed leaf under the factor's path, and the run is refused.
+    #[test]
+    #[ignore = "red until treatment-record readers"]
+    fn g4_a_fixed_leaf_beside_a_factor_key_is_held() {
+        let world = world();
+        ran(&world, 4, |text| {
+            factors(
+                text,
+                "[[factors]]\npath = \"model\"\nlevels = [{id = \"a\"}, {id = \"b\"}]\n",
+                "\"model.effort\" = \"low\"\n",
+            )
+            .replace("replicates = 1", "replicates = 2")
+        });
+        analysed_as_declared(
+            &world,
+            &[("model", vec![json!({"id": "a"}), json!({"id": "b"})])],
+        );
+    }
+
+    /// Guards: G5 — two factors, `model` over `{id}` and `model.effort`, are each compared with
+    /// the other as block: two comparisons, none left uncompared.
+    /// Oracle: the file written here, a 2 by 2 of one replicate each.
+    /// Bite: let a factor's path exclude the other from its blocks, and the pairs are dropped
+    /// with `not_one_factor`.
+    #[test]
+    #[ignore = "red until treatment-record readers"]
+    fn g5_two_factors_block_each_other() {
+        let world = world();
+        ran(&world, 4, |text| {
+            factors(
+                text,
+                "[[factors]]\npath = \"model\"\nlevels = [{id = \"a\"}, {id = \"b\"}]\n\n[[factors]]\npath = \"model.effort\"\nlevels = [\"low\", \"high\"]\n",
+                "",
+            )
+        });
+        analysed_as_declared(
+            &world,
+            &[
+                ("model", vec![json!({"id": "a"}), json!({"id": "b"})]),
+                ("model.effort", vec![json!("low"), json!("high")]),
+            ],
+        );
+    }
+
+    /// The `instructions.global` factor of G7 and C1: two texts for the one harness.
+    const INSTRUCTIONS: &str = "[[factors]]\npath = \"instructions.global\"\nlevels = [{claude-code = \"be brief\"}, {claude-code = \"be thorough\"}]\n";
+
+    /// Guards: G7 — a study with no skill, only two global instruction texts, is written, run and
+    /// compared: one comparison of `instructions.global`.
+    /// Oracle: the file written here, one pair for its two texts.
+    /// Bite: require a `[treatment]` table in every experiment, and the file is refused
+    /// `MissingField{treatment}`.
+    #[test]
+    #[ignore = "red until treatment-record readers"]
+    fn g7_a_study_without_a_skill_is_compared() {
+        let world = world();
+        ran(&world, 4, |text| {
+            factors(
+                &no_treatment(text),
+                INSTRUCTIONS,
+                "\"model.id\" = \"fixture-model\"\n",
+            )
+            .replace("replicates = 1", "replicates = 2")
+        });
+        analysed_as_declared(
+            &world,
+            &[(
+                "instructions.global",
+                vec![
+                    json!({"claude-code": "be brief"}),
+                    json!({"claude-code": "be thorough"}),
+                ],
+            )],
+        );
+    }
+
+    /// Guards: C1 (confirm, deleted at integration) — the same two instruction texts under the
+    /// world's skill are compared today, so G7's red is the missing treatment and nothing else.
+    /// Oracle: the file written here, one pair for its two texts.
+    #[test]
+    fn confirm_c1_instruction_texts_with_a_skill_are_compared() {
+        let world = world();
+        ran(&world, 4, |text| {
+            factors(text, INSTRUCTIONS, "\"model.id\" = \"fixture-model\"\n")
+                .replace("replicates = 1", "replicates = 2")
+        });
+        analysed_as_declared(
+            &world,
+            &[(
+                "instructions.global",
+                vec![
+                    json!({"claude-code": "be brief"}),
+                    json!({"claude-code": "be thorough"}),
+                ],
+            )],
+        );
+    }
+
+    /// Guards: C2 (confirm, deleted at integration) — a factor of two scalar model ids is
+    /// compared today through both verbs, so G2 and G3 are red for the shape of the level.
+    /// Oracle: the file written here, one pair for its two ids.
+    #[test]
+    fn confirm_c2_model_id_levels_are_compared() {
+        let world = world();
+        ran(&world, 4, |text| {
+            factors(
+                text,
+                "[[factors]]\npath = \"model.id\"\nlevels = [\"a\", \"b\"]\n",
+                "",
+            )
+            .replace("replicates = 1", "replicates = 2")
+        });
+        analysed_as_declared(&world, &[("model.id", vec![json!("a"), json!("b")])]);
+    }
+}
