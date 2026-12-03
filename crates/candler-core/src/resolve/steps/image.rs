@@ -21,7 +21,6 @@ use super::plugin_environment::{Fragment, STEP_BASE};
 use crate::isolation::image::{
     BuildSetting, Extension, ImageService, LockDigest, LockRequest, LockSource, package_name_ok,
 };
-use crate::resolve::legacy;
 use crate::resolve::preflight::{PreflightError, PreflightStep, ResolveContext, StepReport};
 use crate::resolve::reference::{PinStore, Pinned};
 use crate::tree::BuildContext;
@@ -108,7 +107,7 @@ impl PreflightStep for ImageIdStep {
             check_record_packages(&ctx)?;
             let lock = lock_bytes(&ctx, fragment.as_ref(), &images, &pins).await?;
             let lock_digest = Digest::of_bytes(&lock);
-            let extension = extension_of(&ctx, &pins).await?;
+            let extension = extension_of(&ctx, &pins)?;
             let inputs = match &extension {
                 Some(layer) => {
                     // BORROW: `.clone()` moves owned paths into the blocking read
@@ -243,7 +242,7 @@ fn declared_inputs(ctx: &ResolveContext) -> Result<Vec<DigestRef>, PreflightErro
 
 /// The experiment's own layer, when both `isolation.build.dockerfile` and
 /// `isolation.build.context` are set.
-async fn extension_of(
+fn extension_of(
     ctx: &ResolveContext,
     pins: &PinStore,
 ) -> Result<Option<Extension>, PreflightError> {
@@ -257,7 +256,7 @@ async fn extension_of(
             paths::ISOLATION_BUILD_CONTEXT
         ))),
         (Some(dockerfile), Some(context)) => {
-            let context = context_dir(ctx, pins, &context).await?;
+            let context = context_dir(ctx, pins, &context)?;
             Ok(Some(Extension {
                 dockerfile: ctx.config.cwd.join(dockerfile),
                 context,
@@ -272,20 +271,17 @@ async fn extension_of(
     }
 }
 
+/// The extraction a `ref:` entry reads from, and the subpath inside it.
+type PinnedEntry = (Arc<Pinned>, Option<String>);
+
 /// What a build entry reads from a reference's extraction, which the pin step made:
 /// `ref:<config path>/<subpath>` is `<subpath>` of the extraction of the reference the cell holds
-/// at `<config path>`; the retired `treatment:<path>` is `<path>` of the treatment's checkout at
-/// its pinned commit, an extraction of its own. `None` for an entry that is a path.
-async fn entry_pinned(
+/// at `<config path>`. `None` for an entry that is a path.
+fn entry_pinned(
     ctx: &ResolveContext,
     pins: &PinStore,
     entry: &str,
-) -> Result<Option<(Arc<Pinned>, Option<String>)>, PreflightError> {
-    if let Some(inside) = entry.strip_prefix(paths::TREATMENT_SOURCE_PREFIX) {
-        let reference = legacy::entry_reference(ctx, entry, inside)?;
-        let pinned = pins.pin(&reference).await.map_err(PreflightError::from)?;
-        return Ok(Some((pinned, None)));
-    }
+) -> Result<Option<PinnedEntry>, PreflightError> {
     if !entry.starts_with(paths::REFERENCE_SOURCE_PREFIX) {
         return Ok(None);
     }
@@ -310,12 +306,12 @@ async fn entry_pinned(
 
 /// The directory a build context names: a path relative to the experiment file, or a directory
 /// of a reference's extraction (see [`entry_pinned`]).
-pub(super) async fn context_dir(
+pub(super) fn context_dir(
     ctx: &ResolveContext,
     pins: &PinStore,
     text: &str,
 ) -> Result<PathBuf, PreflightError> {
-    match entry_pinned(ctx, pins, text).await? {
+    match entry_pinned(ctx, pins, text)? {
         Some((pinned, sub)) => pinned.dir_at(sub.as_deref()),
         None => Ok(ctx.config.cwd.join(text)),
     }
@@ -430,7 +426,7 @@ async fn source_of(
     pins: &PinStore,
     entry: &str,
 ) -> Result<LockSource, PreflightError> {
-    let (path, bytes) = if let Some((pinned, sub)) = entry_pinned(ctx, pins, entry).await? {
+    let (path, bytes) = if let Some((pinned, sub)) = entry_pinned(ctx, pins, entry)? {
         let bytes = pinned.file_at(sub.as_deref()).await?;
         let named = sub.map_or_else(|| pinned.root().to_path_buf(), PathBuf::from);
         (named, bytes)

@@ -117,13 +117,12 @@ async fn run_job(
     // the supervisor pins each source again: it stages only the tree the plan pinned
     if let Err(error) = spec
         .references
-        .repin(spec.level_resolutions(), &rt.pins)
+        .repin(std::slice::from_ref(&spec.resolution), &rt.pins)
         .await
     {
         return refused("a reference changed since the job was planned", &error);
     }
-    let levels =
-        || Levels::from(spec.level_resolutions()).with_references(&spec.references, &rt.pins);
+    let levels = || Levels::from(&spec.resolution).with_references(&spec.references, &rt.pins);
     let fresh = match experiment_of(&spec.experiment, levels()) {
         Ok(fresh) => fresh,
         Err(error) => return refused("the experiment cannot be identified", &error),
@@ -146,11 +145,7 @@ async fn run_job(
         Ok(outcome) => outcome,
         Err(error) => return refused("the plan was refused", &error),
     };
-    let mut names: Vec<String> = spec
-        .level_resolutions()
-        .iter()
-        .flat_map(record_packages)
-        .collect();
+    let mut names: Vec<String> = record_packages(&spec.resolution);
     names.sort();
     names.dedup();
     let mut packages = BTreeMap::new();
@@ -173,11 +168,7 @@ async fn run_job(
             }
         }
     }
-    let cells = match cells_of(&spec, &outcome, &secrets.present(), &packages) {
-        Ok(cells) => cells,
-        Err(error) => return refused("the cells cannot be built", &error),
-    };
-    rt.cells = cells;
+    rt.cells = cells_of(&spec, &outcome, &secrets.present(), &packages);
     if let Err(error) = gate_controls(&mut rt, &spec, &*host, &ctl).await {
         return refused("session mode is refused", &error);
     }

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use candler_schemas::container::ContainerRole;
-use candler_schemas::execution::{Comparable, EventPayload, SecretPresence, TreatmentRef};
+use candler_schemas::execution::{Comparable, EventPayload, SecretPresence};
 use candler_schemas::primitives::{Digest, FieldPath, Marker, NameToken, SecretName};
 use candler_schemas::values::{ResolvedValue, SourceEntry, ValueSource};
 use futures::future::BoxFuture;
@@ -44,11 +44,11 @@ use crate::runner::{JobGateway, Runtime};
 use crate::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::paths::{
     ENVIRONMENTS, HARNESS, INPUTS, ISOLATION_EGRESS, ISOLATION_IMAGE, ISOLATION_RECORD_PACKAGES,
-    MODEL_ENDPOINT, MODEL_TOKEN_SECRET, RUNNER_IDLE_S, TREATMENT,
+    MODEL_ENDPOINT, MODEL_TOKEN_SECRET, RUNNER_IDLE_S,
 };
 
 /// The roots of a cell that hold typed records; their sources are not value paths.
-const TYPED_ROOTS: [&str; 4] = [HARNESS, TREATMENT, INPUTS, ENVIRONMENTS];
+const TYPED_ROOTS: [&str; 3] = [HARNESS, INPUTS, ENVIRONMENTS];
 
 /// The marker the gateway's docker commands carry.
 const GATEWAY_MARKER: &str = "gateway";
@@ -71,9 +71,6 @@ pub enum OrchestrateError {
         /// Why, as a reason code or a message.
         reason: String,
     },
-    /// The setting that holds the treatment is not set, or does not hold a treatment.
-    #[error("the setting `request.treatment` is not set to a treatment")]
-    Treatment,
     /// The setting that names the gateway's secret is not set.
     #[error("the setting `model.token_secret` is not set")]
     TokenSetting,
@@ -502,53 +499,14 @@ pub fn image_of(comparable: &Comparable) -> Option<String> {
         .map(str::to_owned) // BORROW: the caller owns the id
 }
 
-/// The resolution a cell runs under: the job's one resolution, or, for a job with levels, the
-/// level whose treatment reference the cell holds.
-///
-/// # Errors
-/// [`OrchestrateError::Treatment`] when no level holds the cell's treatment reference.
-pub fn level_of<'a>(
-    spec: &'a JobSpec,
-    comparable: &Comparable,
-) -> Result<&'a Resolution, OrchestrateError> {
-    if spec.levels.is_empty() {
-        return Ok(&spec.resolution);
-    }
-    spec.levels
-        .iter()
-        .find(|level| {
-            level
-                .values
-                .iter()
-                .find(|value| value.path().as_str() == TREATMENT)
-                .and_then(ResolvedValue::value)
-                // BORROW: .clone() hands the JSON to the deserializer, which takes it by value
-                .and_then(|value| {
-                    serde_json::from_value::<TreatmentRef>(value.as_value().clone()).ok()
-                })
-                .as_ref()
-                == Some(comparable.treatment())
-        })
-        .ok_or(OrchestrateError::Treatment)
-}
-
 /// The cells of a job: what each one is, with the secrets it needs.
-///
-/// # Errors
-/// [`OrchestrateError::Treatment`] when the setting that holds the treatment is not set to a
-/// treatment.
+#[must_use]
 pub fn cells_of(
     spec: &JobSpec,
     outcome: &PlanOutcome,
     present: &BTreeSet<SecretName>,
     packages: &BTreeMap<String, PackageReadings>,
-) -> Result<BTreeMap<CellId, Arc<CellRun>>, OrchestrateError> {
-    let factors: Vec<_> = spec
-        .experiment
-        .factors()
-        .iter()
-        .map(|factor| factor.path.clone()) // BORROW: each cell owns its factor paths
-        .collect();
+) -> BTreeMap<CellId, Arc<CellRun>> {
     let secrets: Vec<SecretPresence> = spec
         .experiment
         .secrets()
@@ -571,12 +529,13 @@ pub fn cells_of(
             .find(|plan| plan.cell == *digest)
             .and_then(|plan| plan.stored.as_ref())
             .unwrap_or(comparable);
-        let level = level_of(spec, comparable)?;
+        let level = &spec.resolution;
         let names = record_packages(level);
         let cell = CellRun::new(
             comparable.clone(),         // BORROW: the cell owns its comparable
             outcome.experiment.clone(), // BORROW: the cell owns its experiment digest
-            factors.clone(),            // BORROW: the cell owns its factors
+            // BORROW: the cell owns its treatment record
+            outcome.treatments.get(digest).cloned().unwrap_or_default(),
             sources_of(written, level, outcome.idle_derived.contains(digest)),
             secrets.clone(), // BORROW: the cell owns its secrets
             inputs.clone(),  // BORROW: the cell owns its inputs
@@ -594,7 +553,7 @@ pub fn cells_of(
         );
         cells.insert(digest.clone(), Arc::new(cell)); // BORROW: the map owns the cell digest
     }
-    Ok(cells)
+    cells
 }
 
 /// The distinct allowlists of a job's cells, each once, in canonical order. A cell without an

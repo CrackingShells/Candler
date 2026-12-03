@@ -1,26 +1,19 @@
-//! The identity steps: the harness that drives the agent and the treatment that configures it.
+//! The identity step: the harness that drives the agent.
 //!
-//! Both identities are typed roots. They come from the settings `request.harness` and
-//! `request.treatment`, which a cell never holds, and enter the cell only through the values these
-//! steps derive at `harness` and `treatment`. The treatment step is the shim of the retired
-//! `[treatment]` form: `manifest_v2` deletes it.
+//! The identity is a typed root. It comes from the setting `request.harness`, which a cell never
+//! holds, and enters the cell only through the value the step derives at `harness`.
 
 use std::str::FromStr;
 use std::sync::Arc;
 
-use candler_harness::skills::SkillTree;
-use candler_schemas::execution::{HarnessIdentity, HarnessRequest, TreatmentSpec};
+use candler_schemas::execution::{HarnessIdentity, HarnessRequest};
 use candler_schemas::primitives::{FieldPath, FormatError, NameToken};
 use candler_schemas::values::JsonValue;
 use futures::future::BoxFuture;
 
 use crate::isolation::image::ImageService;
 use crate::isolation::model::{ImageId, ImageRef};
-use crate::resolve::legacy;
-use crate::resolve::preflight::{
-    CheckResult, PreflightError, PreflightStep, ResolveContext, StepReport,
-};
-use crate::resolve::reference::PinStore;
+use crate::resolve::preflight::{PreflightError, PreflightStep, ResolveContext, StepReport};
 use candler_schemas::execution::paths;
 
 fn failed(detail: String) -> PreflightError {
@@ -118,80 +111,6 @@ impl PreflightStep for HarnessIdentityStep {
             }
             let identity = HarnessIdentity::new(request.name, version);
             Ok(StepReport::new(step).derive(path_of(paths::HARNESS)?, json_of(&identity)?))
-        })
-    }
-}
-
-/// Derives `treatment`: the name, and the commit a tag resolves to in the checkout the treatment's
-/// `source` names, recording that source as where the value was read from, and the pin of its
-/// skill tree at `skills.<name>`.
-///
-/// This is the shim of the retired `[treatment]` form (see [`legacy`]): the treatment becomes a
-/// reference at `skills.<name>` and is pinned by the same [`PinStore`] as every reference. A
-/// treatment that names no source is refused, and so is one whose pinned commit holds no skill
-/// tree. A treatment with neither tag nor commit pins nothing, as before. `manifest_v2` deletes
-/// this step.
-pub struct TreatmentIdentityStep {
-    name: NameToken,
-    pins: Arc<PinStore>,
-    skills: SkillTree,
-}
-
-impl TreatmentIdentityStep {
-    /// A step that pins through `pins`, the plan's store, and checks the skill tree at the pinned
-    /// commit as `skills` lays it out.
-    ///
-    /// # Errors
-    /// [`FormatError`] when the step name is not a name token.
-    pub fn new(pins: Arc<PinStore>, skills: SkillTree) -> Result<Self, FormatError> {
-        Ok(Self {
-            name: NameToken::from_str("treatment_identity@1")?,
-            pins,
-            skills,
-        })
-    }
-}
-
-impl PreflightStep for TreatmentIdentityStep {
-    fn name<'a>(&'a self) -> &'a NameToken {
-        &self.name
-    }
-
-    fn run(
-        &self,
-        ctx: Arc<ResolveContext>,
-    ) -> BoxFuture<'static, Result<StepReport, PreflightError>> {
-        // BORROW: `Arc::clone` moves a share of the store into the future
-        let pins = Arc::clone(&self.pins);
-        let skills = self.skills;
-        // BORROW: `.clone()` moves the step name into the future
-        let step = self.name.clone();
-        Box::pin(async move {
-            let spec: TreatmentSpec = read(&ctx, paths::REQUEST_TREATMENT)?;
-            let mut treatment = spec.reference();
-            let (skills_path, reference) = legacy::reference_of(&spec, skills)?;
-            let source = reference.source.clone(); // BORROW: the report owns the source
-            let mut report = StepReport::new(step);
-            if reference.tag.is_some() || reference.commit.is_some() {
-                let pinned = pins.pin(&reference).await.map_err(PreflightError::from)?;
-                treatment.commit.clone_from(&pinned.pin().commit);
-                report = report.derive_from(
-                    skills_path,
-                    json_of(pinned.pin())?,
-                    source.clone(), // BORROW: the report owns the source
-                );
-                if !pinned.root().join("SKILL.md").is_file() {
-                    report = report.check(CheckResult::new(
-                        NameToken::from_str("skill_tree@1").map_err(|e| failed(e.to_string()))?, // BORROW: .to_string() gives owned text
-                        false,
-                        format!(
-                            "the pinned commit of {source} holds no skill tree at `{}`: it has no SKILL.md",
-                            reference.path.as_ref().map_or_else(String::new, ToString::to_string)
-                        ),
-                    ));
-                }
-            }
-            Ok(report.derive_from(path_of(paths::TREATMENT)?, json_of(&treatment)?, source))
         })
     }
 }

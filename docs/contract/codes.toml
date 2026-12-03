@@ -105,6 +105,11 @@ side = "experiment"
 enum = "ExecutionError"
 variant = "Duplicate"
 
+[schemas."config.treatment_form_retired"]
+side = "config"
+enum = "ExecutionError"
+variant = "TreatmentFormRetired"
+
 [schemas."experiment.reserved_root_misused"]
 side = "experiment"
 enum = "ExecutionError"
@@ -956,6 +961,7 @@ variant = "Gateway"
 side = "config"
 enum = "OrchestrateError"
 variant = "Treatment"
+lifted = "The setting `request.treatment` no longer exists: a skill is a reference at `skills.<name>`, and a file with no skill is valid."
 
 [jobs."jobs.token_secret_unset"]
 side = "config"

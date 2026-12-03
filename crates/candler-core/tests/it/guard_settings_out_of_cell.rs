@@ -173,10 +173,6 @@ async fn try_plan(file: &ExperimentFile, dir: &Path) -> Result<Planned, PlanErro
         fp("request.harness"),
         js(serde_json::to_value(file.harness()).expect("JSON")),
     ));
-    values.push((
-        fp("request.treatment"),
-        js(serde_json::to_value(file.treatment()).expect("JSON")),
-    ));
     let layer = FileValues::new(values)
         .relative_to(dir)
         .expect("absolute paths");

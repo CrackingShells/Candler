@@ -18,7 +18,6 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr as _;
 use std::sync::Arc;
 
-use candler_harness::skills::SkillTree;
 use candler_schemas::execution::{ExperimentInput, ReferencePin, paths, takes_reference};
 use candler_schemas::primitives::{Digest, FieldPath, FormatError, NameToken};
 use futures::future::BoxFuture;
@@ -26,7 +25,6 @@ use futures::future::BoxFuture;
 use super::image::context_dir;
 use super::plugin_environment::{Fragment, STEP_BASE};
 use crate::experiment::inputs::InputFiles;
-use crate::resolve::legacy;
 use crate::resolve::preflight::{
     CheckResult, PreflightError, PreflightStep, ResolveContext, StepReport,
 };
@@ -191,25 +189,18 @@ pub struct GroundTruthStep {
     name: NameToken,
     truth: Arc<GroundTruth>,
     pins: Arc<PinStore>,
-    skills: SkillTree,
 }
 
 impl GroundTruthStep {
-    /// The step over `truth`, reading the extractions of `pins`, the plan's store; `skills` is
-    /// where the harness reads the treatment's skills.
+    /// The step over `truth`, reading the extractions of `pins`, the plan's store.
     ///
     /// # Errors
     /// [`FormatError`] when the step name is not a name token.
-    pub fn new(
-        truth: GroundTruth,
-        pins: Arc<PinStore>,
-        skills: SkillTree,
-    ) -> Result<Self, FormatError> {
+    pub fn new(truth: GroundTruth, pins: Arc<PinStore>) -> Result<Self, FormatError> {
         Ok(Self {
             name: NameToken::from_str(STEP_NAME)?,
             truth: Arc::new(truth),
             pins,
-            skills,
         })
     }
 }
@@ -278,7 +269,7 @@ async fn context_exposures(
         "the experiment's build context"
     };
     // A `ref:` context is read from the extraction the pin step made.
-    let context = context_dir(ctx, pins, &context).await?;
+    let context = context_dir(ctx, pins, &context)?;
     let dockerfile = ctx.config.cwd.join(dockerfile);
     let inputs = tokio::task::spawn_blocking(move || BuildContext::read(&dockerfile, &context))
         .await
@@ -341,13 +332,11 @@ fn describe(file: &TruthFile, place: &str) -> String {
     )
 }
 
-/// The files of every reference the cell holds, read from the extraction of its pin. A treatment
-/// of the retired form whose pin no step made is pinned here, through the same store.
+/// The files of every reference the cell holds, read from the extraction of its pin.
 async fn reference_exposures(
     ctx: &ResolveContext,
     truth: &GroundTruth,
     pins: &PinStore,
-    skills: SkillTree,
 ) -> Result<Vec<String>, PreflightError> {
     let mut places = Vec::new();
     let mut found = Vec::new();
@@ -369,10 +358,6 @@ async fn reference_exposures(
                 "the reference at `{path}` was not pinned, so its bytes were not scanned"
             )),
         }
-    }
-    if let Some(reference) = legacy::pinned_reference(ctx, skills) {
-        let pinned = pins.pin(&reference).await.map_err(PreflightError::from)?;
-        places.push(("the treatment's skill tree".to_owned(), pinned)); // BORROW: owned place
     }
     for (place, pinned) in places {
         found.extend(truth.exposures_in(&place, &pinned).await?);
@@ -397,7 +382,6 @@ impl PreflightStep for GroundTruthStep {
         let step = self.name.clone(); // BORROW: the future owns the step name
         let truth = Arc::clone(&self.truth);
         let pins = Arc::clone(&self.pins);
-        let skills = self.skills;
         Box::pin(async move {
             let report = StepReport::new(step);
             // No evaluator-only input: nothing is read.
@@ -414,7 +398,7 @@ impl PreflightStep for GroundTruthStep {
                     )
                 })
             }));
-            found.extend(reference_exposures(&ctx, &truth, &pins, skills).await?);
+            found.extend(reference_exposures(&ctx, &truth, &pins).await?);
             if found.is_empty() {
                 return Ok(report);
             }

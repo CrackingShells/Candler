@@ -4,7 +4,6 @@
 use std::collections::BTreeMap;
 
 use candler_schemas::execution::Integrity;
-use candler_schemas::execution::paths::{REQUEST_TREATMENT, TREATMENT};
 use candler_schemas::outcome::Role;
 use candler_schemas::primitives::{FieldPath, RunKey};
 use serde_json::Value;
@@ -148,16 +147,12 @@ struct Gathered {
     b: Vec<(u64, u64)>,
 }
 
-/// The level a run's manifest records for a factor: for the treatment, the typed reference
-/// `{name, tag, commit}` of the cell's comparable, which `values` never holds; for another
-/// factor, the value at its path, `null` when it records none. A declared factor is never a
+/// The level a run's manifest records for a factor: the value at its path, `null` when it
+/// records none. A declared factor is never a
 /// strict prefix of a path where cells differ: `check_factors` refuses that before any level is
 /// read.
 pub(super) fn level_of(view: &RunView, factor: &FieldPath) -> Value {
     let comparable = view.manifest.comparable();
-    if matches!(factor.as_str(), REQUEST_TREATMENT | TREATMENT) {
-        return serde_json::to_value(comparable.treatment()).unwrap_or(Value::Null);
-    }
     if let Some(held) = comparable
         .values()
         .iter()

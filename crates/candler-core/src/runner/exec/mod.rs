@@ -127,8 +127,8 @@ fn manifest_of(
         .integrity(integrity)
         .job(rt.job.clone()) // BORROW: the manifest owns the job id
         .started_at(started_at);
-    for factor in &cell.factors {
-        builder = builder.factor(factor.clone()); // BORROW: the manifest owns its factors
+    for entry in &cell.treatment {
+        builder = builder.treatment(entry.clone()); // BORROW: the manifest owns its treatment record
     }
     for source in &cell.sources {
         builder = builder.source(source.clone()); // BORROW: the manifest owns its sources

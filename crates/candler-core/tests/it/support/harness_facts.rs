@@ -560,15 +560,11 @@ pub async fn comparables(file: &ExperimentFile, dir: &Path) -> Vec<Value> {
         .iter()
         .map(|(path, value)| (path.clone(), value.clone())) // BORROW: the layer owns its paths and values
         .collect();
-    for (path, value) in [
-        ("request.harness", serde_json::to_value(file.harness())),
-        ("request.treatment", serde_json::to_value(file.treatment())),
-    ] {
-        values.push((
-            FieldPath::from_str(path).expect("a field path"),
-            JsonValue::new(value.expect("JSON")).expect("a JSON value"),
-        ));
-    }
+    values.push((
+        FieldPath::from_str("request.harness").expect("a field path"),
+        JsonValue::new(serde_json::to_value(file.harness()).expect("JSON"))
+            .expect("a JSON value"),
+    ));
     let layer = FileValues::new(values)
         .relative_to(dir)
         .expect("absolute paths");

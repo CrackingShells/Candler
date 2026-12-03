@@ -426,19 +426,12 @@ async fn planned(
     file: &ExperimentFile,
     fixed: &[(&str, Value)],
 ) -> Result<Vec<(String, Vec<(String, Value)>)>, PlanError> {
-    let mut all = vec![
-        (
-            "harness",
-            json!({"name": "claude-code", "version": "2.1.311"}),
-        ),
-        ("treatment", json!({"name": "t"})),
-    ];
+    let mut all = vec![(
+        "harness",
+        json!({"name": "claude-code", "version": "2.1.311"}),
+    )];
     all.extend(fixed.iter().map(|(path, value)| (*path, value.clone())));
-    let mut resolution = resolve(&all).await.expect("the fixed values resolve");
-    resolution.settings.push(ResolvedValue::recorded(
-        fp(paths::REQUEST_TREATMENT),
-        js(json!({"name": "t"})),
-    ));
+    let resolution = resolve(&all).await.expect("the fixed values resolve");
     let (dir, store, lock) = support::run_plan::fresh_store();
     let ctx = PlanCtx {
         store,
@@ -452,14 +445,13 @@ async fn planned(
         references: candler_core::runner::references::ReferencePins::default(),
         experiment: file.clone(),
         resolution,
-        levels: Vec::new(),
         plans: outcome.plans.clone(),
         budget: file.budget().clone(),
         force: false,
         inputs: Vec::new(),
         evaluation_inputs: Vec::new(),
     };
-    let cells = cells_of(&spec, &outcome, &BTreeSet::new(), &BTreeMap::new()).expect("cells");
+    let cells = cells_of(&spec, &outcome, &BTreeSet::new(), &BTreeMap::new());
     drop(dir);
     Ok(cells
         .iter()

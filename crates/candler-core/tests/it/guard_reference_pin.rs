@@ -2,7 +2,8 @@
 //! Guards for `reference_pin@1`: a reference becomes its pin, and the source it was read from
 //! stays out of what the cell hashes.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Arc;
 
 use candler_core::isolation::image::{
@@ -11,23 +12,22 @@ use candler_core::isolation::image::{
 use candler_core::isolation::model::{ImageId, ImageRef};
 use candler_core::resolve::config::{Config, UserConfig};
 use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput};
-use candler_core::resolve::preflight::{ResolveError, Resolver};
+use candler_core::resolve::preflight::{
+    PreflightError, PreflightStep, ResolveContext, ResolveError, Resolver, StepReport,
+};
 use candler_core::resolve::reference::PinStore;
 use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep, TruthFile};
-use candler_core::resolve::steps::identity::TreatmentIdentityStep;
 use candler_core::resolve::steps::image::ImageIdStep;
 use candler_core::resolve::steps::reference_pin::{ReferencePinStep, ReferenceRefusal};
 use candler_core::resolve::steps::{M2bServices, register_m2b_steps};
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_harness::skills::SkillTree;
-use candler_schemas::primitives::Digest;
+use candler_schemas::execution::{Comparable, EventPayload};
+use candler_schemas::primitives::{Digest, FieldPath, NameToken, RunKey};
 use candler_schemas::refusal::Refusal;
 use candler_schemas::values::{JsonValue, ResolvedValue};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use std::sync::Mutex;
-
-use super::guard_treatment_source::{OtherRoots, Silent, comparable, fp, git, js, two_checkouts};
 
 fn supervisor() -> Arc<Supervisor> {
     // TRAIT_OBJECT: the supervisor reports to no job
@@ -180,21 +180,19 @@ async fn a_directory_as_it_stands_and_a_set_value_are_pinned() {
 /// refused by the ground truth too.
 async fn production(values: Vec<(&str, Value)>, cwd: &Path) -> Result<Resolution, ResolveError> {
     let pins = Arc::new(PinStore::new(supervisor()));
-    let skills = SkillTree::new(".claude/skills", ".claude/skills");
     let services = M2bServices {
         supervisor: supervisor(),
         pins: Arc::clone(&pins),
         images: Arc::new(Recorder(Arc::default())),
         harness_supported: semver::VersionReq::STAR,
         session_capable: false,
-        skills,
     };
     let truth = GroundTruth::new(vec![TruthFile {
         kind: "truth".to_owned(),
         path: "gt.txt".to_owned(),
         digest: Digest::of_bytes(b"secret\n"),
     }]);
-    let gate = GroundTruthStep::new(truth, pins, skills).expect("a step");
+    let gate = GroundTruthStep::new(truth, pins).expect("a step");
     let file = FileValues::new(values.into_iter().map(|(p, v)| (fp(p), js(v))).collect())
         .relative_to(cwd)
         .expect("paths");
@@ -284,12 +282,7 @@ async fn ground_truth_in_a_referenced_file_is_refused() {
         digest: Digest::of_bytes(b"secret\n"),
     }]);
     let pins = Arc::new(PinStore::new(supervisor()));
-    let step = GroundTruthStep::new(
-        truth,
-        Arc::clone(&pins),
-        SkillTree::new(".claude/skills", ".claude/skills"),
-    )
-    .expect("a step");
+    let step = GroundTruthStep::new(truth, Arc::clone(&pins)).expect("a step");
     let file = FileValues::new(vec![(
         fp("instructions.workspace"),
         js(json!({"source": "cfg", "path": "AGENTS.md"})),
@@ -466,35 +459,29 @@ async fn the_set_route_and_the_file_route_give_one_pin() {
     }
 }
 
-/// Guards: the production route of the ground truth — the identity step pins the treatment's
-/// skill tree at `skills.<name>`, and the ground truth reads that pin's extraction from the shared
-/// store, naming the file and the reference.
+/// Guards: the production route of the ground truth — the pin step pins the reference at
+/// `skills.<name>`, and the ground truth reads that pin's extraction from the shared store, naming
+/// the file and the reference.
 /// Oracle: the digest of `# skill\n`, the one file of the skill at `v1`, written by hand.
-/// Bite: scan the skill tree only through the `treatment` root, so the pin is not read.
+/// Bite: scan only the working tree, so the pin is not read.
 #[tokio::test]
-async fn ground_truth_reads_the_pin_the_identity_step_made() {
+async fn ground_truth_reads_the_pin_the_pin_step_made() {
     let (root, one, _two) = two_checkouts();
     let pins = Arc::new(PinStore::new(supervisor()));
-    let skills = SkillTree::new(".claude/skills", ".claude/skills");
     let truth = GroundTruth::new(vec![TruthFile {
         kind: "truth".to_owned(),
         path: "gt.txt".to_owned(),
         digest: Digest::of_bytes(b"# skill\n"),
     }]);
-    let file = FileValues::new(vec![(
-        fp("request.treatment"),
-        js(json!({"name": "demo", "tag": "v1", "source": one.to_str().expect("UTF-8")})),
-    )])
-    .relative_to(root.path())
-    .expect("paths");
+    let file = FileValues::new(vec![(fp("skills.demo"), js(skill(&one)))])
+        .relative_to(root.path())
+        .expect("paths");
     let refused = Resolver::new(config(root.path()))
         .register(Box::new(
-            TreatmentIdentityStep::new(Arc::clone(&pins), skills).expect("a step"),
+            ReferencePinStep::new(Arc::clone(&pins)).expect("a step"),
         ))
         .expect("registers")
-        .register(Box::new(
-            GroundTruthStep::new(truth, pins, skills).expect("a step"),
-        ))
+        .register(Box::new(GroundTruthStep::new(truth, pins).expect("a step")))
         .expect("registers")
         .resolve(ResolveInput::new(Vec::new()).file(file))
         .await
@@ -509,4 +496,106 @@ async fn ground_truth_reads_the_pin_the_identity_step_made() {
         ),
         "{refused}"
     );
+}
+
+/// Drops every event.
+pub(crate) struct Silent;
+
+impl EventSink for Silent {
+    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
+}
+
+pub(crate) fn fp(text: &str) -> FieldPath {
+    text.parse().expect("a field path")
+}
+
+pub(crate) fn js(value: Value) -> JsonValue {
+    JsonValue::new(value).expect("a JSON value")
+}
+
+/// Derives the typed roots that no step of the test derives.
+pub(crate) struct OtherRoots {
+    pub(crate) name: NameToken,
+}
+
+impl PreflightStep for OtherRoots {
+    fn name<'a>(&'a self) -> &'a NameToken {
+        &self.name
+    }
+
+    fn run(
+        &self,
+        _ctx: Arc<ResolveContext>,
+    ) -> BoxFuture<'static, Result<StepReport, PreflightError>> {
+        let digest = format!("sha256:{}", "a".repeat(64));
+        let report = StepReport::new(self.name.clone())
+            .derive(
+                fp("harness"),
+                js(json!({"name": "claude-code", "version": "2.0.0"})),
+            )
+            .derive(
+                fp("inputs"),
+                js(json!([{"kind": "build_inputs", "digest": digest}])),
+            )
+            .derive(
+                fp("environments"),
+                js(json!([{"plugin": "p@1.0.0", "lock_digest": digest}])),
+            );
+        Box::pin(async move { Ok(report) })
+    }
+}
+
+pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+        .args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
+        .args(args)
+        .output()
+        .expect("git runs");
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8(out.stdout)
+        .expect("UTF-8")
+        .trim()
+        .to_owned()
+}
+
+pub(crate) fn comparable(resolution: &Resolution) -> Comparable {
+    let settings: Vec<FieldPath> = resolution
+        .settings
+        .iter()
+        .map(|setting| setting.path().clone())
+        .collect();
+    Comparable::from_resolution(&resolution.values, &resolution.sources, &settings)
+        .expect("a cell")
+        .0
+}
+
+/// Two checkouts of one commit: the original and a clone of it.
+pub(crate) fn two_checkouts() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let root = tempfile::tempdir().expect("a temp dir");
+    let one = root.path().join("one");
+    std::fs::create_dir_all(&one).expect("a directory");
+    git(&one, &["init", "-q"]);
+    std::fs::create_dir_all(one.join(".claude/skills/demo")).expect("a directory");
+    std::fs::write(one.join(".claude/skills/demo/SKILL.md"), "# skill\n").expect("a file");
+    git(&one, &["add", "."]);
+    git(&one, &["commit", "-q", "-m", "skill"]);
+    git(&one, &["tag", "v1"]);
+    git(&one, &["rm", "-q", "-r", ".claude"]);
+    std::fs::write(one.join("README.md"), "no skills\n").expect("a file");
+    git(&one, &["add", "."]);
+    git(&one, &["commit", "-q", "-m", "no skill tree"]);
+    git(&one, &["tag", "bare"]);
+    let two = root.path().join("two");
+    let out = Command::new("git")
+        .arg("clone")
+        .arg("-q")
+        .arg(&one)
+        .arg(&two)
+        .output()
+        .expect("git runs");
+    assert!(out.status.success(), "{out:?}");
+    (root, one, two)
 }

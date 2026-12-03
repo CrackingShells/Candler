@@ -138,10 +138,6 @@ impl HarnessDriver for Checking {
         "AGENTS.md"
     }
 
-    fn skills(&self) -> candler_harness::skills::SkillTree {
-        self.inner.skills()
-    }
-
     /// The reference at `skills.demo` is a file laid out where the plan renders `notes.md`.
     fn layout(&self, path: &FieldPath) -> Option<Target> {
         (path.as_str() == "skills.demo").then(|| Target::File {

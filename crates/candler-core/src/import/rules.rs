@@ -29,29 +29,6 @@ impl HarnessRule {
     }
 }
 
-/// Where the treatment of a cell comes from: the JSON pointer into `experiment.json` to a value written `<name>@<tag>`, and the top-level key of `experiment.json` that holds the version the treatment resolved to.
-///
-/// This is the old rule of the expand phase. It fills the typed `treatment` root and writes no
-/// reference value, so the cell digest of an imported run is what it was. `manifest_v2` deletes it
-/// and rewrites `gen_vectors.py`'s legacy rules and `tests/oracle/vectors/cell_digest.toml` in the reference form; until then it reads `<name>@<tag>`
-/// through the same reader as [`ReferenceRule`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct TreatmentRule {
-    /// The JSON pointer into `experiment.json`.
-    pub pointer: String,
-    /// The top-level key of `experiment.json` that holds the resolved version; it is also the path of that value among the cell's values.
-    pub resolved: FieldPath,
-}
-
-impl TreatmentRule {
-    /// A treatment rule.
-    #[must_use]
-    pub const fn new(pointer: String, resolved: FieldPath) -> Self {
-        Self { pointer, resolved }
-    }
-}
-
 /// One configuration reference of a cell: the JSON pointer into `experiment.json` to a value
 /// written `<name>@<tag>`, and the configuration path that holds the reference in the cell.
 ///
@@ -129,9 +106,7 @@ pub struct ImportRules {
     pub format: NameToken,
     /// Where the harness name and version come from.
     pub harness: HarnessRule,
-    /// Where the treatment comes from.
-    pub treatment: TreatmentRule,
-    /// The references of a cell, each at a path that takes one, written beside `treatment`.
+    /// The references of a cell, each at a path that takes one.
     pub references: Vec<ReferenceRule>,
     /// The name of the instrument that graded the folder, whose version and digest come from the folder's pinned evaluator.
     pub instrument: Name,
@@ -151,7 +126,7 @@ pub struct ImportRules {
 }
 
 impl ImportRules {
-    /// Starts a builder; the format, the harness, the treatment, the instrument, the suite kind and the entry params must be set before it builds.
+    /// Starts a builder; the format, the harness, the instrument, the suite kind and the entry params must be set before it builds.
     #[must_use]
     pub fn builder() -> ImportRulesBuilder {
         ImportRulesBuilder::default()
@@ -164,7 +139,6 @@ impl ImportRules {
 pub struct ImportRulesBuilder {
     format: Option<NameToken>,
     harness: Option<HarnessRule>,
-    treatment: Option<TreatmentRule>,
     references: Vec<ReferenceRule>,
     instrument: Option<Name>,
     snapshots: Vec<SnapshotRule>,
@@ -187,13 +161,6 @@ impl ImportRulesBuilder {
     #[must_use]
     pub fn harness(mut self, harness: HarnessRule) -> Self {
         self.harness = Some(harness);
-        self
-    }
-
-    /// Sets where the treatment comes from.
-    #[must_use]
-    pub fn treatment(mut self, treatment: TreatmentRule) -> Self {
-        self.treatment = Some(treatment);
         self
     }
 
@@ -257,7 +224,7 @@ impl ImportRulesBuilder {
     /// Builds the rules.
     ///
     /// # Errors
-    /// Returns [`ImportError::MissingField`] if the format, the harness, the treatment, the
+    /// Returns [`ImportError::MissingField`] if the format, the harness, the
     /// instrument, the suite kind or the entry params was not set, and [`ImportError::Rules`] if a pointer is not a
     /// JSON pointer, a reference path takes no reference or is named twice, or a marker captures a group its pattern lacks.
     pub fn build(self) -> Result<ImportRules, ImportError> {
@@ -265,7 +232,6 @@ impl ImportRulesBuilder {
         let rules = ImportRules {
             format: self.format.ok_or_else(|| missing("format"))?,
             harness: self.harness.ok_or_else(|| missing("harness"))?,
-            treatment: self.treatment.ok_or_else(|| missing("treatment"))?,
             references: self.references,
             instrument: self.instrument.ok_or_else(|| missing("instrument"))?,
             snapshots: self.snapshots,
@@ -289,10 +255,6 @@ impl ImportRules {
     /// Checks every pointer and every captured group.
     fn check(&self) -> Result<(), ImportError> {
         let pointers = std::iter::once(("harness.version_pointer", &self.harness.version_pointer))
-            .chain(std::iter::once((
-                "treatment.pointer",
-                &self.treatment.pointer,
-            )))
             .chain(
                 self.references
                     .iter()
@@ -310,13 +272,6 @@ impl ImportRules {
                     detail: format!("`{field}` is not a JSON pointer (got {pointer:?})"),
                 });
             }
-        }
-        // BORROW: explicit .as_str() instead of Deref coercion
-        let resolved = self.treatment.resolved.as_str();
-        if resolved.contains('.') {
-            return Err(ImportError::Rules {
-                detail: format!("`treatment.resolved` is not a top-level key (got {resolved:?})"),
-            });
         }
         let mut seen = BTreeSet::new();
         for reference in &self.references {

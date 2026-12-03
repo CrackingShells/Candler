@@ -11,18 +11,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 use candler_schemas::execution::takes_reference;
+use candler_schemas::execution::{ExecutionError, RetiredForm};
 use candler_schemas::primitives::{FieldPath, NameToken};
 use candler_schemas::values::{JsonValue, ResolvedValue, SourceEntry, ValueSource};
 use serde_json::Value;
 
 use super::config::Config;
-use super::legacy;
 use super::preflight::{ResolveError, StepReport};
 use super::reference::is_url;
 use candler_schemas::execution::paths::{
     ISOLATION_BUILD_CONTEXT, ISOLATION_BUILD_DOCKERFILE, ISOLATION_BUILD_LOCK,
     ISOLATION_BUILD_REQUIREMENTS, PLUGINS_DIRS, REFERENCE_SOURCE_PREFIX, SLOTS_COUNT,
-    SLOTS_EVALUATORS, STORE_ROOT, TREATMENT_SOURCE_PREFIX,
+    SLOTS_EVALUATORS, STORE_ROOT,
 };
 
 /// Reports whether `path` is an operational setting, by its path alone: the row of
@@ -62,25 +62,26 @@ impl FileValues {
 
     /// Makes every path the file writes absolute against `dir`, the file's own directory: a
     /// location setting that holds a string, or a list of strings (a requirement source that
-    /// starts with `treatment:` is not a path and stays as written), and the `source` of the
-    /// treatment `request.treatment` holds. A path that is already
-    /// absolute stays as it is, and a value of another shape is left for the step that reads it
+    /// starts with `ref:` is not a path and stays as written), and the `source` of a
+    /// reference. A path that is already absolute stays as it is, and a value of another shape is left for the step that reads it
     /// to refuse.
     ///
     /// # Errors
-    /// Returns [`ResolveError::NonUtf8Path`] if a resulting path is not UTF-8.
+    /// Returns [`ResolveError::NonUtf8Path`] if a resulting path is not UTF-8, and
+    /// [`ResolveError::RetiredForm`] if a location holds a retired `treatment` build entry.
     pub fn relative_to(mut self, dir: &Path) -> Result<Self, ResolveError> {
         // EXPLICIT: the loop rewrites each location value of `self.values` in place; .map() would hide the update
         for (path, value) in &mut self.values {
-            if takes_reference(path) || legacy::holds_source(path) {
+            if takes_reference(path) {
                 *value = JsonValue::new(source_under(dir, value.as_value())?)?;
                 continue;
             }
             if !is_location(path) {
                 continue;
             }
+            refuse_retired_entries(value.as_value())?;
             let joined = match value.as_value() {
-                // A build context that starts with `ref:` or `treatment:` is read from a reference's tree.
+                // A build context that starts with `ref:` is read from a reference's tree.
                 Value::String(text)
                     if path.as_str() == ISOLATION_BUILD_CONTEXT && is_entry(text) =>
                 {
@@ -438,13 +439,29 @@ fn is_location(path: &FieldPath) -> bool {
     )
 }
 
-/// Whether a build entry names a file or a tree of a reference (`ref:`, or the retired
-/// `treatment:`) rather than a path.
+/// Whether a build entry names a file or a tree of a reference (`ref:`) rather than a path.
 pub(crate) fn is_entry(text: &str) -> bool {
-    text.starts_with(REFERENCE_SOURCE_PREFIX) || text.starts_with(TREATMENT_SOURCE_PREFIX)
+    text.starts_with(REFERENCE_SOURCE_PREFIX)
 }
 
-/// The table `request`, a reference or the retired treatment, with its `source`, when it holds a
+/// Refuses a location value that is, or lists, a retired `treatment` build entry.
+fn refuse_retired_entries(value: &Value) -> Result<(), ResolveError> {
+    let texts: Vec<&str> = match value {
+        Value::String(text) => vec![text.as_str()],
+        Value::Array(items) => items.iter().filter_map(Value::as_str).collect(),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Object(_) => Vec::new(),
+    };
+    for text in texts {
+        if let Some((form, inside)) = RetiredForm::of_entry(text) {
+            return Err(ResolveError::RetiredForm(
+                ExecutionError::treatment_form_retired(form, Some(&Value::from(inside))),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The table of a reference, with its `source`, when it holds a
 /// string that is not a URL, made a path under `dir`; anything else stays as written (a URL is
 /// refused later by the pin).
 fn source_under(dir: &Path, request: &Value) -> Result<Value, ResolveError> {

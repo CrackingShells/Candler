@@ -10,7 +10,7 @@ use candler_schemas::execution::paths::{INSTRUCTIONS_GLOBAL, INSTRUCTIONS_WORKSP
 use candler_schemas::execution::takes_reference;
 use candler_schemas::primitives::{FieldPath, RelPath, plain_segment};
 
-use crate::driver::{HarnessDriver, Target};
+use crate::driver::Target;
 use crate::spec::FileRoot;
 
 /// The name of the skill a path `skills.<name>` holds: a path that takes a reference below
@@ -89,18 +89,4 @@ impl HarnessLayout {
     pub fn workspace_exclusions(&self) -> Vec<String> {
         vec![self.workspace_file.to_owned()] // BORROW: .to_owned() makes the owned glob
     }
-}
-
-/// The default of [`HarnessDriver::layout`]: the skills of [`HarnessDriver::skills`] and nothing
-/// else, so a driver that has not been given rows lays out what it laid out before.
-pub(crate) fn from_skills(
-    driver: &(impl HarnessDriver + ?Sized),
-    path: &FieldPath,
-) -> Option<Target> {
-    let name = skill_name(path)?;
-    let dir = RelPath::from_str(&driver.skills().target_dir(name)).ok()?;
-    Some(Target::Dir {
-        root: FileRoot::Workspace,
-        dir,
-    })
 }

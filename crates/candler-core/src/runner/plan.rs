@@ -18,7 +18,7 @@ use candler_schemas::distinct::first_clash;
 use candler_schemas::execution::check_replicates;
 use candler_schemas::execution::{
     Comparable, Deviation, ExecutionError, ExperimentFile, Factor, Integrity, Level, Reference,
-    ReferencePin, RunManifest, SecretPresence, TreatmentRef, experiment_digest,
+    ReferencePin, RunManifest, SecretPresence, TreatmentEntry, experiment_digest,
 };
 use candler_schemas::field_path;
 use candler_schemas::primitives::{Digest, FieldPath, JobId, RunKey, SecretName};
@@ -42,9 +42,7 @@ use crate::resolve::steps::session::{self, SessionRefusal};
 use crate::runner::order::{run_order, seed_of};
 use crate::runner::references::{ReferencePins, references_in, replace_in};
 use crate::store::Store;
-use candler_schemas::execution::paths::{
-    self, HARNESS, HARNESS_VERSION, ISOLATION_IMAGE, SECRETS, TREATMENT,
-};
+use candler_schemas::execution::paths::{self, HARNESS, HARNESS_VERSION, ISOLATION_IMAGE, SECRETS};
 
 /// The digest of a cell.
 pub type CellId = Digest;
@@ -146,6 +144,9 @@ pub struct PlanOutcome {
     pub experiment: Digest,
     /// The cell each plan runs as the current files and resolution build it, by the plan's cell.
     pub fresh: BTreeMap<CellId, Comparable>,
+    /// What each cell of [`PlanOutcome::fresh`] receives under the design, by the cell's id: the
+    /// experiment's `treatment_of` for the cell as resolved. The manifest of each run holds it.
+    pub treatments: BTreeMap<CellId, Vec<TreatmentEntry>>,
     /// The cells whose `runner.idle_s` is the session rule's default, derived for the cell, by
     /// the cell's id as in [`PlanOutcome::fresh`].
     pub idle_derived: BTreeSet<CellId>,
@@ -154,8 +155,7 @@ pub struct PlanOutcome {
 /// The digest of the experiment `file` makes under `levels`, from its fresh cells.
 ///
 /// # Errors
-/// [`PlanError::Cell`] when a cell cannot be built, a treatment level has no resolution, or two
-/// levels resolve to one treatment reference.
+/// [`PlanError::Cell`] when a cell cannot be built.
 pub fn experiment_of<'a>(
     file: &ExperimentFile,
     levels: impl Into<Levels<'a>>,
@@ -487,99 +487,6 @@ impl<'a> Levels<'a> {
     }
 }
 
-/// The fields of a treatment, which a table level of the treatment factor may fill.
-pub const TREATMENT_FIELDS: [&str; 4] = ["name", "tag", "commit", "source"];
-
-/// The distinct treatment levels of `file`, in declared order: a value level is itself, and a
-/// table level is the treatment its fields fold to.
-#[must_use]
-pub fn treatment_levels(file: &ExperimentFile) -> Vec<Value> {
-    let mut distinct: Vec<Value> = Vec::new();
-    for factor in file
-        .factors()
-        .iter()
-        .filter(|factor| factor.path.as_str() == TREATMENT_FACTOR)
-    {
-        for level in &factor.levels {
-            let value = match level {
-                // BORROW: .clone() gives the list its own copy of the level
-                Level::Value(value) => value.as_value().clone(),
-                // BORROW: .clone() gives the list its own copy of the level
-                Level::Fill(table) => Value::Object(table.clone()),
-                _ => continue, // EXPLICIT: a level of another kind names no treatment
-            };
-            if !distinct.contains(&value) {
-                distinct.push(value);
-            }
-        }
-    }
-    distinct
-}
-
-/// Whether `path` is a field of the treatment a table level fills: a leaf of the setting
-/// `request.treatment`, which names the cell's treatment and is no value of it.
-fn is_treatment_leaf(path: &FieldPath) -> bool {
-    path.as_str()
-        .strip_prefix(TREATMENT_FACTOR)
-        .is_some_and(|rest| rest.starts_with('.'))
-}
-
-/// The treatment level a cell holds: the value at the factor's path, or the table its leaves fill.
-fn level_of_cell(cell: &[ResolvedValue]) -> Option<Value> {
-    let held = cell
-        .iter()
-        .find(|value| value.path().as_str() == TREATMENT_FACTOR)
-        .and_then(ResolvedValue::value);
-    if let Some(value) = held {
-        return Some(value.as_value().clone()); // BORROW: .clone() hands the level on
-    }
-    let prefix = format!("{TREATMENT_FACTOR}.");
-    let table: serde_json::Map<String, Value> = cell
-        .iter()
-        .filter_map(|value| {
-            let key = value.path().as_str().strip_prefix(prefix.as_str())?;
-            // BORROW: .to_owned() and .clone() give the table its own keys and values
-            Some((key.to_owned(), value.value()?.as_value().clone()))
-        })
-        .collect();
-    (!table.is_empty()).then_some(Value::Object(table))
-}
-
-/// The treatment reference a resolution gives its cells: the typed `treatment` root, which the
-/// cell digest hashes.
-fn reference_of(resolution: &Resolution) -> Option<TreatmentRef> {
-    resolution
-        .values
-        .iter()
-        .find(|value| value.path().as_str() == TREATMENT)
-        .and_then(ResolvedValue::value)
-        // BORROW: .clone() hands the JSON to the deserializer, which takes it by value
-        .and_then(|value| serde_json::from_value(value.as_value().clone()).ok())
-}
-
-/// The plan error for two treatment levels that resolve to one treatment reference.
-fn equal_levels(first: &Value, second: &Value) -> PlanError {
-    PlanError::Cell {
-        source: ExecutionError::Document {
-            detail: format!(
-                "the treatment levels {first} and {second} resolve to one treatment reference, \
-                 so their cells would be one"
-            ),
-            path: String::from("/factors"),
-        },
-    }
-}
-
-/// The plan error for a treatment level that has no resolution.
-fn unresolved_level(level: &str) -> PlanError {
-    PlanError::Cell {
-        source: ExecutionError::Document {
-            detail: format!("the treatment level {level} has no resolution"),
-            path: String::from("/factors"),
-        },
-    }
-}
-
 /// The plan error for two levels of one factor whose references pin to one content.
 fn equal_references(path: &FieldPath, first: &Value, second: &Value) -> PlanError {
     PlanError::Cell {
@@ -693,12 +600,14 @@ fn refuse_unlaid(
     Ok(())
 }
 
-/// A cell of the experiment under the fresh resolution of its treatment level.
+/// A cell of the experiment under the fresh resolution.
 struct FreshCell<'r> {
-    /// The resolution of the cell's treatment level.
+    /// The resolution of the cell.
     resolution: &'r Resolution,
     /// The paths the experiment file or an explicit argument sets in the cell.
     declared: Vec<FieldPath>,
+    /// What the cell receives under the design, from the experiment's `treatment_of`.
+    treatment: Vec<TreatmentEntry>,
     /// The cell built from the effective values and everything else the resolution holds.
     comparable: Comparable,
     /// Whether the session rule derived the cell's `runner.idle_s`.
@@ -710,30 +619,14 @@ fn overlaps(first: &FieldPath, second: &FieldPath) -> bool {
     first.starts_with(second) || second.starts_with(first)
 }
 
-/// The one setting a factor may vary: the treatment, which resolves into the hashed typed root
-/// `treatment`.
-const TREATMENT_FACTOR: &str = paths::REQUEST_TREATMENT;
-
-/// The path of the first setting a factor varies: its own path when a value level sets it and that
-/// is a setting other than [`TREATMENT_FACTOR`], or a leaf that a table level fills when that is a
-/// setting.
+/// The path of the first setting a factor varies: its own path when a value level sets it and it
+/// is a setting, or a leaf that a table level fills when that is a setting.
 fn setting_of_factor(factor: &Factor) -> Option<String> {
     factor.levels.iter().find_map(|level| {
         if let Level::Fill(table) = level {
-            if factor.path.as_str() == TREATMENT_FACTOR {
-                // a treatment table fills the fields of one treatment, and no other leaf
-                table
-                    .iter()
-                    .find(|(key, value)| {
-                        !TREATMENT_FIELDS.contains(&key.as_str()) || value.is_object()
-                    })
-                    .map(|(key, _)| format!("{TREATMENT_FACTOR}.{key}"))
-            } else {
-                setting_in(factor.path.as_str(), table)
-            }
+            setting_in(factor.path.as_str(), table)
         } else {
-            (is_setting(&factor.path) && factor.path.as_str() != TREATMENT_FACTOR) // BORROW: the path's text
-                .then(|| factor.path.to_string())
+            is_setting(&factor.path).then(|| factor.path.to_string())
         }
     })
 }
@@ -804,22 +697,12 @@ fn fresh_cells<'r>(
     if let Some(path) = file.factors().iter().find_map(setting_of_factor) {
         return Err(PlanError::SettingAsFactor { path });
     }
-    let declared_levels = treatment_levels(file);
-    for (index, level) in declared_levels.iter().enumerate() {
-        if levels.get(index).is_none() {
-            return Err(unresolved_level(level.to_string().as_str()));
-        }
-    }
-    for (later, second) in declared_levels.iter().enumerate().skip(1) {
-        let Some(held) = levels.get(later).and_then(reference_of) else {
-            continue;
-        };
-        for (earlier, first) in declared_levels.iter().enumerate().take(later) {
-            if levels.get(earlier).and_then(reference_of).as_ref() == Some(&held) {
-                return Err(equal_levels(first, second));
-            }
-        }
-    }
+    let resolution = levels.get(0).ok_or_else(|| PlanError::Cell {
+        source: ExecutionError::Document {
+            detail: String::from("the experiment has no resolution"),
+            path: String::new(),
+        },
+    })?;
     refuse_equal_references(file, levels)?;
     let egress_path = paths::ISOLATION_EGRESS
         .parse::<FieldPath>()
@@ -827,17 +710,7 @@ fn fresh_cells<'r>(
             source: error.into(),
         })?;
     let mut cells = Vec::new();
-    for cell in file.cells() {
-        let index = level_of_cell(&cell)
-            .and_then(|level| {
-                declared_levels
-                    .iter()
-                    .position(|declared| *declared == level)
-            })
-            .unwrap_or(0);
-        let resolution = levels
-            .get(index)
-            .ok_or_else(|| unresolved_level("treatment"))?;
+    for mut cell in file.cells() {
         let explicit: Vec<&FieldPath> = resolution
             .sources
             .iter()
@@ -845,13 +718,9 @@ fn fresh_cells<'r>(
             .map(SourceEntry::path)
             .collect();
         let is_explicit = |path: &FieldPath| explicit.iter().any(|own| overlaps(own, path));
-        let effective: Vec<ResolvedValue> = cell
+        let effective: Vec<ResolvedValue> = std::mem::take(&mut cell.values)
             .into_iter()
-            .filter(|value| {
-                !is_explicit(value.path())
-                    && !is_setting(value.path())
-                    && !is_treatment_leaf(value.path())
-            })
+            .filter(|value| !is_explicit(value.path()) && !is_setting(value.path()))
             .map(|value| levels.pinned(value))
             .collect();
         let mut values: Vec<ResolvedValue> = resolution
@@ -929,9 +798,12 @@ fn fresh_cells<'r>(
                 .filter(|value| is_explicit(value.path()))
                 .map(|value| value.path().clone()), // BORROW: the cell owns its declared paths
         );
+        // the cell as resolved: its values hold each reference as its pin
+        cell.values = comparable.values().to_vec(); // BORROW: .to_vec() gives the cell its own values
         cells.push(FreshCell {
             resolution,
             declared,
+            treatment: file.treatment_of(&cell),
             comparable,
             idle_derived: derived_idle,
         });
@@ -1328,7 +1200,7 @@ fn check_pins(stored: &Comparable, fresh: &Comparable) -> Vec<Deviation> {
 }
 
 /// The facts of a stored cell that the fresh cell and resolution no longer hold: the image ID,
-/// the harness version, the treatment's tag-to-commit pin and the digest of each input and
+/// the harness version, the pin of each reference and the digest of each input and
 /// environment, in path order. A deviation holds names and digests, never a secret.
 #[must_use]
 pub fn check_facts(
@@ -1346,7 +1218,6 @@ pub fn check_facts(
     let observed_version = resolved_json(resolution, HARNESS)
         .and_then(|harness| harness.get("version"))
         .cloned(); // BORROW: the deviation owns the observed value
-    let stored_treatment = serde_json::to_value(stored.treatment()).ok();
     let mut all: Vec<Deviation> = [
         differ(
             HARNESS_VERSION,
@@ -1358,12 +1229,6 @@ pub fn check_facts(
             stored_image,
             // BORROW: the deviation owns the observed value
             resolved_json(resolution, ISOLATION_IMAGE).cloned(),
-        ),
-        differ(
-            TREATMENT,
-            stored_treatment,
-            // BORROW: the deviation owns the observed value
-            resolved_json(resolution, TREATMENT).cloned(),
         ),
     ]
     .into_iter()
@@ -1517,6 +1382,7 @@ pub fn plan_runs<'a>(
         }
     }
     let mut fresh: BTreeMap<CellId, Comparable> = BTreeMap::new();
+    let mut treatments: BTreeMap<CellId, Vec<TreatmentEntry>> = BTreeMap::new();
     let mut idle_derived: BTreeSet<CellId> = BTreeSet::new();
     let mut digests: BTreeSet<Digest> = BTreeSet::new();
     let mut per_cell: Vec<(Digest, Option<Comparable>, Vec<Deviation>)> = Vec::new();
@@ -1547,6 +1413,8 @@ pub fn plan_runs<'a>(
         digests.insert(digest.clone()); // BORROW: the set keeps the digest beside the plan
         // BORROW: the map keeps the digest and the fresh cell beside the plan
         fresh.insert(digest.clone(), cell.comparable.clone());
+        // BORROW: the map keeps the digest and the cell's record beside the plan
+        treatments.insert(digest.clone(), cell.treatment.clone());
         if cell.idle_derived {
             idle_derived.insert(digest.clone());
         }
@@ -1604,6 +1472,7 @@ pub fn plan_runs<'a>(
         lock,
         experiment,
         fresh,
+        treatments,
         idle_derived,
     })
 }

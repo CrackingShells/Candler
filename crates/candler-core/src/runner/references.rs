@@ -122,9 +122,7 @@ impl ReferencePins {
                 else {
                     continue;
                 };
-                let Some(reference) = pin_reference(source, &pin) else {
-                    continue;
-                };
+                let reference = pin_reference(source, &pin);
                 // a pin the file's references already gave is one extraction, not two: the
                 // resolver's reading of a tag-only reference carries the commit as well
                 if !found.iter().any(|(_, _, held)| *held == pin) {
@@ -185,7 +183,7 @@ pub(crate) async fn extraction_of(
     let mut at_commit = pin.clone(); // BORROW: the reference is read from a copy
     at_commit.tag = None;
     let reference = source
-        .and_then(|source| pin_reference(source, &at_commit))
+        .map(|source| pin_reference(source, &at_commit))
         .ok_or_else(|| {
             failed(format!(
                 "the reference at `{path}` names no source to read it from"
@@ -211,20 +209,13 @@ fn pin_at(value: &ResolvedValue) -> Option<ReferencePin> {
 }
 
 /// The reference a pin was made from, read at `source`: the path, tag and commit it names.
-/// `Reference` has no constructor, so it is read from its own wire form.
-fn pin_reference(source: &str, pin: &ReferencePin) -> Option<Reference> {
-    let mut table = serde_json::Map::new();
-    table.insert("source".to_owned(), json!(source)); // BORROW: the table owns its keys
-    for (key, value) in [
-        ("path", pin.path.as_ref().map(|path| json!(path))),
-        ("tag", pin.tag.as_ref().map(|tag| json!(tag))),
-        ("commit", pin.commit.as_ref().map(|commit| json!(commit))),
-    ] {
-        if let Some(value) = value {
-            table.insert(key.to_owned(), value); // BORROW: the table owns its keys
-        }
-    }
-    serde_json::from_value(Value::Object(table)).ok()
+fn pin_reference(source: &str, pin: &ReferencePin) -> Reference {
+    let mut reference = Reference::new(source);
+    // BORROW: .clone() gives the reference its own path, tag and commit
+    reference.path.clone_from(&pin.path);
+    reference.tag.clone_from(&pin.tag);
+    reference.commit.clone_from(&pin.commit);
+    reference
 }
 
 /// The references a cell value holds, each with the path it is at: the value itself at a path
@@ -283,7 +274,7 @@ pub(crate) fn replace_in(
 fn written_references(file: &ExperimentFile) -> Vec<(FieldPath, Reference)> {
     let mut found: Vec<(FieldPath, Reference)> = Vec::new();
     for cell in file.cells() {
-        for value in &cell {
+        for value in &cell.values {
             let Some(json) = value.value() else { continue };
             for (path, table) in references_in(value.path(), json.as_value()) {
                 // EXPLICIT: a table that is no reference is refused by the schema's own check

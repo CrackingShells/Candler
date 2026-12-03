@@ -330,7 +330,7 @@ fn arms_of(rules: &str, replicates: &[u32], live: bool) -> Vec<Result<ArmView, V
     let store = Store::init(dir.path()).expect("the store initialises");
     let digest =
         Digest::from_str(format!("sha256:{}", rules.repeat(64)).as_str()).expect("a sha256 digest");
-    let rules = legacy_rules::builder("resolved_skill_version")
+    let rules = legacy_rules::builder()
         .entry_params(legacy_rules::entry_params(&["scale", "text", "tier"]))
         .source_digest(digest)
         .build()

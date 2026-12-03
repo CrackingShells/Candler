@@ -23,7 +23,7 @@ use candler_schemas::refusal::Refusal;
 use candler_schemas::values::{JsonValue, ResolvedValue};
 use serde_json::json;
 
-use crate::guard_treatment_source::{Silent, fp, js};
+use crate::guard_reference_pin::{Silent, fp, js};
 use crate::support::job_orchestrate::QuietDriver;
 use crate::support::job_orchestrate::Rig;
 use crate::support::run_plan::{Facts, experiment, fresh_store, plan_ctx, resolution};

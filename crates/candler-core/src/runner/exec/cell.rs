@@ -1,8 +1,10 @@
 //! What `exec_run` is given about a cell, and why a run cannot be executed.
 
 use candler_harness::driver::DriverError;
-use candler_schemas::execution::{Comparable, DigestRef, ExecutionError, SecretPresence};
-use candler_schemas::primitives::{Digest, FieldPath};
+use candler_schemas::execution::{
+    Comparable, DigestRef, ExecutionError, SecretPresence, TreatmentEntry,
+};
+use candler_schemas::primitives::Digest;
 use candler_schemas::values::SourceEntry;
 
 use crate::isolation::IsolationError;
@@ -20,8 +22,8 @@ pub struct CellRun {
     pub comparable: Comparable,
     /// The digest of the experiment the cell belongs to.
     pub experiment: Digest,
-    /// The field paths that vary across the experiment's cells.
-    pub factors: Vec<FieldPath>,
+    /// What the cell receives under the design: one entry for each factor of the experiment.
+    pub treatment: Vec<TreatmentEntry>,
     /// Where each value of the cell came from.
     pub sources: Vec<SourceEntry>,
     /// The secrets the cell needs, and whether each was present.
@@ -48,7 +50,7 @@ impl CellRun {
     pub const fn new(
         comparable: Comparable,
         experiment: Digest,
-        factors: Vec<FieldPath>,
+        treatment: Vec<TreatmentEntry>,
         sources: Vec<SourceEntry>,
         secrets: Vec<SecretPresence>,
         inputs: Inputs,
@@ -56,7 +58,7 @@ impl CellRun {
         Self {
             comparable,
             experiment,
-            factors,
+            treatment,
             sources,
             secrets,
             inputs,

@@ -2,7 +2,7 @@
 //!
 //! A stream is recognised by its first line, through a [`Recogniser`] the caller supplies, so the
 //! core names no harness. The run's cell holds only what the stream states, the harness and its
-//! version, under a treatment named `unrecorded`; replicates are numbered in the order of the
+//! version; replicates are numbered in the order of the
 //! streams' digests, so that any set of streams gives the same keys on a fresh store, and a
 //! stream the store already holds is never written again.
 
@@ -15,7 +15,7 @@ use std::str::FromStr as _;
 use candler_harness::spec::Framing;
 use candler_schemas::execution::{
     Comparable, HarnessIdentity, ImportRecord, ImportSource, Integrity, InvalidReason, RunManifest,
-    RunTree, TreatmentRef, experiment_digest,
+    RunTree, experiment_digest,
 };
 use candler_schemas::primitives::{Digest, FieldPath, Name, NameToken, RelPath, RunKey};
 use candler_schemas::raw::{Clock, StreamName};
@@ -38,9 +38,6 @@ const SCRATCH: &str = ".import-scratch";
 
 /// How much of a file is read to recognise it: the start of its decompressed text.
 const SAMPLE_BYTES: u64 = 64 * 1024;
-
-/// The treatment of a raw run: the stream names none, and the manifest requires one.
-const UNRECORDED: &str = "unrecorded";
 
 /// The stream a raw trace is stored as.
 const STORED_STREAM: &str = "stdout";
@@ -440,20 +437,18 @@ pub fn find_streams(path: &Path, recognise: &Recogniser) -> Result<Streams, RawI
     Ok(Streams { found, skipped })
 }
 
-/// The cell of a stream: the harness it names under the unrecorded treatment, and an empty `snapshots` list, as an imported run's cell carries one.
+/// The cell of a stream: the harness it names, and an empty `snapshots` list, as an imported run's cell carries one.
 fn comparable_of(found: &Found) -> Result<Comparable, RawIngestError> {
     let manifest_error = |detail: String| RawIngestError::Manifest {
         stream: found.rel.to_string(),
         detail,
     };
-    let treatment = Name::from_str(UNRECORDED).map_err(|e| manifest_error(e.to_string()))?;
     Comparable::builder()
         .harness(HarnessIdentity::new(
             // BORROW: .clone() copies the harness name and version into the cell
             found.recognised.harness.clone(),
             found.recognised.version.clone(),
         ))
-        .treatment(TreatmentRef::new(treatment))
         .snapshots(Vec::new())
         .build()
         .map_err(|e| manifest_error(e.to_string()))
@@ -472,7 +467,6 @@ fn manifest_of(
         detail,
     };
     let harness = FieldPath::from_str("harness").map_err(|e| manifest_error(e.to_string()))?;
-    let treatment = FieldPath::from_str("treatment").map_err(|e| manifest_error(e.to_string()))?;
     // BORROW: .clone() copies the format label into the record
     let mut record = ImportRecord::raw(format.clone());
     record.sources = vec![ImportSource::new(
@@ -492,7 +486,6 @@ fn manifest_of(
             // BORROW: .clone() copies the relative path into the source
             ValueSource::imported(found.rel.clone()),
         ))
-        .source(SourceEntry::new(treatment, ValueSource::Unrecorded))
         .import(record)
         .build()
         .map_err(|e| manifest_error(e.to_string()))

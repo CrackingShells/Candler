@@ -14,8 +14,6 @@ use candler_schemas::outcome::Role;
 use candler_schemas::primitives::{Digest, ExpectationId, FieldPath, NameVersion, RunKey};
 use serde_json::Value;
 
-use candler_schemas::execution::paths::{REQUEST_TREATMENT, TREATMENT};
-
 use super::blocking::{
     Battery, BlockEffect, Blocked, Design, blocks_of, holm_families, level_of, test_blocked,
     unit_block_keys, unit_blocks_of,
@@ -620,11 +618,7 @@ fn factors_between<'a>(declared: &'a [FieldPath], a: &RunView, b: &RunView) -> V
     declared
         .iter()
         .filter(|factor| {
-            let prefix: Vec<&str> = if factor.as_str() == REQUEST_TREATMENT {
-                vec![TREATMENT]
-            } else {
-                factor.segments().collect()
-            };
+            let prefix: Vec<&str> = factor.segments().collect();
             paths.iter().any(|path| {
                 let own: Vec<&str> = path.segments().collect();
                 covers(prefix.as_slice(), own.as_slice())
@@ -897,12 +891,12 @@ fn entries_of(
 
 /// The factors a comparability class's manifests record: the paths that vary across the experiment's cells.
 fn recorded_factors(cells: &BTreeMap<CellKey, Vec<&RunView>>) -> Vec<FieldPath> {
-    let all: BTreeSet<&FieldPath> = cells
+    let all: BTreeSet<FieldPath> = cells
         .values()
         .flatten()
-        .flat_map(|view| view.manifest.factors())
+        .flat_map(|view| crate::manifest::factors_of(&view.manifest))
         .collect();
-    all.into_iter().cloned().collect() // BORROW: the list owns its paths
+    all.into_iter().collect()
 }
 
 /// The paths where two arms of a comparability class differ, over the first run of each cell.

@@ -10,7 +10,6 @@ use candler_schemas::refusal::pointer_of;
 use candler_schemas::trace::{EndedBy, Session};
 
 use crate::reader::TraceReader;
-use crate::skills::SkillTree;
 use crate::spec::{
     AgentSetting, Answer, BaseImage, Cell, CheckVerdict, CollectSpec, CommandSpec,
     CommandSpecError, DriverFact, FileRoot, GatewayEnv, HarnessId, LoadedFile, Observed, Prepared,
@@ -281,21 +280,12 @@ pub trait HarnessDriver: Send + Sync {
         Vec::new()
     }
 
-    /// Where a treatment's skill tree comes from and where the harness reads it.
-    fn skills(&self) -> SkillTree;
-
     /// Where this harness lays out the reference the cell holds at `path`, or `None` when it lays
     /// nothing out there: hooks, MCP server trees and agent plug-ins take no reference, and
     /// `instructions.global.<another harness>` is another driver's. The runner calls this when it
     /// stages a cell (the planner, depth 4 of the treatment-record campaign), places the
     /// resolver's extraction at the answer, and `collect()` leaves it out of the run's output.
-    ///
-    /// The default lays out `skills.<name>` where [`HarnessDriver::skills`] writes it, so a driver
-    /// that answers only `skills()` keeps working. `manifest_v2` removes `skills()` and
-    /// [`SkillTree`] and with them this default.
-    fn layout(&self, path: &FieldPath) -> Option<Target> {
-        crate::layout::from_skills(self, path)
-    }
+    fn layout(&self, path: &FieldPath) -> Option<Target>;
 
     /// The build context of the harness's base image and the build arguments that pin its
     /// version.

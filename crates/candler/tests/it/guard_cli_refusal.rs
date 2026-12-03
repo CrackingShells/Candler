@@ -675,6 +675,46 @@ fn r3_unknown_request_key_is_refused() {
     }
 }
 
+/// Guards: gate 5 of `manifest_v2` — the retired forms of the treatment are refused with the one
+/// code `config.treatment_form_retired`, whether the experiment file holds a `[treatment]` table
+/// or `--set` gives `request.treatment`, and the message shows the reference at `skills.<name>`
+/// that replaces it, with the source, the tag and the path of the skill the old form named.
+///
+/// Oracle: the record written by hand from the contract: the code and side of the registered row,
+/// and the replacement the old table `{ name = "demo", tag = "v1", source = "skills" }` is worded
+/// as by hand.
+///
+/// Bite: ignore the table or the setting, so the run goes on to another step; or word the
+/// message with the old form.
+#[test]
+fn r3_a_retired_treatment_form_is_refused_with_its_reference() {
+    let reference =
+        r#""skills.demo" = { source = "skills", path = ".claude/skills/demo", tag = "v1" }"#;
+    let world = world();
+    let text = fs::read_to_string(&world.experiment).expect("the experiment reads");
+    let table = "\n[treatment]\nname = \"demo\"\ntag = \"v1\"\nsource = \"skills\"\n";
+    let without = text
+        .split("\n[treatment]")
+        .next()
+        .expect("a file")
+        .to_owned(); // BORROW: the text before the table
+    fs::write(&world.experiment, format!("{without}{table}")).expect("the experiment writes");
+    let out = world.launch_with(&[]);
+    let record = record_of(&out);
+    assert_eq!(record["code"], "config.treatment_form_retired", "{record}");
+    assert_eq!(record["side"], "config", "{record}");
+    let message = record["message"].as_str().expect("a message");
+    assert!(message.contains(reference), "{message}");
+
+    let set = r#"request.treatment={"name":"demo","tag":"v1","source":"skills"}"#;
+    let out = world.launch_with(&["--set", set]);
+    let record = record_of(&out);
+    assert_eq!(record["code"], "config.treatment_form_retired", "{record}");
+    assert_eq!(record["side"], "config", "{record}");
+    let message = record["message"].as_str().expect("a message");
+    assert!(message.contains(reference), "{message}");
+}
+
 /// Guards: R3 — a factor that varies a setting is refused before any image work: the verb is
 /// `Refused` with the factor's pointer, and the fake docker client was never called, so the
 /// sidecar image is neither looked up nor built for an experiment that cannot run.

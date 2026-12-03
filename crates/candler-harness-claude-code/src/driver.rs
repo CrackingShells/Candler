@@ -9,7 +9,6 @@ use std::time::Duration;
 use candler_harness::driver::{DriverError, HarnessDriver, Plan, Target};
 use candler_harness::layout::HarnessLayout;
 use candler_harness::reader::TraceReader;
-use candler_harness::skills::SkillTree;
 use candler_harness::spec::{
     AgentSetting, Answer, BaseImage, CLAUDE_CODE, Cell, CheckVerdict, CollectSpec, CommandSpec,
     DriverFact, EffortLevel, GatewayEnv, HarnessId, InstructionScope, LoadedFile, Observed,
@@ -192,10 +191,6 @@ impl HarnessDriver for ClaudeCodeDriver {
 
     fn supported(&self) -> VersionReq {
         crate::supported()
-    }
-
-    fn skills(&self) -> SkillTree {
-        SkillTree::new(SKILLS_DIR, SKILLS_DIR)
     }
 
     fn layout(&self, path: &FieldPath) -> Option<Target> {

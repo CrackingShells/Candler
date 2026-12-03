@@ -350,8 +350,17 @@ impl HarnessDriver for QuietDriver {
     fn workspace_instruction_file(&self) -> &'static str {
         "AGENTS.md"
     }
-    fn skills(&self) -> candler_harness::skills::SkillTree {
-        candler_harness::skills::SkillTree::new(".claude/skills", ".claude/skills")
+    fn layout(
+        &self,
+        path: &candler_schemas::primitives::FieldPath,
+    ) -> Option<candler_harness::driver::Target> {
+        candler_harness::layout::HarnessLayout::new(
+            "fake",
+            ".claude/skills",
+            "AGENTS.md",
+            "AGENTS.md",
+        )
+        .target(path)
     }
 
     fn base_image(&self) -> candler_harness::spec::BaseImage {
@@ -467,8 +476,17 @@ impl HarnessDriver for ObservingDriver {
     fn workspace_instruction_file(&self) -> &'static str {
         self.0.workspace_instruction_file()
     }
-    fn skills(&self) -> candler_harness::skills::SkillTree {
-        candler_harness::skills::SkillTree::new(".claude/skills", ".claude/skills")
+    fn layout(
+        &self,
+        path: &candler_schemas::primitives::FieldPath,
+    ) -> Option<candler_harness::driver::Target> {
+        candler_harness::layout::HarnessLayout::new(
+            "fake",
+            ".claude/skills",
+            "AGENTS.md",
+            "AGENTS.md",
+        )
+        .target(path)
     }
 
     fn base_image(&self) -> candler_harness::spec::BaseImage {
@@ -815,7 +833,6 @@ pub fn spec(models: &[&str], facts: &Facts, wall_s: u32, parallel: u32) -> JobSp
         references: candler_core::runner::references::ReferencePins::default(),
         experiment,
         resolution: serde_json::from_value(resolved).expect("a resolution"),
-        levels: Vec::new(),
         plans: Vec::new(),
         budget,
         force: false,

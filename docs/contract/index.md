@@ -87,9 +87,10 @@ Surfaces that name no page of their own: configuration, resolving, running, isol
 | `config.reference_absent` | A `ref:<config path>/<subpath>` entry of `isolation.build.context` or `isolation.build.requirements` names a configuration path at which the cell holds no reference. | - | experiment |
 | `config.reference_not_laid_out` | A reference sits at a path the harness lays out nowhere, or its tree is the other kind (a directory where the layout makes a file, a file where it makes a directory); another harness's instruction text is no mistake and stays unused. | - | experiment |
 | `config.reference_source_not_local` | A reference names a `source` with a URL scheme. A source is a local directory: Candler fetches nothing from a remote. | - | experiment |
-| `config.retired_setting` | `--set` names `request.treatment_source`, which `[treatment] source` in the experiment file replaced. | - | config |
+| `config.retired_setting` | `--set` names `request.treatment_source`, which the `source` of the skill's reference at `skills.<name>` replaced. | - | config |
 | `config.run_directory_invalid` | The directory given to `inspect` holds a `manifest.json` but is not named by a run key, or is not below the `runs` directory of a store. | - | config |
 | `config.toml_invalid` | A configuration file is not valid TOML. | - | config |
+| `config.treatment_form_retired` | The experiment file, a `--set` argument or a build entry uses a retired form of the treatment: the `[treatment]` table, the setting `request.treatment` or a `treatment` build entry. The message writes the same configuration as a reference at `skills.<name>`. | - | config |
 | `config.unknown_key` | A configuration file holds a key that no table defines, such as a misspelt setting. | The unknown key in the configuration file named in the message. | config |
 | `config.upstream_ca_invalid` | `gateway.upstream_ca` names a file that cannot be read or holds no PEM certificate. | The `gateway.upstream_ca` key in the user configuration file named in the message. | config |
 | `config.wrong_type` | A configuration key holds a value of the wrong type. | The key in the configuration file named in the message. | config |
@@ -193,7 +194,7 @@ Surfaces that name no page of their own: configuration, resolving, running, isol
 | `jobs.supervisor_spawn_failed` | The supervisor process could not be started or given the job's spec. | - | environment |
 | `jobs.token_secret_unreadable` | The secret that `model.token_secret` names cannot be read. | - | environment |
 | `jobs.token_secret_unset` | The setting `model.token_secret` names no secret. | - | config |
-| `jobs.treatment_unset` | The setting `request.treatment` is not set to a treatment. | - | config |
+| `jobs.treatment_unset` | Lifted, no refusal emits it: The setting `request.treatment` no longer exists: a skill is a reference at `skills.<name>`, and a file with no skill is valid. | - | config |
 | `resolve.path_not_unicode` | A path that has to be written as a JSON string is not valid UTF-8. | - | config |
 | `resolve.preflight_failed` | At least one preflight step failed; every step ran and the message lists the failures. | - | environment |
 | `resolve.preflight_step_failed` | A preflight step failed before it could report, for example a missing directory or program. | - | environment |

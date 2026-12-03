@@ -534,8 +534,17 @@ impl HarnessDriver for Patched {
     fn workspace_instruction_file(&self) -> &'static str {
         self.inner.workspace_instruction_file()
     }
-    fn skills(&self) -> candler_harness::skills::SkillTree {
-        candler_harness::skills::SkillTree::new(".claude/skills", ".claude/skills")
+    fn layout(
+        &self,
+        path: &candler_schemas::primitives::FieldPath,
+    ) -> Option<candler_harness::driver::Target> {
+        candler_harness::layout::HarnessLayout::new(
+            "fake",
+            ".claude/skills",
+            "AGENTS.md",
+            "AGENTS.md",
+        )
+        .target(path)
     }
 
     fn base_image(&self) -> candler_harness::spec::BaseImage {
@@ -715,8 +724,17 @@ impl HarnessDriver for Keeps {
     fn workspace_instruction_file(&self) -> &'static str {
         "AGENTS.md"
     }
-    fn skills(&self) -> candler_harness::skills::SkillTree {
-        candler_harness::skills::SkillTree::new(".claude/skills", ".claude/skills")
+    fn layout(
+        &self,
+        path: &candler_schemas::primitives::FieldPath,
+    ) -> Option<candler_harness::driver::Target> {
+        candler_harness::layout::HarnessLayout::new(
+            "fake",
+            ".claude/skills",
+            "AGENTS.md",
+            "AGENTS.md",
+        )
+        .target(path)
     }
     fn base_image(&self) -> candler_harness::spec::BaseImage {
         candler_harness::spec::BaseImage::new("base", Vec::new())
@@ -1191,8 +1209,17 @@ impl HarnessDriver for Silent {
     fn workspace_instruction_file(&self) -> &'static str {
         self.0.workspace_instruction_file()
     }
-    fn skills(&self) -> candler_harness::skills::SkillTree {
-        candler_harness::skills::SkillTree::new(".claude/skills", ".claude/skills")
+    fn layout(
+        &self,
+        path: &candler_schemas::primitives::FieldPath,
+    ) -> Option<candler_harness::driver::Target> {
+        candler_harness::layout::HarnessLayout::new(
+            "fake",
+            ".claude/skills",
+            "AGENTS.md",
+            "AGENTS.md",
+        )
+        .target(path)
     }
 
     fn base_image(&self) -> candler_harness::spec::BaseImage {
@@ -1306,8 +1333,17 @@ fn conformance_session_surface_on_a_fake() -> TestResult {
         fn workspace_instruction_file(&self) -> &'static str {
             self.0.workspace_instruction_file()
         }
-        fn skills(&self) -> candler_harness::skills::SkillTree {
-            candler_harness::skills::SkillTree::new(".claude/skills", ".claude/skills")
+        fn layout(
+            &self,
+            path: &candler_schemas::primitives::FieldPath,
+        ) -> Option<candler_harness::driver::Target> {
+            candler_harness::layout::HarnessLayout::new(
+                "fake",
+                ".claude/skills",
+                "AGENTS.md",
+                "AGENTS.md",
+            )
+            .target(path)
         }
 
         fn base_image(&self) -> candler_harness::spec::BaseImage {
