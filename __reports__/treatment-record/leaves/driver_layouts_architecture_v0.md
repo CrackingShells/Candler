@@ -97,4 +97,4 @@ One table-driven agreement test over both drivers (`skills.x`, `skills.a-b`, `sk
 
 ## Coordinator's go
 
-Pending.
+Given 2026-12-03. Rulings: the whole config-directory exclusion stays and `collect()` takes only the other exclusions from the layout; gate 1's direction (default from `skills()`) wins; `InstructionText` lands in two commits (schemas first, `feat(schemas)!`, then the render sites); `names_another_harness` is accepted as a pub function beside `HARNESS_IDS`; the runner places pinned files at depth 4, and the driver renders inline text only.
