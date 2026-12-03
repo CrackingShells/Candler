@@ -9,7 +9,7 @@
 - [ ] `[nl]` the coordinator's integration gate for depth 3 is recorded in the campaign README's trail
 **Success Gates**:
 - ⬜ A plan whose cells share a reference pins and extracts it once (a counter or a step record in the test shows one `reference_pin@1` per distinct reference, not per cell); two levels with an equal pin are refused, as two treatment levels with an equal pin are today
-- ⬜ Staging lays out each reference from `HarnessDriver::layout`, reading the resolver's extraction; `skill_files` and `CellRun.treatment_source` no longer archive a tree themselves
+- ⬜ Staging lays out each reference from `HarnessDriver::layout`, reading the resolver's extraction; `skill_files` and `CellRun.treatment_source` no longer archive a tree themselves; a test stages one laid-out skill against a rendered file at the same path and sees `stage_cell`'s collision refusal (none exists today)
 - ⬜ R1: a reference at a path with no layout is refused at planning with `config.reference_not_laid_out`, in the `refuse_unanswered` pattern, except a path that `names_another_harness` says belongs to another harness, which stays unused as today; a directory reference at a target the layout makes a file is refused at planning too; R1 is written here (it cannot be written on the base), seen red, then green
 - ⬜ An experiment file with `instructions.global.claude-code` references as factor levels and no skill plans, stages and runs through the binary (the run half of G7; the analysis half stays with `readers`)
 - ⬜ The old `[treatment]` form still runs end to end through the shim: `guard_cli_run`, `guard_cli_refusal` and `guard_golden_design` pass unchanged
