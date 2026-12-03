@@ -649,15 +649,21 @@ fn refuse_unlaid(
             .map(|json| references_in(value.path(), json.as_value()))
     });
     for (path, table) in held.flatten() {
-        // an inline text is no reference
-        let Ok(pin) = serde_json::from_value::<ReferencePin>(table) else {
-            continue;
-        };
         let path = &path;
         let refuse = |why: &str| PlanError::ReferenceNotLaidOut {
             path: path.to_string(),   // BORROW: .to_string() gives owned text
             harness: harness.clone(), // BORROW: the error owns the harness name
             why: why.to_owned(),      // BORROW: the error owns the reason
+        };
+        let Ok(pin) = serde_json::from_value::<ReferencePin>(table) else {
+            // an inline text is an instruction; at a skill's path a value that is no reference
+            // is a skill that would be dropped
+            if matches!(driver.layout(path), Some(Target::Dir { .. })) {
+                return Err(refuse(
+                    "a skill is a reference: give a table with a `source`",
+                ));
+            }
+            continue;
         };
         let Some(target) = driver.layout(path) else {
             if names_another_harness(path, harness.as_str()) {

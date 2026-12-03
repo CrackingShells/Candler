@@ -51,6 +51,30 @@ fn a_reference_no_harness_lays_out_is_refused() {
     );
 }
 
+/// Guards: R1 — a value at a skill's path that is no reference (a text, a number, a list) is
+/// refused, not dropped: no skill is laid out from it, and the author meant one.
+/// Oracle: the code `config.reference_not_laid_out` and the path in the message.
+/// Bite: skip the non-pin values in `refuse_unlaid`, and each plan is accepted.
+#[test]
+fn a_value_that_is_no_reference_at_a_skill_path_is_refused() {
+    let driver = ClaudeCodeDriver::new();
+    let file = experiment(&["m"], 1);
+    for value in [json!("a skill"), json!(3), json!(["a", "b"])] {
+        let mut held = resolution(&Facts::base());
+        held.values.push(ResolvedValue::recorded(
+            fp("skills.demo"),
+            js(value.clone()),
+        ));
+        let error = check_cells(&file, &held, &driver).expect_err("a skill is a reference");
+        assert_eq!(
+            error.code().to_string(),
+            "config.reference_not_laid_out",
+            "{value}: {error}"
+        );
+        assert!(error.to_string().contains("skills.demo"), "{error}");
+    }
+}
+
 /// Guards: R1 — the instruction text of another harness is no mistake: it is unused, as it was
 /// before references, so one file can serve two harnesses.
 /// Oracle: the plan is accepted for a pin at `instructions.global.opencode` beside claude-code's
