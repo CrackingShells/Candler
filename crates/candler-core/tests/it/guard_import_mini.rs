@@ -943,12 +943,15 @@ fn a_reference_factor_owns_the_leaves_that_map_onto_it_as_a_native_one_does() {
     assert_eq!(
         owned["skills.htn-creator"],
         [
+            "inputs.script",
+            "inputs.skill",
             "plan.skill_version",
             "provenance.skill_version",
             "resolved_skill_version",
             "skills.htn-creator"
         ],
-        "the resolved leaf and the other leaves that map one to one"
+        "the resolved leaf and the leaves that map one to one: the skill and script inputs differ \
+         with the version, the server inputs do not"
     );
     let file = candler_schemas::execution::ExperimentFile::from_toml_str(
         "schema = \"experiment/1\"\nreplicates = 1\n\n[[factors]]\npath = \"skills.htn-creator\"\nlevels = [{ source = \"s\", tag = \"v0.2.3\" }, { source = \"s\", tag = \"v0.2.6\" }]\n\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n",

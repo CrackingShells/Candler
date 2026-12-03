@@ -38,4 +38,10 @@ e0016481 architecture; 4dfdeca8 resume; ef6148f9 import; 5b879930 one walk (`ref
 
 ## Left
 
-Item 5 (the reference factor owning `inputs.<name>` entries): not done. A cell's inputs are many `{kind, digest}` entries per kind (the mini-corpus holds dozens of `skill` entries), so `inputs.<name>` is not one digest per cell; the leaf shape readers means must be fixed first. `report.rs::treatment_key` is for readers. `candler resolve` prints the first tuple's values.
+Item 5 is done: the import's reference factor also owns each `inputs.<kind>` leaf whose list of that kind's entries maps one to one onto its levels (mini corpus: `inputs.script`, `inputs.skill`; the server inputs do not vary). The path rule mirrors `manifest/compare.rs::flatten` (readers owns it), in a comment.
+
+## Not covered
+
+`candler resolve` prints only the first tuple's values (the settings are the same under every tuple). `report.rs::treatment_key` is for readers.
+
+A leaf the import rule's `resolved` key names is owned by its reference without the `maps_one_to_one` test: that is by rule.
