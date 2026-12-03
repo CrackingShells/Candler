@@ -852,6 +852,32 @@ fn entry_params_are_required_by_the_builder() {
         .expect("an explicit empty list builds");
 }
 
+/// The distinct records the manifests of an import of `corpus` carry, as `(factor, owns)` pairs.
+fn imported_records(corpus: &Path) -> BTreeSet<Vec<(String, Vec<String>)>> {
+    let store_dir = tempfile::tempdir().expect("a temporary directory");
+    let store = Store::init(store_dir.path()).expect("the store initialises");
+    import_with_reader(corpus, &store).expect("the corpus imports");
+    store
+        .runs()
+        .expect("the runs list")
+        .iter()
+        .map(|entry| {
+            store
+                .read_manifest(&entry.key)
+                .expect("the manifest reads")
+                .treatment()
+                .iter()
+                .map(|held| {
+                    (
+                        held.factor.to_string(),
+                        held.owns.iter().map(ToString::to_string).collect(),
+                    )
+                })
+                .collect()
+        })
+        .collect()
+}
+
 /// The distinct factor lists the manifests of an import of `corpus` carry, as plain strings.
 fn imported_factor_lists(corpus: &Path) -> BTreeSet<Vec<String>> {
     let store_dir = tempfile::tempdir().expect("a temporary directory");
@@ -874,9 +900,9 @@ fn imported_factor_lists(corpus: &Path) -> BTreeSet<Vec<String>> {
 }
 
 /// Guards: A8 — an imported experiment records one treatment factor for each path that varies
-/// across its cells, owning that path alone. Two skill versions by two models give the model, the
-/// run count, the two skill-version spellings and the reference the rule writes; every run of the
-/// store carries the one list.
+/// across its cells, a reference owning the leaves that map one to one onto it. Two skill versions by two models give the model and the
+/// reference the rule writes, which owns the version spellings; every run of the store carries the
+/// one list.
 /// Oracle: the `experiment.json` files of the corpus (the mini-corpus' two real cells and their
 /// clones under another model), read leaf by leaf by an independent script: the leaves that differ
 /// are `plan.model`, `plan.runs`, `plan.skill_version` and `provenance.skill_version`
@@ -888,16 +914,58 @@ fn it_two_versions_record_each_varying_path() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     legacy_import::versions_by_models(dir.path(), &[V3, V6]);
     let lists = imported_factor_lists(dir.path());
-    let want: BTreeSet<Vec<String>> = BTreeSet::from([[
-        "plan.model",
-        "plan.skill_version",
-        "provenance.skill_version",
-        "resolved_skill_version",
-        "skills.htn-creator",
-    ]
-    .map(str::to_owned)
-    .to_vec()]);
+    let want: BTreeSet<Vec<String>> = BTreeSet::from([["plan.model", "skills.htn-creator"]
+        .map(str::to_owned)
+        .to_vec()]);
     assert_eq!(lists, want);
+}
+
+/// Guards: a reference factor owns the value leaves that map one to one onto it, and a native
+/// run of the same design records the same reference factor.
+/// Oracle: the leaves that differ between the two versions (see the guard above), each of which
+/// takes one value for each tag; a native experiment file of one factor at `skills.htn-creator`
+/// with two tag levels, whose `treatment_of` is the native record.
+/// Bite: leave `maps_one_to_one` out of `imported_factors` and the three leaves are factors of
+/// their own; own the leaves of `plan.model` too and `plan.model` is lost as a factor.
+#[test]
+fn a_reference_factor_owns_the_leaves_that_map_onto_it_as_a_native_one_does() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    legacy_import::versions_by_models(dir.path(), &[V3, V6]);
+    let imported = imported_records(dir.path());
+    let [record] = imported.iter().collect::<Vec<_>>()[..] else {
+        panic!("one record for every run: {imported:?}");
+    };
+    let owned: BTreeMap<&str, Vec<&str>> = record
+        .iter()
+        .map(|(factor, owns)| (factor.as_str(), owns.iter().map(String::as_str).collect()))
+        .collect();
+    assert_eq!(owned["plan.model"], ["plan.model"]);
+    assert_eq!(
+        owned["skills.htn-creator"],
+        [
+            "plan.skill_version",
+            "provenance.skill_version",
+            "resolved_skill_version",
+            "skills.htn-creator"
+        ],
+        "the resolved leaf and the other leaves that map one to one"
+    );
+    let file = candler_schemas::execution::ExperimentFile::from_toml_str(
+        "schema = \"experiment/1\"\nreplicates = 1\n\n[[factors]]\npath = \"skills.htn-creator\"\nlevels = [{ source = \"s\", tag = \"v0.2.3\" }, { source = \"s\", tag = \"v0.2.6\" }]\n\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n",
+    )
+    .expect("a native experiment file");
+    let native = file.treatment_of(&file.cells()[0]);
+    let [entry] = &native[..] else {
+        panic!("one native factor: {native:?}");
+    };
+    assert_eq!(entry.factor.to_string(), "skills.htn-creator");
+    let native_owns: Vec<String> = entry.owns.iter().map(ToString::to_string).collect();
+    assert!(
+        native_owns
+            .iter()
+            .all(|leaf| owned["skills.htn-creator"].contains(&leaf.as_str())),
+        "the import owns every leaf the native factor owns: {native_owns:?}"
+    );
 }
 
 /// Guards: A8 — a one-version import records only what varies: the one version by two models
@@ -1457,9 +1525,6 @@ mod mapping {
                 [
                     "plan.model",
                     "plan.runs",
-                    "plan.skill_version",
-                    "provenance.skill_version",
-                    "resolved_skill_version",
                     "skills.htn-creator",
                 ]
             );
