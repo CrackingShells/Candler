@@ -14,6 +14,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::execution::ReferencePin;
 use crate::generate::GeneratedSchema;
 use crate::primitives::RelPath;
 
@@ -27,6 +28,22 @@ pub(crate) fn roots() -> Vec<GeneratedSchema> {
     ]
 }
 
+/// What an instruction value holds: the text itself, or the pin of a reference whose extracted file
+/// is the text.
+///
+/// A string is inline text, as it always was; a table is the pin a cell holds in place of a
+/// reference (`instructions.global.<harness>`, `instructions.workspace`). The driver renders inline
+/// text. The runner places a pinned file where `HarnessDriver::layout` says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+#[non_exhaustive]
+pub enum InstructionText {
+    /// The text, written in the experiment file.
+    Inline(String),
+    /// The pin of the reference to the file that holds the text.
+    Pinned(ReferencePin),
+}
+
 /// The instruction texts of a cell: one global text per harness and one text for the workspace.
 ///
 /// The global text is the one the harness reads from the agent's home; the workspace text is the
@@ -37,10 +54,10 @@ pub(crate) fn roots() -> Vec<GeneratedSchema> {
 pub struct Instructions {
     /// The global text of each harness, by harness id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub global: BTreeMap<String, String>,
+    pub global: BTreeMap<String, InstructionText>,
     /// The text at the root of the workspace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub workspace: Option<String>,
+    pub workspace: Option<InstructionText>,
 }
 
 /// The hooks a cell gives Claude Code: the `hooks` configuration and the files it runs.
