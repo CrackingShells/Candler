@@ -64,6 +64,6 @@ Head after the fixes is the commit that follows this section; no rebase was made
 | 9 | `reference::absolute(cwd, source)` joins and normalises with the `lexical` helper of the location rule; `reference_pin@1` and the shim both call it; its doc names `planner_cli` as its deleter; test `the_set_route_and_the_file_route_give_one_pin` | `reference.rs`, `legacy.rs` |
 | 10 | Production route test `ground_truth_reads_the_pin_the_identity_step_made`: the identity step pins `skills.demo`, the ground truth reads it from the shared store and names it | `guard_reference_pin.rs` |
 
-One consequence of fix 6: when the pin step and the ground truth both fail in one resolution, the refusal is `resolve.preflight_failed` listing both, not the single code of the pin step; each failure's message is in the list.
+11. Fix 6 had a side effect: a refused reference left its raw table in the cell, so the ground truth refused it too and the user got `resolve.preflight_failed` with two causes. `reference_pin@1` is now a gate (the resolver's own mechanism for a step whose failure ends the resolution), so a refused reference gives its one code, `config.reference_source_not_local` or `config.reference_absent`. The R2 test now runs both through `register_m2b_steps` as well as the pin step alone, and is red without the gate. The hand-composed fail-closed case (no pin step ran) stays refused.
 
 Results: 96 scoped tests pass; `cargo clippy -p candler-core --all-targets -- -D warnings`, `cargo check --workspace --tests` and `contract_pages::` (with `guard_driver_answers`) are clean.

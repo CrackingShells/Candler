@@ -17,9 +17,11 @@ use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep, T
 use candler_core::resolve::steps::identity::TreatmentIdentityStep;
 use candler_core::resolve::steps::image::ImageIdStep;
 use candler_core::resolve::steps::reference_pin::{ReferencePinStep, ReferenceRefusal};
+use candler_core::resolve::steps::{M2bServices, register_m2b_steps};
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_harness::skills::SkillTree;
 use candler_schemas::primitives::Digest;
+use candler_schemas::refusal::Refusal;
 use candler_schemas::values::{JsonValue, ResolvedValue};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
@@ -167,24 +169,80 @@ async fn a_directory_as_it_stands_and_a_set_value_are_pinned() {
     );
 }
 
+/// Resolves `values` through the steps `candler run` registers (`register_m2b_steps`), over one
+/// store and a ground truth that holds a file, so a raw reference left in the cell would be
+/// refused by the ground truth too.
+async fn production(values: Vec<(&str, Value)>, cwd: &Path) -> Result<Resolution, ResolveError> {
+    let pins = Arc::new(PinStore::new(supervisor()));
+    let skills = SkillTree::new(".claude/skills", ".claude/skills");
+    let services = M2bServices {
+        supervisor: supervisor(),
+        pins: Arc::clone(&pins),
+        images: Arc::new(Recorder(Arc::default())),
+        harness_supported: semver::VersionReq::STAR,
+        session_capable: false,
+        skills,
+    };
+    let truth = GroundTruth::new(vec![TruthFile {
+        kind: "truth".to_owned(),
+        path: "gt.txt".to_owned(),
+        digest: Digest::of_bytes(b"secret\n"),
+    }]);
+    let gate = GroundTruthStep::new(truth, pins, skills).expect("a step");
+    let file = FileValues::new(values.into_iter().map(|(p, v)| (fp(p), js(v))).collect())
+        .relative_to(cwd)
+        .expect("paths");
+    register_m2b_steps(Resolver::new(config(cwd)), &services, gate)
+        .expect("registers")
+        .resolve(ResolveInput::new(Vec::new()).file(file))
+        .await
+}
+
 /// Guards: R2 — a reference whose `source` has a URL scheme is refused as
 /// `config.reference_source_not_local`, and a `ref:` entry with no reference at its path as
-/// `config.reference_absent`.
+/// `config.reference_absent`; through the pin step alone and through the production composition,
+/// each as the one refusal (no second failure from a later step).
 /// Oracle: the codes of `docs/contract/codes.toml`, written by hand.
-/// Bite: join the URL under the experiment's directory instead of leaving it as written.
+/// Bite: join the URL under the experiment's directory instead of leaving it as written; make the
+/// pin step no gate, so the ground truth refuses the raw table too.
 #[tokio::test]
 async fn a_url_source_and_an_absent_reference_are_refused() {
     let root = tempfile::tempdir().expect("a temp dir");
-    let url = resolve(
+    let url = || {
         vec![(
             "skills.demo",
             json!({"source": "https://example.com/r.git"}),
-        )],
-        vec![],
-        root.path(),
-    )
-    .await
-    .expect_err("a URL is refused");
+        )]
+    };
+    let absent = || vec![("isolation.build.context", json!("ref:skills.nope/ctx"))];
+    for (alone, whole) in [
+        (
+            resolve(url(), vec![], root.path()).await,
+            production(url(), root.path()).await,
+        ),
+        (
+            resolve(absent(), vec![], root.path()).await,
+            production(absent(), root.path()).await,
+        ),
+    ] {
+        for refused in [alone, whole] {
+            let refused = refused.expect_err("refused");
+            assert_eq!(
+                refused.code().as_str(),
+                if matches!(
+                    refused,
+                    ResolveError::Reference(ReferenceRefusal::NotLocal { .. })
+                ) {
+                    "config.reference_source_not_local"
+                } else {
+                    "config.reference_absent"
+                },
+                "{refused}"
+            );
+            assert!(matches!(refused, ResolveError::Reference(_)), "{refused:?}");
+        }
+    }
+    let url = production(url(), root.path()).await.expect_err("refused");
     assert!(
         matches!(
             url,
@@ -192,13 +250,9 @@ async fn a_url_source_and_an_absent_reference_are_refused() {
         ),
         "{url:?}"
     );
-    let absent = resolve(
-        vec![("isolation.build.context", json!("ref:skills.nope/ctx"))],
-        vec![],
-        root.path(),
-    )
-    .await
-    .expect_err("no reference is held there");
+    let absent = production(absent(), root.path())
+        .await
+        .expect_err("refused");
     assert!(
         matches!(
             absent,

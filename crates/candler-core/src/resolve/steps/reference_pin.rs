@@ -112,6 +112,12 @@ impl PreflightStep for ReferencePinStep {
         &self.name
     }
 
+    /// A reference that cannot be pinned ends the resolution there: no later step reads a raw
+    /// reference, so the refusal of the pin is the only one the author sees.
+    fn gate(&self) -> bool {
+        true
+    }
+
     fn run(
         &self,
         ctx: Arc<ResolveContext>,
