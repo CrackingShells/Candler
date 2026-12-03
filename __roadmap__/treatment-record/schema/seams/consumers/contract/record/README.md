@@ -15,8 +15,8 @@ Every writer and reader of the record uses it, and no reader derives ownership f
 ## Status
 ```mermaid
 graph TD
-    writers[Writers]:::planned
-    readers[Readers]:::planned
+    writers[Writers]:::done
+    readers[Readers]:::done
     close[Close]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -28,8 +28,8 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `writers.md` | 📄 Leaf Task | ⬜ Planned |
-| `readers.md` | 📄 Leaf Task | ⬜ Planned |
+| `writers.md` | 📄 Leaf Task | ✅ Done |
+| `readers.md` | 📄 Leaf Task | ✅ Done |
 | `close/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
