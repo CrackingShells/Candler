@@ -563,7 +563,7 @@ async fn tree_at(
         | GitError::Deadline) => failed(other.to_string()),
     })?;
     let scope = trimmed.map_or_else(String::new, |text| format!("{text}/"));
-    let files = candler_harness::skills::unpack(&tar, &scope).map_err(|e| {
+    let files = super::archive::unpack(&tar, &scope).map_err(|e| {
         failed(format!(
             "`{shown}` cannot be read from commit {commit}: {e}"
         ))

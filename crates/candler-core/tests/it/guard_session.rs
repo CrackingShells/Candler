@@ -26,7 +26,7 @@ use candler_schemas::execution::ExperimentFile;
 use candler_schemas::execution::paths;
 use candler_schemas::primitives::FieldPath;
 use candler_schemas::refusal::{Refusal, Side};
-use candler_schemas::values::{JsonValue, ResolvedValue, ValueSource};
+use candler_schemas::values::{JsonValue, ValueSource};
 use serde_json::{Value, json};
 
 use crate::support;
@@ -265,7 +265,7 @@ async fn session_resolve_table() {
 fn experiment_with(factors: &str) -> ExperimentFile {
     let text = format!(
         "schema = \"experiment/1\"\nreplicates = 1\n\n{factors}\n[budget.per_run]\nwall_s = 60\n\n\
-         [harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"t\"\n"
+         [harness]\nname = \"claude-code\"\n"
     );
     ExperimentFile::from_toml_str(&text).expect("an experiment")
 }
@@ -277,19 +277,12 @@ async fn planned(
     fixed: &[(&str, Value)],
     capable: bool,
 ) -> Result<Vec<(Vec<(String, Value)>, Vec<(String, bool)>)>, PlanError> {
-    let mut all = vec![
-        (
-            "harness",
-            json!({"name": "claude-code", "version": "2.1.311"}),
-        ),
-        ("treatment", json!({"name": "t"})),
-    ];
+    let mut all = vec![(
+        "harness",
+        json!({"name": "claude-code", "version": "2.1.311"}),
+    )];
     all.extend(fixed.iter().map(|(path, value)| (*path, value.clone())));
-    let mut resolution = resolve(&all, true).await.expect("the fixed values resolve");
-    resolution.settings.push(ResolvedValue::recorded(
-        fp(paths::REQUEST_TREATMENT),
-        js(json!({"name": "t"})),
-    ));
+    let resolution = resolve(&all, true).await.expect("the fixed values resolve");
     let (dir, store, lock) = support::run_plan::fresh_store();
     let ctx = PlanCtx {
         store,
@@ -307,14 +300,13 @@ async fn planned(
         references: candler_core::runner::references::ReferencePins::default(),
         experiment: file.clone(),
         resolution,
-        levels: Vec::new(),
         plans: outcome.plans.clone(),
         budget: file.budget().clone(),
         force: false,
         inputs: Vec::new(),
         evaluation_inputs: Vec::new(),
     };
-    let cells = cells_of(&spec, &outcome, &BTreeSet::new(), &BTreeMap::new()).expect("cells");
+    let cells = cells_of(&spec, &outcome, &BTreeSet::new(), &BTreeMap::new());
     drop(dir);
     Ok(cells
         .values()
@@ -555,12 +547,14 @@ async fn every_claude_code_permission_mode_plans_and_opencode_refuses_what_it_ca
         let toml = format!(
             "schema = \"experiment/1\"\nreplicates = 1\n\n[fixed]\npermission_mode = \"{text}\"\n\
              \"prompt.template\" = \"go\"\n\"model.id\" = \"m\"\n\n[budget.per_run]\nwall_s = 60\n\n\
-             [harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"t\"\n"
+             [harness]\nname = \"claude-code\"\n"
         );
         let experiment = ExperimentFile::from_toml_str(&toml).expect("an experiment");
         let cells = experiment.cells();
         let values = cells.first().expect("one cell");
-        let plan = driver.plan(&Cell::new(values), &workspace).expect("a plan");
+        let plan = driver
+            .plan(&Cell::new(&values.values), &workspace)
+            .expect("a plan");
         assert_eq!(
             after(plan.command.argv(), "--permission-mode"),
             Some(word),
@@ -621,7 +615,7 @@ fn session_profiles_table_levels_reach_each_cells_argv() {
     let text = "schema = \"experiment/1\"\nreplicates = 1\n\n[fixed]\npermission_mode = \"bypassPermissions\"\n\
                 \"prompt.template\" = \"go\"\n\n[[factors]]\npath = \"model\"\nlevels = [\n\
                 { id = \"fast\", effort = \"low\" },\n{ id = \"deep\", effort = \"max\" },\n{ id = \"plain\" },\n]\n\n\
-                [budget.per_run]\nwall_s = 60\n\n[harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"t\"\n";
+                [budget.per_run]\nwall_s = 60\n\n[harness]\nname = \"claude-code\"\n";
     let file = ExperimentFile::from_toml_str(text).expect("an experiment");
     let cells = file.cells();
     assert_eq!(cells.len(), 3, "one cell per level");
@@ -633,7 +627,7 @@ fn session_profiles_table_levels_reach_each_cells_argv() {
         ("plain", None),
     ];
     for (values, (model, effort)) in cells.iter().zip(expected) {
-        let cell = Cell::new(values);
+        let cell = Cell::new(&values.values);
         let plan = driver.plan(&cell, &workspace).expect("a plan");
         let headless = plan.command;
         let session = plan.session.expect("a session spec");

@@ -45,11 +45,6 @@ Wire line: `schemas@0.15.0`.
 | `replicates` | `integer` | required | - |
 | `schema` | `"experiment/1"` | required | - |
 | `secrets` | `array of SecretName` | optional | `[]` |
-| `treatment` | `TreatmentSpec` | optional | - |
-| `treatment.commit` | `GitCommit` | optional | - |
-| `treatment.name` | `Name` | required | - |
-| `treatment.source` | `string` | optional | - |
-| `treatment.tag` | `string` | optional | - |
 
 <!-- /generated:fields -->
 

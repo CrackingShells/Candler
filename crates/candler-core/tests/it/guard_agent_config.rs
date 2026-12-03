@@ -28,7 +28,7 @@ use crate::support;
 fn experiment_with(factors: &str) -> ExperimentFile {
     let text = format!(
         "schema = \"experiment/1\"\nreplicates = 1\n\n{factors}\n[budget.per_run]\nwall_s = 60\n\n\
-         [harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"t\"\n"
+         [harness]\nname = \"claude-code\"\n"
     );
     ExperimentFile::from_toml_str(&text).expect("an experiment")
 }

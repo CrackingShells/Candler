@@ -23,8 +23,6 @@ wall_s = 3600
 [harness]
 name = "claude-code"
 
-[treatment]
-name = "htn"
 '''
 
 [[case]]
@@ -47,8 +45,6 @@ wall_s = 3600
 [harness]
 name = "claude-code"
 
-[treatment]
-name = "htn"
 '''
 
 [[case]]
@@ -75,9 +71,6 @@ wall_s = 30
 [harness]
 name = "claude-code"
 
-[treatment]
-name = "demo"
-tag = "v1"
 '''
 
 [[case]]

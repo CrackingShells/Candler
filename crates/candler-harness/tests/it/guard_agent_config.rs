@@ -117,12 +117,13 @@ fn an_entry_that_does_not_fit_its_envelope_is_refused() -> Res<()> {
     Ok(())
 }
 
-/// Guards: a driver that answers only `skills()` lays out `skills.<name>` where its skill tree is
-/// written and nothing else, so no fake driver changes.
-/// Oracle: the fake's `skills()` is `.claude/skills` for both roots, written by hand.
-/// Bite: make the default answer `Some` for another path, or ignore `target_root`.
+/// Guards: the layout a driver builds from `HarnessLayout` puts `skills.<name>` in a directory under
+/// its skill root, the workspace instruction file at its file, and nothing at the paths that name
+/// no reference.
+/// Oracle: the fake's roots (`.claude/skills`, `AGENTS.md`), written by hand.
+/// Bite: answer `Some` for another path, or ignore the skill root.
 #[test]
-fn the_default_layout_is_the_skill_tree_of_skills() -> Res<()> {
+fn the_layout_of_a_driver_follows_its_roots() -> Res<()> {
     let at = |text: &str| -> Res<Option<Target>> {
         Ok(DocumentDriver.layout(&FieldPath::from_str(text)?))
     };
@@ -133,14 +134,15 @@ fn the_default_layout_is_the_skill_tree_of_skills() -> Res<()> {
             dir: candler_schemas::primitives::RelPath::from_str(".claude/skills/s")?,
         })
     );
-    for other in [
-        "skills",
-        "skills.a.b",
-        "instructions.workspace",
-        "instructions.global.claude-code",
-        "hooks.claude-code",
-    ] {
+    for other in ["skills", "skills.a.b", "hooks.claude-code"] {
         assert_eq!(at(other)?, None, "{other}");
     }
+    assert_eq!(
+        at("instructions.workspace")?,
+        Some(Target::File {
+            root: FileRoot::Workspace,
+            path: candler_schemas::primitives::RelPath::from_str("AGENTS.md")?,
+        })
+    );
     Ok(())
 }

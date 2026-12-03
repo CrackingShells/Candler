@@ -416,7 +416,7 @@ async fn egress_checked_at_resolve() {
 fn experiment_with(factors: &str) -> ExperimentFile {
     let text = format!(
         "schema = \"experiment/1\"\nreplicates = 1\n\n{factors}\n[budget.per_run]\nwall_s = 60\n\n\
-         [harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"t\"\n"
+         [harness]\nname = \"claude-code\"\n"
     );
     ExperimentFile::from_toml_str(&text).expect("an experiment")
 }
@@ -426,19 +426,12 @@ async fn planned(
     file: &ExperimentFile,
     fixed: &[(&str, Value)],
 ) -> Result<Vec<(String, Vec<(String, Value)>)>, PlanError> {
-    let mut all = vec![
-        (
-            "harness",
-            json!({"name": "claude-code", "version": "2.1.311"}),
-        ),
-        ("treatment", json!({"name": "t"})),
-    ];
+    let mut all = vec![(
+        "harness",
+        json!({"name": "claude-code", "version": "2.1.311"}),
+    )];
     all.extend(fixed.iter().map(|(path, value)| (*path, value.clone())));
-    let mut resolution = resolve(&all).await.expect("the fixed values resolve");
-    resolution.settings.push(ResolvedValue::recorded(
-        fp(paths::REQUEST_TREATMENT),
-        js(json!({"name": "t"})),
-    ));
+    let resolution = resolve(&all).await.expect("the fixed values resolve");
     let (dir, store, lock) = support::run_plan::fresh_store();
     let ctx = PlanCtx {
         store,
@@ -452,14 +445,13 @@ async fn planned(
         references: candler_core::runner::references::ReferencePins::default(),
         experiment: file.clone(),
         resolution,
-        levels: Vec::new(),
         plans: outcome.plans.clone(),
         budget: file.budget().clone(),
         force: false,
         inputs: Vec::new(),
         evaluation_inputs: Vec::new(),
     };
-    let cells = cells_of(&spec, &outcome, &BTreeSet::new(), &BTreeMap::new()).expect("cells");
+    let cells = cells_of(&spec, &outcome, &BTreeSet::new(), &BTreeMap::new());
     drop(dir);
     Ok(cells
         .iter()
@@ -486,14 +478,16 @@ fn egress_of(values: &[(String, Value)]) -> Option<Value> {
 
 /// The digest of the cell whose egress is `["a.org:443", "pypi.org:443"]`.
 const LISTED_DIGEST: &str =
-    "sha256:7170d82c4a0f432e5dc8cd1af3cec9add7d9ed6b47af5b2b3aa37b0229cccdb8";
+    "sha256:a5a565437fc1c5df2b7bf86b7cf0adbdcc728704ce2c212ff592b92e6aa4c715";
 
 /// The digest of the cell of the plain experiment (no egress value).
-const BASE_DIGEST: &str = "sha256:1dfb579fae92eccda7769a2dae62bea2e444db760a33cea1db92867e7bd05129";
+const BASE_DIGEST: &str = "sha256:a65af515938c3ef74e51fa62aa8d448120b9ef29ce57ab943167cc95e19f1aa6";
 
 /// Guards: R06 D3 — a cell with no egress value keeps its digest, and an empty list is an absent
 /// value (no allowlist, no proxy), so it digests as one.
-/// Oracle: the digest e7aa7bb computes for this cell, pinned as a literal.
+/// Oracle: the digest of the cell's body, worked out by an independent RFC 8785 script and pinned
+/// as a literal; it is the digest the cell had before the record left the body, with its
+/// `treatment` key deleted.
 /// Bite: the empty list kept as `Some([])` (it digests apart from absent); a value written into
 /// every cell (the plain digest moves).
 #[tokio::test]

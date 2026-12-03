@@ -8,7 +8,7 @@ use std::str::FromStr;
 use candler_core::import::assemble::import;
 use candler_core::import::raw::{RawIngestError, ingest_raw_with};
 use candler_core::import::rules::{
-    HarnessRule, ImportRules, MarkerCode, MarkerRule, ReferenceRule, SnapshotRule, TreatmentRule,
+    HarnessRule, ImportRules, MarkerCode, MarkerRule, ReferenceRule, SnapshotRule,
 };
 use candler_core::import::streams::ReaderFactory;
 use candler_core::store::Store;
@@ -48,7 +48,6 @@ struct RulesFile {
     #[serde(default)]
     metadata: Vec<String>,
     harness: HarnessSection,
-    treatment: TreatmentSection,
     #[serde(default)]
     reference: Vec<ReferenceSection>,
     #[serde(default)]
@@ -65,20 +64,13 @@ struct HarnessSection {
     version_pointer: String,
 }
 
-/// `[treatment]`.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TreatmentSection {
-    pointer: String,
-    resolved: String,
-}
-
 /// `[[reference]]`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ReferenceSection {
     path: String,
     pointer: String,
+    resolved: Option<String>,
 }
 
 /// `[[snapshot]]`.
@@ -148,10 +140,6 @@ fn rules_from(path: &Path) -> Result<(ImportRules, String), CliError> {
         .harness(HarnessRule::new(
             primitive::<Name>("harness.name", file.harness.name.as_str())?, // BORROW: explicit .as_str()
             file.harness.version_pointer.clone(), // BORROW: the rule owns the pointer
-        ))
-        .treatment(TreatmentRule::new(
-            file.treatment.pointer.clone(), // BORROW: the rule owns the pointer
-            primitive::<FieldPath>("treatment.resolved", file.treatment.resolved.as_str())?, // BORROW: explicit .as_str()
         ));
     builder = builder.entry_params(
         file.entry_params
@@ -163,10 +151,14 @@ fn rules_from(path: &Path) -> Result<(ImportRules, String), CliError> {
         builder = builder.metadata(primitive::<FieldPath>("metadata", item.as_str())?); // BORROW: explicit .as_str()
     }
     for item in &file.reference {
-        builder = builder.reference(ReferenceRule::new(
+        let mut rule = ReferenceRule::new(
             primitive::<FieldPath>("reference.path", item.path.as_str())?, // BORROW: explicit .as_str()
             item.pointer.clone(), // BORROW: the rule owns the pointer
-        ));
+        );
+        if let Some(key) = &item.resolved {
+            rule = rule.with_resolved(key.as_str()); // BORROW: explicit .as_str()
+        }
+        builder = builder.reference(rule);
     }
     for item in &file.snapshot {
         builder = builder.snapshot(SnapshotRule::new(

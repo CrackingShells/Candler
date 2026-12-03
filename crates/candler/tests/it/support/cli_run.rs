@@ -202,7 +202,7 @@ pub struct World {
     pub bin: PathBuf,
     /// The path of the experiment file.
     pub experiment: PathBuf,
-    /// The repository that holds the treatment's skills.
+    /// The repository that holds the skill the experiment references.
     pub skills: PathBuf,
 }
 
@@ -289,6 +289,7 @@ secrets = ["{SECRET_NAME}"]
 permission_mode = "plan"
 "model.endpoint" = "http://127.0.0.1:9"
 "prompt.template" = "say hello"
+"skills.demo" = {{ source = "{}", path = ".claude/skills/demo", tag = "v1" }}
 
 [[factors]]
 path = "model.id"
@@ -299,11 +300,6 @@ wall_s = 30
 
 [harness]
 name = "claude-code"
-
-[treatment]
-name = "demo"
-tag = "v1"
-source = "{}"
 "#,
         skills.display(),
     );
@@ -402,21 +398,44 @@ impl World {
             .unwrap()
     }
 
-    /// Replaces the line of the experiment that names the treatment's source with `line`, which
-    /// is empty to leave the treatment without a source.
-    pub fn set_source_line(&self, line: &str) {
+    /// Replaces the source of the experiment's skill reference with `source`, which is written
+    /// as the source of the reference; `None` leaves the reference with no source.
+    pub fn set_source(&self, source: Option<&str>) {
         let text = fs::read_to_string(&self.experiment).unwrap();
-        let written = format!("source = \"{}\"\n", self.skills.display());
+        let written = format!("source = \"{}\", ", self.skills.display());
         assert!(text.contains(&written), "the experiment names its source");
-        fs::write(&self.experiment, text.replace(&written, line)).unwrap();
+        let line = source.map_or_else(String::new, |source| format!("source = \"{source}\", "));
+        fs::write(&self.experiment, text.replace(&written, &line)).unwrap();
     }
 
-    /// Leaves the experiment's treatment with a name only: no tag, no commit and no source.
-    pub fn set_name_only(&self) {
-        self.set_source_line("");
+    /// Removes the experiment's fixed reference at `skills.demo`: no skill is configured.
+    pub fn drop_skill(&self) {
         let text = fs::read_to_string(&self.experiment).unwrap();
-        assert!(text.contains("tag = \"v1\"\n"), "the experiment pins a tag");
-        fs::write(&self.experiment, text.replace("tag = \"v1\"\n", "")).unwrap();
+        let fixed = format!(
+            "\"skills.demo\" = {{ source = \"{}\", path = \".claude/skills/demo\", tag = \"v1\" }}\n",
+            self.skills.display()
+        );
+        assert!(text.contains(&fixed), "the experiment fixes its skill");
+        fs::write(&self.experiment, text.replace(&fixed, "")).unwrap();
+    }
+
+    /// Replaces the experiment's fixed reference at `skills.demo` by the factor `skills.demo`
+    /// with the table levels `levels` (TOML text).
+    pub fn declare_skill_levels(&self, levels: &str) {
+        let text = fs::read_to_string(&self.experiment).unwrap();
+        let fixed = format!(
+            "\"skills.demo\" = {{ source = \"{}\", path = \".claude/skills/demo\", tag = \"v1\" }}\n",
+            self.skills.display()
+        );
+        assert!(text.contains(&fixed), "the experiment fixes its skill");
+        let factor = format!("[[factors]]\npath = \"skills.demo\"\nlevels = {levels}\n\n");
+        assert!(text.contains("[budget.per_run]"));
+        fs::write(
+            &self.experiment,
+            text.replace(&fixed, "")
+                .replace("[budget.per_run]", &format!("{factor}[budget.per_run]")),
+        )
+        .unwrap();
     }
 
     /// Makes a new commit in the skills repository and moves the tag `v1` to it; returns the

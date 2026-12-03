@@ -5,7 +5,7 @@ use std::str::FromStr as _;
 
 use candler_schemas::execution::{
     Comparable, DigestRef, GitCommit, HarnessIdentity, ImportRecord, ImportSource, ImportedRequest,
-    Integrity, InvalidReason, RunManifest, TreatmentRef, experiment_digest, varying_paths,
+    Integrity, InvalidReason, RunManifest, TreatmentEntry, experiment_digest, varying_paths,
 };
 use candler_schemas::primitives::{
     Digest, FieldPath, InstrumentDigest, Name, NameVersion, RelPath, RequestId, RunKey, Timestamp,
@@ -13,8 +13,6 @@ use candler_schemas::primitives::{
 use candler_schemas::values::{JsonValue, MeasuredValue, ResolvedValue, SourceEntry, ValueSource};
 use serde_json::{Value, json};
 use sha2::Digest as _;
-
-use crate::manifest::compare::maps_one_to_one;
 
 use super::ImportError;
 use super::legacy::{
@@ -117,15 +115,13 @@ struct CellModel {
     comparable: Comparable,
     experiment: RelPath,
     provenance_leaves: Vec<(String, Value)>,
-    /// The treatment reference as the experiment file writes it, `<name>@<tag>`.
-    treatment: String,
 }
 
 /// The `provenance.*` leaves of `experiment.json` and all the leaves a cell digest holds.
 type Leaves = (Vec<(String, Value)>, Vec<(String, Value)>);
 
-/// Reads the leaves of `experiment.json` under `plan.*` (without `plan.out_dir`), `provenance.*` and the rules' resolved-version key.
-fn experiment_leaves(cell: &LegacyCell, rules: &ImportRules) -> Result<Leaves, ImportError> {
+/// Reads the leaves of `experiment.json` under `plan.*` (without `plan.out_dir`), `provenance.*`.
+fn experiment_leaves(cell: &LegacyCell) -> Result<Leaves, ImportError> {
     // BORROW: explicit .as_str() instead of Deref coercion
     let file = cell.experiment.path.as_str();
     let doc = &cell.experiment.value;
@@ -144,16 +140,9 @@ fn experiment_leaves(cell: &LegacyCell, rules: &ImportRules) -> Result<Leaves, I
                 .strip_prefix(OUT_DIR)
                 .is_some_and(|rest| rest.starts_with('.'))
     });
-    // BORROW: explicit .as_str() instead of Deref coercion
-    let resolved = rules.treatment.resolved.as_str();
-    let version = doc
-        .get(resolved)
-        .ok_or_else(|| layout(file, &cell.name, format!("`{resolved}` is missing")))?;
     let mut all = plan;
     // BORROW: .clone() copies the provenance leaves; the cell digest holds them too
     all.extend(provenance.clone());
-    // BORROW: .to_owned() and .clone() make the owned leaf
-    all.push((resolved.to_owned(), version.clone()));
     Ok((provenance, all))
 }
 
@@ -186,54 +175,30 @@ fn copied_inputs(run: &LegacyRun) -> Result<BTreeSet<DigestRef>, ImportError> {
     Ok(inputs)
 }
 
-/// Whether the levels of `path` map one to one onto the cells' treatment references: every cell
-/// records a value, and two cells share a treatment exactly when they share that value.
-fn tracks_treatment(models: &[CellModel], path: &FieldPath) -> bool {
-    let cells: Vec<(String, Option<String>)> = models
+/// The treatment record of an imported run: one factor for each path that varies across the
+/// experiment's cells, owning that path alone, with the value the run's cell holds there. An
+/// import knows no design, so this is the closest record to what it can see.
+///
+/// This is the provisional record of the `manifest_v2` leaf. `writers` replaces it with the record
+/// the experiment's own design gives, and this function goes.
+fn provisional_record(factors: &[FieldPath], cell: &Comparable) -> Vec<TreatmentEntry> {
+    factors
         .iter()
-        .map(|model| {
-            let level = model
-                .comparable
+        .map(|path| {
+            let level = cell
                 .values()
                 .iter()
-                .find(|value| value.path() == path)
-                .and_then(ResolvedValue::value)
-                .map(|value| value.as_value().to_string());
-            // BORROW: .clone() gives the pair its own treatment text
-            (model.treatment.clone(), level)
+                .filter(|value| value.path() == path)
+                .cloned() // BORROW: the record owns its level
+                .collect();
+            // BORROW: .clone() gives the record its own path
+            TreatmentEntry::new(path.clone(), vec![path.clone()], level)
         })
-        .collect();
-    maps_one_to_one(cells.as_slice())
-}
-
-/// The factors an imported experiment declares: the varying value paths, and, when the cells'
-/// treatment references differ, `request.treatment` in place of every value path whose levels map
-/// one to one onto the treatment's. The values stay in each cell.
-fn declared_factors(
-    models: &[CellModel],
-    varying: Vec<FieldPath>,
-) -> Result<Vec<FieldPath>, ImportError> {
-    let treatments: BTreeSet<&str> = models
-        .iter()
-        .map(|model| model.treatment.as_str())
-        .collect();
-    if treatments.len() < 2 {
-        return Ok(varying);
-    }
-    let mut factors: Vec<FieldPath> = varying
-        .into_iter()
-        .filter(|path| !tracks_treatment(models, path))
-        .collect();
-    factors.push(FieldPath::from_str(
-        candler_schemas::execution::paths::REQUEST_TREATMENT,
-    )?);
-    factors.sort();
-    factors.dedup();
-    Ok(factors)
+        .collect()
 }
 
 /// The `(name, tag)` of the string at `pointer` of the cell's `experiment.json`, written
-/// `<name>@<tag>`. The one reader of that form: `[treatment]` and every `[[reference]]` row use it.
+/// `<name>@<tag>`. The one reader of that form: every `[[reference]]` row uses it.
 ///
 /// What a reference row stores is the tag alone, as `{"tag": <tag>}`. The import knows no commit,
 /// no digest and no source, and writes none.
@@ -272,7 +237,7 @@ fn cell_model(
             "the experiment file is outside the cell",
         )
     })?)?;
-    let (provenance_leaves, mut all) = experiment_leaves(cell, rules)?;
+    let (provenance_leaves, mut all) = experiment_leaves(cell)?;
     for reference in &rules.references {
         let (_, tag) = name_and_tag(cell, reference.pointer.as_str())?; // BORROW: explicit .as_str()
         if tag.is_empty() {
@@ -287,6 +252,17 @@ fn cell_model(
         }
         // BORROW: .to_string() makes the leaf text of the path
         all.push((reference.path.to_string(), json!({ "tag": tag })));
+        if let Some(key) = &reference.resolved {
+            let version = cell
+                .experiment
+                .value
+                .get(key.as_str()) // BORROW: explicit .as_str()
+                .ok_or_else(|| {
+                    layout(experiment_file, &cell.name, format!("`{key}` is missing"))
+                })?;
+            // BORROW: .clone() makes the owned leaf
+            all.push((key.clone(), version.clone()));
+        }
     }
     let mut builder = Comparable::builder();
     for (path, value) in all {
@@ -328,11 +304,6 @@ fn cell_model(
     })?;
     // BORROW: .clone() copies the harness name into the cell
     builder = builder.harness(HarnessIdentity::new(rules.harness.name.clone(), version));
-    let treatment = name_and_tag(cell, rules.treatment.pointer.as_str())?; // BORROW: explicit .as_str()
-    let mut treatment_ref = TreatmentRef::new(Name::from_str(treatment.0)?);
-    // BORROW: .to_owned() makes the owned tag
-    treatment_ref.tag = Some(treatment.1.to_owned());
-    builder = builder.treatment(treatment_ref);
     // The importer is the only writer of `snapshots`: an imported run's cell digest includes the
     // list, empty or not.
     let mut snapshots = Vec::new();
@@ -366,7 +337,6 @@ fn cell_model(
         comparable,
         experiment,
         provenance_leaves,
-        treatment: format!("{}@{}", treatment.0, treatment.1),
     })
 }
 
@@ -684,14 +654,13 @@ pub fn map_runs(folder: &LegacyFolder, rules: &ImportRules) -> Result<Vec<Mapped
         // BORROW: .to_vec() copies the cell's values for the comparison across cells
         .map(|model| model.comparable.values().to_vec())
         .collect();
-    let factors = declared_factors(&models, varying_paths(&lists))?;
+    let factors = varying_paths(&lists);
     let digests: Vec<Digest> = models
         .iter()
         .map(|model| model.comparable.digest())
         .collect();
     let experiment = experiment_digest(&digests);
     let harness = FieldPath::from_str("harness")?;
-    let treatment = FieldPath::from_str("treatment")?;
     let snapshots = FieldPath::from_str("snapshots")?;
     let inputs = FieldPath::from_str("inputs")?;
     let mut mapped = Vec::new();
@@ -716,9 +685,8 @@ pub fn map_runs(folder: &LegacyFolder, rules: &ImportRules) -> Result<Vec<Mapped
                 .comparable(model.comparable.clone())
                 // BORROW: .clone() copies the value into the owned result
                 .integrity(integrity.clone());
-            for factor in &factors {
-                // BORROW: .clone() copies the factor into the manifest
-                builder = builder.factor(factor.clone());
+            for entry in provisional_record(&factors, &model.comparable) {
+                builder = builder.treatment(entry);
             }
             for value in model.comparable.values() {
                 let source = if value.value().is_some() {
@@ -736,12 +704,6 @@ pub fn map_runs(folder: &LegacyFolder, rules: &ImportRules) -> Result<Vec<Mapped
                     // BORROW: .clone() copies the value into the owned result
                     harness.clone(),
                     ValueSource::imported(relative(&run.stream.path)?),
-                ))
-                .source(SourceEntry::new(
-                    // BORROW: .clone() copies the value into the owned result
-                    treatment.clone(),
-                    // BORROW: .clone() copies the value into the owned result
-                    ValueSource::imported(model.experiment.clone()),
                 ))
                 .source(SourceEntry::new(
                     // BORROW: .clone() copies the value into the owned result

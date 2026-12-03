@@ -9,7 +9,7 @@ use std::str::FromStr;
 
 use candler_schemas::execution::{
     Comparable, Deviation, DigestRef, EnvironmentRef, GitCommit, HarnessIdentity, ImportRecord,
-    Integrity, RunManifest, SecretPresence, TreatmentRef,
+    Integrity, RunManifest, SecretPresence, TreatmentEntry,
 };
 use candler_schemas::primitives::{
     Digest, FieldPath, JobId, Name, NameToken, NameVersion, RunKey, Timestamp,
@@ -53,7 +53,6 @@ fn vectors() -> Vec<Vector> {
 struct Parts {
     values: Vec<ResolvedValue>,
     harness: HarnessIdentity,
-    treatment: TreatmentRef,
     snapshots: Option<Vec<DigestRef>>,
     inputs: Vec<DigestRef>,
     environments: Vec<EnvironmentRef>,
@@ -69,7 +68,6 @@ fn parts(text: &str) -> Parts {
     Parts {
         values: field(&doc, "values"),
         harness: field(&doc, "harness"),
-        treatment: field(&doc, "treatment"),
         snapshots: doc.get("snapshots").map(|_| field(&doc, "snapshots")),
         inputs: field(&doc, "inputs"),
         environments: field(&doc, "environments"),
@@ -78,9 +76,7 @@ fn parts(text: &str) -> Parts {
 
 /// Builds a cell from its parts through the builder, which sorts every list.
 fn rebuild(parts: Parts) -> Comparable {
-    let mut builder = Comparable::builder()
-        .harness(parts.harness)
-        .treatment(parts.treatment);
+    let mut builder = Comparable::builder().harness(parts.harness);
     for value in parts.values {
         builder = builder.value(value);
     }
@@ -104,9 +100,9 @@ fn digest(c: char) -> Digest {
     Digest::from_str(digest_text(c).as_str()).expect("digest") // BORROW: explicit .as_str()
 }
 
-/// The typed roots `comparable` holds that need a source: the harness, the treatment and each non-empty list.
+/// The typed roots `comparable` holds that need a source: the harness and each non-empty list.
 fn root_paths(comparable: &Comparable) -> Vec<&'static str> {
-    let mut roots = vec!["harness", "treatment"];
+    let mut roots = vec!["harness"];
     if !comparable.snapshots().is_empty() {
         roots.push("snapshots");
     }
@@ -277,7 +273,6 @@ fn every_manifest_path_is_classified_and_hashed_parts_move_the_digest() {
             "comparable.harness" => {
                 cell.harness.name = Name::from_str("another-harness").expect("name");
             }
-            "comparable.treatment" => cell.treatment.tag = Some(String::from("changed")),
             "comparable.snapshots" => {
                 cell.snapshots
                     .get_or_insert_with(Vec::new)
@@ -427,7 +422,11 @@ fn with_outside(comparable: Comparable, outside: Outside, extras: bool) -> RunMa
     if extras {
         builder = builder
             .job(JobId::from_str("018f2b3c-4d5e-7a6b-8c7d-9e0f1a2b3c4d").expect("job"))
-            .factor(FieldPath::from_str("plan.model").expect("path"))
+            .treatment(TreatmentEntry::new(
+                FieldPath::from_str("plan.model").expect("path"),
+                vec![FieldPath::from_str("plan.model").expect("path")],
+                Vec::new(),
+            ))
             .deviation(Deviation::new(
                 FieldPath::from_str("plan.runs").expect("path"),
                 Some(JsonValue::new(json!(3)).expect("value")),
@@ -483,7 +482,6 @@ fn base_comparable() -> Value {
     json!({
         "values": [{"path": "plan.a", "value": 1}, {"path": "plan.b"}],
         "harness": {"name": "claude-code", "version": "2.1.0"},
-        "treatment": {"name": "htn-creator", "tag": "v0.2.3"},
         "snapshots": [
             {"kind": "catalog", "digest": digest_text('a')},
             {"kind": "catalog", "digest": digest_text('b')}
@@ -502,16 +500,15 @@ fn base_comparable() -> Value {
 /// A hand-written manifest of the base cell.
 fn base_manifest() -> Value {
     json!({
-        "schema": "run-manifest/1",
+        "schema": "run-manifest/2",
         "run": {"cell": digest_text('f'), "replicate": 1, "attempt": 1},
         "experiment": digest_text('0'),
-        "factors": [],
+        "treatment": [],
         "comparable": base_comparable(),
         "sources": [
             {"path": "plan.a", "source": {"kind": "experiment_file"}},
             {"path": "plan.b", "source": {"kind": "unrecorded"}},
             {"path": "harness", "source": {"kind": "experiment_file"}},
-            {"path": "treatment", "source": {"kind": "experiment_file"}},
             {"path": "snapshots", "source": {"kind": "experiment_file"}},
             {"path": "inputs", "source": {"kind": "experiment_file"}},
             {"path": "environments", "source": {"kind": "experiment_file"}}
@@ -609,13 +606,7 @@ fn unsorted_or_duplicated_lists_are_refused() {
         text.contains("is missing"),
         "value without a source: {text}"
     );
-    for root in [
-        "harness",
-        "treatment",
-        "snapshots",
-        "inputs",
-        "environments",
-    ] {
+    for root in ["harness", "snapshots", "inputs", "environments"] {
         let text = drop_source(root);
         assert!(
             text.contains(root) && text.contains("is missing"),
@@ -669,10 +660,6 @@ fn reserved_roots_fill_the_typed_fields_and_absolute_paths_are_refused() {
             &json!({"name": "claude-code", "version": "2.1.0", "driver": "pty-driver@1.0.0"}),
         ),
         resolved(
-            "treatment",
-            &json!({"name": "htn-creator", "tag": "v0.2.3"}),
-        ),
-        resolved(
             "snapshots",
             &json!([
                 {"kind": "catalog", "digest": digest_text('b')},
@@ -686,11 +673,8 @@ fn reserved_roots_fill_the_typed_fields_and_absolute_paths_are_refused() {
         semver::Version::parse("2.1.0").expect("version"),
     );
     harness.driver = Some(NameVersion::from_str("pty-driver@1.0.0").expect("driver"));
-    let mut treatment = TreatmentRef::new(Name::from_str("htn-creator").expect("name"));
-    treatment.tag = Some(String::from("v0.2.3"));
     let expected = Comparable::builder()
         .harness(harness)
-        .treatment(treatment)
         .value(resolved("plan.a", &json!(1)))
         .value(resolved("plan.b", &json!("relative/dir/file.txt")))
         .snapshots(vec![
@@ -822,7 +806,6 @@ fn a_resolution_with_settings_builds_a_manifest() {
         // A sibling whose name only starts with the setting `runner`: it is a value, not a setting.
         resolved("runner2.x", &json!(2)),
         resolved("harness", &json!({"name": "h", "version": "1.0.0"})),
-        resolved("treatment", &json!({"name": "t"})),
     ];
     let source = ValueSource::ExperimentFile;
     let entry =
@@ -831,7 +814,6 @@ fn a_resolution_with_settings_builds_a_manifest() {
         entry("plan.a"),
         entry("runner2.x"),
         entry("harness.version"),
-        entry("treatment"),
         entry("runner.parallel"),
         entry("runner.cache.dir"),
     ];
@@ -839,10 +821,7 @@ fn a_resolution_with_settings_builds_a_manifest() {
     let (cell, kept) =
         Comparable::from_resolution(&resolved_values, &sources, &settings).expect("resolution");
     let paths: Vec<&str> = kept.iter().map(|entry| entry.path().as_str()).collect(); // BORROW: .as_str() lends the path text
-    assert_eq!(
-        paths,
-        ["plan.a", "runner2.x", "harness.version", "treatment"]
-    );
+    assert_eq!(paths, ["plan.a", "runner2.x", "harness.version"]);
 
     let mut builder = RunManifest::builder()
         .run(RunKey::new(cell.digest(), 1, 1).expect("run key"))

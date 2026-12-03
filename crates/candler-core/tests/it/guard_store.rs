@@ -43,22 +43,20 @@ fn request(n: u64) -> RequestId {
 
 fn manifest_json(cell: &str, value: i64, replicate: u32, attempt: u32) -> Value {
     json!({
-        "schema": "run-manifest/1",
+        "schema": "run-manifest/2",
         "run": {"cell": cell, "replicate": replicate, "attempt": attempt},
         "experiment": digest_text('0'),
-        "factors": [],
+        "treatment": [],
         "comparable": {
             "values": [{"path": "plan.a", "value": value}],
             "harness": {"name": "h", "version": "1.0.0"},
-            "treatment": {"name": "t"},
             "snapshots": [],
             "inputs": [],
             "environments": []
         },
         "sources": [
             {"path": "plan.a", "source": {"kind": "experiment_file"}},
-            {"path": "harness", "source": {"kind": "experiment_file"}},
-            {"path": "treatment", "source": {"kind": "experiment_file"}}
+            {"path": "harness", "source": {"kind": "experiment_file"}}
         ],
         "secrets": [],
         "measured": [],

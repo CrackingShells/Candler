@@ -2,7 +2,7 @@
 //! Guards for the refusal of ground truth in what the agent receives: an experiment whose
 //! evaluator-only input has the bytes of a file in the image layer's Dockerfile or build context
 //! (the experiment's or a plug-in environment's), in a plug-in environment's agent input, or in
-//! the treatment's skill tree is refused at resolve with `isolation.ground_truth_exposed`.
+//! a referenced skill tree is refused at resolve with `isolation.ground_truth_exposed`.
 //!
 //! Every experiment is resolved as `candler run` resolves it, over a tree the test writes. The
 //! expectations are digests worked by hand with `shasum -a 256` and the messages the author reads.
@@ -16,18 +16,16 @@ use std::sync::Arc;
 
 use candler_core::resolve::config::{Config, ConfigEnv};
 use candler_core::resolve::layers::{FileValues, ResolveInput};
-use candler_core::resolve::preflight::{
-    PreflightError, PreflightStep, ResolveContext, ResolveError, Resolver, StepReport,
-};
+use candler_core::resolve::preflight::{ResolveError, Resolver};
+use candler_core::resolve::reference::PinStore;
 use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep, TruthFile};
 use candler_core::resolve::steps::plugin_environment::PluginEnvironmentStep;
+use candler_core::resolve::steps::reference_pin::ReferencePinStep;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_harness::skills::SkillTree;
 use candler_schemas::execution::EventPayload;
-use candler_schemas::primitives::{Digest, FieldPath, NameToken, RunKey};
+use candler_schemas::primitives::{Digest, FieldPath, RunKey};
 use candler_schemas::refusal::Refusal;
 use candler_schemas::values::JsonValue;
-use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
 /// `printf 'CANARY-TRUTH\n' | shasum -a 256`.
@@ -48,29 +46,6 @@ struct Silent;
 
 impl EventSink for Silent {
     fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
-
-/// Derives the pinned treatment, as the identity step does.
-struct Pinned {
-    name: NameToken,
-    commit: String,
-}
-
-impl PreflightStep for Pinned {
-    fn name<'a>(&'a self) -> &'a NameToken {
-        &self.name
-    }
-
-    fn run(
-        &self,
-        _ctx: Arc<ResolveContext>,
-    ) -> BoxFuture<'static, Result<StepReport, PreflightError>> {
-        let report = StepReport::new(self.name.clone()).derive(
-            fp("treatment"),
-            js(json!({"name": "htn", "commit": self.commit})),
-        );
-        Box::pin(async move { Ok(report) })
-    }
 }
 
 /// Which place of the tree holds the canary, and what the plug-in manifest declares.
@@ -145,26 +120,17 @@ async fn resolve(
     }
     values.push((fp("request.harness"), js(json!({"name": "claude-code"}))));
     values.push((
-        fp("request.treatment"),
-        js(json!({"name": "htn", "source": repo})),
+        fp("skills.htn"),
+        js(json!({"source": repo, "commit": commit})),
     ));
     let layer = FileValues::new(values)
         .relative_to(&exp)
         .expect("absolute paths");
     let sink: Arc<dyn EventSink> = Arc::new(Silent);
-    let step = GroundTruthStep::new(
-        truth,
-        Arc::new(candler_core::resolve::reference::PinStore::new(Arc::new(
-            Supervisor::new(sink),
-        ))),
-        SkillTree::new(".claude/skills", ".claude/skills"),
-    )
-    .expect("a step");
+    let pins = Arc::new(PinStore::new(Arc::new(Supervisor::new(sink))));
+    let step = GroundTruthStep::new(truth, Arc::clone(&pins)).expect("a step");
     Resolver::new(config)
-        .register(Box::new(Pinned {
-            name: "pinned@1".parse().expect("a name@token"),
-            commit: commit.clone(), // BORROW: the step owns its commit
-        }))
+        .register(Box::new(ReferencePinStep::new(pins).expect("a step")))
         .expect("registers")
         .register(Box::new(PluginEnvironmentStep::new().expect("a step")))
         .expect("registers")
@@ -177,7 +143,7 @@ async fn resolve(
 
 /// Guards: R01 §Contracts I8 — an evaluator-only input whose bytes sit in the experiment's build
 /// context, in a plug-in environment's context, in a plug-in environment's agent input or in the
-/// treatment's skill tree is refused with `isolation.ground_truth_exposed`, and the message names
+/// referenced skill tree is refused with `isolation.ground_truth_exposed`, and the message names
 /// the input and the place, even when the copy has another file name.
 /// Oracle: the canary's and the skill's sha-256, worked by hand with `shasum -a 256`.
 /// Bite: skip the plug-in environment's agent inputs, and the `plug-in input` row passes.
@@ -218,12 +184,12 @@ async fn refuses_ground_truth_in_every_agent_bound_place() {
             "`inner.txt` in agent input `k` of the plug-in environment `p/e`",
         ),
         (
-            "treatment tree",
+            "referenced skill tree",
             None,
             false,
             false,
             SKILL_SHA,
-            "`.claude/skills/htn/SKILL.md` in the treatment's skill tree",
+            "`.claude/skills/htn/SKILL.md` in the reference at `skills.htn`",
         ),
     ];
     for (label, planted, plugin, own_layer, sha, place) in rows {

@@ -18,7 +18,6 @@ use candler_harness::spec::{
     StopSignal, Workspace,
 };
 use candler_harness_opencode::driver::OpenCodeDriver;
-use candler_schemas::execution::{GitCommit, TreatmentRef};
 use candler_schemas::primitives::FieldPath;
 use candler_schemas::process::ExitStatus;
 use candler_schemas::raw::{FrameData, RawFrame, RawRef, StreamName};
@@ -997,88 +996,6 @@ fn opencode_version_is_parsed_from_the_probe() -> Res<()> {
                 .matches(&semver::Version::new(other.0, other.1, other.2))
         );
     }
-    Ok(())
-}
-
-fn git(repo: &Path, args: &[&str]) -> Res<Vec<u8>> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
-        .args(["-c", "commit.gpgsign=false"])
-        .args(args)
-        .output()?;
-    if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).into_owned().into());
-    }
-    Ok(out.stdout)
-}
-
-/// Guards: R01 §`OpenCode` v2, I7 — the treatment's skill tree is archived from the pinned commit
-/// and written to the project's `.opencode/skills/<name>/`, which `OpenCode` reads, with the
-/// executable bit kept and nothing of a sibling skill.
-/// Oracle: `git` on a fixture repo (`git ls-tree`, `git cat-file`), and `opencode_facts` row 16
-/// for the layout.
-#[test]
-fn opencode_skills_land_in_the_project_skill_directory() -> Res<()> {
-    let repo = Path::new(env!("CARGO_TARGET_TMPDIR")).join("opencode_skills_repo");
-    if repo.exists() {
-        std::fs::remove_dir_all(&repo)?;
-    }
-    for (path, text) in [
-        (
-            ".claude/skills/demo/SKILL.md",
-            "---\nname: demo\n---\nbody\n",
-        ),
-        (".claude/skills/demo/scripts/run.sh", "#!/bin/sh\n"),
-        (".claude/skills/other/SKILL.md", "---\nname: other\n---\n"),
-    ] {
-        let full = repo.join(path);
-        std::fs::create_dir_all(full.parent().ok_or("no parent")?)?;
-        std::fs::write(full, text)?;
-    }
-    git(&repo, &["init", "-q"])?;
-    git(&repo, &["add", "."])?;
-    git(
-        &repo,
-        &[
-            "update-index",
-            "--chmod=+x",
-            ".claude/skills/demo/scripts/run.sh",
-        ],
-    )?;
-    git(&repo, &["commit", "-q", "-m", "skills"])?;
-    let commit = String::from_utf8(git(&repo, &["rev-parse", "HEAD"])?)?;
-    let mut treatment = TreatmentRef::new("demo".parse()?);
-    treatment.commit = Some(GitCommit::from_str(commit.trim())?);
-    let skills = OpenCodeDriver::new().skills();
-    let command = skills.archive_command(&treatment, &repo)?;
-    let archive = Command::new(command.argv().first().ok_or("no program")?)
-        .args(command.argv().iter().skip(1))
-        .output()?;
-    assert!(archive.status.success());
-    let files = skills.files(&treatment, &archive.stdout)?;
-    let mut got: Vec<(String, bool, Vec<u8>)> = files
-        .iter()
-        .map(|f| (f.path.as_str().to_owned(), f.executable, f.contents.clone())) // BORROW: .to_owned() and .clone() copy
-        .collect();
-    got.sort();
-    let blob = |path: &str| git(&repo, &["cat-file", "blob", &format!("HEAD:{path}")]);
-    assert_eq!(
-        got,
-        vec![
-            (
-                ".opencode/skills/demo/SKILL.md".to_owned(), // BORROW: .to_owned() makes owned text
-                false,
-                blob(".claude/skills/demo/SKILL.md")?
-            ),
-            (
-                ".opencode/skills/demo/scripts/run.sh".to_owned(), // BORROW: .to_owned() makes owned text
-                true,
-                blob(".claude/skills/demo/scripts/run.sh")?
-            ),
-        ]
-    );
     Ok(())
 }
 

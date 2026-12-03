@@ -226,8 +226,7 @@ fn i1_each_stream_becomes_one_run() {
 /// Without it a stream ingested earlier would find its held run keyed by another cell.
 ///
 /// Oracle: the sha256 of the cell text written by hand, with the sorted keys and `"snapshots":[]`,
-/// computed with `Digest::of_bytes`; the harness and treatment members are copied from the stored
-/// manifest.
+/// computed with `Digest::of_bytes`; the harness member is copied from the stored manifest.
 ///
 /// Bite: leave `.snapshots(vec![])` out of the raw cell (the key vanishes and the key's cell
 /// digest differs).
@@ -245,9 +244,8 @@ fn i1_a_raw_cell_keeps_the_digest_it_had_with_an_empty_snapshots_list() {
             "{name}: the empty list is kept"
         );
         let text = format!(
-            "{{\"environments\":[],\"harness\":{},\"inputs\":[],\"snapshots\":[],\"treatment\":{},\"values\":[]}}",
+            "{{\"environments\":[],\"harness\":{},\"inputs\":[],\"snapshots\":[],\"values\":[]}}",
             canonical(&cell["harness"]),
-            canonical(&cell["treatment"]),
         );
         let expected = candler_schemas::primitives::Digest::of_bytes(text.as_bytes());
         assert_eq!(
@@ -909,6 +907,54 @@ fn i2_a_reference_row_is_stored_as_a_tag() {
     assert_eq!(
         tags,
         ["0.2.6", "v0.0.0-synthetic", "v0.2.3"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    );
+}
+
+/// Guards: a `[[reference]]` row with `resolved` reaches the stored manifests: each run holds the
+/// version at `resolved_skill_version` beside the tag at `skills.htn-creator`.
+/// Oracle: the `resolved_skill_version` of the three cells' `experiment.json` (`v0.2.3`, `v0.2.6`,
+/// `v0.0.0-synthetic`), read with `jq`.
+/// Bite: a row whose `resolved` the TOML section does not read leaves the leaf out.
+#[test]
+fn i2_a_resolved_key_stores_the_version_beside_the_reference() {
+    let dir = TempDir::new().expect("a directory");
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let corpus = root.join("../candler-core/tests/fixtures/mini-corpus");
+    let rules = rules_with(
+        dir.path(),
+        "[[reference]]\npath = \"skills.htn-creator\"\npointer = \"/plan/skill_version\"\nresolved = \"resolved_skill_version\"\n",
+    );
+    let store = dir.path().join("store");
+    let out = candler(
+        dir.path(),
+        &store,
+        &[
+            "ingest",
+            corpus.to_str().expect("a UTF-8 path"),
+            "--rules",
+            rules.to_str().expect("a UTF-8 path"),
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let mut versions = std::collections::BTreeSet::new();
+    for manifest in manifests(&store).values() {
+        let value = manifest["comparable"]["values"]
+            .as_array()
+            .and_then(|values| {
+                values
+                    .iter()
+                    .find(|v| v["path"] == "resolved_skill_version")
+            })
+            .map(|entry| entry["value"].clone())
+            .expect("the manifest holds the resolved version");
+        versions.insert(value.as_str().expect("a version").to_owned());
+    }
+    assert_eq!(
+        versions,
+        ["v0.0.0-synthetic", "v0.2.3", "v0.2.6"]
             .into_iter()
             .map(str::to_owned)
             .collect()

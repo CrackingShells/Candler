@@ -76,7 +76,7 @@ exit 1
     /// A spec of no runs.
     fn spec() -> JobSpec {
         let file = ExperimentFile::from_toml_str(
-            "schema = \"experiment/1\"\nreplicates = 1\n\n[[factors]]\npath = \"model.id\"\nlevels = [\"m\"]\n\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"htn\"\n",
+            "schema = \"experiment/1\"\nreplicates = 1\n\n[[factors]]\npath = \"model.id\"\nlevels = [\"m\"]\n\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n",
         )
         .expect("an experiment file");
         let resolution: Resolution = serde_json::from_value(serde_json::json!({
@@ -88,7 +88,6 @@ exit 1
             budget: file.budget().clone(), // BORROW: the spec owns its budget
             experiment: file,
             resolution,
-            levels: Vec::new(),
             plans: Vec::new(),
             force: false,
             inputs: Vec::new(),

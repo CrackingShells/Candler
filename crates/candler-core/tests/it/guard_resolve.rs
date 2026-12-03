@@ -333,7 +333,7 @@ async fn paths_resolve_against_the_file_or_the_working_directory() {
             fp("isolation.build.requirements"),
             JsonValue::new(json!([
                 "reqs/base.txt",
-                "treatment:reqs/skill.txt",
+                "ref:skills.s/reqs/skill.txt",
                 "/abs/pin.txt"
             ]))
             .expect("a JSON value"),
@@ -366,7 +366,7 @@ async fn paths_resolve_against_the_file_or_the_working_directory() {
         setting("isolation.build.requirements"),
         Some(json!([
             format!("{root_text}/exp/reqs/base.txt"),
-            "treatment:reqs/skill.txt",
+            "ref:skills.s/reqs/skill.txt",
             "/abs/pin.txt"
         ]))
     );
@@ -783,56 +783,6 @@ fn e2_slots_evaluators_is_a_setting_not_a_cell_value() {
         .find(|entry| entry.path() == &path)
         .map(SourceEntry::source);
     assert_eq!(source, Some(&ValueSource::UserConfig));
-}
-
-/// Guards: I12 — an experiment whose `request.treatment` factor gives each level its source and
-/// tag needs no `[treatment]` table; one with neither a table nor that factor is refused for the
-/// missing treatment; and a level that names no source is still refused by the treatment step.
-/// Oracle: the files and the level written below; the refusal words are the step's own.
-/// Bite: demand the `[treatment]` table again when the factor holds the treatment.
-#[tokio::test]
-async fn treatment_factor_needs_no_default() {
-    struct Silent;
-    impl candler_core::supervise::EventSink for Silent {
-        fn emit(
-            &self,
-            _run: Option<&candler_schemas::primitives::RunKey>,
-            _payload: candler_schemas::execution::EventPayload,
-        ) {
-        }
-    }
-    let file = |factors: &str| {
-        let text = format!(
-            "schema = \"experiment/1\"\nreplicates = 1\n\n[[factors]]\npath = \"model.id\"\nlevels = [\"m1\"]\n{factors}\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n"
-        );
-        candler_schemas::execution::ExperimentFile::from_toml_str(&text)
-    };
-    let factor = "\n[[factors]]\npath = \"request.treatment\"\nlevels = [{ name = \"a\", tag = \"v1\", source = \"/a\" }, { name = \"b\", tag = \"v2\", source = \"/b\" }]\n";
-    let parsed = file(factor);
-    assert!(parsed.is_ok(), "{:?}", parsed.err().map(|e| e.to_string()));
-    let refused = file("").err().map(|e| e.to_string()).unwrap_or_default();
-    assert!(refused.contains("treatment"), "{refused}");
-
-    let root = tempfile::tempdir().expect("a temp dir");
-    // TRAIT_OBJECT: the supervisor reports to no job
-    let sink: Arc<dyn candler_core::supervise::EventSink> = Arc::new(Silent);
-    let supervisor = Arc::new(candler_core::supervise::Supervisor::new(sink));
-    let step = candler_core::resolve::steps::identity::TreatmentIdentityStep::new(
-        Arc::new(candler_core::resolve::reference::PinStore::new(supervisor)),
-        candler_harness::skills::SkillTree::new(".claude/skills", ".claude/skills"),
-    )
-    .expect("a step");
-    let level = FileValues::new(vec![(
-        fp("request.treatment"),
-        JsonValue::new(json!({"name": "a", "tag": "v1"})).expect("a JSON value"),
-    )]);
-    let error = Resolver::new(Arc::new(empty_config(root.path())))
-        .register(Box::new(step))
-        .expect("registers")
-        .resolve(ResolveInput::new(Vec::new()).file(level))
-        .await
-        .expect_err("a level with no source is refused");
-    assert!(error.to_string().contains("names no source"), "{error}");
 }
 
 fn table(pairs: &[(&str, &str)]) -> JsonValue {

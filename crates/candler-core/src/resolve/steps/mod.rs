@@ -1,4 +1,4 @@
-//! The preflight steps that resolve the identity of the harness and the treatment and the image.
+//! The preflight steps that resolve the identity of the harness and the image.
 
 pub mod egress;
 pub mod env;
@@ -14,7 +14,7 @@ pub mod session;
 use std::sync::Arc;
 
 use self::egress::EgressStep;
-use self::identity::{HarnessIdentityStep, TreatmentIdentityStep};
+use self::identity::HarnessIdentityStep;
 use self::image::ImageIdStep;
 use self::plugin_environment::PluginEnvironmentStep;
 use self::reference_pin::ReferencePinStep;
@@ -23,9 +23,8 @@ use super::preflight::{ResolveError, Resolver};
 use super::reference::PinStore;
 use crate::isolation::image::ImageService;
 use crate::supervise::Supervisor;
-use candler_harness::skills::SkillTree;
 
-/// What the image, harness and treatment steps need from the outside.
+/// What the image and harness steps need from the outside.
 pub struct M2bServices {
     /// The supervisor that runs the version probes.
     pub supervisor: Arc<Supervisor>,
@@ -39,14 +38,11 @@ pub struct M2bServices {
     pub harness_supported: semver::VersionReq,
     /// Whether the harness's driver runs sessions.
     pub session_capable: bool,
-    /// Where the harness reads the treatment's skills.
-    pub skills: SkillTree,
 }
 
 /// Registers the preflight steps on `resolver`, in the order their values depend on one another:
 /// the plug-in environment first (it supplies the image step's values, among them `ref:` entries),
-/// then the reference pins, then the treatment (the shim of the retired form, pinned the same
-/// way), then the ground truth (a gate: an image that would hold evaluator-only bytes is never
+/// then the reference pins, then the ground truth (a gate: an image that would hold evaluator-only bytes is never
 /// built), then the image, then the harness (it reads the image), then the session mode, then the
 /// egress allowlist.
 ///
@@ -69,14 +65,12 @@ pub fn register_m2b_steps(
         Arc::clone(&services.images),
         services.harness_supported.clone(), // BORROW: the step owns its requirement
     )?;
-    let treatment = TreatmentIdentityStep::new(Arc::clone(&services.pins), services.skills)?;
     let session = SessionModeStep::new(services.session_capable)?;
     let plugin_environment = PluginEnvironmentStep::new()?;
     let egress = EgressStep::new()?;
     resolver
         .register(Box::new(plugin_environment))? // TRAIT_OBJECT: steps of different types are registered side by side
         .register(Box::new(reference_pin))? // TRAIT_OBJECT: steps of different types are registered side by side
-        .register(Box::new(treatment))? // TRAIT_OBJECT: steps of different types are registered side by side
         .register(Box::new(ground_truth))? // TRAIT_OBJECT: steps of different types are registered side by side
         .register(Box::new(image))? // TRAIT_OBJECT: steps of different types are registered side by side
         .register(Box::new(harness))? // TRAIT_OBJECT: steps of different types are registered side by side

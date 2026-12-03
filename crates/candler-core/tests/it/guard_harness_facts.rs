@@ -109,8 +109,17 @@ impl HarnessDriver for FakeHarness {
     fn workspace_instruction_file(&self) -> &'static str {
         "AGENTS.md"
     }
-    fn skills(&self) -> candler_harness::skills::SkillTree {
-        candler_harness::skills::SkillTree::new(".claude/skills", ".claude/skills")
+    fn layout(
+        &self,
+        path: &candler_schemas::primitives::FieldPath,
+    ) -> Option<candler_harness::driver::Target> {
+        candler_harness::layout::HarnessLayout::new(
+            "fake",
+            ".claude/skills",
+            "AGENTS.md",
+            "AGENTS.md",
+        )
+        .target(path)
     }
 
     fn base_image(&self) -> candler_harness::spec::BaseImage {
@@ -869,7 +878,9 @@ fn harness_census_live_handle_reports_the_inventory_before_finish() {
 /// Guards: R01 §Run manifest (`comparable.harness`) — the repo's experiment files resolve to the
 /// `comparable` cf3de30 resolved, byte for byte, and the harness identity holds a name and a
 /// version only.
-/// Oracle: `comparable/*.json`, recorded at cf3de30 from the same files.
+/// Oracle: `comparable/*.json`, recorded at cf3de30 from the same files, with the typed root
+/// `treatment` taken out of each cell. The cells are compared as a set: they come in the order of
+/// their digests, which moved with the root.
 /// Bite: a `driver` entry in `comparable.harness`, or any value of the cell that moves.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn harness_resolution_comparable_equals_cf3de30() {
@@ -884,10 +895,13 @@ async fn harness_resolution_comparable_equals_cf3de30() {
             let keys: Vec<&str> = harness.keys().map(String::as_str).collect();
             assert_eq!(keys, ["name", "version"], "{name}: harness identity");
         }
-        assert_eq!(
-            Value::Array(cells),
-            recorded(&format!("comparable/{name}.json")),
-            "comparable of {name}"
-        );
+        let by_text = |value: &Value| value.to_string();
+        let mut observed = cells;
+        observed.sort_by_key(by_text);
+        let Value::Array(mut recorded) = recorded(&format!("comparable/{name}.json")) else {
+            panic!("{name}: the recorded comparable is a list");
+        };
+        recorded.sort_by_key(by_text);
+        assert_eq!(observed, recorded, "comparable of {name}");
     }
 }

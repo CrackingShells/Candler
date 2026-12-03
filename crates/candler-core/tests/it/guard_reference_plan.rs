@@ -23,7 +23,7 @@ use candler_schemas::refusal::Refusal;
 use candler_schemas::values::{JsonValue, ResolvedValue};
 use serde_json::json;
 
-use crate::guard_treatment_source::{Silent, fp, js};
+use crate::guard_reference_pin::{Silent, fp, js};
 use crate::support::job_orchestrate::QuietDriver;
 use crate::support::job_orchestrate::Rig;
 use crate::support::run_plan::{Facts, experiment, fresh_store, plan_ctx, resolution};
@@ -110,7 +110,7 @@ fn references_dir() -> tempfile::TempDir {
 /// claude-code harness and the retired `[treatment]` table the file still requires.
 fn file_of(fixed: &str, factors: &str) -> ExperimentFile {
     let text = format!(
-        "schema = \"experiment/1\"\nreplicates = 1\n{factors}\n[fixed]\n{fixed}\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"htn\"\n"
+        "schema = \"experiment/1\"\nreplicates = 1\n{factors}\n[fixed]\n{fixed}\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n"
     );
     ExperimentFile::from_toml_str(&text).expect("an experiment file")
 }

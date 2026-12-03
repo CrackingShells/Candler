@@ -340,22 +340,20 @@ fn digest_text(c: char) -> String {
 fn manifest(replicate: u32) -> RunManifest {
     let body = |cell: &str| {
         json!({
-            "schema": "run-manifest/1",
+            "schema": "run-manifest/2",
             "run": {"cell": cell, "replicate": replicate, "attempt": 1},
             "experiment": digest_text('0'),
-            "factors": ["plan.model"],
+            "treatment": [{"factor": "plan.model", "owns": ["plan.model"], "level": [{"path": "plan.model", "value": "alpha"}]}],
             "comparable": {
                 "values": [{"path": "plan.model", "value": "alpha"}],
                 "harness": {"name": "h", "version": "1.0.0"},
-                "treatment": {"name": "t"},
                 "snapshots": [],
                 "inputs": [],
                 "environments": []
             },
             "sources": [
                 {"path": "plan.model", "source": {"kind": "experiment_file"}},
-                {"path": "harness", "source": {"kind": "experiment_file"}},
-                {"path": "treatment", "source": {"kind": "experiment_file"}}
+                {"path": "harness", "source": {"kind": "experiment_file"}}
             ],
             "secrets": [],
             "measured": [
@@ -907,7 +905,7 @@ fn row_analyze(env: &Env) {
     seed_default_store(env, &TWO_EVALUATORS[..1]);
     fs::write(
         env.world.work.join("exp.toml"),
-        "schema = \"experiment/1\"\nreplicates = 1\n\n[fixed]\npermission_mode = \"plan\"\n\n[[factors]]\npath = \"plan.model\"\nlevels = [\"alpha\", \"beta\"]\n\n[budget.per_run]\nturns = 30\nwall_s = 600\nmax_cost_usd = 1.0\n\n[harness]\nname = \"h\"\n\n[treatment]\nname = \"t\"\n",
+        "schema = \"experiment/1\"\nreplicates = 1\n\n[fixed]\npermission_mode = \"plan\"\n\n[[factors]]\npath = \"plan.model\"\nlevels = [\"alpha\", \"beta\"]\n\n[budget.per_run]\nturns = 30\nwall_s = 600\nmax_cost_usd = 1.0\n\n[harness]\nname = \"h\"\n",
     )
     .expect("the experiment writes");
     let out = succeeded(
@@ -1064,7 +1062,7 @@ fn plant_unreadable_job(store: &Seeded) {
 }
 
 fn plant_rules_with_a_bad_pattern(store: &Seeded) {
-    let rules = "format = \"htn-results@1\"\ninstrument = \"htn-creator-eval\"\nsuite_kind = \"legacy-check\"\nentry_params = [\"scale\"]\n\n[harness]\nname = \"claude-code\"\nversion_pointer = \"/claude_code_version\"\n\n[treatment]\npointer = \"/plan/skill_version\"\nresolved = \"resolved_skill_version\"\n\n[[marker]]\npattern = \"(\"\ncode = \"x\"\n";
+    let rules = "format = \"htn-results@1\"\ninstrument = \"htn-creator-eval\"\nsuite_kind = \"legacy-check\"\nentry_params = [\"scale\"]\n\n[harness]\nname = \"claude-code\"\nversion_pointer = \"/claude_code_version\"\n\n[[marker]]\npattern = \"(\"\ncode = \"x\"\n";
     fs::write(store.dir.path().join("rules.toml"), rules).expect("the rules file writes");
 }
 

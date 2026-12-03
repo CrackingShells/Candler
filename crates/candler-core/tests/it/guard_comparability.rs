@@ -28,10 +28,13 @@ struct Row {
     expected: Value,
     #[serde(default)]
     malformed_because: Option<String>,
+    /// The leaf whose logic the row waits for; the table does not read it.
+    #[serde(default)]
+    pending: Option<String>,
 }
 
-/// The rows of the table, from the data file.
-fn rows() -> Vec<Row> {
+/// The rows of the data file, the pending ones apart: `(read by the table, waiting)`.
+fn rows() -> (Vec<Row>, Vec<Row>) {
     #[derive(Deserialize)]
     struct Table {
         rows: Vec<Row>,
@@ -43,6 +46,8 @@ fn rows() -> Vec<Row> {
     serde_json::from_str::<Table>(text.as_str())
         .expect("the verdict table parses")
         .rows
+        .into_iter()
+        .partition(|row| row.pending.is_none())
 }
 
 /// A digest text of sixty-four copies of `c`.
@@ -87,7 +92,7 @@ fn manifest_doc(arm: &Value) -> Value {
         })
         .collect();
     // BORROW: explicit conversion makes the owned or borrowed form the next line needs
-    paths.extend(["harness", "treatment"].map(str::to_owned));
+    paths.push("harness".to_owned());
     for list in ["snapshots", "inputs", "environments"] {
         let held = comparable.get(list).and_then(Value::as_array);
         if held.is_some_and(|items| !items.is_empty()) {
@@ -152,7 +157,7 @@ fn manifest_doc(arm: &Value) -> Value {
     }
     let int = |key: &str, default: u64| outside.get(key).and_then(Value::as_u64).unwrap_or(default);
     let mut doc = Map::new();
-    doc.insert("schema".into(), json!("run-manifest/1"));
+    doc.insert("schema".into(), json!("run-manifest/2"));
     doc.insert(
         "run".into(),
         json!({"cell": digest_text('f'), "replicate": int("run_replicate", 1), "attempt": int("run_attempt", 1)}),
@@ -165,10 +170,13 @@ fn manifest_doc(arm: &Value) -> Value {
             .cloned()
             .unwrap_or_else(|| json!(digest_text('0'))),
     );
-    doc.insert(
-        "factors".into(),
-        get("claimed").unwrap_or_else(|| json!([])),
-    );
+    let claimed: Vec<Value> = get("claimed")
+        .and_then(|list| list.as_array().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|factor| json!({"factor": factor, "owns": [factor], "level": []}))
+        .collect();
+    doc.insert("treatment".into(), Value::Array(claimed));
     doc.insert("comparable".into(), comparable);
     doc.insert("sources".into(), Value::Array(sources));
     doc.insert(
@@ -221,48 +229,10 @@ fn read_arm(arm: &Value) -> Result<ArmView, VerdictError> {
     }
 }
 
-/// Guards: I7 — arms are compared only when they differ in declared factors alone: every other
-/// path is refused and named, by whole path segments, whatever the order or the number of arms; an
-/// unreadable arm gives no verdict. The provenance rows (C45 to C59) gate on the build's identity
-/// alone: `eval_infra.commit` recorded and equal, `eval_infra.dirty` false everywhere,
-/// `sandbox_contract` equal; `eval_infra.tag`, `commits_ahead` and `packages.*` gate nothing, and
-/// an unrecorded commit or dirty flag is refused and named, never counted as equal. The
-/// `imported_` rows (an arm with an `import` key is imported; its legacy build sits in
-/// `comparable.values`, as the importer writes it) gate an imported comparability class on `import.rules`
-/// recorded and equal and on the legacy commit, dirty flag and contract recorded; a legacy dirty
-/// build pools with arms of the same commit, flag, contract and rules; a comparability class mixing imported
-/// and live arms is refused naming `import`; the live rows follow D8.
-/// Oracle: the R01 sentence each row of `verdicts.json` cites (C01 to C23 the lead's, C24 on
-/// added); the expected verdict is a literal in the row, written from decision D8, and for the
-/// `imported_` rows from decision D7.
-/// Bite: compare paths with `str::starts_with` instead of whole segments (`covers`); gate every
-/// `provenance.eval_infra.*` path (the tag rows); count an unrecorded commit as equal (the commit
-/// rows); apply the imported rule to live arms too (the live rows); pool a dirty legacy build
-/// across commits (`imported_commit_differs_refused`).
-#[test]
-fn class_verdict_table() {
-    let rows = rows();
-    // BORROW: explicit conversion makes the owned or borrowed form the next line needs
-    let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
-    let lead: Vec<String> = (1..=23).map(|n| format!("C{n:02}")).collect();
-    assert_eq!(
-        ids.get(..23).map(<[&str]>::to_vec),
-        // BORROW: explicit conversion makes the owned or borrowed form the next line needs
-        Some(lead.iter().map(String::as_str).collect::<Vec<&str>>()),
-        "the lead's rows C01 to C23 open the table, in order"
-    );
-    // BORROW: explicit conversion makes the owned or borrowed form the next line needs
-    let imported: Vec<&str> = ids
-        .iter()
-        .copied()
-        .filter(|id| id.starts_with("imported_"))
-        .collect();
-    assert!(
-        imported.len() >= 25,
-        "the D7 rows are in the table, one or more per class: {imported:?}"
-    );
+/// The rows whose verdict is not the one they expect, each as a line saying so.
+fn disagreements(rows: &[Row]) -> Vec<String> {
     let mut failures = Vec::new();
-    for row in &rows {
+    for row in rows {
         let declared: Vec<FieldPath> = row
             .declared
             .iter()
@@ -304,6 +274,50 @@ fn class_verdict_table() {
             ));
         }
     }
+    failures
+}
+
+/// Guards: I7 — arms are compared only when they differ in declared factors alone: every other
+/// path is refused and named, by whole path segments, whatever the order or the number of arms; an
+/// unreadable arm gives no verdict. The provenance rows (C45 to C59) gate on the build's identity
+/// alone: `eval_infra.commit` recorded and equal, `eval_infra.dirty` false everywhere,
+/// `sandbox_contract` equal; `eval_infra.tag`, `commits_ahead` and `packages.*` gate nothing, and
+/// an unrecorded commit or dirty flag is refused and named, never counted as equal. The
+/// `imported_` rows (an arm with an `import` key is imported; its legacy build sits in
+/// `comparable.values`, as the importer writes it) gate an imported comparability class on `import.rules`
+/// recorded and equal and on the legacy commit, dirty flag and contract recorded; a legacy dirty
+/// build pools with arms of the same commit, flag, contract and rules; a comparability class mixing imported
+/// and live arms is refused naming `import`; the live rows follow D8.
+/// Oracle: the R01 sentence each row of `verdicts.json` cites (C01 to C23 the lead's, C24 on
+/// added); the expected verdict is a literal in the row, written from decision D8, and for the
+/// `imported_` rows from decision D7.
+/// Bite: compare paths with `str::starts_with` instead of whole segments (`covers`); gate every
+/// `provenance.eval_infra.*` path (the tag rows); count an unrecorded commit as equal (the commit
+/// rows); apply the imported rule to live arms too (the live rows); pool a dirty legacy build
+/// across commits (`imported_commit_differs_refused`).
+#[test]
+fn class_verdict_table() {
+    let (rows, _) = rows();
+    // BORROW: explicit conversion makes the owned or borrowed form the next line needs
+    let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+    let lead: Vec<String> = (1..=23).map(|n| format!("C{n:02}")).collect();
+    assert_eq!(
+        ids.get(..23).map(<[&str]>::to_vec),
+        // BORROW: explicit conversion makes the owned or borrowed form the next line needs
+        Some(lead.iter().map(String::as_str).collect::<Vec<&str>>()),
+        "the lead's rows C01 to C23 open the table, in order"
+    );
+    // BORROW: explicit conversion makes the owned or borrowed form the next line needs
+    let imported: Vec<&str> = ids
+        .iter()
+        .copied()
+        .filter(|id| id.starts_with("imported_"))
+        .collect();
+    assert!(
+        imported.len() >= 25,
+        "the D7 rows are in the table, one or more per class: {imported:?}"
+    );
+    let failures = disagreements(&rows);
     assert!(
         failures.is_empty(),
         "rows that disagree:\n{}",
@@ -311,9 +325,31 @@ fn class_verdict_table() {
     );
 }
 
-/// The factor the runs of the mini-corpus' two real cells differ in: the treatment, the one factor
-/// the importer declares for the version of the skill.
-const SKILL_FACTORS: [&str; 1] = ["request.treatment"];
+/// The factors the runs of the mini-corpus' two real cells differ in as far as the skill goes: the
+/// reference the import rule stores and the three spellings of its version.
+const SKILL_FACTORS: [&str; 4] = [
+    "skills.htn-creator",
+    "plan.skill_version",
+    "provenance.skill_version",
+    "resolved_skill_version",
+];
+
+/// Guards: the rows of `verdicts.json` tagged `pending`: a declared reference factor
+/// that differs explains the environment locks, the image and the build inputs, as a declared
+/// tools factor explains the tool list.
+/// Oracle: the R01 sentence each row cites; the expected verdict is a literal in the row.
+/// Bite: the table's own bite, plus dropping the explanation for a reference factor.
+#[test]
+fn a_differing_reference_factor_explains_locks_image_and_inputs() {
+    let (_, waiting) = rows();
+    assert!(!waiting.is_empty(), "a row waits for the readers");
+    let failures = disagreements(&waiting);
+    assert!(
+        failures.is_empty(),
+        "rows that disagree:\n{}",
+        failures.join("\n")
+    );
+}
 
 /// Imports the mini-corpus into a fresh store under rules whose file digested to `rules` and
 /// reads three runs of it as the arms of one comparability class: runs 6 and 17 of the v0.2.3 cell and run
@@ -330,7 +366,7 @@ fn arms_of(rules: &str, replicates: &[u32], live: bool) -> Vec<Result<ArmView, V
     let store = Store::init(dir.path()).expect("the store initialises");
     let digest =
         Digest::from_str(format!("sha256:{}", rules.repeat(64)).as_str()).expect("a sha256 digest");
-    let rules = legacy_rules::builder("resolved_skill_version")
+    let rules = legacy_rules::builder()
         .entry_params(legacy_rules::entry_params(&["scale", "text", "tier"]))
         .source_digest(digest)
         .build()
@@ -383,13 +419,12 @@ fn skill_factors() -> Vec<FieldPath> {
 /// two cells; with that factor declared the comparability class is comparable, though the legacy build they
 /// record is dirty.
 /// Oracle: the mini-corpus' two `experiment.json` files, diffed by hand with `jq -S`: they differ
-/// in `plan.out_dir` (which the importer files under `import`), `plan.skill_version`,
-/// `provenance.skill_version` and `resolved_skill_version`; both record `eval_infra` commit
-/// `0e84a75`, `dirty: true` and sandbox contract `v5`. The skill snapshot and the treatment are
-/// the typed fields that version travels in.
+/// in `plan.out_dir` (which the importer files under `import`), `plan.skill_version` and
+/// `provenance.skill_version`; both record `eval_infra` commit `0e84a75`, `dirty: true` and
+/// sandbox contract `v5`. The skill snapshot and the reference at `skills.htn-creator` are what
+/// that version travels in.
 /// Bite: read the measured provenance only (the importer records none there), so the comparability class is
-/// refused for its unrecorded commit; stop dropping a value path that maps one to one onto the
-/// treatment (`plan.skill_version` and its two spellings come back refused).
+/// refused for its unrecorded commit.
 #[test]
 fn imported_class_of_the_mini_corpus_is_comparable() {
     let arms = mini_arms("1");
@@ -424,73 +459,12 @@ fn imported_class_with_other_rules_is_refused() {
     assert_eq!(got, Verdict::Refused(vec![want]));
 }
 
-/// Guards: the comparability class verdict for a value path that tracks the treatment — only a comparability class whose
-/// arms are all imported drops it. The same three runs of the mini-corpus read as live arms, with
-/// `request.treatment` declared, keep refusing `plan.skill_version`, `provenance.skill_version`
-/// and `resolved_skill_version`, the paths where the v0.2.3 and v0.2.6 cells differ, though each
-/// maps one to one onto the treatment; the three provenance paths a live comparability class needs measured
-/// are refused as well, since the import records them as values. Oracle: the two
-/// `experiment.json` files diffed with `jq -S` (the three paths above, `plan.out_dir` filed under
-/// `import`) and the live rule `declared_covers` of D8, which names `request.treatment` as
-/// covering the typed `treatment` root only; the sorted list is written by hand.
-/// Bite: drop the all-imported condition (apply the treatment rule to live arms too), and the
-/// three skill paths vanish from the refusal.
-#[test]
-fn live_class_tracking_the_treatment_is_refused() {
-    let arms = arms_of("1", &[6, 17, 12], true);
-    assert!(
-        arms.iter()
-            .all(|arm| arm.as_ref().is_ok_and(|view| !view.is_imported())),
-        "every arm reads as live: {arms:?}"
-    );
-    // BORROW: explicit conversion makes the owned or borrowed form the next line needs
-    let got = class_verdict(arms.as_slice(), skill_factors().as_slice());
-    let want: Vec<FieldPath> = [
-        "plan.skill_version",
-        "provenance.eval_infra.commit",
-        "provenance.eval_infra.dirty",
-        "provenance.sandbox_contract",
-        "provenance.skill_version",
-        "resolved_skill_version",
-    ]
-    .iter()
-    .map(|path| FieldPath::from_str(path).expect("a path"))
-    .collect();
-    assert_eq!(got, Verdict::Refused(want));
-}
-
-/// Guards: an imported comparability class drops a value path only when its levels map one to one onto the
-/// treatments over every arm. Runs 6 (v0.2.3), 12 (v0.2.6) and 1 (the synthetic cell, a third
-/// treatment) with `request.treatment` declared: the three skill spellings map one to one and are
-/// dropped; `plan.model` (two cells share a model, three treatments) and `plan.runs` (20, 20 and 3)
-/// do not, and are refused by name. Oracle: the three `experiment.json` files read with `jq`:
-/// model `claude-haiku-4-5`, `claude-haiku-4-5`, `claude-synthetic-1`; runs 20, 20, 3; three
-/// distinct `skill_version` strings.
-/// Bite: drop a path that does not map one to one (skip the level count in `maps_one_to_one`).
-#[test]
-fn imported_class_with_a_path_that_does_not_map_one_to_one_is_refused() {
-    let arms = arms_of("1", &[6, 12, 1], false);
-    assert!(
-        arms.iter()
-            .all(|arm| arm.as_ref().is_ok_and(ArmView::is_imported)),
-        "every arm reads as imported: {arms:?}"
-    );
-    // BORROW: explicit conversion makes the owned or borrowed form the next line needs
-    let got = class_verdict(arms.as_slice(), skill_factors().as_slice());
-    let want: Vec<FieldPath> = ["plan.model", "plan.runs"]
-        .iter()
-        .map(|path| FieldPath::from_str(path).expect("a path"))
-        .collect();
-    assert_eq!(got, Verdict::Refused(want));
-}
-
 /// An arm that holds `prompt.values` as one table, with nothing else that could differ.
 fn arm_holding(table: &Value) -> Result<ArmView, VerdictError> {
     read_arm(&json!({
         "comparable": {
             "values": [{"path": "prompt.values", "value": table}],
             "harness": {"name": "claude-code", "version": "2.1.0"},
-            "treatment": {"name": "skill", "tag": "v1", "commit": "a".repeat(40)},
             "snapshots": [],
             "inputs": [],
             "environments": []

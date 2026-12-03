@@ -34,15 +34,17 @@ use crate::values::{JsonValue, MeasuredValue, ResolvedValue, SourceEntry, Values
 
 pub mod paths;
 mod reference;
+mod retired;
 
 pub use reference::{RefEntry, Reference, ReferencePin};
+pub use retired::{RetiredForm, retired_treatment_form};
 
 /// The version marker of an experiment file, written in its `schema` field.
 pub const EXPERIMENT_SCHEMA: &str = "experiment/1";
 
 /// The version marker of a run manifest, written in its `schema` field. A change to the digest an
 /// existing manifest yields requires a new marker.
-pub const RUN_MANIFEST_SCHEMA: &str = "run-manifest/1";
+pub const RUN_MANIFEST_SCHEMA: &str = "run-manifest/2";
 
 /// The version marker of a run tree, written in its `schema` field.
 pub const RUN_TREE_SCHEMA: &str = "run-tree/1";
@@ -183,6 +185,14 @@ pub enum ExecutionError {
         problem: &'static str,
         /// The place of the input in the file's list, when the declaration is read from one.
         entry: Option<usize>,
+    },
+    /// A retired form of the treatment, which a reference at `skills.<name>` replaces.
+    #[error("{form} is retired: {replacement}")]
+    TreatmentFormRetired {
+        /// How the retired form was written.
+        form: &'static str,
+        /// The equivalent reference, written out.
+        replacement: String,
     },
     /// A list that holds the same entry twice.
     #[error("{list} repeats an entry (got {value:?})")]
@@ -549,115 +559,6 @@ impl HarnessRequest {
         Self {
             name,
             version: None,
-        }
-    }
-}
-
-/// The treatment an experiment applies: a name, and the tag and commit it is pinned to.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(remote = "Self")]
-#[schemars(deny_unknown_fields)]
-#[non_exhaustive]
-pub struct TreatmentRef {
-    /// The name of the treatment.
-    pub name: Name,
-    /// The tag the treatment is pinned to, as its source names it.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "present"
-    )]
-    pub tag: Option<String>,
-    /// The commit the treatment is pinned to.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "present"
-    )]
-    pub commit: Option<GitCommit>,
-}
-
-object_only!(TreatmentRef);
-
-impl TreatmentRef {
-    /// Names a treatment, pinned to no tag and no commit.
-    #[must_use]
-    pub const fn new(name: Name) -> Self {
-        Self {
-            name,
-            tag: None,
-            commit: None,
-        }
-    }
-}
-
-/// The treatment an experiment file declares: a name, the tag and commit it is pinned to, and where its files are.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(remote = "Self")]
-#[serde(deny_unknown_fields)]
-#[schemars(deny_unknown_fields)]
-#[non_exhaustive]
-pub struct TreatmentSpec {
-    /// The name of the treatment.
-    pub name: Name,
-    /// The tag the treatment is pinned to, as its source names it.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "present"
-    )]
-    pub tag: Option<String>,
-    /// The commit the treatment is pinned to.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "present"
-    )]
-    pub commit: Option<GitCommit>,
-    /// Where the treatment's files are: a path relative to the experiment file, or to the working directory when `--set` gives it. It is recorded absolute and normalised.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "present"
-    )]
-    pub source: Option<String>,
-}
-
-object_only!(TreatmentSpec);
-
-impl TreatmentSpec {
-    /// Names a treatment, pinned to no tag and no commit and with no source.
-    #[must_use]
-    pub const fn new(name: Name) -> Self {
-        Self {
-            name,
-            tag: None,
-            commit: None,
-            source: None,
-        }
-    }
-
-    /// The treatment as a cell records it: the name, the tag and the commit, without the source.
-    #[must_use]
-    pub fn reference(&self) -> TreatmentRef {
-        TreatmentRef {
-            // BORROW: .clone() gives the reference its own name
-            name: self.name.clone(),
-            // BORROW: .clone() gives the reference its own tag
-            tag: self.tag.clone(),
-            // BORROW: .clone() gives the reference its own commit
-            commit: self.commit.clone(),
-        }
-    }
-}
-
-impl From<TreatmentRef> for TreatmentSpec {
-    fn from(reference: TreatmentRef) -> Self {
-        Self {
-            name: reference.name,
-            tag: reference.tag,
-            commit: reference.commit,
-            source: None,
         }
     }
 }
@@ -1289,6 +1190,8 @@ struct Plan {
     fixed: Vec<ResolvedValue>,
     /// For each factor and each of its levels, the values the level gives.
     levels: Vec<Vec<Vec<ResolvedValue>>>,
+    /// The leaves each factor owns, in written order: what [`footprint`] gives for its levels.
+    footprints: Vec<BTreeSet<FieldPath>>,
     /// The per-run caps as values.
     caps: Vec<ResolvedValue>,
 }
@@ -1308,7 +1211,7 @@ pub fn check_replicates(count: u64) -> Result<u32, ExecutionError> {
     }
 }
 
-/// An experiment file: the values fixed in every cell, the factors whose levels make the cells, the replicates, the budget, the harness, the treatment and the names of the secrets the runs need.
+/// An experiment file: the values fixed in every cell, the factors whose levels make the cells, the replicates, the budget, the harness and the names of the secrets the runs need.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(deny_unknown_fields, rename = "ExperimentFile")]
@@ -1331,10 +1234,10 @@ struct RawExperimentFile {
     budget: Budget,
     /// The harness the runs use.
     harness: HarnessRequest,
-    /// The treatment the runs apply, and where its files are. It may be absent when a factor of
-    /// `request.treatment` gives each level its own.
+    /// The retired `[treatment]` table, read only to refuse it with the reference that replaces it.
     #[serde(default)]
-    treatment: Option<TreatmentSpec>,
+    #[schemars(skip)]
+    treatment: Option<Value>,
     /// The names of the secrets the model gateway needs; their values reach the gateway only and
     /// are never written.
     #[serde(default)]
@@ -1368,6 +1271,12 @@ impl TryFrom<MapOnly<RawExperimentFile>> for ExperimentFile {
             env,
             inputs,
         } = raw.0;
+        if let Some(retired) = treatment {
+            return Err(ExecutionError::treatment_form_retired(
+                RetiredForm::Table,
+                Some(&retired),
+            ));
+        }
         let inputs = inputs
             .into_iter()
             .enumerate()
@@ -1385,15 +1294,13 @@ impl TryFrom<MapOnly<RawExperimentFile>> for ExperimentFile {
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        Self::build(
-            fixed, factors, replicates, budget, harness, treatment, secrets,
-        )?
-        .with_env(env)
-        .with_inputs(inputs)
+        Self::new(fixed, factors, replicates, budget, harness, secrets)?
+            .with_env(env)
+            .with_inputs(inputs)
     }
 }
 
-/// An experiment file: the values fixed in every cell, the factors whose levels make the cells, the replicates, the budget, the harness, the treatment and the names of the secrets the runs need.
+/// An experiment file: the values fixed in every cell, the factors whose levels make the cells, the replicates, the budget, the harness and the names of the secrets the runs need.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(try_from = "MapOnly<RawExperimentFile>")]
 #[non_exhaustive]
@@ -1404,8 +1311,6 @@ pub struct ExperimentFile {
     replicates: u32,
     budget: Budget,
     harness: HarnessRequest,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    treatment: Option<TreatmentSpec>,
     secrets: Vec<SecretName>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     env: BTreeMap<String, String>,
@@ -1431,45 +1336,20 @@ impl ExperimentFile {
         replicates: u32,
         budget: Budget,
         harness: HarnessRequest,
-        treatment: impl Into<TreatmentSpec>,
         secrets: Vec<SecretName>,
     ) -> Result<Self, ExecutionError> {
-        Self::build(
-            fixed,
-            factors,
-            replicates,
-            budget,
-            harness,
-            Some(treatment.into()),
-            secrets,
-        )
-    }
-
-    /// Builds an experiment file whose treatment may be absent: a factor of `request.treatment`
-    /// then gives it.
-    ///
-    /// # Errors
-    /// [`ExecutionError::MissingField`] when there is neither a treatment nor a factor of
-    /// `request.treatment`, and the errors of [`ExperimentFile::new`].
-    fn build(
-        fixed: BTreeMap<FieldPath, JsonValue>,
-        factors: Vec<Factor>,
-        replicates: u32,
-        budget: Budget,
-        harness: HarnessRequest,
-        treatment: Option<TreatmentSpec>,
-        secrets: Vec<SecretName>,
-    ) -> Result<Self, ExecutionError> {
-        if treatment.is_none()
-            && !factors
-                .iter()
-                .any(|factor| factor.path.as_str() == "request.treatment")
-        {
-            return Err(ExecutionError::MissingField { field: "treatment" });
-        }
         check_replicates(u64::from(replicates))?;
         budget.check()?;
         let fixed = fold_fixed(fixed)?;
+        if let Some((_, value)) = fixed
+            .iter()
+            .find(|(path, _)| retired_treatment_form(path).is_some())
+        {
+            return Err(ExecutionError::treatment_form_retired(
+                RetiredForm::Setting,
+                Some(value.as_value()),
+            ));
+        }
         for (path, value) in &fixed {
             check_references(path, value.as_value(), format!("/fixed/{path}").as_str())?;
         }
@@ -1484,6 +1364,9 @@ impl ExperimentFile {
                     // BORROW: .clone() keeps the factor's path in the error
                     factor: factor.path.clone(),
                 });
+            }
+            if let Some(form) = retired_treatment_form(&factor.path) {
+                return Err(ExecutionError::treatment_form_retired(form, None));
             }
             let filled = factor
                 .levels
@@ -1502,12 +1385,21 @@ impl ExperimentFile {
                     Ok::<_, ExecutionError>(filled)
                 })
                 .collect::<Result<Vec<_>, _>>()?;
+            if let Some(form) = filled
+                .iter()
+                .flatten()
+                .find_map(|value| retired_treatment_form(value.path()))
+            {
+                return Err(ExecutionError::treatment_form_retired(form, None));
+            }
             footprints.push(footprint(filled.iter().flatten().filter_map(|value| {
                 value.value().map(|json| (value.path(), json.as_value()))
             }))?);
             levels.push(filled);
         }
         check_overlaps(&footprints)?;
+        // the footprint of `fixed` is checked above and owned by no factor
+        footprints.remove(0);
         let fixed_values = fixed
             .iter()
             // BORROW: .clone() gives the cell its own path and value
@@ -1516,6 +1408,7 @@ impl ExperimentFile {
         let plan = Plan {
             fixed: fixed_values,
             levels,
+            footprints,
             caps: cap_values(&budget.per_run)?,
         };
         Ok(Self {
@@ -1525,7 +1418,6 @@ impl ExperimentFile {
             replicates,
             budget,
             harness,
-            treatment,
             secrets,
             env: BTreeMap::new(),
             inputs: Vec::new(),
@@ -1641,12 +1533,6 @@ impl ExperimentFile {
         &self.harness
     }
 
-    /// The treatment the runs apply; absent when a factor of `request.treatment` gives it.
-    #[must_use]
-    pub const fn treatment<'a>(&'a self) -> Option<&'a TreatmentSpec> {
-        self.treatment.as_ref()
-    }
-
     /// The inputs the runs read, in written order.
     #[must_use]
     pub fn inputs<'a>(&'a self) -> &'a [ExperimentInput] {
@@ -1666,19 +1552,24 @@ impl ExperimentFile {
     /// The first factor varies slowest and the first level of a factor comes first. A cell holds
     /// the `fixed` values in path order, the values of one level of each factor in written order,
     /// and the per-run caps as `budget.per_run.wall_s`, `budget.per_run.turns` and
-    /// `budget.per_run.max_cost_usd`; the caps of the job are not cell values. An experiment with
-    /// no factor has one cell.
+    /// `budget.per_run.max_cost_usd`; the caps of the job are not cell values. It also holds the
+    /// index of the level of each factor it was made from. An experiment with no factor has one
+    /// cell.
     #[must_use]
-    pub fn cells(&self) -> Vec<Vec<ResolvedValue>> {
-        // BORROW: .clone() starts the first cell from the fixed values
-        let mut cells = vec![self.plan.fixed.clone()];
+    pub fn cells(&self) -> Vec<Cell> {
+        let mut cells = vec![Cell {
+            // BORROW: .clone() starts the first cell from the fixed values
+            values: self.plan.fixed.clone(),
+            levels: Vec::new(),
+        }];
         for levels in &self.plan.levels {
             let mut next = Vec::with_capacity(cells.len().saturating_mul(levels.len()));
             for cell in &cells {
-                for level in levels {
+                for (at, level) in levels.iter().enumerate() {
                     // BORROW: .clone() gives each product cell its own prefix
                     let mut extended = cell.clone();
-                    absorb(&mut extended, level.as_slice());
+                    absorb(&mut extended.values, level.as_slice());
+                    extended.levels.push(at);
                     next.push(extended);
                 }
             }
@@ -1686,10 +1577,95 @@ impl ExperimentFile {
         }
         for cell in &mut cells {
             // BORROW: .cloned() gives each cell its own cap values
-            cell.extend(self.plan.caps.iter().cloned());
+            cell.values.extend(self.plan.caps.iter().cloned());
         }
         cells
     }
+
+    /// What `cell` receives under the design: for each factor in written order, the leaves it
+    /// owns and the value the cell holds at each. `cell.values` are the cell's resolved values, so
+    /// a reference is its pin. The leaves are the footprints [`ExperimentFile::new`] computed;
+    /// nothing is recomputed here.
+    #[must_use]
+    pub fn treatment_of(&self, cell: &Cell) -> Vec<TreatmentEntry> {
+        self.factors
+            .iter()
+            .zip(&self.plan.footprints)
+            .map(|(factor, owned)| TreatmentEntry {
+                // BORROW: .clone() gives the record its own factor path
+                factor: factor.path.clone(),
+                // BORROW: .clone() gives the record its own owned leaves
+                owns: owned.iter().cloned().collect(),
+                level: owned
+                    .iter()
+                    .filter_map(|leaf| value_at_leaf(cell.values.as_slice(), leaf))
+                    .collect(),
+            })
+            .collect()
+    }
+}
+
+/// One cell of an experiment: its values and which level of each factor made it.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Cell {
+    /// The cell's values, sorted as [`ExperimentFile::cells`] gives them. A caller that resolves
+    /// the cell replaces them with the resolved values before asking for its treatment.
+    pub values: Vec<ResolvedValue>,
+    /// For each factor in written order, the index of the level this cell holds.
+    pub levels: Vec<usize>,
+}
+
+/// What a run receives of one factor: the factor, the leaves it owns and the value the run holds
+/// at each of them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(remote = "Self")]
+#[schemars(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct TreatmentEntry {
+    /// The path of the factor, as the experiment file writes it.
+    pub factor: FieldPath,
+    /// The leaves the factor owns, sorted: the paths its levels fill, a reference being one leaf.
+    pub owns: Vec<FieldPath>,
+    /// The value of the run at each owned leaf it holds, sorted by path. A reference is its pin,
+    /// never its source; an imported run may have no value to record.
+    pub level: Vec<ResolvedValue>,
+}
+
+object_only!(TreatmentEntry);
+
+impl TreatmentEntry {
+    /// The record of a factor.
+    #[must_use]
+    pub const fn new(factor: FieldPath, owns: Vec<FieldPath>, level: Vec<ResolvedValue>) -> Self {
+        Self {
+            factor,
+            owns,
+            level,
+        }
+    }
+}
+
+/// The value a cell holds at `leaf`: the value at `leaf` itself, or the part of the table above
+/// it that lies at `leaf`. `None` when the cell holds nothing there.
+fn value_at_leaf(values: &[ResolvedValue], leaf: &FieldPath) -> Option<ResolvedValue> {
+    let (held, below) = values
+        .iter()
+        .filter_map(|value| Some((value, leaf.relative_to(value.path().as_str())?)))
+        .max_by_key(|(value, _)| value.path().as_str().len())?;
+    let Some(json) = held.value() else {
+        // BORROW: .clone() gives the record its own path
+        return Some(ResolvedValue::unrecorded(leaf.clone()));
+    };
+    let mut at = json.as_value();
+    for segment in below.split('.').filter(|segment| !segment.is_empty()) {
+        at = at.get(segment)?;
+    }
+    // BORROW: .clone() gives the record its own copy of the value
+    Some(ResolvedValue::recorded(
+        leaf.clone(),
+        JsonValue::merged(at.clone()),
+    ))
 }
 
 /// Folds the keys of `fixed` at or below a table-valued path into one key holding one table.
@@ -1951,8 +1927,8 @@ enum PathState {
 /// The paths whose values are not the same in every cell: those a cell records with a value that
 /// another cell records differently, records as `unrecorded`, or does not hold at all.
 ///
-/// A manifest's `factors` are exactly these, and this is the only function that computes them,
-/// for live runs and for imported ones alike. The paths come sorted and unique. Two values are the
+/// The provisional treatment record of an imported run has one factor for each of these, and
+/// this is the only function that computes them. The paths come sorted and unique. Two values are the
 /// same when their RFC 8785 texts are, so `1` and `1.0` do not vary.
 #[must_use]
 pub fn varying_paths(cells: &[Vec<ResolvedValue>]) -> Vec<FieldPath> {
@@ -2073,20 +2049,13 @@ impl EnvironmentRef {
 }
 
 /// The roots a preflight step derives into the typed fields of a [`Comparable`].
-const RESERVED_ROOTS: [&str; 5] = [
-    "harness",
-    "treatment",
-    "snapshots",
-    "inputs",
-    "environments",
-];
+const RESERVED_ROOTS: [&str; 4] = ["harness", "snapshots", "inputs", "environments"];
 
 /// The fields of a cell as the hash sees them, borrowed.
 #[derive(Serialize)]
 struct ComparableBody<'a> {
     values: &'a [ResolvedValue],
     harness: &'a HarnessIdentity,
-    treatment: &'a TreatmentRef,
     #[serde(skip_serializing_if = "Option::is_none")]
     snapshots: Option<&'a [DigestRef]>,
     inputs: &'a [DigestRef],
@@ -2126,7 +2095,7 @@ fn environment_order(first: &EnvironmentRef, second: &EnvironmentRef) -> std::cm
         .then_with(|| first.lock_digest.cmp(&second.lock_digest))
 }
 
-/// What the cell digest hashes: every resolved value, the harness, the treatment, the catalog digests an imported run recorded, the inputs and the plug-in environments of a run, each list sorted and without duplicates.
+/// What the cell digest hashes: every resolved value, the harness, the catalog digests an imported run recorded, the inputs and the plug-in environments of a run, each list sorted and without duplicates.
 #[derive(Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields, rename = "Comparable")]
 struct RawComparable {
@@ -2137,8 +2106,6 @@ struct RawComparable {
     values: Vec<ResolvedValue>,
     /// The harness that ran the agent.
     harness: HarnessIdentity,
-    /// The treatment the run applied.
-    treatment: TreatmentRef,
     /// The digests of the catalog snapshots an imported run recorded, sorted by kind and digest.
     /// The key is absent for a run Candler made. It is present, possibly empty, only for an
     /// imported run: the manifest importer and the raw-stream importer write it, and the cell
@@ -2167,23 +2134,21 @@ impl TryFrom<MapOnly<RawComparable>> for Comparable {
         let RawComparable {
             values,
             harness,
-            treatment,
             snapshots,
             inputs,
             environments,
         } = raw.0;
-        Self::assemble(values, harness, treatment, snapshots, inputs, environments)
+        Self::assemble(values, harness, snapshots, inputs, environments)
     }
 }
 
-/// What the cell digest hashes: every resolved value, the harness, the treatment, the catalog digests an imported run recorded, the inputs and the plug-in environments of a run, each list sorted and without duplicates.
+/// What the cell digest hashes: every resolved value, the harness, the catalog digests an imported run recorded, the inputs and the plug-in environments of a run, each list sorted and without duplicates.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(try_from = "MapOnly<RawComparable>")]
 #[non_exhaustive]
 pub struct Comparable {
     values: Vec<ResolvedValue>,
     harness: HarnessIdentity,
-    treatment: TreatmentRef,
     #[serde(skip_serializing_if = "Option::is_none")]
     snapshots: Option<Vec<DigestRef>>,
     inputs: Vec<DigestRef>,
@@ -2194,7 +2159,7 @@ pub struct Comparable {
 }
 
 impl Comparable {
-    /// Starts a cell; the harness and the treatment must be set before it builds.
+    /// Starts a cell; the harness must be set before it builds.
     #[must_use]
     pub fn builder() -> ComparableBuilder {
         ComparableBuilder::default()
@@ -2204,7 +2169,6 @@ impl Comparable {
     fn assemble(
         values: Vec<ResolvedValue>,
         harness: HarnessIdentity,
-        treatment: TreatmentRef,
         snapshots: Option<Vec<DigestRef>>,
         inputs: Vec<DigestRef>,
         environments: Vec<EnvironmentRef>,
@@ -2241,7 +2205,6 @@ impl Comparable {
             // BORROW: explicit .as_slice() instead of Deref coercion
             values: values.as_slice(),
             harness: &harness,
-            treatment: &treatment,
             // BORROW: explicit .as_deref() instead of Deref coercion
             snapshots: snapshots.as_deref(),
             // BORROW: explicit .as_slice() instead of Deref coercion
@@ -2256,7 +2219,6 @@ impl Comparable {
         Ok(Self {
             values,
             harness,
-            treatment,
             snapshots,
             inputs,
             environments,
@@ -2266,16 +2228,16 @@ impl Comparable {
 
     /// Builds a cell from resolved values.
     ///
-    /// The path `harness` fills the harness, `treatment` the treatment, `snapshots` the catalog
+    /// The path `harness` fills the harness, `snapshots` the catalog
     /// digests of an imported run (no run Candler makes sets it), `inputs` the input digests and `environments` the plug-in environments; each
     /// takes one value, read as the typed field reads. Every other path goes to `values`, and a
-    /// path below one of the five roots is refused. A settings path is not a value and never
+    /// path below one of the four roots is refused. A settings path is not a value and never
     /// reaches this function.
     ///
     /// # Errors
     /// Returns [`ExecutionError::ReservedRoot`] if a reserved root has no value or a path below
     /// it, [`ExecutionError::ReservedValue`] if its value is not the shape the root takes,
-    /// [`ExecutionError::MissingField`] if `harness` or `treatment` is absent,
+    /// [`ExecutionError::MissingField`] if `harness` is absent,
     /// [`ExecutionError::Duplicate`] if a path or a root appears twice,
     /// [`ExecutionError::AbsolutePath`] if a value holds an absolute path as a string, at the top
     /// or at any depth of an array or object, and the errors of [`ComparableBuilder::build`].
@@ -2389,12 +2351,6 @@ impl Comparable {
         &self.harness
     }
 
-    /// The treatment.
-    #[must_use]
-    pub const fn treatment<'a>(&'a self) -> &'a TreatmentRef {
-        &self.treatment
-    }
-
     /// The catalog digests an imported run recorded, sorted.
     #[must_use]
     pub fn snapshots<'a>(&'a self) -> &'a [DigestRef] {
@@ -2451,7 +2407,6 @@ fn is_absolute_path(text: &str) -> bool {
 pub struct ComparableBuilder {
     values: Vec<ResolvedValue>,
     harness: Option<HarnessIdentity>,
-    treatment: Option<TreatmentRef>,
     snapshots: Option<Vec<DigestRef>>,
     inputs: Vec<DigestRef>,
     environments: Vec<EnvironmentRef>,
@@ -2469,13 +2424,6 @@ impl ComparableBuilder {
     #[must_use]
     pub fn harness(mut self, harness: HarnessIdentity) -> Self {
         self.harness = Some(harness);
-        self
-    }
-
-    /// Sets the treatment.
-    #[must_use]
-    pub fn treatment(mut self, treatment: TreatmentRef) -> Self {
-        self.treatment = Some(treatment);
         self
     }
 
@@ -2509,7 +2457,6 @@ impl ComparableBuilder {
         };
         match root {
             "harness" => self.harness = Some(serde_json::from_value(json).map_err(malformed)?),
-            "treatment" => self.treatment = Some(serde_json::from_value(json).map_err(malformed)?),
             "snapshots" => {
                 // The list is read as written; `build` sorts and refuses a duplicate.
                 self.snapshots = Some(serde_json::from_value(json).map_err(malformed)?);
@@ -2532,27 +2479,25 @@ impl ComparableBuilder {
     /// Sorts every list and builds the cell.
     ///
     /// # Errors
-    /// Returns [`ExecutionError::MissingField`] if the harness or the treatment is not set,
+    /// Returns [`ExecutionError::MissingField`] if the harness is not set,
     /// [`ExecutionError::Duplicate`] if a list holds an entry twice, and
     /// [`ExecutionError::Canonical`] if the cell has no canonical form.
     pub fn build(self) -> Result<Comparable, ExecutionError> {
         let Self {
             mut values,
             harness,
-            treatment,
             mut snapshots,
             mut inputs,
             mut environments,
         } = self;
         let harness = harness.ok_or(ExecutionError::MissingField { field: "harness" })?;
-        let treatment = treatment.ok_or(ExecutionError::MissingField { field: "treatment" })?;
         values.sort_by(|a, b| a.path().cmp(b.path()));
         if let Some(list) = snapshots.as_mut() {
             list.sort();
         }
         inputs.sort();
         environments.sort_by(environment_order);
-        Comparable::assemble(values, harness, treatment, snapshots, inputs, environments)
+        Comparable::assemble(values, harness, snapshots, inputs, environments)
     }
 }
 
@@ -2791,23 +2736,27 @@ impl ImportRecord {
     }
 }
 
-/// A run's manifest: what it was, what it resolved and how it ended, with the version marker `run-manifest/1` in `schema`.
+/// A run's manifest: what it was, what it resolved and how it ended, with the version marker `run-manifest/2` in `schema`.
 #[derive(Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields, rename = "RunManifest")]
 struct RawRunManifest {
-    /// The version marker of the document: always `run-manifest/1`.
+    /// The version marker of the document: always `run-manifest/2`.
     schema: RunManifestTag,
     /// The key of the run.
     run: RunKey,
     /// The digest of the experiment's sorted cell digests.
     experiment: Digest,
-    /// The field paths that vary across the experiment's cells.
-    factors: Vec<FieldPath>,
+    /// What the run received under the design: for each factor, the leaves it owns and the value
+    /// the run holds at each. Outside the cell digest.
+    #[schemars(extend(
+        "$comment" = "Each `owns` is sorted and without a repeated path, each path of `level` is in `owns` and the paths of `level` rise, and the `owns` of two entries share no path and none lies below another; JSON Schema cannot state this, and the Rust reader refuses a record that differs."
+    ))]
+    treatment: Vec<TreatmentEntry>,
     /// What the cell digest hashes.
     comparable: Comparable,
     /// Where each value came from: one entry per value, and one or more entries under each typed root the cell holds; never an entry for a setting.
     #[schemars(extend(
-        "$comment" = "Each path of `comparable.values` has exactly one entry, and each of `harness`, `treatment` and the non-empty lists `snapshots` (present only in an imported run), `inputs` and `environments` has an entry at the root path or at a path under it; no other path appears and no path repeats. JSON Schema cannot state this, and the Rust reader refuses a list that differs."
+        "$comment" = "Each path of `comparable.values` has exactly one entry, and each of `harness` and the non-empty lists `snapshots` (present only in an imported run), `inputs` and `environments` has an entry at the root path or at a path under it; no other path appears and no path repeats. JSON Schema cannot state this, and the Rust reader refuses a list that differs."
     ))]
     sources: Vec<SourceEntry>,
     /// The secrets the run needed and whether each was present; never their values.
@@ -2849,7 +2798,7 @@ impl TryFrom<MapOnly<RawRunManifest>> for RunManifest {
             schema: RunManifestTag,
             run,
             experiment,
-            factors,
+            treatment,
             comparable,
             sources,
             secrets,
@@ -2866,11 +2815,12 @@ impl TryFrom<MapOnly<RawRunManifest>> for RunManifest {
         // BORROW: explicit .as_slice() instead of Deref coercion
         check_sources(&comparable, sources.as_slice())?;
         check_evaluation_inputs(evaluation_inputs.as_slice())?;
+        check_treatment(treatment.as_slice())?;
         Ok(Self {
             schema: RunManifestTag,
             run,
             experiment,
-            factors,
+            treatment,
             comparable,
             sources,
             secrets,
@@ -2885,6 +2835,55 @@ impl TryFrom<MapOnly<RawRunManifest>> for RunManifest {
             evaluation_inputs,
         })
     }
+}
+
+/// Checks the treatment record: each factor once, each `owns` and `level` ascending, every level
+/// path owned, and no leaf owned twice or below another across entries.
+fn check_treatment(entries: &[TreatmentEntry]) -> Result<(), ExecutionError> {
+    if let Some(repeat) = first_repeat(entries.iter().map(|entry| &entry.factor)) {
+        return Err(ExecutionError::Duplicate {
+            list: "treatment",
+            value: repeat.to_string(),
+        });
+    }
+    for entry in entries {
+        check_ascending(
+            "treatment owns",
+            "path",
+            // BORROW: explicit .as_slice() instead of Deref coercion
+            entry.owns.as_slice(),
+            |path| path,
+            ToString::to_string,
+        )?;
+        check_ascending(
+            "treatment level",
+            "path",
+            // BORROW: explicit .as_slice() instead of Deref coercion
+            entry.level.as_slice(),
+            ResolvedValue::path,
+            |value| value.path().to_string(),
+        )?;
+        if let Some(value) = entry
+            .level
+            .iter()
+            .find(|value| !entry.owns.contains(value.path()))
+        {
+            return Err(ExecutionError::Document {
+                detail: format!(
+                    "`{}` holds a value at `{}`, which it does not own",
+                    entry.factor,
+                    value.path()
+                ),
+                path: String::from("/treatment"),
+            });
+        }
+    }
+    let owned: Vec<BTreeSet<FieldPath>> = entries
+        .iter()
+        // BORROW: .cloned() gives each set its own paths
+        .map(|entry| entry.owns.iter().cloned().collect())
+        .collect();
+    check_overlaps(owned.as_slice()) // BORROW: explicit .as_slice()
 }
 
 /// Checks that the evaluator-only inputs rise strictly by kind and digest.
@@ -2912,7 +2911,7 @@ fn stray_source(path: &FieldPath) -> ExecutionError {
     }
 }
 
-/// Checks that `sources` covers the cell: one entry for each value path, and an entry at the root path or below it for `harness`, `treatment` and each non-empty list among `snapshots`, `inputs` and `environments`. A source of any other path is refused, and so is a repeated path (I12).
+/// Checks that `sources` covers the cell: one entry for each value path, and an entry at the root path or below it for `harness` and each non-empty list among `snapshots`, `inputs` and `environments`. A source of any other path is refused, and so is a repeated path (I12).
 fn check_sources(comparable: &Comparable, sources: &[SourceEntry]) -> Result<(), ExecutionError> {
     if let Some(path) = first_repeat(sources.iter().map(SourceEntry::path)) {
         return Err(ExecutionError::Duplicate {
@@ -2945,7 +2944,6 @@ fn check_sources(comparable: &Comparable, sources: &[SourceEntry]) -> Result<(),
     }
     let required = [
         ("harness", true),
-        ("treatment", true),
         ("snapshots", !comparable.snapshots().is_empty()),
         ("inputs", !comparable.inputs().is_empty()),
         ("environments", !comparable.environments().is_empty()),
@@ -2961,7 +2959,7 @@ fn check_sources(comparable: &Comparable, sources: &[SourceEntry]) -> Result<(),
     Ok(())
 }
 
-/// A run's manifest: what it was, what it resolved and how it ended, with the version marker `run-manifest/1` in `schema`.
+/// A run's manifest: what it was, what it resolved and how it ended, with the version marker `run-manifest/2` in `schema`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(try_from = "MapOnly<RawRunManifest>")]
 #[non_exhaustive]
@@ -2969,7 +2967,7 @@ pub struct RunManifest {
     schema: RunManifestTag,
     run: RunKey,
     experiment: Digest,
-    factors: Vec<FieldPath>,
+    treatment: Vec<TreatmentEntry>,
     comparable: Comparable,
     sources: Vec<SourceEntry>,
     secrets: Vec<SecretPresence>,
@@ -3016,11 +3014,11 @@ impl RunManifest {
         &self.experiment
     }
 
-    /// The field paths that vary across the experiment's cells.
+    /// What the run received under the design: one entry per factor, in the experiment's order.
     #[must_use]
-    pub fn factors<'a>(&'a self) -> &'a [FieldPath] {
+    pub fn treatment<'a>(&'a self) -> &'a [TreatmentEntry] {
         // BORROW: explicit .as_slice() instead of Deref coercion
-        self.factors.as_slice()
+        self.treatment.as_slice()
     }
 
     /// What the cell digest hashes.
@@ -3107,7 +3105,7 @@ impl RunManifest {
 pub struct RunManifestBuilder {
     run: Option<RunKey>,
     experiment: Option<Digest>,
-    factors: Vec<FieldPath>,
+    treatment: Vec<TreatmentEntry>,
     comparable: Option<Comparable>,
     sources: Vec<SourceEntry>,
     secrets: Vec<SecretPresence>,
@@ -3137,10 +3135,10 @@ impl RunManifestBuilder {
         self
     }
 
-    /// Adds a field path that varies across the experiment's cells.
+    /// Adds what the run received of one factor.
     #[must_use]
-    pub fn factor(mut self, factor: FieldPath) -> Self {
-        self.factors.push(factor);
+    pub fn treatment(mut self, entry: TreatmentEntry) -> Self {
+        self.treatment.push(entry);
         self
     }
 
@@ -3257,7 +3255,7 @@ impl RunManifestBuilder {
             schema: RunManifestTag,
             run,
             experiment,
-            factors: self.factors,
+            treatment: self.treatment,
             comparable,
             sources: self.sources,
             secrets: self.secrets,

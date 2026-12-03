@@ -1,10 +1,10 @@
-//! The import rules of the mini-corpus: the harness, treatment, snapshot, marker and instrument names that the core takes from its caller.
+//! The import rules of the mini-corpus: the harness, reference, snapshot, marker and instrument names that the core takes from its caller.
 use std::str::FromStr as _;
 
 use candler_core::import::ImportError;
 use candler_core::import::rules::{
-    HarnessRule, ImportRules, ImportRulesBuilder, MarkerCode, MarkerRule, SnapshotRule,
-    TreatmentRule,
+    HarnessRule, ImportRules, ImportRulesBuilder, MarkerCode, MarkerRule, ReferenceRule,
+    SnapshotRule,
 };
 use candler_schemas::primitives::{FieldPath, Name, NameToken, ReasonCode};
 use regex::Regex;
@@ -16,21 +16,20 @@ use regex::Regex;
 /// Panics if a literal below is not the primitive it names.
 #[must_use]
 pub fn rules() -> ImportRules {
-    try_rules("resolved_skill_version")
-        .unwrap_or_else(|e| panic!("the rules of the mini-corpus are valid: {e}"))
+    try_rules().unwrap_or_else(|e| panic!("the rules of the mini-corpus are valid: {e}"))
 }
 
-/// The rules of the mini-corpus with `resolved` as the resolved-version key.
+/// The rules of the mini-corpus.
 ///
 /// # Errors
 ///
-/// Returns the builder's error when the rules do not hold, such as a dotted `resolved`.
+/// Returns the builder's error when the rules do not hold.
 ///
 /// # Panics
 ///
 /// Panics if a literal below is not the primitive it names.
-pub fn try_rules(resolved: &str) -> Result<ImportRules, ImportError> {
-    builder(resolved)
+pub fn try_rules() -> Result<ImportRules, ImportError> {
+    builder()
         .entry_params(entry_params(&["scale", "text", "tier"]))
         .build()
 }
@@ -53,7 +52,7 @@ pub fn entry_params(keys: &[&str]) -> Vec<Name> {
 ///
 /// Panics if a literal below is not the primitive it names.
 #[must_use]
-pub fn builder(resolved: &str) -> ImportRulesBuilder {
+pub fn builder() -> ImportRulesBuilder {
     let name = |text: &str| Name::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}"));
     let pattern = |text: &str| Regex::new(text).unwrap_or_else(|e| panic!("{text}: {e}"));
     ImportRules::builder()
@@ -62,10 +61,13 @@ pub fn builder(resolved: &str) -> ImportRulesBuilder {
             name("claude-code"),
             "/claude_code_version".into(),
         ))
-        .treatment(TreatmentRule::new(
-            "/plan/skill_version".into(),
-            FieldPath::from_str(resolved).unwrap_or_else(|e| panic!("{e}")),
-        ))
+        .reference(
+            ReferenceRule::new(
+                FieldPath::from_str("skills.htn-creator").unwrap_or_else(|e| panic!("{e}")),
+                "/plan/skill_version".into(),
+            )
+            .with_resolved("resolved_skill_version"),
+        )
         .instrument(name("htn-creator-eval"))
         .snapshot(SnapshotRule::new(name("catalog"), "/catalog/sha256".into()))
         .marker(MarkerRule::new(

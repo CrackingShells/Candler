@@ -10,7 +10,7 @@ Usage: uv run translate_run_config.py <r03-repo> > cont_train.toml
 Choices that are the translator's, not the YAML's:
 - `plan.*` paths follow the importer's convention; `project` and `out_dir` are operational and left out.
 - `budget.per_run.wall_s = 3600` is the per-run timeout hard-coded in `run` (CLI_REFERENCE.md).
-- the harness is `claude-code` and the treatment `htn-creator`, pinned per cell by the skill_version axis.
+- the harness is `claude-code`; the skill version is the `skill_version` axis.
 """
 
 import json
@@ -47,8 +47,7 @@ def main(repo: str) -> None:
         out.append("levels = [" + ", ".join(q(v) for v in levels) + "]")
         out.append("")
     out += ["[budget.per_run]", "wall_s = 3600", "",
-            "[harness]", 'name = "claude-code"', "",
-            "[treatment]", 'name = "htn-creator"', ""]
+            "[harness]", 'name = "claude-code"', ""]
     sys.stdout.write("\n".join(out))
 
 

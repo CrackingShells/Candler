@@ -46,7 +46,7 @@ def build_store(design):
 def blocks_of(store, design, factor, a, b):
     """The blocks of a comparison: one per level of the other factor, as (label, arm A, arm B)."""
     out = []
-    if factor == "request.treatment":
+    if factor == "skills.htn-creator":
         for m in range(len(design["models"])):
             out.append((design["models"][m], store[(m, a)], store[(m, b)]))
     else:
@@ -166,7 +166,7 @@ def comparisons(design):
     n_models, n_versions = len(design["models"]), len(design["tags"])
     for a in range(n_versions):
         for b in range(a + 1, n_versions):
-            yield "request.treatment", a, b, design["tags"][a], design["tags"][b]
+            yield "skills.htn-creator", a, b, design["tags"][a], design["tags"][b]
     for a in range(n_models):
         for b in range(a + 1, n_models):
             yield "model.id", a, b, design["models"][a], design["models"][b]

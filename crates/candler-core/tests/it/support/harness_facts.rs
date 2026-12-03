@@ -521,15 +521,10 @@ impl PreflightStep for OtherRoots {
         let digest = format!("sha256:{}", "a".repeat(64));
         let fp = |text: &str| FieldPath::from_str(text).expect("a field path");
         let js = |value: Value| JsonValue::new(value).expect("a JSON value");
-        let report = StepReport::new("roots@1".parse().expect("a name@token"))
-            .derive(
-                fp("treatment"),
-                js(json!({"name": "htn", "commit": "1".repeat(40)})),
-            )
-            .derive(
-                fp("environments"),
-                js(json!([{"plugin": "p@1.0.0", "lock_digest": digest}])),
-            );
+        let report = StepReport::new("roots@1".parse().expect("a name@token")).derive(
+            fp("environments"),
+            js(json!([{"plugin": "p@1.0.0", "lock_digest": digest}])),
+        );
         Box::pin(async move { Ok(report) })
     }
 }
@@ -560,15 +555,10 @@ pub async fn comparables(file: &ExperimentFile, dir: &Path) -> Vec<Value> {
         .iter()
         .map(|(path, value)| (path.clone(), value.clone())) // BORROW: the layer owns its paths and values
         .collect();
-    for (path, value) in [
-        ("request.harness", serde_json::to_value(file.harness())),
-        ("request.treatment", serde_json::to_value(file.treatment())),
-    ] {
-        values.push((
-            FieldPath::from_str(path).expect("a field path"),
-            JsonValue::new(value.expect("JSON")).expect("a JSON value"),
-        ));
-    }
+    values.push((
+        FieldPath::from_str("request.harness").expect("a field path"),
+        JsonValue::new(serde_json::to_value(file.harness()).expect("JSON")).expect("a JSON value"),
+    ));
     let layer = FileValues::new(values)
         .relative_to(dir)
         .expect("absolute paths");
@@ -601,14 +591,25 @@ pub fn experiments(dir: &Path) -> Vec<(String, ExperimentFile)> {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let read = |relative: &str| -> ExperimentFile {
         let text = std::fs::read_to_string(repo.join(relative)).expect("an experiment file");
-        ExperimentFile::from_toml_str(text.as_str()).expect("an experiment file")
+        // The baseline holds no skill: the retired `[treatment]` table of a recorded file is left
+        // out, whole, up to the blank line that ends it.
+        let mut kept = String::new();
+        let mut inside = false;
+        for line in text.lines() {
+            inside = (inside && !line.is_empty()) || line == "[treatment]";
+            if !inside {
+                kept.push_str(line);
+                kept.push('\n');
+            }
+        }
+        ExperimentFile::from_toml_str(kept.as_str()).expect("an experiment file")
     };
     std::fs::write(dir.join("requirements.in"), "gtpyhop\n").expect("a requirements file");
     let settings = "schema = \"experiment/1\"\nreplicates = 1\n\n[fixed]\n\"prompt.template\" = \"say hello\"\n\
          \"isolation.build.prune\" = [\"a.py\", \"b.py\"]\n\"isolation.record_packages\" = [\"numpy\"]\n\
          \"permission_mode\" = \"acceptEdits\"\n\n\
          [[factors]]\npath = \"model.id\"\nlevels = [\"m1\", \"m2\"]\n\n\
-         [budget.per_run]\nwall_s = 5\nturns = 4\n\n[harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"htn\"\n";
+         [budget.per_run]\nwall_s = 5\nturns = 4\n\n[harness]\nname = \"claude-code\"\n";
     vec![
         (
             String::from("cont_train"),

@@ -11,7 +11,6 @@ weight_den = 5
 weight_full = 5
 weight_low = 2
 models = ["claude-haiku-4-5", "claude-sonnet-4-6", "claude-sonnet-5"]
-treatment_name = "htn-creator"
 tags = ["0.4.0", "0.4.1", "0.4.2", "0.4.3"]
 commits = [
   "1111111111111111111111111111111111111111",

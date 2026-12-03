@@ -8,8 +8,9 @@
 #     `experiment.json` under `plan.*` (without `plan.out_dir`), `provenance.*` and
 #     `resolved_skill_version`, as a dotted path, a `null` leaf without `value`; the root
 #     `schema_version` is left out. `harness` is `{name: "claude-code", version: <init line
-#     claude_code_version>}` without `driver`. `treatment` is `{name, tag}` split from
-#     `/plan/skill_version` (`htn-creator@v0.2.3`). `snapshots` is one `{kind: "catalog", digest:
+#     claude_code_version>}` without `driver`. The skill is the value
+#     `{tag}` at `skills.<name>`, `<name>@<tag>` split from `/plan/skill_version`
+#     (`htn-creator@v0.2.3`): the import's `[[reference]]` rule stores the tag alone. `snapshots` is one `{kind: "catalog", digest:
 #     "sha256:" + PROVENANCE.json /catalog/sha256}`. `inputs` is `timing.json` `copied_inputs[]`
 #     as `{kind: <role>, digest: "sha256:" + <sha256>}` (`relpath` is dropped; the copies of a
 #     cell must agree). `environments` is empty.

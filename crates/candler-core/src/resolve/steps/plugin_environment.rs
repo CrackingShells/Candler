@@ -308,7 +308,7 @@ impl Fragment {
 }
 
 /// The path texts of a location value: a string, or the strings of a list that are not
-/// `ref:` and `treatment:` sources.
+/// `ref:` sources.
 fn location_texts<'a>(value: &'a Value) -> Vec<&'a str> {
     match value {
         Value::String(text) => vec![text.as_str()],

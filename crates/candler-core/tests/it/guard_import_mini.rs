@@ -24,8 +24,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use candler_core::import::ImportError;
 use candler_core::import::assemble::import;
 use candler_core::import::rules::{
-    HarnessRule, ImportRules, ImportRulesBuilder, MarkerCode, MarkerRule, SnapshotRule,
-    TreatmentRule,
+    HarnessRule, ImportRules, ImportRulesBuilder, MarkerCode, MarkerRule, ReferenceRule,
+    SnapshotRule,
 };
 use candler_core::isolation::image::package_name_ok;
 use candler_core::store::Store;
@@ -794,7 +794,7 @@ fn entry_params_come_from_the_rules() {
         (dir, store)
     };
 
-    let scale_text = legacy_rules::builder("resolved_skill_version")
+    let scale_text = legacy_rules::builder()
         .entry_params(legacy_rules::entry_params(&["scale", "text"]))
         .build()
         .expect("the rules build");
@@ -813,7 +813,7 @@ fn entry_params_come_from_the_rules() {
 /// `oracle::expected_rows`, and the grading files, none of which holds a `bogus` key.
 #[test]
 fn entry_params_naming_a_key_an_entry_lacks_are_refused() {
-    let rules = legacy_rules::builder("resolved_skill_version")
+    let rules = legacy_rules::builder()
         .entry_params(legacy_rules::entry_params(&["scale", "text", "bogus"]))
         .build()
         .expect("the rules build");
@@ -834,7 +834,7 @@ fn entry_params_naming_a_key_an_entry_lacks_are_refused() {
 /// hand-written expectation.
 #[test]
 fn entry_params_are_required_by_the_builder() {
-    let error = legacy_rules::builder("resolved_skill_version")
+    let error = legacy_rules::builder()
         .build()
         .expect_err("the rules lack the entry params");
     assert!(
@@ -846,7 +846,7 @@ fn entry_params_are_required_by_the_builder() {
         ),
         "{error}"
     );
-    legacy_rules::builder("resolved_skill_version")
+    legacy_rules::builder()
         .entry_params(Vec::new())
         .build()
         .expect("an explicit empty list builds");
@@ -865,42 +865,47 @@ fn imported_factor_lists(corpus: &Path) -> BTreeSet<Vec<String>> {
             store
                 .read_manifest(&entry.key)
                 .expect("the manifest reads")
-                .factors()
+                .treatment()
                 .iter()
-                .map(ToString::to_string)
+                .map(|entry| entry.factor.to_string())
                 .collect()
         })
         .collect()
 }
 
-/// Guards: A8 — an imported experiment declares the same factors as its native rerun: two skill
-/// versions by two models declare the model and the treatment, and no skill-version spelling. Every
-/// run of the store carries the one list.
-/// Oracle: the four `experiment.json` files of the corpus (the mini-corpus' two real cells and
-/// their clones under another model) diffed by hand with `jq`: the leaves that differ are
-/// `plan.model` and the three skill version spellings. The spellings map one to one onto the two
-/// treatments `htn-creator@v0.2.3` and `htn-creator@0.2.6` (two cells each, one level each);
-/// `plan.model` does not (two treatments, four pairs), so it stays. The treatments differ, so
-/// `request.treatment` is declared.
-/// Bite: declare the varying value paths as before (the three spellings come back).
+/// Guards: A8 — an imported experiment records one treatment factor for each path that varies
+/// across its cells, owning that path alone. Two skill versions by two models give the model, the
+/// run count, the two skill-version spellings and the reference the rule writes; every run of the
+/// store carries the one list.
+/// Oracle: the `experiment.json` files of the corpus (the mini-corpus' two real cells and their
+/// clones under another model), read leaf by leaf by an independent script: the leaves that differ
+/// are `plan.model`, `plan.runs`, `plan.skill_version` and `provenance.skill_version`
+/// (`plan.out_dir` is filed under `import`); the reference at `skills.htn-creator` holds the tag,
+/// which differs between the two versions.
+/// Bite: leave the reference out of the cell, or declare a factor for a path that does not vary.
 #[test]
-fn it_two_versions_declare_treatment() {
+fn it_two_versions_record_each_varying_path() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     legacy_import::versions_by_models(dir.path(), &[V3, V6]);
     let lists = imported_factor_lists(dir.path());
-    let want: BTreeSet<Vec<String>> = BTreeSet::from([vec![
-        "plan.model".to_owned(),
-        "request.treatment".to_owned(),
-    ]]);
+    let want: BTreeSet<Vec<String>> = BTreeSet::from([[
+        "plan.model",
+        "plan.skill_version",
+        "provenance.skill_version",
+        "resolved_skill_version",
+        "skills.htn-creator",
+    ]
+    .map(str::to_owned)
+    .to_vec()]);
     assert_eq!(lists, want);
 }
 
-/// Guards: A8 — a one-version import declares what it declares without the treatment rule: the one
-/// version by two models declares the model alone, and never `request.treatment`.
+/// Guards: A8 — a one-version import records only what varies: the one version by two models
+/// records the model alone, the reference being the same tag in both cells.
 /// Oracle: the two `experiment.json` files (the real v0.2.3 cell and its clone under another
-/// model) diffed by hand with `jq`: only `plan.model` differs, and both cells hold the one
-/// treatment `htn-creator@v0.2.3`, so no treatment is declared.
-/// Bite: declare `request.treatment` whatever the treatments.
+/// model) read leaf by leaf by an independent script: only `plan.model` differs, and both cells
+/// hold the one tag `v0.2.3`.
+/// Bite: record a factor for the reference whatever the tags.
 #[test]
 fn it_one_version_unchanged() {
     let dir = tempfile::tempdir().expect("a temporary directory");
@@ -1036,7 +1041,12 @@ fn copy_renamed(from: &Path, to: &Path) {
 
 /// A rules builder with everything but the markers: the instrument and the legacy format are
 /// the caller's.
-fn rules_without_markers(instrument: &str, format: &str, entry_key: &str) -> ImportRulesBuilder {
+fn rules_without_markers(
+    instrument: &str,
+    format: &str,
+    entry_key: &str,
+    reference: &str,
+) -> ImportRulesBuilder {
     let name = |text: &str| Name::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}"));
     let path = |text: &str| FieldPath::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}"));
     ImportRules::builder()
@@ -1045,10 +1055,10 @@ fn rules_without_markers(instrument: &str, format: &str, entry_key: &str) -> Imp
             name("claude-code"),
             "/claude_code_version".into(),
         ))
-        .treatment(TreatmentRule::new(
-            "/plan/skill_version".into(),
-            path("resolved_skill_version"),
-        ))
+        .reference(
+            ReferenceRule::new(path(reference), "/plan/skill_version".into())
+                .with_resolved("resolved_skill_version"),
+        )
         .instrument(name(instrument))
         .snapshot(SnapshotRule::new(name("catalog"), "/catalog/sha256".into()))
         .suite_kind(name("legacy-check"))
@@ -1094,9 +1104,9 @@ fn import_rows(
             store
                 .read_manifest(&entry.key)
                 .expect("the manifest reads")
-                .factors()
+                .treatment()
                 .iter()
-                .map(ToString::to_string)
+                .map(|entry| entry.factor.to_string())
                 .collect()
         })
         .collect();
@@ -1122,7 +1132,7 @@ fn a_renamed_domain_imports_to_the_same_counts_and_leaves_no_name_in_the_store()
     let pattern = Regex::new(r"BAND_X_REPLAY:[^\n]*reason=(?P<code>[A-Za-z0-9_]+)")
         .expect("the pattern compiles");
     let zero = Regex::new(r"declares zero 'mappings' entries").expect("the pattern compiles");
-    let rules = rules_without_markers("acme-eval", "acme-results@1", "band")
+    let rules = rules_without_markers("acme-eval", "acme-results@1", "band", "skills.acme-creator")
         .marker(MarkerRule::new(pattern, MarkerCode::Capture("code".into())))
         .marker(MarkerRule::new(
             zero,
@@ -1159,7 +1169,17 @@ fn a_renamed_domain_imports_to_the_same_counts_and_leaves_no_name_in_the_store()
     assert_eq!(rows, expected);
     let expected_factors: BTreeSet<Vec<String>> = imported_factor_lists(&mini())
         .into_iter()
-        .map(|list| list.iter().map(|factor| rename(factor)).collect())
+        .map(|list| {
+            list.iter()
+                .map(|factor| {
+                    if factor == "skills.htn-creator" {
+                        "skills.acme-creator".to_owned()
+                    } else {
+                        rename(factor)
+                    }
+                })
+                .collect()
+        })
         .collect();
     assert_eq!(factors, expected_factors);
     assert_no_domain_name(store_dir.path());
@@ -1181,9 +1201,14 @@ fn without_markers_every_unmeasured_record_is_unrecorded() {
         "the mini-corpus has no `not_measured` record with a marker code"
     );
 
-    let rules = rules_without_markers("htn-creator-eval", "htn-results@1", "tier")
-        .build()
-        .expect("the rules without markers build");
+    let rules = rules_without_markers(
+        "htn-creator-eval",
+        "htn-results@1",
+        "tier",
+        "skills.htn-creator",
+    )
+    .build()
+    .expect("the rules without markers build");
     let store_dir = tempfile::tempdir().expect("a temporary directory");
     let (runs, rows, _) = import_rows(&mini(), &rules, store_dir.path());
     assert_eq!(runs, 6);
@@ -1250,9 +1275,6 @@ mod mapping {
     use oracle::{ExpectedIntegrity, ExpectedRow, expected_rows, expected_runs};
     use serde_json::Value;
     use sha2::Digest as _;
-
-    /// The key of `experiment.json` that holds the resolved version.
-    const RESOLVED: &str = "resolved_skill_version";
 
     /// The folder, its mapped runs and the serialized records of each mapped run, in mapped order.
     struct Imported {
@@ -1379,25 +1401,12 @@ mod mapping {
     }
 
     /// Guards: D6 — a run's integrity, harness version and measured values equal the oracle's, the
-    /// manifests list the factors that differ between the cells, and a run's start and end are the
-    /// timestamps worked out by hand. Oracle: `oracle::expected_runs` for integrity, harness and
-    /// measured values; the factor list computed with `jq` over the three `experiment.json` files by the
-    /// rule itself: the leaves that differ (the model, the run count and three skill version
-    /// spellings, `plan.out_dir` filed under `import`), minus those whose levels map one to one onto
-    /// the cells' `<name>@<tag>` treatment strings (the three spellings), plus `request.treatment`
-    /// because the three treatments differ. The `jq` rule, run as `jq -n -S -c -f rule.jq` over the
-    /// three files with `inputs`:
-    /// `def leaves: [paths(scalars) as $p | {key: ($p|map(tostring)|join(".")), value: getpath($p)}]
-    /// | from_entries;`
-    /// `[inputs | {t: .plan.skill_version, l: (leaves | del(.["plan.out_dir"]))}] as $cells`
-    /// `| ($cells | map(.l | keys[]) | unique) as $paths`
-    /// `| [ $paths[] | select(. as $p | ($cells | map(.l[$p]) | unique | length) > 1) ] as $varying`
-    /// `| [ $varying[] | select(. as $p | ($cells | map([.t, .l[$p]]) | unique) as $pairs`
-    /// `| ((($pairs|map(.[0])|unique|length) == ($pairs|length))`
-    /// `and (($pairs|map(.[1])|unique|length) == ($pairs|length))) | not) ] as $kept`
-    /// `| ($kept + (if ($cells|map(.t)|unique|length) > 1 then ["request.treatment"] else [] end))`
-    /// `| sort`;
-    /// start and
+    /// manifests record one treatment factor for each path that differs between the cells, and a
+    /// run's start and end are the timestamps worked out by hand. Oracle: `oracle::expected_runs`
+    /// for integrity, harness and measured values; the factor list read leaf by leaf from the three
+    /// `experiment.json` files by an independent script: the leaves that differ (the model, the run
+    /// count and two skill version spellings, `plan.out_dir` filed under `import`), plus the
+    /// reference `skills.htn-creator`, whose tag differs; start and
     /// end from `run_complete.json` and the `elapsed_seconds` of `progress.jsonl`:
     /// 2086.386 - 1882.076 = 204.310 s before `19:34:27.030762`, and 15 - 10 = 5 s before `00:00:11`.
     #[test]
@@ -1436,14 +1445,24 @@ mod mapping {
                 run.cell,
                 run.run_n
             );
-            let factors: Vec<String> = field(&manifest, "factors")
+            let factors: Vec<String> = field(&manifest, "treatment")
                 .as_array()
-                .expect("factors is a list")
+                .expect("treatment is a list")
                 .iter()
                 // BORROW: `.as_str()` and `.to_owned()` make the owned factor path
-                .map(|factor| factor.as_str().expect("a factor path").to_owned())
+                .map(|entry| text_of(entry, "factor"))
                 .collect();
-            assert_eq!(factors, ["plan.model", "plan.runs", "request.treatment",]);
+            assert_eq!(
+                factors,
+                [
+                    "plan.model",
+                    "plan.runs",
+                    "plan.skill_version",
+                    "provenance.skill_version",
+                    "resolved_skill_version",
+                    "skills.htn-creator",
+                ]
+            );
         }
         let first = imported.manifest(V3, 6);
         assert_eq!(text_of(&first, "started_at"), "2026-08-05T19:31:02.720762Z");
@@ -1483,11 +1502,12 @@ mod mapping {
             .unwrap_or_else(|| panic!("vector has no `{key}`"))
     }
 
-    /// The mini-corpus rules with one `[[reference]]` row per `(path, pointer)` of `rows`.
+    /// The mini-corpus rules, which hold a row at `skills.htn-creator`, with one more
+    /// `[[reference]]` row per `(path, pointer)` of `rows`.
     fn rules_with_references(
         rows: &[(&str, &str)],
     ) -> Result<candler_core::import::rules::ImportRules, ImportError> {
-        let mut builder = legacy_rules::builder(RESOLVED)
+        let mut builder = legacy_rules::builder()
             .entry_params(legacy_rules::entry_params(&["scale", "text", "tier"]));
         for (path, pointer) in rows {
             builder = builder.reference(ReferenceRule::new(
@@ -1520,8 +1540,7 @@ mod mapping {
     /// Bite: a value that adds `commit`, `digest` or `source`, or keeps the `name@` part, fails.
     #[test]
     fn a_reference_row_stores_the_tag_and_nothing_else() {
-        let rules = rules_with_references(&[("skills.htn-creator", "/plan/skill_version")])
-            .expect("the rules build");
+        let rules = legacy_rules::rules();
         let folder = LegacyFolder::read(&mini(), &rules).expect("the folder reads");
         let mapped = map_runs(&folder, &rules).expect("the runs map");
         let manifests: Vec<Value> = mapped
@@ -1555,11 +1574,8 @@ mod mapping {
     /// value. Oracle: the two paths and the tag of `/plan/skill_version` of the V3 cell.
     #[test]
     fn two_reference_rows_import_side_by_side() {
-        let rules = rules_with_references(&[
-            ("skills.htn-creator", "/plan/skill_version"),
-            ("instructions.workspace", "/plan/skill_version"),
-        ])
-        .expect("the rules build");
+        let rules = rules_with_references(&[("instructions.workspace", "/plan/skill_version")])
+            .expect("the rules build");
         let folder = LegacyFolder::read(&mini(), &rules).expect("the folder reads");
         let mapped = map_runs(&folder, &rules).expect("the runs map");
         let manifest = serde_json::to_value(&mapped.first().expect("a run").manifest)
@@ -1582,13 +1598,10 @@ mod mapping {
             .expect_err("the rules are refused");
         assert!(matches!(error, ImportError::Rules { .. }), "{error}");
         assert!(error.to_string().contains("model.id"), "{error}");
-        let error = rules_with_references(&[
-            ("skills.htn-creator", "/plan/skill_version"),
-            ("skills.htn-creator", "/plan/skill_version"),
-        ])
-        .expect_err("the rules are refused");
+        let error = rules_with_references(&[("skills.htn-creator", "/plan/skill_version")])
+            .expect_err("the rules are refused");
         assert!(error.to_string().contains("skills.htn-creator"), "{error}");
-        let error = rules_with_references(&[("skills.htn-creator", "plan/skill_version")])
+        let error = rules_with_references(&[("skills.other", "plan/skill_version")])
             .expect_err("the rules are refused");
         assert!(matches!(error, ImportError::Rules { .. }), "{error}");
     }
@@ -1598,8 +1611,8 @@ mod mapping {
     /// holds a model name with no `@`.
     #[test]
     fn a_reference_value_without_a_tag_is_refused() {
-        let rules = rules_with_references(&[("skills.htn-creator", "/plan/model")])
-            .expect("the rules build");
+        let rules =
+            rules_with_references(&[("skills.other", "/plan/model")]).expect("the rules build");
         let folder = LegacyFolder::read(&mini(), &rules).expect("the folder reads");
         let error = map_runs(&folder, &rules).expect_err("the import is refused");
         assert!(error.to_string().contains("/plan/model"), "{error}");
@@ -1614,8 +1627,7 @@ mod mapping {
         let cut = text.replace("htn-creator@v0.2.3", "htn-creator@");
         assert_ne!(cut, text, "the experiment file names no such version");
         fs::write(&experiment, cut).expect("the experiment file writes");
-        let rules = rules_with_references(&[("skills.htn-creator", "/plan/skill_version")])
-            .expect("the rules build");
+        let rules = legacy_rules::rules();
         let folder = LegacyFolder::read(&corpus, &rules).expect("the folder reads");
         let error = map_runs(&folder, &rules).expect_err("the import is refused");
         let message = error.to_string();
@@ -1887,8 +1899,8 @@ mod mapping {
     type UnusualCase<'a> = (&'a str, fn(&Path), &'a str, Option<&'a str>, &'a str);
 
     /// Reads, maps and grades every run of the folder at `root`.
-    fn import_all(root: &Path, resolved: &str) -> Result<usize, ImportError> {
-        let rules = legacy_rules::try_rules(resolved)?;
+    fn import_all(root: &Path) -> Result<usize, ImportError> {
+        let rules = legacy_rules::try_rules()?;
         let folder = LegacyFolder::read(root, &rules)?;
         let mapped = map_runs(&folder, &rules)?;
         let mut records = 0;
@@ -1905,7 +1917,6 @@ mod mapping {
         inject: fn(&Path),
         refused: fn(&ImportError) -> bool,
         names: &'static [&'static str],
-        resolved: &'static str,
     }
 
     fn faults() -> Vec<Fault> {
@@ -1915,14 +1926,12 @@ mod mapping {
                 inject: |root| edit_provenance_verdict(root, "murky"),
                 refused: |e| matches!(e, ImportError::Verdict { .. }),
                 names: &["PROVENANCE.json", "run-6", "murky"],
-                resolved: RESOLVED,
             },
             Fault {
                 name: "PROVENANCE and the contamination catalog disagree",
                 inject: |root| edit_provenance_verdict(root, "incomplete"),
                 refused: |e| matches!(e, ImportError::Disagree { .. }),
                 names: &["PROVENANCE.json", "contamination_catalog.jsonl", "run-6"],
-                resolved: RESOLVED,
             },
             Fault {
                 name: "eval_metadata provenance copies disagree within a run",
@@ -1937,7 +1946,6 @@ mod mapping {
                 },
                 refused: |e| matches!(e, ImportError::Disagree { .. }),
                 names: &["eval_metadata.json", "run-6", "9.9.9"],
-                resolved: RESOLVED,
             },
             Fault {
                 name: "two harness versions in a cell",
@@ -1957,7 +1965,6 @@ mod mapping {
                 },
                 refused: |e| matches!(e, ImportError::Disagree { .. }),
                 names: &["2.1.220", "2.1.221", "run-17"],
-                resolved: RESOLVED,
             },
             Fault {
                 name: "copied_inputs disagree within a cell",
@@ -1975,7 +1982,6 @@ mod mapping {
                 },
                 refused: |e| matches!(e, ImportError::Disagree { .. }),
                 names: &["timing.json", "run-17"],
-                resolved: RESOLVED,
             },
             Fault {
                 name: "a run without outputs/",
@@ -1985,14 +1991,12 @@ mod mapping {
                 },
                 refused: |e| matches!(e, ImportError::NoOutputs { .. }),
                 names: &["run-6", "outputs"],
-                resolved: RESOLVED,
             },
             Fault {
                 name: "a status differs between expectations.jsonl and its grading file",
                 inject: |root| edit_grading_status(root, "fail"),
                 refused: |e| matches!(e, ImportError::Disagree { .. }),
                 names: &["eval-1-grading.json", "expectations.jsonl", "run-6"],
-                resolved: RESOLVED,
             },
             Fault {
                 name: "an unknown legacy status",
@@ -2002,7 +2006,6 @@ mod mapping {
                 },
                 refused: |e| matches!(e, ImportError::Status { .. }),
                 names: &["expectations.jsonl", "run-6", "maybe", "A1"],
-                resolved: RESOLVED,
             },
             Fault {
                 name: "a grading file name in two eval directories",
@@ -2020,35 +2023,30 @@ mod mapping {
                 },
                 refused: |e| matches!(e, ImportError::DuplicateGrading { .. }),
                 names: &["eval-1-grading.json", "run-6"],
-                resolved: RESOLVED,
             },
             Fault {
                 name: "a fail that weighs 0/0",
                 inject: |root| grade_a1(root, "fail", 0, 0),
                 refused: |e| matches!(e, ImportError::Layout { .. }),
                 names: &["eval-1-grading.json", "run-6", "A1"],
-                resolved: RESOLVED,
             },
             Fault {
                 name: "a blocked row that weighs 0/0",
                 inject: |root| grade_a1(root, "blocked", 0, 0),
                 refused: |e| matches!(e, ImportError::Layout { .. }),
                 names: &["eval-1-grading.json", "run-6", "A1"],
-                resolved: RESOLVED,
             },
             Fault {
                 name: "a row without a score",
                 inject: |root| remove_a1(root, "score"),
                 refused: |e| matches!(e, ImportError::Layout { .. }),
                 names: &["eval-1-grading.json", "run-6", "A1"],
-                resolved: RESOLVED,
             },
             Fault {
                 name: "a row without a maximum score",
                 inject: |root| remove_a1(root, "max_score"),
                 refused: |e| matches!(e, ImportError::Layout { .. }),
                 names: &["eval-1-grading.json", "run-6", "A1"],
-                resolved: RESOLVED,
             },
             Fault {
                 name: "a blocked_by that is an absolute path",
@@ -2058,7 +2056,6 @@ mod mapping {
                 },
                 refused: |e| matches!(e, ImportError::Layout { .. }),
                 names: &["eval-1-grading.json", "run-6", "A1", "/etc/passwd"],
-                resolved: RESOLVED,
             },
             Fault {
                 name: "a blocked_by that climbs out with ..",
@@ -2068,7 +2065,6 @@ mod mapping {
                 },
                 refused: |e| matches!(e, ImportError::Layout { .. }),
                 names: &["eval-1-grading.json", "run-6", "A1", "../outside.py"],
-                resolved: RESOLVED,
             },
             Fault {
                 name: "a blocked_by that is empty",
@@ -2078,7 +2074,6 @@ mod mapping {
                 },
                 refused: |e| matches!(e, ImportError::Layout { .. }),
                 names: &["eval-1-grading.json", "run-6", "A1", "relative path"],
-                resolved: RESOLVED,
             },
             Fault {
                 name: "a blocked_by that is not a string",
@@ -2088,21 +2083,12 @@ mod mapping {
                 },
                 refused: |e| matches!(e, ImportError::Layout { .. }),
                 names: &["eval-1-grading.json", "run-6", "A1"],
-                resolved: RESOLVED,
             },
             Fault {
                 name: "a blocked_by on a row that is not blocked",
                 inject: |root| block_a1(root, &Value::String("domain.py".into())),
                 refused: |e| matches!(e, ImportError::Layout { .. }),
                 names: &["eval-1-grading.json", "run-6", "A1"],
-                resolved: RESOLVED,
-            },
-            Fault {
-                name: "a resolved-version key that is not a top-level key",
-                inject: |_| {},
-                refused: |e| matches!(e, ImportError::Rules { .. }),
-                names: &["treatment.resolved", "plan.skill_version"],
-                resolved: "plan.skill_version",
             },
         ]
     }
@@ -2117,15 +2103,15 @@ mod mapping {
         let control = tempfile::tempdir().expect("a temporary directory");
         copy_tree(&mini(), control.path());
         assert_eq!(
-            import_all(control.path(), RESOLVED).expect("the control imports"),
+            import_all(control.path()).expect("the control imports"),
             136
         );
         for fault in faults() {
             let copy = tempfile::tempdir().expect("a temporary directory");
             copy_tree(&mini(), copy.path());
             (fault.inject)(copy.path());
-            let error = import_all(copy.path(), fault.resolved)
-                .expect_err(&format!("`{}` is not refused", fault.name));
+            let error =
+                import_all(copy.path()).expect_err(&format!("`{}` is not refused", fault.name));
             assert!(
                 (fault.refused)(&error),
                 "{}: wrong error {error:?}",

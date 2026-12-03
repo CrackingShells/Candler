@@ -10,7 +10,6 @@ use std::time::Duration;
 use candler_harness::driver::{DriverError, HarnessDriver, Plan, Target};
 use candler_harness::layout::HarnessLayout;
 use candler_harness::reader::TraceReader;
-use candler_harness::skills::SkillTree;
 use candler_harness::spec::{
     AGENT_HOME, AGENT_WORKDIR, Action, AgentSetting, Answer, BaseImage, Cell, CheckVerdict,
     CollectSpec, CommandSpec, DriverFact, EnvEntry, GATEWAY_STREAM, GatewayEnv, GatewayRecord,
@@ -189,12 +188,6 @@ impl HarnessDriver for OpenCodeDriver {
 
     fn supported(&self) -> VersionReq {
         crate::supported()
-    }
-
-    fn skills(&self) -> SkillTree {
-        // A treatment's skills live in `.claude/skills` of its repository; `OpenCode` reads them
-        // from `.opencode/skills`.
-        SkillTree::new(".claude/skills", SKILLS_DIR)
     }
 
     fn layout(&self, path: &FieldPath) -> Option<Target> {

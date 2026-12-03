@@ -153,7 +153,7 @@ fn matching_runs(file: &ExperimentFile, runs: &[BTreeMap<FieldPath, Value>]) -> 
     runs.iter()
         .filter(|run| {
             cells.iter().any(|cell| {
-                cell.iter().all(|declared| {
+                cell.values.iter().all(|declared| {
                     is_setting(declared.path())
                         || declared
                             .value()

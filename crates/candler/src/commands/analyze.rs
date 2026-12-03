@@ -14,6 +14,7 @@ use candler_core::analysis::tally::RunFacts;
 use candler_schemas::analysis::{AnalysisReport, Entry, Reading};
 use candler_schemas::execution::{ExperimentFile, varying_paths};
 use candler_schemas::primitives::FieldPath;
+use candler_schemas::values::ResolvedValue;
 use serde_json::Value;
 
 use super::{CliError, Exit, common, write_record};
@@ -148,7 +149,12 @@ fn experiment_factors(file: &std::path::Path) -> Result<Vec<FieldPath>, CliError
     let text = std::fs::read_to_string(file).map_err(|e| unreadable(e.to_string()))?;
     let experiment =
         ExperimentFile::from_toml_str(text.as_str()).map_err(|e| unreadable(e.to_string()))?;
-    Ok(varying_paths(experiment.cells().as_slice()))
+    let lists: Vec<Vec<ResolvedValue>> = experiment
+        .cells()
+        .into_iter()
+        .map(|cell| cell.values)
+        .collect();
+    Ok(varying_paths(lists.as_slice()))
 }
 
 /// A number as a CSV field, empty when there is none.

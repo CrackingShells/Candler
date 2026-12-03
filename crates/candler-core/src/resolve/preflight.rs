@@ -233,6 +233,9 @@ pub enum ResolveError {
     /// which the cell holds no reference, and no other step failed.
     #[error(transparent)]
     Reference(#[from] crate::resolve::steps::reference_pin::ReferenceRefusal),
+    /// An experiment still uses a retired form of the treatment: a `treatment` build entry.
+    #[error(transparent)]
+    RetiredForm(candler_schemas::execution::ExecutionError),
     /// A path below `replicates` is given, and `replicates` is one setting with no fields.
     #[error("`{path}` is below `replicates`, which is one count with no fields")]
     ReplicatesPath {

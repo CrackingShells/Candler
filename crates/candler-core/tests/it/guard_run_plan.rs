@@ -11,9 +11,7 @@ use std::path::PathBuf;
 
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::lock::JobLock;
-use candler_core::runner::plan::{
-    CellId, Force, Levels, PlanError, PlanMode, check_facts, plan_runs,
-};
+use candler_core::runner::plan::{CellId, Force, PlanError, PlanMode, plan_runs};
 use candler_core::runner::{run_order, seed_of};
 use candler_schemas::primitives::{Digest, JobId};
 use serde_json::{Value, json};
@@ -374,13 +372,6 @@ fn changes() -> Vec<Change> {
             observed: json!([]),
         },
         Change {
-            name: "tag moved",
-            apply: |facts| facts.commit = "2".repeat(40),
-            path: "treatment",
-            stored: json!({"name": "htn", "tag": "v1", "commit": "1".repeat(40)}),
-            observed: json!({"name": "htn", "tag": "v1", "commit": "2".repeat(40)}),
-        },
-        Change {
             name: "input digest",
             apply: |facts| facts.input = Some('d'),
             path: "inputs.build",
@@ -401,7 +392,7 @@ fn two_cells() -> (tempfile::TempDir, candler_core::store::Store, PathBuf) {
 }
 
 /// Guards: B27 (I11, I3) — a resume replays the stored cell: a changed image ID, Claude Code
-/// version, secret or treatment tag is refused without `--force`, naming the changed path, and a
+/// version or secret is refused without `--force`, naming the changed path, and a
 /// refusal writes nothing; with nothing changed the resume plans, and with `--force` the plan
 /// still carries the stored cell.
 /// The order of the plans comes from `run_order`, so a plan is found by its cell.
@@ -879,13 +870,14 @@ fn b3_plan_runs_uses_the_experiment_seed() {
     assert_eq!(seed_of(&literal), 0x0807_0605_0403_0201);
 }
 
-/// Guards: T3 — a file with one treatment resolves once and plans the runs it planned before
-/// treatment levels existed: the same cells, the same experiment digest, the same order.
-/// Oracle: the cell digests, the experiment digest and the run order written below, taken from
-/// the planner before per-level resolution was written.
-/// Bite: key the cell by a level index, or add the level to a one-level cell.
+/// Guards: T3 — a file resolves once and plans the cells it always planned: the same bodies, the
+/// same experiment digest, the same order.
+/// Oracle: the cell digests, the experiment digest and the run order written below, worked out by
+/// an independent RFC 8785 script; each cell digest is the digest the cell had before the record
+/// left its body, with the `treatment` key deleted, and the script gives the old digests back.
+/// Bite: key the cell by a level index, or add a value to the cell.
 #[test]
-fn t3_one_level_plans_the_old_bytes() {
+fn t3_a_file_plans_the_bodies_it_always_planned() {
     let facts = Facts::base();
     let (_dir, store, lock) = fresh_store();
     let ctx = plan_ctx(&store, &lock, &facts);
@@ -903,8 +895,8 @@ fn t3_one_level_plans_the_old_bytes() {
         .iter()
         .map(|plan| (plan.cell.to_string(), plan.key.replicate()))
         .collect();
-    let m1 = "sha256:f935f4852108458ddbd26c7be1f5b38d9ae390e47b2b2330052bd92b049c43ec";
-    let m2 = "sha256:94d7583eabfaa4cd6116ed137aacbea7c81de62a87e951e0b3d58104c0f34aa8";
+    let m1 = "sha256:af45d11f8653069141dadfdbd1662df5ec7c5dc7b38a7effaadb705052ff25fc";
+    let m2 = "sha256:8c0d990ed6cc9809641f479d7b3d133881740d7874fb5c973aa044da75476bb6";
     let expected: Vec<(String, u32)> = [(m1, 1), (m2, 1), (m2, 2), (m1, 2)]
         .into_iter()
         .map(|(cell, replicate)| (cell.to_owned(), replicate))
@@ -912,231 +904,10 @@ fn t3_one_level_plans_the_old_bytes() {
     assert_eq!(
         (out.experiment.to_string(), planned),
         (
-            "sha256:a0d95d80aa505e22bdeb3a8c5123b0ddb0d85bc6fa000f016b8e053399a1cf06".to_owned(),
+            "sha256:9281e04710d687dbcd69735b264f9c29c6f7926e7651f4b83e5c880136a23a06".to_owned(),
             expected
         )
     );
-}
-
-/// An experiment over the cell `m1` and the treatment levels `levels`, one replicate.
-fn treatment_file(levels: &[&str]) -> candler_schemas::execution::ExperimentFile {
-    let list = levels
-        .iter()
-        .map(|level| format!("\"{level}\""))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let text = format!(
-        "schema = \"experiment/1\"\nreplicates = 1\n\n[[factors]]\npath = \"model.id\"\nlevels = [\"m1\"]\n\n[[factors]]\npath = \"request.treatment\"\nlevels = [{list}]\n\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"htn\"\n"
-    );
-    candler_schemas::execution::ExperimentFile::from_toml_str(&text).expect("an experiment file")
-}
-
-/// The base resolution with its treatment record at the tag `tag`: a level that hashes apart from
-/// the base level.
-fn level_resolution(tag: &str) -> candler_core::resolve::layers::Resolution {
-    let mut json = serde_json::to_value(resolution(&Facts::base())).expect("JSON");
-    let values = json["values"].as_array_mut().expect("values");
-    for value in values
-        .iter_mut()
-        .filter(|value| value["path"] == "treatment")
-    {
-        value["value"]["tag"] = json!(tag);
-    }
-    serde_json::from_value(json).expect("a resolution")
-}
-
-/// The planned runs of `file` under `levels`, planned against an empty store.
-fn plan_levels(
-    file: &candler_schemas::execution::ExperimentFile,
-    levels: Levels<'_>,
-) -> Result<candler_core::runner::plan::PlanOutcome, PlanError> {
-    let facts = Facts::base();
-    let (_dir, store, lock) = fresh_store();
-    let ctx = plan_ctx(&store, &lock, &facts);
-    plan_runs(&ctx, file, levels, Force::No, PlanMode::Check)
-}
-
-/// The digest of the one cell of the one-level file under `level`.
-fn cell_of_level(level: &candler_core::resolve::layers::Resolution) -> Digest {
-    let out = plan_levels(&treatment_file(&["htn"]), Levels::from(level)).expect("a plan");
-    out.plans.first().expect("one run").cell.clone() // BORROW: the cell outlives the outcome
-}
-
-/// Guards: T3 — two treatment levels give two cells, each built from its own level's resolution,
-/// so the cells differ in digest and each holds its own level's treatment record.
-/// Oracle: the digest of the one cell a one-level file plans under each level's resolution, and
-/// the tag each level's resolution names.
-/// Bite: build every cell from the first level.
-#[test]
-fn t3_each_cell_uses_its_level() {
-    let levels = [resolution(&Facts::base()), level_resolution("v2")];
-    let out = plan_levels(
-        &treatment_file(&["htn", "other"]),
-        Levels::from(&levels[..]),
-    )
-    .expect("a plan");
-    let planned: BTreeSet<Digest> = out.plans.iter().map(|plan| plan.cell.clone()).collect(); // BORROW: the set owns its digests
-    let expected: BTreeSet<Digest> = levels.iter().map(cell_of_level).collect();
-    assert_eq!(expected.len(), 2, "two levels hold two digests");
-    assert_eq!(planned, expected);
-    for (level, tag) in levels.iter().zip(["v1", "v2"]) {
-        let cell = out
-            .fresh
-            .get(&cell_of_level(level))
-            .expect("the level's cell");
-        let treatment = serde_json::to_value(cell.treatment()).expect("JSON");
-        assert_eq!(
-            treatment["tag"],
-            json!(tag),
-            "the cell of the level at {tag}"
-        );
-    }
-}
-
-/// Guards: T3 — a file with two or more treatment levels given fewer resolutions fails the plan,
-/// naming the first level without a resolution; a failing level cannot reach the plan as a
-/// resolution, so this is the plan failing on a level.
-/// Oracle: the level names written in the file.
-/// Bite: skip a level without a resolution and plan the others.
-#[test]
-fn t3_unresolved_level_fails_the_plan() {
-    let first = resolution(&Facts::base());
-    let both = [resolution(&Facts::base()), level_resolution("v2")];
-    let two = treatment_file(&["htn", "other"]);
-    let three = treatment_file(&["htn", "other", "third"]);
-    let cases = [
-        ("one resolution", &two, Levels::from(&first), "other"),
-        ("two of three", &three, Levels::from(&both[..]), "third"),
-    ];
-    for (name, file, levels, missing) in cases {
-        let error = plan_levels(file, levels).map(|_| ()).expect_err(name);
-        assert!(
-            error.to_string().contains(missing),
-            "{name}: the error names {missing}: {error}"
-        );
-    }
-}
-
-/// Guards: T3 — `check_facts` compares a stored cell with the resolution of its own level: the
-/// cell of one level reports no deviation under that level and a treatment deviation under
-/// another.
-/// Oracle: the tags the two resolutions name, and the path `treatment`.
-/// Bite: check every cell against the first level's resolution.
-#[test]
-fn t3_check_facts_per_level() {
-    let levels = [resolution(&Facts::base()), level_resolution("v2")];
-    let out = plan_levels(
-        &treatment_file(&["htn", "other"]),
-        Levels::from(&levels[..]),
-    )
-    .expect("a plan");
-    let second = out
-        .fresh
-        .get(&cell_of_level(&levels[1]))
-        .expect("the second cell");
-    assert_eq!(check_facts(second, second, &levels[1]), Vec::new());
-    let paths: Vec<String> = check_facts(second, second, &levels[0])
-        .iter()
-        .map(|deviation| deviation.path.to_string())
-        .collect();
-    assert_eq!(paths, vec!["treatment".to_owned()]);
-}
-
-/// The base resolution with its treatment record at the commit `commit`.
-fn commit_resolution(commit: &str) -> candler_core::resolve::layers::Resolution {
-    let mut json = serde_json::to_value(resolution(&Facts::base())).expect("JSON");
-    let values = json["values"].as_array_mut().expect("values");
-    for value in values
-        .iter_mut()
-        .filter(|value| value["path"] == "treatment")
-    {
-        value["value"]["commit"] = json!(commit);
-    }
-    serde_json::from_value(json).expect("a resolution")
-}
-
-/// Guards: T3 — the commit of a treatment reference is part of its cell: two one-level plans that
-/// differ only in the treatment commit give two cell digests.
-/// Oracle: `__design__/architecture.md` §Treatment and §Comparable, which hash the reference
-/// `{name, tag, commit}` and leave out only `source`; the two commits are written below.
-/// Bite: leave the commit out of the treatment record the cell hashes.
-#[test]
-fn t3_probe_treatment_commit_in_digest() {
-    let first = cell_of_level(&commit_resolution(&"1".repeat(40)));
-    let second = cell_of_level(&commit_resolution(&"2".repeat(40)));
-    assert_ne!(
-        first, second,
-        "the treatment commit does not enter the cell digest"
-    );
-}
-
-/// Guards: ruling 2 -- two declared treatment levels whose resolved references are equal are
-/// refused at plan time, naming both levels; two that differ in the commit alone plan.
-/// Oracle: the level names written in the file, and the probe above, which shows the commit
-/// enters the cell.
-/// Bite: skip the equality check between levels.
-#[test]
-fn t3_equal_levels_are_refused() {
-    let same = [resolution(&Facts::base()), resolution(&Facts::base())];
-    let error = plan_levels(&treatment_file(&["htn", "other"]), Levels::from(&same[..]))
-        .map(|_| ())
-        .expect_err("equal levels");
-    let text = error.to_string();
-    assert!(
-        text.contains("htn") && text.contains("other"),
-        "the refusal names both levels: {text}"
-    );
-    let apart = [
-        commit_resolution(&"1".repeat(40)),
-        commit_resolution(&"2".repeat(40)),
-    ];
-    plan_levels(&treatment_file(&["htn", "other"]), Levels::from(&apart[..]))
-        .expect("levels that differ in the commit plan");
-}
-
-/// An experiment over the cell `m1` whose treatment factor has the table levels `levels` (TOML).
-fn table_levels_file(levels: &str) -> candler_schemas::execution::ExperimentFile {
-    let text = format!(
-        "schema = \"experiment/1\"\nreplicates = 1\n\n[[factors]]\npath = \"model.id\"\nlevels = [\"m1\"]\n\n[[factors]]\npath = \"request.treatment\"\nlevels = {levels}\n\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"htn\"\n"
-    );
-    candler_schemas::execution::ExperimentFile::from_toml_str(&text).expect("an experiment file")
-}
-
-/// Guards: ruling 4 -- a table level of `request.treatment` fills the four fields of a treatment
-/// and plans one cell per level; a leaf that is not one of the four, or a table where a field
-/// takes a value, is refused naming its path.
-/// Oracle: the fields written in the tables below (`name`, `tag`, `commit`, `source` are the
-/// fields of the `[treatment]` table) and the two tags each level's resolution names.
-/// Bite: admit every leaf under `request.treatment`.
-#[test]
-fn t3_treatment_table_levels_admit_four_fields() {
-    let levels = [resolution(&Facts::base()), level_resolution("v2")];
-    let planned = plan_levels(
-        &table_levels_file(
-            "[{name = \"htn\", tag = \"v1\", source = \"a\"}, {name = \"htn\", tag = \"v2\", source = \"a\"}]",
-        ),
-        Levels::from(&levels[..]),
-    )
-    .expect("two table levels plan");
-    assert_eq!(planned.plans.len(), 2, "one cell per level");
-    for (table, path) in [
-        (
-            "[{name = \"htn\", foo = \"x\"}, {name = \"other\"}]",
-            "request.treatment.foo",
-        ),
-        (
-            "[{name = \"htn\", source = {a = 1}}, {name = \"other\"}]",
-            "request.treatment.source",
-        ),
-    ] {
-        let error = plan_levels(&table_levels_file(table), Levels::from(&levels[..]))
-            .map(|_| ())
-            .expect_err(path);
-        assert!(
-            error.to_string().contains(path),
-            "the refusal names {path}: {error}"
-        );
-    }
 }
 
 /// Guards: I12 — `replicates` is an operational setting, so the plan reads the resolved value: a

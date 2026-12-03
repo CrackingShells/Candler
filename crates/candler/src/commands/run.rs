@@ -34,9 +34,7 @@ use candler_core::resolve::layers::{FileValues, Layered, Resolution, ResolveInpu
 use candler_core::resolve::reference::PinStore;
 use candler_core::resolve::steps::ground_truth::GroundTruth;
 use candler_core::resolve::steps::plugin_environment::Fragment;
-use candler_core::runner::plan::{
-    Force, Levels, PlanCtx, PlanMode, experiment_of, plan_runs, treatment_levels,
-};
+use candler_core::runner::plan::{Force, Levels, PlanCtx, PlanMode, experiment_of, plan_runs};
 use candler_core::runner::references::{ReferencePins, pin_references};
 use candler_core::store::Store;
 use candler_harness::driver::HarnessDriver;
@@ -45,8 +43,8 @@ use candler_schemas::execution::{ExperimentFile, JobRecord, JobState};
 use candler_schemas::primitives::FieldPath;
 
 use super::preflight::{
-    check_factors, failed, foreground, input_for_level, json_of, path_of, refuse_plan, refused,
-    request_settings, requested_harness,
+    check_factors, failed, foreground, json_of, path_of, refuse_plan, refused, request_settings,
+    requested_harness,
 };
 use super::refusal::CliRefusal;
 use super::{CliError, Exit, common};
@@ -179,28 +177,11 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
     let truth = GroundTruth::from_inputs(declared.files.as_slice(), own_kinds.as_slice()); // BORROW: explicit .as_slice()
     let services = foreground(Arc::clone(&config), &root, &driver, truth.clone())?; // BORROW: the scan of the cells' references reads it too
     ensure_sidecar(&services.cli, services.gateway_context).await?;
-    let declared_levels = treatment_levels(&file);
-    let mut resolutions = Vec::new();
-    if declared_levels.is_empty() {
-        resolutions.push(
-            services
-                .resolver
-                .resolve(input)
-                .await
-                .map_err(CliError::refused_by)?,
-        );
-    } else {
-        for level in declared_levels {
-            let given = input_for_level(&input, &level, experiment_dir.as_path())?;
-            resolutions.push(
-                services
-                    .resolver
-                    .resolve(given)
-                    .await
-                    .map_err(CliError::refused_by)?,
-            );
-        }
-    }
+    let resolution = services
+        .resolver
+        .resolve(input)
+        .await
+        .map_err(CliError::refused_by)?;
     let references = pin_references(&file, experiment_dir.as_path(), &services.pins)
         .await
         .map_err(CliError::refused_by)?;
@@ -211,7 +192,7 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
     let spec = plan_job(
         &store,
         &file,
-        resolutions,
+        resolution,
         (&references, &services.pins),
         force,
         declared,
@@ -272,19 +253,14 @@ fn with_declared_inputs(
 fn plan_job(
     store: &Store,
     file: &ExperimentFile,
-    resolutions: Vec<Resolution>,
+    resolution: Resolution,
     (references, pins): (&ReferencePins, &PinStore),
     force: bool,
     declared: ResolvedInputs,
     // TRAIT_OBJECT: the registry selects the driver at runtime
     driver: &Arc<dyn HarnessDriver>,
 ) -> Result<JobSpec, CliError> {
-    let mut levels = resolutions;
-    let resolution = levels
-        .first()
-        .cloned() // BORROW: the spec owns its primary level
-        .ok_or_else(|| refused(String::from("the experiment has no resolution")))?;
-    let pinned = || Levels::from(levels.as_slice()).with_references(references, pins); // BORROW: explicit .as_slice()
+    let pinned = || Levels::from(&resolution).with_references(references, pins);
     let experiment = experiment_of(file, pinned()).map_err(|e| refuse_plan(e, file))?;
     let ctx = PlanCtx {
         store: store.clone(), // BORROW: the context owns its handle on the store
@@ -296,13 +272,9 @@ fn plan_job(
     let mode = if force { Force::Yes } else { Force::No };
     let outcome =
         plan_runs(&ctx, file, pinned(), mode, PlanMode::Check).map_err(|e| refuse_plan(e, file))?;
-    if levels.len() < 2 {
-        levels.clear();
-    }
     Ok(JobSpec {
         experiment: file.clone(), // BORROW: the spec owns its file
         resolution,
-        levels,
         references: references.clone(), // BORROW: the spec owns its references
         plans: outcome.plans,
         budget: file.budget().clone(), // BORROW: the spec owns its budget

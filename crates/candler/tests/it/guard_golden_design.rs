@@ -52,7 +52,6 @@ struct Design {
     weight_full: u32,
     weight_low: u32,
     models: Vec<String>,
-    treatment_name: String,
     tags: Vec<String>,
     commits: Vec<String>,
     cell: Vec<Cell>,
@@ -105,17 +104,12 @@ fn expected() -> Vec<Row> {
         .row
 }
 
-/// The resolution of one treatment level: the harness, the image and the level's record.
-fn level_resolution(design: &Design, version: usize) -> Resolution {
+/// The resolution of the experiment: the harness and the image.
+fn resolution() -> Resolution {
     serde_json::from_value(json!({
         "values": [
             {"path": "harness", "value": {"name": "claude-code", "version": "2.1.0"}},
             {"path": "isolation.image", "value": digest_text('a')},
-            {"path": "treatment", "value": {
-                "name": design.treatment_name,
-                "tag": design.tags.get(version),
-                "commit": design.commits.get(version),
-            }},
         ],
         "settings": [],
         "sources": [],
@@ -124,11 +118,11 @@ fn level_resolution(design: &Design, version: usize) -> Resolution {
     .expect("a resolution")
 }
 
-/// Guards: the golden design is one experiment file: 3 `model.id` levels by 4 `request.treatment`
-/// levels at 20 replicates plan 12 cells and 240 runs, each (model, version) pair one cell holding
-/// 20 runs, and each cell's treatment record is its own level's.
-/// Oracle: the arithmetic 3 x 4 x 20 and the tags and commits written in `design.toml`.
-/// Bite: fold every cell to the first treatment level, or drop one table level from the count.
+/// Guards: the golden design is one experiment file: 3 `model.id` levels by 4 `skills.htn-creator`
+/// reference levels at 20 replicates plan 12 cells and 240 runs, each (model, version) pair one
+/// cell holding 20 runs, and each cell holds its own level's reference.
+/// Oracle: the arithmetic 3 x 4 x 20 and the tags written in `design.toml`.
+/// Bite: fold every cell to the first reference level, or drop one table level from the count.
 #[test]
 fn gd_plan_twelve_cells() {
     let design = design();
@@ -138,9 +132,7 @@ fn gd_plan_twelve_cells() {
     )
     .expect("the experiment file reads");
     let file = ExperimentFile::from_toml_str(&text).expect("an experiment file");
-    let levels: Vec<Resolution> = (0..design.tags.len())
-        .map(|v| level_resolution(&design, v))
-        .collect();
+    let resolution = resolution();
     let dir = TempDir::new().expect("a temporary directory");
     let store = Store::init(&dir.path().join("store")).expect("a store");
     let ctx = PlanCtx {
@@ -153,7 +145,7 @@ fn gd_plan_twelve_cells() {
     let out = plan_runs(
         &ctx,
         &file,
-        Levels::from(&levels[..]),
+        Levels::from(&resolution),
         Force::No,
         PlanMode::Check,
     )
@@ -169,18 +161,14 @@ fn gd_plan_twelve_cells() {
             .and_then(|held| held.value())
             .map(|value| value.as_value().clone()) // BORROW: the cell owns the level
             .expect("a model");
-        let treatment = serde_json::to_value(cell.treatment()).expect("JSON");
-        let tag = treatment["tag"].as_str().expect("a tag").to_owned();
-        let at = design
-            .tags
+        let skill = cell
+            .values()
             .iter()
-            .position(|t| *t == tag)
-            .expect("a known tag");
-        assert_eq!(
-            treatment["commit"],
-            json!(design.commits.get(at)),
-            "the level's own record"
-        );
+            .find(|held| held.path().as_str() == "skills.htn-creator")
+            .and_then(|held| held.value())
+            .expect("the level's reference");
+        let tag = skill.as_value()["tag"].as_str().expect("a tag").to_owned();
+        assert!(design.tags.contains(&tag), "a known tag");
         let key = (model.as_str().expect("a model id").to_owned(), tag);
         *runs.entry(key).or_default() += 1;
     }
@@ -196,12 +184,11 @@ fn request(n: usize) -> RequestId {
         .expect("a request id")
 }
 
-/// What one fabricated run records: the values of its cell, the factors it declares, its
-/// treatment record and its replicate.
+/// What one fabricated run records: the values of its cell, its treatment record and its
+/// replicate.
 struct Spec {
     values: Vec<(&'static str, Value)>,
-    factors: Vec<&'static str>,
-    treatment: Value,
+    treatment: Vec<Value>,
     replicate: u32,
 }
 
@@ -217,7 +204,6 @@ fn manifest(spec: &Spec) -> RunManifest {
         .map(|v| json!({"path": v["path"], "source": {"kind": "experiment_file"}}))
         .collect();
     sources.push(json!({"path": "harness", "source": {"kind": "experiment_file"}}));
-    sources.push(json!({"path": "treatment", "source": {"kind": "experiment_file"}}));
     let measured: Vec<Value> = [
         ("provenance.eval_infra.commit", json!("abc1234")),
         ("provenance.eval_infra.dirty", json!(false)),
@@ -228,14 +214,13 @@ fn manifest(spec: &Spec) -> RunManifest {
     .collect();
     let body = |cell: &str| {
         json!({
-            "schema": "run-manifest/1",
+            "schema": "run-manifest/2",
             "run": {"cell": cell, "replicate": spec.replicate, "attempt": 1},
             "experiment": digest_text('0'),
-            "factors": spec.factors,
+            "treatment": spec.treatment,
             "comparable": {
                 "values": values,
                 "harness": {"name": "h", "version": "1.0.0"},
-                "treatment": spec.treatment,
                 "snapshots": [],
                 "inputs": [],
                 "environments": []
@@ -294,16 +279,29 @@ fn golden_runs(design: &Design) -> Vec<Seeded> {
     let mut n = 0_usize;
     for cell in &design.cell {
         let model = design.models.get(cell.m).expect("a model");
-        let treatment = json!({
-            "name": design.treatment_name,
+        let pin = json!({
+            "digest": digest_text(char::from(b'a' + u8::try_from(cell.v).expect("a version"))),
             "tag": design.tags.get(cell.v),
             "commit": design.commits.get(cell.v),
         });
         for replicate in 1..=design.replicates {
             let manifest = manifest(&Spec {
-                values: vec![("model.id", json!(model))],
-                factors: vec!["model.id", "request.treatment"],
-                treatment: treatment.clone(), // BORROW: each run owns its record
+                values: vec![
+                    ("model.id", json!(model)),
+                    ("skills.htn-creator", pin.clone()), // BORROW: each run owns its pin
+                ],
+                treatment: vec![
+                    json!({
+                        "factor": "model.id",
+                        "owns": ["model.id"],
+                        "level": [{"path": "model.id", "value": model}],
+                    }),
+                    json!({
+                        "factor": "skills.htn-creator",
+                        "owns": ["skills.htn-creator"],
+                        "level": [{"path": "skills.htn-creator", "value": pin}],
+                    }),
+                ],
                 replicate,
             });
             let key = manifest.run().clone();
@@ -390,7 +388,7 @@ fn golden_report() -> Value {
     analyze(dir.path(), &store)
 }
 
-/// A level as the expected file names it: a treatment by its tag, a model by its id.
+/// A level as the expected file names it: a reference by its tag, a model by its id.
 fn label(level: &Value) -> String {
     level
         .get("tag")
@@ -400,7 +398,7 @@ fn label(level: &Value) -> String {
         .to_owned()
 }
 
-/// Guards: the golden shape gives 6 comparisons of `request.treatment` with 3 blocks each (the
+/// Guards: the golden shape gives 6 comparisons of `skills.htn-creator` with 3 blocks each (the
 /// models) and 3 of `model.id` with 4 blocks each (the versions), every entry blocked by the
 /// other factor and never by the compared one.
 /// Oracle: the count of pairs of 4 and of 3 levels, and the levels of the other factor.
@@ -411,8 +409,8 @@ fn gd_comparisons_shape() {
     let comparisons = report["comparisons"].as_array().expect("comparisons");
     assert_eq!(comparisons.len(), 9);
     for (factor, pairs, blocks, other) in [
-        ("request.treatment", 6, 3, "model.id"),
-        ("model.id", 3, 4, "request.treatment"),
+        ("skills.htn-creator", 6, 3, "model.id"),
+        ("model.id", 3, 4, "skills.htn-creator"),
     ] {
         let ours: Vec<&Value> = comparisons
             .iter()
@@ -606,7 +604,7 @@ fn gd_agrees_with_second_engine() {
 /// 0.4.3, equal counts everywhere) reads "inconclusive" with p = 1.
 /// Oracle: the planted counts of `design.toml`, not the report.
 /// Bite: blocks that mix the versions, which pool the planted effect away from the null pair, or a
-/// `level_of` that does not read the typed treatment, which gives the versions no arms.
+/// `level_of` that does not read the reference, which gives the versions no arms.
 #[test]
 fn gd_readings() {
     let report = golden_report();
@@ -614,7 +612,7 @@ fn gd_readings() {
     let g1 = |a: &str, b: &str| -> Value {
         comparisons
             .iter()
-            .filter(|c| c["factor"] == "request.treatment")
+            .filter(|c| c["factor"] == "skills.htn-creator")
             .find(|c| same_pair(c, a, b))
             .and_then(|c| c["entries"].as_array()?.iter().find(|e| e["id"] == "G1"))
             .expect("the G1 entry")

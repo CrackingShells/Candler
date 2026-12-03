@@ -21,7 +21,9 @@ pub enum CliRefusal {
     #[error("no store: pass --store, set CANDLER_STORE or configure store.root")]
     NoStore,
     /// `--set` names a setting that an experiment file's field replaced.
-    #[error("`{path}` is no longer a setting: set `[treatment] source` in the experiment file")]
+    #[error(
+        "`{path}` is no longer a setting: set the `source` of the skill's reference at `skills.<name>` in the experiment file"
+    )]
     RetiredSetting {
         /// The path of the retired setting.
         path: String,
@@ -199,7 +201,7 @@ fn known_request_keys() -> String {
 }
 
 /// The request settings `--set` may name, as the experiment's path table defines them.
-pub const REQUEST_KEYS: [&str; 3] = candler_core::resolve::paths::request_keys();
+pub const REQUEST_KEYS: [&str; 2] = candler_core::resolve::paths::request_keys();
 
 /// The pointer of the place in the experiment file where a [`CliRefusal`] sits, if it names one.
 fn cli_refusal_path(error: &CliRefusal) -> Option<String> {
@@ -237,7 +239,7 @@ refusal_table! {
     RetiredSetting { .. } => row(
         "config.retired_setting",
         Side::Config,
-        "`--set` names `request.treatment_source`, which `[treatment] source` in the experiment file replaced.",
+        "`--set` names `request.treatment_source`, which the `source` of the skill's reference at `skills.<name>` replaced.",
         "-",
     ),
     UnknownRequestKey { .. } => row(

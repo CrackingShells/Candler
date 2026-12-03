@@ -22,7 +22,6 @@ use candler_harness::spec::{
 };
 use candler_harness::spec::{SessionClose, SessionRecord};
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
-use candler_schemas::execution::{GitCommit, TreatmentRef};
 use candler_schemas::primitives::{FieldPath, ReasonCode};
 use candler_schemas::process::ExitStatus;
 use candler_schemas::raw::StreamName;
@@ -493,52 +492,6 @@ fn conformance_claude_hook_command_observes_without_deciding() -> Res<()> {
             PendingItem::new(PendingKind::Cron, "c1".to_owned()),
         ]
     );
-    Ok(())
-}
-
-/// Guards: R01 §Harness drivers — the Claude Code skill layout, through the trait: the archive
-/// command is `git archive` of `.claude/skills/<name>` at the pinned commit, and the files land at
-/// `.claude/skills/<name>/`. Oracle: `git` itself and the hand-written layout path.
-#[test]
-fn conformance_claude_skills_layout() -> Res<()> {
-    use std::process::Command;
-    let repo = Path::new(env!("CARGO_TARGET_TMPDIR")).join("claude_skills_repo");
-    if repo.exists() {
-        fs::remove_dir_all(&repo)?;
-    }
-    fs::create_dir_all(repo.join(".claude/skills/demo"))?;
-    fs::write(
-        repo.join(".claude/skills/demo/SKILL.md"),
-        "---\nname: demo\n---\n",
-    )?;
-    let git = |args: &[&str]| -> Res<Vec<u8>> {
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(&repo)
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
-            .args(["-c", "commit.gpgsign=false"])
-            .args(args)
-            .output()?;
-        if !out.status.success() {
-            return Err(String::from_utf8_lossy(&out.stderr).into_owned().into());
-        }
-        Ok(out.stdout)
-    };
-    git(&["init", "-q"])?;
-    git(&["add", "."])?;
-    git(&["commit", "-q", "-m", "skill"])?;
-    let commit = String::from_utf8(git(&["rev-parse", "HEAD"])?)?;
-    let mut treatment = TreatmentRef::new("demo".parse()?);
-    treatment.commit = Some(GitCommit::from_str(commit.trim())?);
-    let skills = ClaudeCodeDriver::new().skills();
-    let command = skills.archive_command(&treatment, &repo)?;
-    let archive = Command::new(command.argv().first().ok_or("no program")?)
-        .args(command.argv().iter().skip(1))
-        .output()?;
-    assert!(archive.status.success());
-    let files = skills.files(&treatment, &archive.stdout)?;
-    let paths: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
-    assert_eq!(paths, [".claude/skills/demo/SKILL.md"]);
     Ok(())
 }
 

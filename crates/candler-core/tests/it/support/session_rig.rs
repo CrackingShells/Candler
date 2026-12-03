@@ -201,7 +201,6 @@ fn comparable_of(values: &[(String, Value)]) -> Comparable {
     serde_json::from_value(json!({
         "values": entries,
         "harness": {"name": "claude-code", "version": "2.1.311"},
-        "treatment": {"name": "htn"},
         "inputs": [],
         "environments": [],
     }))
@@ -241,8 +240,17 @@ impl HarnessDriver for Driver {
     fn workspace_instruction_file(&self) -> &'static str {
         self.inner.workspace_instruction_file()
     }
-    fn skills(&self) -> candler_harness::skills::SkillTree {
-        candler_harness::skills::SkillTree::new(".claude/skills", ".claude/skills")
+    fn layout(
+        &self,
+        path: &candler_schemas::primitives::FieldPath,
+    ) -> Option<candler_harness::driver::Target> {
+        candler_harness::layout::HarnessLayout::new(
+            "fake",
+            ".claude/skills",
+            "AGENTS.md",
+            "AGENTS.md",
+        )
+        .target(path)
     }
 
     fn base_image(&self) -> candler_harness::spec::BaseImage {
@@ -593,7 +601,7 @@ pub async fn execute_controlled(
         .parse()
         .expect("a digest");
     let mut paths: Vec<&str> = values.iter().map(|(path, _)| path.as_str()).collect();
-    paths.extend(["harness", "treatment"]);
+    paths.push("harness");
     paths.sort_unstable();
     let sources: Vec<candler_schemas::values::SourceEntry> = serde_json::from_value(Value::Array(
         paths

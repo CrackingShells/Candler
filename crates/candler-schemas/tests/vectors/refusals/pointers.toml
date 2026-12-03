@@ -26,8 +26,6 @@ wall_s = 60
 [harness]
 name = "claude-code"
 
-[treatment]
-name = "t"
 '''
 
 [[case]]
@@ -48,27 +46,6 @@ max_parallel = "many"
 [harness]
 name = "claude-code"
 
-[treatment]
-name = "t"
-'''
-
-[[case]]
-name = "a missing required field of a nested table"
-file = "experiment"
-format = "toml"
-pointer = "/treatment"
-missing = "name"
-text = '''
-schema = "experiment/1"
-replicates = 2
-
-[budget.per_run]
-wall_s = 60
-
-[harness]
-name = "claude-code"
-
-[treatment]
 '''
 
 [[case]]
@@ -83,8 +60,6 @@ replicates = 2
 [budget.per_run]
 wall_s = 60
 
-[treatment]
-name = "t"
 '''
 
 [[case]]
@@ -102,8 +77,6 @@ wall_s = 60
 [harness]
 name = "claude-code"
 
-[treatment]
-name = "t"
 '''
 
 [[case]]
@@ -121,8 +94,6 @@ wall_s = 60
 [harness]
 name = "claude-code"
 
-[treatment]
-name = "t"
 
 [[factors]]
 path = "plan.model"
@@ -149,8 +120,6 @@ wall_s = 60
 [harness]
 name = "claude-code"
 
-[treatment]
-name = "t"
 
 [[factors]]
 path = "plan.model"
@@ -175,8 +144,6 @@ wall_s = 60
 [harness]
 name = "claude-code"
 
-[treatment]
-name = "t"
 
 [fixed]
 "a/b" = 1
@@ -197,8 +164,6 @@ wall_s = 60
 [harness]
 name = "claude-code"
 
-[treatment]
-name = "t"
 
 [fixed]
 "a~b" = 1
@@ -219,8 +184,6 @@ wall_s = 60
 [harness]
 name = "claude-code"
 
-[treatment]
-name = "t"
 
 [fixed]
 "a.b" = 9007199254740993
@@ -461,8 +424,6 @@ wall_s = 60
 [harness]
 name = "claude-code"
 
-[treatment]
-name = "t"
 '''
 
 [[case]]
@@ -484,8 +445,6 @@ max_paralel = 2
 [harness]
 name = "claude-code"
 
-[treatment]
-name = "t"
 '''
 
 [[case]]
@@ -505,29 +464,6 @@ turn_cap = 3
 [harness]
 name = "claude-code"
 
-[treatment]
-name = "t"
-'''
-
-[[case]]
-name = "an unknown key of the treatment"
-file = "experiment"
-format = "toml"
-pointer = "/treatment/branch"
-unknown = true
-text = '''
-schema = "experiment/1"
-replicates = 2
-
-[budget.per_run]
-wall_s = 60
-
-[harness]
-name = "claude-code"
-
-[treatment]
-name = "t"
-branch = "main"
 '''
 
 [[case]]
@@ -546,8 +482,6 @@ wall_s = 60
 [harness]
 name = "claude-code"
 
-[treatment]
-name = "t"
 
 [[factors]]
 path = "plan.model"

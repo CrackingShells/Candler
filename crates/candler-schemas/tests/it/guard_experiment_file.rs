@@ -54,6 +54,7 @@ fn cont_train_has_twelve_cells_in_written_order() {
     for (index, cell) in cells.iter().enumerate() {
         // INDEX: the model and skill positions are below 3 and 4 because the index is below 12
         let want = (json!(models[index / 4]), json!(skills[index % 4]));
+        let cell = cell.values.as_slice();
         assert_eq!(axes(cell), want, "cell {index}");
         assert_eq!(cell.len(), 7, "four fixed values, two factors, one cap");
         assert_eq!(value_at(cell, "plan.config"), Some(&json!("with_skill")));
@@ -61,7 +62,8 @@ fn cont_train_has_twelve_cells_in_written_order() {
     }
     assert_eq!(file.replicates(), 20);
 
-    let varying: Vec<String> = varying_paths(&cells)
+    let lists: Vec<Vec<ResolvedValue>> = cells.into_iter().map(|cell| cell.values).collect();
+    let varying: Vec<String> = varying_paths(&lists)
         .iter()
         // BORROW: .as_str().to_owned() makes owned path text for the comparison
         .map(|path| path.as_str().to_owned())
@@ -73,7 +75,7 @@ fn cont_train_has_twelve_cells_in_written_order() {
 #[test]
 fn nested_and_quoted_fixed_spellings_agree() {
     let top = "replicates = 1\nschema = \"experiment/1\"\n";
-    let tail = "[budget.per_run]\nwall_s = 5\n[harness]\nname = \"h\"\n[treatment]\nname = \"t\"\n";
+    let tail = "[budget.per_run]\nwall_s = 5\n[harness]\nname = \"h\"\n";
     let quoted = ExperimentFile::from_toml_str(
         // BORROW: .as_str() lends the built document to the parser
         format!("{top}[fixed]\n\"plan.config\" = \"with_skill\"\n{tail}").as_str(),
@@ -87,7 +89,7 @@ fn nested_and_quoted_fixed_spellings_agree() {
     assert_eq!(quoted.cells(), nested.cells());
     assert_eq!(
         // INDEX: the plan expands to at least one cell
-        value_at(&quoted.cells()[0], "plan.config"),
+        value_at(&quoted.cells()[0].values, "plan.config"),
         Some(&json!("with_skill"))
     );
 }
@@ -96,7 +98,7 @@ fn nested_and_quoted_fixed_spellings_agree() {
 #[test]
 fn overlapping_or_empty_experiments_are_refused() {
     let top = "replicates = 1\nschema = \"experiment/1\"\n";
-    let tail = "[budget.per_run]\nwall_s = 5\n[harness]\nname = \"h\"\n[treatment]\nname = \"t\"\n";
+    let tail = "[budget.per_run]\nwall_s = 5\n[harness]\nname = \"h\"\n";
     // BORROW: .as_str() lends the built document to the parser
     let read = |head: &str| ExperimentFile::from_toml_str(format!("{top}{head}{tail}").as_str());
 
@@ -162,7 +164,7 @@ fn unchanged_cells_keep_their_digests() {
             .cells()
             .iter()
             .map(|cell| {
-                let json = serde_json::to_value(cell).expect("a cell is JSON");
+                let json = serde_json::to_value(&cell.values).expect("a cell is JSON");
                 Digest::of_canonical(&json)
                     .expect("a cell has a canonical form")
                     // BORROW: .as_str().to_owned() makes owned digest text
@@ -184,7 +186,7 @@ fn unchanged_cells_keep_their_digests() {
 /// An experiment document: the head holds the `[fixed]` and factor tables, and the tail the required ones.
 fn document(head: &str) -> String {
     format!(
-        "schema = \"experiment/1\"\nreplicates = 1\n{head}\n[budget.per_run]\nwall_s = 5\n[harness]\nname = \"h\"\n[treatment]\nname = \"t\"\n"
+        "schema = \"experiment/1\"\nreplicates = 1\n{head}\n[budget.per_run]\nwall_s = 5\n[harness]\nname = \"h\"\n"
     )
 }
 
@@ -194,6 +196,9 @@ fn cells_of(head: &str) -> Vec<Vec<ResolvedValue>> {
     ExperimentFile::from_toml_str(document(head).as_str())
         .expect("a valid experiment")
         .cells()
+        .into_iter()
+        .map(|cell| cell.values)
+        .collect()
 }
 
 /// The paths of a cell that lie at or below `root`.
@@ -318,7 +323,7 @@ fn table_value_empty_and_overlapping_tables_are_refused() {
 /// The experiment text with `fixed` (already TOML) and `factors` (already TOML).
 pub(super) fn with_tables(fixed: &str, factors: &str) -> String {
     format!(
-        "schema = \"experiment/1\"\nreplicates = 1\n\n[fixed]\n{fixed}\n{factors}\n[budget.per_run]\nwall_s = 60\n\n[harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"t\"\n"
+        "schema = \"experiment/1\"\nreplicates = 1\n\n[fixed]\n{fixed}\n{factors}\n[budget.per_run]\nwall_s = 60\n\n[harness]\nname = \"claude-code\"\n\n"
     )
 }
 
@@ -333,7 +338,7 @@ fn free_key_tables_reach_the_cell_whole() {
     let text = with_tables("", "").replace("[fixed]\n", fixed);
     let file = ExperimentFile::from_toml_str(&text).expect("free keys parse");
     let cells = file.cells();
-    let cell = cells.first().expect("one cell");
+    let cell = &cells.first().expect("one cell").values;
     let value = |path: &str| {
         cell.iter()
             .find(|held| held.path().as_str() == path)

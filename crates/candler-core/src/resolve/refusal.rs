@@ -47,6 +47,7 @@ fn resolve_error_path(error: &ResolveError) -> Option<String> {
         ResolveError::GroundTruth(inner) => Refusal::path(inner),
         ResolveError::Reference(inner) => Refusal::path(inner),
         ResolveError::Env(inner) => Refusal::path(inner),
+        ResolveError::RetiredForm(inner) => Refusal::path(inner),
         ResolveError::ReplicatesPath { path } => Some(pointer_of(path.split('.'))),
         ResolveError::NonUtf8Path { .. }
         | ResolveError::DuplicateStep { .. }
@@ -251,6 +252,7 @@ wrapper_table! {
     GroundTruth (inner) => delegate(inner, Side::Experiment),
     Reference (inner) => delegate(inner, Side::Experiment),
     Env (inner) => delegate(inner, Side::Experiment),
+    RetiredForm (inner) => delegate(inner, Side::Config),
     ReplicatesPath { .. } => row(
         "experiment.replicates_path",
         Side::Experiment,
@@ -305,6 +307,7 @@ fn resolve_answer(error: &ResolveError) -> &dyn Refusal {
         | ResolveError::GroundTruth(..)
         | ResolveError::Reference(..)
         | ResolveError::Env(..)
+        | ResolveError::RetiredForm(..)
         | ResolveError::ReplicatesPath { .. }
         | ResolveError::Format(..) => error,
     }
