@@ -6,7 +6,7 @@
 # table whose `pattern` differs from the generated schema's.
 
 [field_path]
-pattern = '^[a-z][a-z0-9_]*(?:[.][a-z][a-z0-9_]*)*(?![\s\S])'
+pattern = '^[a-z][a-z0-9_-]*(?:[.][a-z][a-z0-9_-]*)*(?![\s\S])'
 accept = [
   "a",
   "z",
@@ -33,6 +33,11 @@ accept = [
   "run.cell.replicate",
   "m.n",
   "k.k.k",
+  "a-b",
+  "skills.htn-creator",
+  "instructions.global.claude-code",
+  "a-",
+  "a--b",
 ]
 refuse = [
   "",
@@ -50,7 +55,8 @@ refuse = [
   "a.0b",
   "_a",
   "a._b",
-  "a-b",
+  "-a",
+  "a.-b",
   "a b",
   " a",
   "a ",

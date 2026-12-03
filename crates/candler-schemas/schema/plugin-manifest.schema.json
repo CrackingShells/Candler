@@ -15,7 +15,7 @@
           "additionalProperties": false,
           "description": "The values the environment sets, by dotted field path; only `isolation.egress` and the paths below `isolation.build.` and `mcp.` are allowed.",
           "patternProperties": {
-            "^[a-z][a-z0-9_]*(?:[.][a-z][a-z0-9_]*)*(?![\\s\\S])": {
+            "^[a-z][a-z0-9_-]*(?:[.][a-z][a-z0-9_-]*)*(?![\\s\\S])": {
               "$comment": "Integers lie within ±(2^53 - 1); JSON Schema cannot state this, and the Rust reader refuses a larger one.",
               "description": "Any JSON value except null at the top, with finite numbers.",
               "type": [
