@@ -2,8 +2,10 @@
 
 pub mod config;
 pub mod layers;
+pub(crate) mod legacy;
 pub mod paths;
 pub mod preflight;
+pub mod reference;
 pub(crate) mod refusal;
 #[cfg(unix)]
 pub mod steps;

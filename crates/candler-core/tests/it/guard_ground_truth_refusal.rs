@@ -154,7 +154,9 @@ async fn resolve(
     let sink: Arc<dyn EventSink> = Arc::new(Silent);
     let step = GroundTruthStep::new(
         truth,
-        Arc::new(Supervisor::new(sink)),
+        Arc::new(candler_core::resolve::reference::PinStore::new(Arc::new(
+            Supervisor::new(sink),
+        ))),
         SkillTree::new(".claude/skills", ".claude/skills"),
     )
     .expect("a step");

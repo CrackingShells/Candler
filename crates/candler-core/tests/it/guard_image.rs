@@ -443,7 +443,13 @@ async fn image_step_refusal(rig: &Rig, values: &[(&str, serde_json::Value)]) -> 
     ));
     // TRAIT_OBJECT: the step takes its image service as a trait object
     let images: Arc<dyn ImageService> = rig.service.clone(); // BORROW: .clone() shares the service
-    let step = ImageIdStep::new(images, Arc::clone(&rig.sup)).expect("a step");
+    let step = ImageIdStep::new(
+        images,
+        Arc::new(candler_core::resolve::reference::PinStore::new(Arc::clone(
+            &rig.sup,
+        ))),
+    )
+    .expect("a step");
     let sources = ("isolation.build.requirements", json!(["req.txt"]));
     let file = FileValues::new(
         values
@@ -547,7 +553,13 @@ async fn level_image(rig: &Rig, tag: &str, text: &str) -> (String, String) {
     ));
     // TRAIT_OBJECT: the step takes its image service as a trait object
     let images: Arc<dyn ImageService> = rig.service.clone(); // BORROW: .clone() shares the service
-    let step = ImageIdStep::new(images, Arc::clone(&rig.sup)).expect("a step");
+    let step = ImageIdStep::new(
+        images,
+        Arc::new(candler_core::resolve::reference::PinStore::new(Arc::clone(
+            &rig.sup,
+        ))),
+    )
+    .expect("a step");
     let values = [
         ("isolation.build.lock", json!("lock.txt")),
         ("request.treatment", json!({"name": "htn", "tag": tag})),

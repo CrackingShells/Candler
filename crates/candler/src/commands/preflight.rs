@@ -13,6 +13,7 @@ use candler_core::isolation::layout;
 use candler_core::resolve::config::Config;
 use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput};
 use candler_core::resolve::preflight::{ResolveError, Resolver};
+use candler_core::resolve::reference::PinStore;
 use candler_core::resolve::steps::env::EnvRefusal;
 use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep};
 use candler_core::resolve::steps::{M2bServices, register_m2b_steps};
@@ -94,7 +95,7 @@ pub fn compose_resolver(
     services: &M2bServices,
     truth: GroundTruth,
 ) -> Result<Resolver, ResolveError> {
-    let step = GroundTruthStep::new(truth, Arc::clone(&services.supervisor), services.skills)?;
+    let step = GroundTruthStep::new(truth, Arc::clone(&services.pins), services.skills)?;
     register_m2b_steps(Resolver::new(config), services, step)
 }
 
@@ -416,6 +417,7 @@ pub(crate) fn foreground(
         Arc::clone(&driver),
     );
     let services = M2bServices {
+        pins: Arc::new(PinStore::new(Arc::clone(&supervisor))),
         supervisor,
         images: Arc::new(images),
         harness_supported: driver.supported(),

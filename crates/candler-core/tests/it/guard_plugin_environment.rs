@@ -230,7 +230,9 @@ async fn resolve(
     let image = ImageIdStep::new(
         // TRAIT_OBJECT: the image service is a recording fake
         Arc::new(Recording(Arc::clone(&asked))),
-        Arc::new(Supervisor::new(sink)),
+        Arc::new(candler_core::resolve::reference::PinStore::new(Arc::new(
+            Supervisor::new(sink),
+        ))),
     )
     .expect("a step");
     let (_, commit) = support::job_orchestrate::skill_repo();
@@ -977,4 +979,66 @@ async fn a_plugins_mcp_servers_reach_opencode() {
             "type": "local", "command": ["python", "env/server.py"], "codemode": false
         }}})
     );
+}
+
+/// Resolves `file`'s fixed values through the plug-in step and the pin step alone.
+async fn pin_check(rig: &Rig, file: &ExperimentFile) -> Result<Resolution, ResolveError> {
+    let config = Arc::new(Config::load(&rig.exp(), &ConfigEnv::default()).expect("a config"));
+    let sink: Arc<dyn EventSink> = Arc::new(Silent);
+    let pins = Arc::new(candler_core::resolve::reference::PinStore::new(Arc::new(
+        Supervisor::new(sink),
+    )));
+    let values: Vec<(FieldPath, JsonValue)> = file
+        .fixed()
+        .iter()
+        .map(|(path, value)| (path.clone(), value.clone())) // BORROW: the layer owns its paths and values
+        .collect();
+    let layer = FileValues::new(values)
+        .relative_to(&rig.exp())
+        .expect("absolute paths");
+    Resolver::new(config)
+        .register(Box::new(PluginEnvironmentStep::new().expect("a step")))
+        .expect("registers")
+        .register(Box::new(
+            candler_core::resolve::steps::reference_pin::ReferencePinStep::new(pins)
+                .expect("a step"),
+        ))
+        .expect("registers")
+        .resolve(ResolveInput::new(Vec::new()).file(layer))
+        .await
+}
+
+/// Guards: gate 4 of `reference_resolver` — a plug-in environment's own `ref:` entry, in its
+/// requirements or in its build context, is checked as the experiment's is: with no reference at
+/// its path the cell is refused as `config.reference_absent`, naming the path to set.
+/// Oracle: the code of `docs/contract/codes.toml`; the environment's entries written by hand.
+/// Bite: read only the cell's own value of the requirements.
+#[tokio::test]
+async fn a_plugins_ref_entry_with_no_reference_is_refused() {
+    for (values, entry) in [
+        (
+            "\"isolation.build.requirements\" = [\"ref:skills.nope/req.txt\"]",
+            "ref:skills.nope/req.txt",
+        ),
+        (
+            "\"isolation.build.dockerfile\" = \"docker/Dockerfile\"\n\"isolation.build.context\" = \"ref:skills.nope/ctx\"",
+            "ref:skills.nope/ctx",
+        ),
+    ] {
+        let rig = Rig::new(&format!("[agent_environments.web.values]\n{values}\n"));
+        let refused = pin_check(&rig, &file_with("\"isolation.build.plugin\" = \"p/web\""))
+            .await
+            .expect_err("no reference is held at skills.nope");
+        let text = refused.to_string();
+        assert!(
+            matches!(
+                refused,
+                ResolveError::Reference(
+                    candler_core::resolve::steps::reference_pin::ReferenceRefusal::Absent { .. }
+                )
+            ) && text.contains(entry)
+                && text.contains("set a reference table at `skills.nope`"),
+            "{text}"
+        );
+    }
 }

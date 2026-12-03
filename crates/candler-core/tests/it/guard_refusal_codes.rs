@@ -742,6 +742,16 @@ fn wrapped_cases() -> Vec<Wrapped> {
         ),
         case(
             "ResolveError",
+            "Reference",
+            Box::new(ResolveError::Reference(
+                candler_core::resolve::steps::reference_pin::ReferenceRefusal::NotLocal {
+                    detail: "the source is a URL".to_owned(),
+                },
+            )),
+            "config.reference_source_not_local",
+        ),
+        case(
+            "ResolveError",
             "Env",
             Box::new(ResolveError::Env(
                 candler_core::resolve::steps::env::EnvRefusal::Reserved {

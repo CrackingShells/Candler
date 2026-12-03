@@ -16,7 +16,7 @@ use candler_schemas::execution::paths::{
     ISOLATION_LIMITS_PIDS, ISOLATION_NETWORK, ISOLATION_RECORD_PACKAGES, MCP, MODEL_EFFORT,
     MODEL_ENDPOINT, MODEL_ID, MODEL_TOKEN_SECRET, PERMISSION_MODE, PLUGINS_DIRS, PROMPT_TEMPLATE,
     PROMPT_VALUES, REQUEST_HARNESS, REQUEST_INPUTS, REQUEST_TREATMENT, RUNNER_IDLE_S, RUNNER_MODE,
-    SLOTS_COUNT, SLOTS_EVALUATORS, STORE_ROOT, TOOLS_ALLOWED, TOOLS_DISALLOWED, TREATMENT,
+    SKILLS, SLOTS_COUNT, SLOTS_EVALUATORS, STORE_ROOT, TOOLS_ALLOWED, TOOLS_DISALLOWED, TREATMENT,
     TREATMENT_SOURCE_PREFIX,
 };
 use candler_schemas::primitives::FieldPath;
@@ -103,11 +103,9 @@ pub enum Reach {
     CandlerOnly,
 }
 
-/// The agent settings no configuration path reaches, each with where it comes from.
-pub const NO_PATH: [(AgentSetting, &str); 1] = [(
-    AgentSetting::Skills,
-    "the skills are the treatment's skill tree, not a configuration path",
-)];
+/// The agent settings no configuration path reaches, each with where it comes from. Every
+/// setting has a path since the skills have one, `skills.<name>`.
+pub const NO_PATH: [(AgentSetting, &str); 0] = [];
 
 /// One row of [`CONFIGURATION_PATHS`].
 #[derive(Debug, Clone, Copy)]
@@ -155,7 +153,7 @@ const fn key(path: &'static str, kind: Kind, file: ConfigFile, meaning: &'static
 }
 
 /// Every path the configuration surface names.
-pub const CONFIGURATION_PATHS: [PathRow; 51] = [
+pub const CONFIGURATION_PATHS: [PathRow; 52] = [
     row(
         MODEL_ID,
         Kind::Leaf,
@@ -229,6 +227,13 @@ pub const CONFIGURATION_PATHS: [PathRow; 51] = [
         Class::Value,
         Reach::Agent(&[AgentSetting::Instructions(InstructionScope::Workspace)]),
         "The instruction text at the root of the workspace.",
+    ),
+    row(
+        SKILLS,
+        Kind::Below,
+        Class::Value,
+        Reach::Agent(&[AgentSetting::Skills]),
+        "A skill, by name: a reference to its directory (`source`, `path`, `tag`, `commit`); the names are free.",
     ),
     row(
         HOOKS,

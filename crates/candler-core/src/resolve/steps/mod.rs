@@ -7,6 +7,7 @@ pub mod ground_truth;
 pub mod identity;
 pub mod image;
 pub mod plugin_environment;
+pub mod reference_pin;
 pub mod secrets;
 pub mod session;
 
@@ -16,8 +17,10 @@ use self::egress::EgressStep;
 use self::identity::{HarnessIdentityStep, TreatmentIdentityStep};
 use self::image::ImageIdStep;
 use self::plugin_environment::PluginEnvironmentStep;
+use self::reference_pin::ReferencePinStep;
 use self::session::SessionModeStep;
 use super::preflight::{ResolveError, Resolver};
+use super::reference::PinStore;
 use crate::isolation::image::ImageService;
 use crate::supervise::Supervisor;
 use candler_harness::skills::SkillTree;
@@ -26,6 +29,9 @@ use candler_harness::skills::SkillTree;
 pub struct M2bServices {
     /// The supervisor that runs the version probes.
     pub supervisor: Arc<Supervisor>,
+    /// The plan's pins: one store, shared by every step that pins or reads a reference. The
+    /// ground-truth step handed to [`register_m2b_steps`] is made over the same store.
+    pub pins: Arc<PinStore>,
     // TRAIT_OBJECT: the service is docker, or a fake in tests
     /// Provides the image.
     pub images: Arc<dyn ImageService>,
@@ -38,10 +44,15 @@ pub struct M2bServices {
 }
 
 /// Registers the preflight steps on `resolver`, in the order their values depend on one another:
-/// the treatment first (its pinned commit is where requirement sources are read), then the plug-in
-/// environment (it supplies the image step's values), then the ground truth (a gate: an image
-/// that would hold evaluator-only bytes is never built), then the image,
-/// then the harness (it reads the image), then the session mode, then the egress allowlist.
+/// the plug-in environment first (it supplies the image step's values, among them `ref:` entries),
+/// then the reference pins, then the treatment (the shim of the retired form, pinned the same
+/// way), then the ground truth (a gate: an image that would hold evaluator-only bytes is never
+/// built), then the image, then the harness (it reads the image), then the session mode, then the
+/// egress allowlist.
+///
+/// The steps that pin or read a reference share `services.pins`, so a reference is pinned and
+/// extracted once for every cell this resolver resolves; the planner (depth 4) resolves a plan's
+/// cells through one resolver, or one `services`.
 ///
 /// Each step clones the services it holds, so `services` stays with the caller.
 ///
@@ -52,21 +63,20 @@ pub fn register_m2b_steps(
     services: &M2bServices,
     ground_truth: ground_truth::GroundTruthStep,
 ) -> Result<Resolver, ResolveError> {
-    let image = ImageIdStep::new(
-        Arc::clone(&services.images),
-        Arc::clone(&services.supervisor),
-    )?;
+    let image = ImageIdStep::new(Arc::clone(&services.images), Arc::clone(&services.pins))?;
+    let reference_pin = ReferencePinStep::new(Arc::clone(&services.pins))?;
     let harness = HarnessIdentityStep::new(
         Arc::clone(&services.images),
         services.harness_supported.clone(), // BORROW: the step owns its requirement
     )?;
-    let treatment = TreatmentIdentityStep::new(Arc::clone(&services.supervisor), services.skills)?;
+    let treatment = TreatmentIdentityStep::new(Arc::clone(&services.pins), services.skills)?;
     let session = SessionModeStep::new(services.session_capable)?;
     let plugin_environment = PluginEnvironmentStep::new()?;
     let egress = EgressStep::new()?;
     resolver
-        .register(Box::new(treatment))? // TRAIT_OBJECT: steps of different types are registered side by side
         .register(Box::new(plugin_environment))? // TRAIT_OBJECT: steps of different types are registered side by side
+        .register(Box::new(reference_pin))? // TRAIT_OBJECT: steps of different types are registered side by side
+        .register(Box::new(treatment))? // TRAIT_OBJECT: steps of different types are registered side by side
         .register(Box::new(ground_truth))? // TRAIT_OBJECT: steps of different types are registered side by side
         .register(Box::new(image))? // TRAIT_OBJECT: steps of different types are registered side by side
         .register(Box::new(harness))? // TRAIT_OBJECT: steps of different types are registered side by side

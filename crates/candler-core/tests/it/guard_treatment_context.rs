@@ -22,9 +22,11 @@ use candler_core::resolve::layers::{FileValues, ResolveInput};
 use candler_core::resolve::preflight::{
     PreflightError, PreflightStep, ResolveContext, ResolveError, Resolver, StepReport,
 };
+use candler_core::resolve::reference::PinStore;
 use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep, TruthFile};
 use candler_core::resolve::steps::image::ImageIdStep;
 use candler_core::resolve::steps::plugin_environment::PluginEnvironmentStep;
+use candler_core::resolve::steps::reference_pin::ReferencePinStep;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_core::tree::BuildContext;
 use candler_harness::skills::SkillTree;
@@ -211,16 +213,16 @@ async fn resolve(
     let built = Arc::new(Mutex::new(Built::default()));
     let config = Arc::new(Config::load(&repo.exp, &ConfigEnv::default()).expect("a config"));
     let sink: Arc<dyn EventSink> = Arc::new(Silent);
-    let supervisor = Arc::new(Supervisor::new(sink));
+    let pins = Arc::new(PinStore::new(Arc::new(Supervisor::new(sink))));
     let image = ImageIdStep::new(
         // TRAIT_OBJECT: the image service is a fake
         Arc::new(Fake(Arc::clone(&built))),
-        Arc::clone(&supervisor),
+        Arc::clone(&pins),
     )
     .expect("a step");
     let gate = GroundTruthStep::new(
         truth,
-        supervisor,
+        pins,
         SkillTree::new(".claude/skills", ".claude/skills"),
     )
     .expect("a step");
@@ -323,4 +325,78 @@ async fn a_context_outside_the_commit_is_refused() {
         outcome.expect_err(path);
         assert!(built.lock().expect("the record").0.is_empty(), "{path}");
     }
+}
+
+/// Resolves an experiment whose context is `ref:skills.cfg/pkg`, with the reference `skills.cfg`
+/// at `commit` of the repository, through the pin step, the ground truth and the image step
+/// sharing one store.
+async fn resolve_ref(
+    repo: &Repo,
+    commit: &str,
+    truth: GroundTruth,
+) -> (Result<(), ResolveError>, Arc<Mutex<Built>>) {
+    let built = Arc::new(Mutex::new(Built::default()));
+    let config = Arc::new(Config::load(&repo.exp, &ConfigEnv::default()).expect("a config"));
+    let sink: Arc<dyn EventSink> = Arc::new(Silent);
+    let pins = Arc::new(PinStore::new(Arc::new(Supervisor::new(sink))));
+    let image = ImageIdStep::new(
+        // TRAIT_OBJECT: the image service is a fake
+        Arc::new(Fake(Arc::clone(&built))),
+        Arc::clone(&pins),
+    )
+    .expect("a step");
+    let gate = GroundTruthStep::new(
+        truth,
+        Arc::clone(&pins),
+        SkillTree::new(".claude/skills", ".claude/skills"),
+    )
+    .expect("a step");
+    let values = vec![
+        (fp("isolation.build.dockerfile"), js(json!("Dockerfile"))),
+        (
+            fp("isolation.build.context"),
+            js(json!("ref:skills.cfg/pkg")),
+        ),
+        (
+            fp("skills.cfg"),
+            js(json!({"source": repo.root, "commit": commit})),
+        ),
+    ];
+    let layer = FileValues::new(values)
+        .relative_to(&repo.exp)
+        .expect("absolute paths");
+    let outcome = Resolver::new(config)
+        .register(Box::new(PluginEnvironmentStep::new().expect("a step")))
+        .expect("registers")
+        .register(Box::new(ReferencePinStep::new(pins).expect("a step")))
+        .expect("registers")
+        .register(Box::new(gate))
+        .expect("registers")
+        .register(Box::new(image))
+        .expect("registers")
+        .resolve(ResolveInput::new(Vec::new()).file(layer))
+        .await
+        .map(|_| ());
+    (outcome, built)
+}
+
+/// Guards: gate 4 of `reference_resolver` — a `ref:` context is `<subpath>` of the extraction of
+/// the reference the cell holds, at its pinned commit, as the `treatment:` context was: the same
+/// bytes at each commit, and an evaluator-only file in it is refused before any image is built.
+/// Oracle: the module texts written by hand at each commit and the canary's sha-256.
+/// Bite: read the context from the working tree, or skip the extraction in the ground truth.
+#[tokio::test]
+async fn a_ref_context_is_the_pinned_references_tree() {
+    let repo = Repo::new();
+    let (outcome, built) = resolve_ref(&repo, &repo.one, GroundTruth::default()).await;
+    outcome.expect("resolves");
+    assert_eq!(built.lock().expect("the record").0[0].1, "VALUE = 1\n");
+    let (outcome, built) = resolve_ref(&repo, &repo.two, truth(CANARY_SHA)).await;
+    let error = outcome.expect_err("the canary is in the context");
+    assert_eq!(
+        error.code().as_str(),
+        "isolation.ground_truth_exposed",
+        "{error}"
+    );
+    assert!(built.lock().expect("the record").0.is_empty(), "no build");
 }

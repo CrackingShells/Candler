@@ -6,7 +6,7 @@
 //! - the Dockerfile and the context of the image layer, whether the experiment or a plug-in
 //!   environment wrote them;
 //! - the agent inputs of the selected plug-in environment;
-//! - the files of the treatment's skill tree at its pinned commit.
+//! - the files of every reference the cell holds, as the pin step extracted them.
 //!
 //! A file with no byte never matches. Digests catch identical bytes only. A renamed file is found; a compressed, re-encoded or
 //! otherwise transformed copy is not.
@@ -19,20 +19,20 @@ use std::str::FromStr as _;
 use std::sync::Arc;
 
 use candler_harness::skills::SkillTree;
-use candler_schemas::execution::{ExperimentInput, TreatmentRef, TreatmentSpec, paths};
+use candler_schemas::execution::{ExperimentInput, ReferencePin, paths, takes_reference};
 use candler_schemas::primitives::{Digest, FieldPath, FormatError, NameToken};
 use futures::future::BoxFuture;
 
 use super::image::context_dir;
 use super::plugin_environment::{Fragment, STEP_BASE};
 use crate::experiment::inputs::InputFiles;
+use crate::resolve::legacy;
 use crate::resolve::preflight::{
     CheckResult, PreflightError, PreflightStep, ResolveContext, StepReport,
 };
-use crate::supervise::Supervisor;
-use crate::supervise::git::{GitError, tree_at_commit};
+use crate::resolve::reference::{PinStore, skip_git};
 use crate::tree::{BuildContext, Links, Names, Walk};
-use candler_schemas::values::ValueSource;
+use candler_schemas::values::{JsonValue, ValueSource};
 
 /// The name of the step.
 pub const STEP_NAME: &str = "ground_truth@1";
@@ -148,24 +148,25 @@ impl GroundTruth {
 pub struct GroundTruthStep {
     name: NameToken,
     truth: Arc<GroundTruth>,
-    supervisor: Arc<Supervisor>,
+    pins: Arc<PinStore>,
     skills: SkillTree,
 }
 
 impl GroundTruthStep {
-    /// The step over `truth`; `skills` is where the harness reads the treatment's skills.
+    /// The step over `truth`, reading the extractions of `pins`, the plan's store; `skills` is
+    /// where the harness reads the treatment's skills.
     ///
     /// # Errors
     /// [`FormatError`] when the step name is not a name token.
     pub fn new(
         truth: GroundTruth,
-        supervisor: Arc<Supervisor>,
+        pins: Arc<PinStore>,
         skills: SkillTree,
     ) -> Result<Self, FormatError> {
         Ok(Self {
             name: NameToken::from_str(STEP_NAME)?,
             truth: Arc::new(truth),
-            supervisor,
+            pins,
             skills,
         })
     }
@@ -198,10 +199,12 @@ fn from_plugin(ctx: &ResolveContext, text: &str) -> bool {
 
 /// The digest of every file below `path`, keyed by its path relative to `path`; a file gives its
 /// own name. A symbolic link is skipped.
-fn walk_files(path: &Path) -> Result<BTreeMap<String, Digest>, io::Error> {
+fn walk_files(path: &Path, screen: bool) -> Result<BTreeMap<String, Digest>, io::Error> {
     let mut out = BTreeMap::new();
     if fs::metadata(path)?.is_dir() {
-        for entry in Walk::new(Links::Skip, Names::Lossy).list(path)?.entries() {
+        let walk = Walk::new(Links::Skip, Names::Lossy);
+        let walk = if screen { walk.screen(skip_git) } else { walk };
+        for entry in walk.list(path)?.entries() {
             out.insert(
                 entry.rel.clone(), // BORROW: the map owns its keys
                 Digest::of_reader(fs::File::open(&entry.abs)?)?,
@@ -220,7 +223,7 @@ fn walk_files(path: &Path) -> Result<BTreeMap<String, Digest>, io::Error> {
 async fn context_exposures(
     ctx: &ResolveContext,
     truth: &GroundTruth,
-    supervisor: &Supervisor,
+    pins: &PinStore,
 ) -> Result<Vec<String>, PreflightError> {
     let dockerfile = text_at(ctx, paths::ISOLATION_BUILD_DOCKERFILE)?;
     let context = text_at(ctx, paths::ISOLATION_BUILD_CONTEXT)?;
@@ -232,8 +235,8 @@ async fn context_exposures(
     } else {
         "the experiment's build context"
     };
-    // The tree of a `treatment:` context is read from the extracted bytes and removed after.
-    let (context, _tree) = context_dir(ctx, supervisor, &context).await?;
+    // A `ref:` context is read from the extraction the pin step made.
+    let context = context_dir(ctx, pins, &context).await?;
     let dockerfile = ctx.config.cwd.join(dockerfile);
     let inputs = tokio::task::spawn_blocking(move || BuildContext::read(&dockerfile, &context))
         .await
@@ -266,7 +269,7 @@ async fn input_exposures(
     let mut found = Vec::new();
     for input in &fragment.inputs {
         let root: PathBuf = fragment.dir.join(input.path());
-        let files = tokio::task::spawn_blocking(move || walk_files(&root))
+        let files = tokio::task::spawn_blocking(move || walk_files(&root, false))
             .await
             .map_err(|e| failed(format!("an input was not read: {e}")))?
             .map_err(|e| failed(format!("the agent input cannot be read: {e}")))?;
@@ -296,67 +299,59 @@ fn describe(file: &TruthFile, place: &str) -> String {
     )
 }
 
-/// The files of the treatment's skill tree at its pinned commit.
-async fn treatment_exposures(
+/// The files of every reference the cell holds, read from the extraction of its pin. A treatment
+/// of the retired form whose pin no step made is pinned here, through the same store.
+async fn reference_exposures(
     ctx: &ResolveContext,
     truth: &GroundTruth,
-    supervisor: &Supervisor,
+    pins: &PinStore,
     skills: SkillTree,
 ) -> Result<Vec<String>, PreflightError> {
-    let read = |text: &str| {
-        FieldPath::from_str(text)
-            .ok()
-            .and_then(|path| ctx.get(&path))
-            .map(|value| value.as_value().clone()) // BORROW: the step owns its copy
-    };
-    let (Some(spec), Some(pinned)) = (
-        read(paths::REQUEST_TREATMENT)
-            .and_then(|value| serde_json::from_value::<TreatmentSpec>(value).ok()),
-        read(paths::TREATMENT).and_then(|value| serde_json::from_value::<TreatmentRef>(value).ok()),
-    ) else {
-        return Ok(Vec::new());
-    };
-    let Some(source) = spec.source.as_deref() else {
-        return Ok(Vec::new());
-    };
-    if pinned.commit.is_none() {
-        return Ok(Vec::new());
-    }
-    let command = skills
-        .archive_command(&pinned, &ctx.config.cwd.join(source))
-        .map_err(|e| failed(e.to_string()))?;
-    let tar = tree_at_commit(
-        supervisor,
-        command.argv().to_vec(),
-        "ground-truth-archive",
-        None,
-    )
-    .await
-    .map_err(|e| match e {
-        GitError::Failed(_) | GitError::TooLarge(_) | GitError::Signal(_) => {
-            failed("the skill tree could not be archived".to_owned()) // BORROW: owned text
+    let mut places = Vec::new();
+    let mut found = Vec::new();
+    for resolved in &ctx.values {
+        let path = resolved.path();
+        let Some(value) = resolved.value().map(JsonValue::as_value) else {
+            continue;
+        };
+        if !takes_reference(path) || !value.is_object() {
+            continue;
         }
-        other @ (GitError::Record(_)
-        | GitError::Request(_)
-        | GitError::Run(_)
-        | GitError::Deadline) => failed(format!("cannot archive the skill tree: {other}")),
-    })?;
-    let files = skills
-        .files(&pinned, &tar)
-        .map_err(|e| failed(e.to_string()))?;
-    Ok(files
-        .iter()
-        .filter_map(|prepared| {
-            truth
-                .named(&Digest::of_bytes(&prepared.contents))
-                .map(|file| {
-                    describe(
-                        file,
-                        &format!("`{}` in the treatment's skill tree", prepared.path),
-                    )
-                })
-        })
-        .collect())
+        let held = serde_json::from_value::<ReferencePin>(value.clone()) // BORROW: `.clone()` hands the JSON to the deserializer
+            .ok()
+            .and_then(|pin| pins.held(&pin));
+        match held {
+            Some(pinned) => places.push((format!("the reference at `{path}`"), pinned)),
+            // Closed: a table here that no pin step made was not scanned, so it is refused.
+            None => found.push(format!(
+                "the reference at `{path}` was not pinned, so its bytes were not scanned"
+            )),
+        }
+    }
+    if let Some(reference) = legacy::pinned_reference(ctx, skills) {
+        let pinned = pins.pin(&reference).await.map_err(PreflightError::from)?;
+        places.push(("the treatment's skill tree".to_owned(), pinned)); // BORROW: owned place
+    }
+    for (place, pinned) in places {
+        let root = pinned.root().to_path_buf(); // BORROW: the blocking walk owns its path
+        let files = tokio::task::spawn_blocking(move || walk_files(&root, true))
+            .await
+            .map_err(|e| failed(format!("a reference was not read: {e}")))?
+            .map_err(|e| failed(format!("a reference cannot be read: {e}")))?;
+        let base = pinned.pin().path.as_ref().map(ToString::to_string);
+        for (path, digest) in &files {
+            if let Some(file) = truth.named(digest) {
+                // A file reference is shown by its own path; a tree by the path of the file in it.
+                let shown = match &base {
+                    Some(base) if !pinned.root().is_file() => format!("{base}/{path}"),
+                    Some(base) => base.clone(), // BORROW: owned text
+                    None => path.clone(),       // BORROW: owned text
+                };
+                found.push(describe(file, &format!("`{shown}` in {place}")));
+            }
+        }
+    }
+    Ok(found)
 }
 
 impl PreflightStep for GroundTruthStep {
@@ -375,7 +370,7 @@ impl PreflightStep for GroundTruthStep {
     ) -> BoxFuture<'static, Result<StepReport, PreflightError>> {
         let step = self.name.clone(); // BORROW: the future owns the step name
         let truth = Arc::clone(&self.truth);
-        let supervisor = Arc::clone(&self.supervisor);
+        let pins = Arc::clone(&self.pins);
         let skills = self.skills;
         Box::pin(async move {
             let report = StepReport::new(step);
@@ -383,7 +378,7 @@ impl PreflightStep for GroundTruthStep {
             if truth.is_empty() {
                 return Ok(report);
             }
-            let mut found = context_exposures(&ctx, &truth, &supervisor).await?;
+            let mut found = context_exposures(&ctx, &truth, &pins).await?;
             found.extend(input_exposures(&ctx, &truth).await?);
             found.extend(truth.agent.iter().filter_map(|copy| {
                 truth.named(&copy.digest).map(|file| {
@@ -393,7 +388,7 @@ impl PreflightStep for GroundTruthStep {
                     )
                 })
             }));
-            found.extend(treatment_exposures(&ctx, &truth, &supervisor, skills).await?);
+            found.extend(reference_exposures(&ctx, &truth, &pins, skills).await?);
             if found.is_empty() {
                 return Ok(report);
             }
