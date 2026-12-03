@@ -139,4 +139,11 @@ New items, each with a reason: `ReferencePins` and `pin_references` (the one pla
 
 ## Go
 
-(pending)
+Go given by the coordinator (2026-12-03). Coordinator rulings:
+
+- F1 accepted. Gate 5 is `instructions.global.claude-code` references as factor levels, planned, staged at the instruction-file layout and run through the binary, beside the `[treatment]` table `build` still requires. The no-skill run half moved to `manifest_v2`; G7 stays ignored.
+- F2 accepted. Evidence is `Arc::ptr_eq` of `PinStore::held(pin)` across cells sharing a reference, and one extraction per distinct reference. No counter on `PinStore`.
+- F3 accepted, with two conditions. (a) The supervisor's digest check reuses `runner/plan.rs::check_facts`. (b) The supervisor's references are derived from `JobSpec.resolution` and `levels` (resolved values and `sources[]`); `JobSpec.references` is added only if those cannot give them, with the reason in the leaf report. If `levels` is generalised to reference levels, it is done in place, with no parallel list.
+- F4 accepted: `PlanError::ReferenceNotLaidOut`, a row in `runner/refusal.rs`, `config.reference_not_laid_out` appended to `codes.toml`, contract pages re-blessed in this branch.
+- Q5 accepted: `Pinned::root().is_dir()`.
+- Binding: the pre-pass calls the same `PinStore::pin`, the same `relative_to`, and maps `PinError` through the same `ReferenceRefusal` codes (one cause, one code); no second pinning path. The `--set` route through `relative_to(cwd)` and the deletion of the `config.cwd` join and `reference::absolute` happen in one commit, tests moved or adapted. If the shim's pin at `skills.<name>` covers what the typed treatment string adds, the string leaves the `group_key` hash now; otherwise it stays, with `manifest_v2` named as its owner.
