@@ -67,3 +67,5 @@ Reuses `TABLE_VALUED_PATHS`, `free_keys`, `fold_tables`, `leaves_of`, `footprint
 ## Go
 
 Pending the coordinator.
+
+Go (coordinator, 2026-12-03): option A for hyphenated segments, with `package_name_ok` kept free of `-` in a commit of its own; wording of gate 1 confirmed; `leaves_of` also guarded on held cell values and pins; `Option<RelPath>` at the root in `Reference` and `ReferencePin`; `Instructions` untouched; whole-table ownership of `instructions.global` left to `manifest_v2`.
