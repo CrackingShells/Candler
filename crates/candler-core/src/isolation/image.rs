@@ -555,10 +555,11 @@ pub struct PackageReading {
 pub type PackageReadings = BTreeMap<String, PackageReading>;
 
 /// Whether `name` is an import package name the experiment may record: a lower-case letter, then
-/// lower-case letters, digits or `_`. The name becomes a field-path segment, so it must be one.
+/// lower-case letters, digits or `_`. The name becomes a field-path segment, so it must be one;
+/// it holds no `-`, which a segment may, because the package index reads `-` and `_` as one name.
 #[must_use]
 pub fn package_name_ok(name: &str) -> bool {
-    !name.contains('.') && candler_schemas::primitives::is_field_path(name)
+    !name.contains(['.', '-']) && candler_schemas::primitives::is_field_path(name)
 }
 
 /// Reads the distribution and version of named import packages in an image, in one control
