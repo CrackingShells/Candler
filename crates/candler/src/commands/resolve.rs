@@ -338,7 +338,7 @@ mod tests {
             ValueSource::ProjectConfig,
             ValueSource::UserConfig,
             ValueSource::derived(step.clone()), // BORROW: the next entry needs the step too
-            ValueSource::derived_from(step, "treatment:lock".to_owned()), // BORROW: the entry owns its text
+            ValueSource::derived_from(step, "reference_pin@1".to_owned()), // BORROW: the entry owns its text
             ValueSource::CoreDefault,
             ValueSource::imported(file),
             ValueSource::Unrecorded,
@@ -354,9 +354,9 @@ mod tests {
         assert!(derived.contains("image_id@1"), "{derived}");
         let from = texts.get(5).expect("the derived-from text");
         assert!(
-            from.contains("image_id@1") && from.contains("treatment:lock"),
+            from.contains("image_id@1") && from.contains("reference_pin@1"),
             "{from}"
         );
-        assert!(!derived.contains("treatment:lock"), "{derived}");
+        assert!(!derived.contains("reference_pin@1"), "{derived}");
     }
 }

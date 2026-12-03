@@ -2,7 +2,7 @@
 
 ## Surface
 
-The traits a harness driver crate implements: `HarnessDriver` describes how to prepare, launch, stop and collect one harness as data, `TraceReader` turns its output into sessions, and `SkillTree` places a treatment's skills; the core calls them and runs what they describe.
+The traits a harness driver crate implements: `HarnessDriver` describes how to prepare, launch, stop and collect one harness as data, `TraceReader` turns its output into sessions; `HarnessDriver::layout` places each reference of a cell where the harness reads it; the core calls them and runs what they describe.
 
 ## Version
 
