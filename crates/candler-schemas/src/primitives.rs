@@ -387,7 +387,7 @@ pub(crate) use text_type;
     "schema tag differs from `{expected}` (got {value:?}){}",
     tag_advice(expected, value)
 )]
-pub(crate) struct SchemaTagError {
+pub struct SchemaTagError {
     /// The version marker the document carries.
     pub(crate) expected: &'static str,
     /// The text the field held.

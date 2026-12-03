@@ -1,5 +1,5 @@
 //! Where a harness lays out the references of a cell: the rows each driver holds, and the two
-//! things read from them, the answer of [`HarnessDriver::layout`] and the exclusions of `collect()`.
+//! things read from them, the answer of [`HarnessDriver::layout`](crate::driver::HarnessDriver::layout) and the exclusions of `collect()`.
 //!
 //! A driver builds one [`HarnessLayout`] from its own constants and hands it to both readers, so the
 //! drivers hold rows and no logic, and `collect()` can never leave out less than `layout` lays out.
@@ -54,7 +54,7 @@ impl HarnessLayout {
 
     /// Where the reference at `path` is laid out, or `None` when this harness lays nothing out
     /// there: the skill `skills.<name>`, `instructions.global.<this harness>` and
-    /// `instructions.workspace`. This is the answer [`HarnessDriver::layout`] gives.
+    /// `instructions.workspace`. This is the answer [`HarnessDriver::layout`](crate::driver::HarnessDriver::layout) gives.
     #[must_use]
     pub fn target(&self, path: &FieldPath) -> Option<Target> {
         if let Some(name) = skill_name(path) {

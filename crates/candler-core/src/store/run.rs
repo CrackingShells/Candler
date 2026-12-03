@@ -58,7 +58,11 @@ fn json_bytes<T: serde::Serialize>(path: &Path, record: &T) -> Result<Vec<u8>, S
 /// Reads and parses the JSON file at `path`.
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, StoreError> {
     let bytes = fs::read(path).map_err(io_error("read a stored file", path))?;
-    serde_json::from_slice(&bytes).map_err(|e| StoreError::Parse {
+    parse_json(&bytes, path)
+}
+
+fn parse_json<T: serde::de::DeserializeOwned>(bytes: &[u8], path: &Path) -> Result<T, StoreError> {
+    serde_json::from_slice(bytes).map_err(|e| StoreError::Parse {
         path: path.to_path_buf(),
         detail: e.to_string(),
     })
@@ -345,10 +349,16 @@ impl Store {
     /// The manifest of a run.
     ///
     /// # Errors
-    /// Returns [`StoreError::Io`] when the file is missing and [`StoreError::Parse`] when it is not
-    /// a manifest.
+    /// Returns [`StoreError::Io`] when the file is missing, [`StoreError::SchemaTag`] when its `schema`
+    /// field is not the current version marker, and [`StoreError::Parse`] when it is not a manifest.
     pub fn read_manifest(&self, key: &RunKey) -> Result<RunManifest, StoreError> {
-        read_json(&self.layout().manifest(key))
+        let path = self.layout().manifest(key);
+        let bytes = fs::read(&path).map_err(io_error("read a stored file", &path))?;
+        RunManifest::check_schema_tag(&bytes).map_err(|tag| StoreError::SchemaTag {
+            path: path.clone(), // BORROW: the error owns the path the parse below borrows
+            tag,
+        })?;
+        parse_json(&bytes, &path)
     }
 
     /// The workspace tree of a run.

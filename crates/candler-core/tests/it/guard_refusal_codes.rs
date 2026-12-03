@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use candler_schemas::execution::RunManifest;
 use candler_schemas::refusal::{CatalogRow, Refusal, Side};
 use regex::Regex;
 
@@ -782,6 +783,16 @@ fn wrapped_cases() -> Vec<Wrapped> {
             "Format",
             Box::new(StoreError::Format(format())),
             "store.value_invalid",
+        ),
+        case(
+            "StoreError",
+            "SchemaTag",
+            Box::new(StoreError::SchemaTag {
+                path: PathBuf::from("manifest.json"),
+                tag: RunManifest::check_schema_tag(br#"{"schema":"run-manifest/1"}"#)
+                    .expect_err("a version one tag is refused"),
+            }),
+            "format.schema_tag_mismatch",
         ),
         case(
             "ExecError",

@@ -1,7 +1,7 @@
 # field_paths.toml: the configuration-surface field paths and their class (B19 oracle, plan D5).
 # Hand-transcribed, never generated and never imported from `candler_schemas::execution::paths`:
 #   __reports__/m2b-execution-parity/00-architecture_v0.md section 11 (normative), with the
-#   rulings R21 (request.harness, request.treatment),
+#   rulings R21 (request.harness),
 #   D9 (model.token_secret) and D17 (model.effort) from m2b-arch-review-rulings.md.
 # Classes (section 11): cell_value (hashed and compared), setting (dropped from `Comparable`),
 # typed_root (reserved, filled by derived steps, never by the file).
@@ -55,11 +55,6 @@ source = "experiment file"
 
 [[path]]
 path = "request.harness"
-class = "setting"
-source = "filled by cli_run from the typed tables (F2 (a), R21); never reaches Comparable"
-
-[[path]]
-path = "request.treatment"
 class = "setting"
 source = "filled by cli_run from the typed tables (F2 (a), R21); never reaches Comparable"
 

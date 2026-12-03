@@ -1,6 +1,6 @@
 //! The reference pin step: each reference of a cell becomes its pin.
 //!
-//! A reference is a table at a path that takes one ([`takes_reference`]); no key makes a table a
+//! A reference is a table at a path that takes one ([`takes_reference`](candler_schemas::execution::takes_reference)); no key makes a table a
 //! reference. The step pins each through the plan's [`PinStore`] and derives the pin at the
 //! reference's own path, with the absolute `source` as where the value was read from, so the
 //! source is in `sources[]` and never in the hashed values. It also checks that every `ref:` entry

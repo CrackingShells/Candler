@@ -1610,51 +1610,11 @@ mod factor_shapes {
             0,
         );
     }
-
-    /// Guards: C1 (confirm, deleted at integration) — the same two instruction texts under the
-    /// world's skill are compared, so G7 differs from it by the missing skill and nothing else.
-    /// Oracle: the file written here, one pair for its two texts.
-    #[test]
-    fn confirm_c1_instruction_texts_with_a_skill_are_compared() {
-        let world = world();
-        ran(&world, 4, |text| {
-            factors(text, INSTRUCTIONS, "\"model.id\" = \"fixture-model\"\n")
-                .replace("replicates = 1", "replicates = 2")
-        });
-        analysed_as_declared(
-            &world,
-            &[(
-                "instructions.global",
-                vec![
-                    json!({"claude-code": "be brief"}),
-                    json!({"claude-code": "be thorough"}),
-                ],
-            )],
-            0,
-        );
-    }
-
-    /// Guards: C2 (confirm, deleted at integration) — a factor of two scalar model ids is
-    /// compared today through both verbs, so G2 and G3 are red for the shape of the level.
-    /// Oracle: the file written here, one pair for its two ids.
-    #[test]
-    fn confirm_c2_model_id_levels_are_compared() {
-        let world = world();
-        ran(&world, 4, |text| {
-            factors(
-                text,
-                "[[factors]]\npath = \"model.id\"\nlevels = [\"a\", \"b\"]\n",
-                "",
-            )
-            .replace("replicates = 1", "replicates = 2")
-        });
-        analysed_as_declared(&world, &[("model.id", vec![json!("a"), json!("b")])], 0);
-    }
 }
 
 /// Guards: G10 — a store that holds a `run-manifest/1` manifest, the form before the treatment
-/// record, is refused, naming its schema tag and the way out, and gives no report: the old `factors` list is
-/// never read as a record.
+/// record, is refused with `format.schema_tag_mismatch`, naming its manifest, its schema tag and the
+/// way out, and gives no report: the old `factors` list is never read as a record.
 /// Oracle: decision D7, which refuses a version-1 store and names no migration.
 /// Bite: accept the tag `run-manifest/1` in the manifest reader, and the store is analysed (or
 /// refused for another code) instead.
@@ -1677,9 +1637,10 @@ fn g10_a_run_manifest_1_store_is_refused() {
     let text = String::from_utf8_lossy(&out.stderr).into_owned();
     assert_ne!(out.status.code(), Some(0), "{text}");
     assert!(
-        text.contains("schema tag differs from `run-manifest/2`")
+        text.contains("format.schema_tag_mismatch")
+            && text.contains("schema tag differs from `run-manifest/2`")
             && text.contains("re-import")
             && text.contains(&path.display().to_string()),
-        "the store is refused for its schema tag, naming the manifest and the way out: {text}"
+        "the store is refused for its schema tag, with its code, naming the manifest and the way out: {text}"
     );
 }
