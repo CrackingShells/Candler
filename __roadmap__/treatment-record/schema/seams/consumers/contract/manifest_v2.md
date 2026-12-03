@@ -40,7 +40,7 @@ Send it to the coordinator and wait for the go.
 ## Step 2: The break in candler-schemas
 **Goal**: The schemas crate holds the new record and none of the old forms.
 **Implementation Logic**:
-Load the `designing-tests` skill. Write the unit tests of gate 2 first and see them red. Keep `footprints` in `Plan`; yield `Cell { values, levels }`; add `treatment_of`. Replace `factors` with `treatment` and bump the tag to `run-manifest/2`. Remove the typed root and the old forms; recognise a `[treatment]` table or `request.treatment` value only to return the specific error the core maps to the new code. Regenerate the schemas. Write the BREAKING CHANGE footer with the before/after file.
+Load the `designing-tests` skill. Write the unit tests of gate 2 first and see them red. Keep `footprints` in `Plan`; yield `Cell { values, levels }`; add `treatment_of`. Replace `factors` with `treatment` and bump the tag to `run-manifest/2`. Remove the typed root and the old forms; recognise a `[treatment]` table or `request.treatment` value only to return the specific error the core maps to the new code. Regenerate the schemas. Write the BREAKING CHANGE footer with the before/after file; it also says that `candler_schemas::execution::TABLE_VALUED_PATHS` left the public API (depth 2 renamed it `HELD_WHOLE_PATHS`, crate-private; `takes_reference` is the public question).
 **Deliverables**: `Plan.footprints`, `Cell`, `ExperimentFile::treatment_of`, the `treatment` record, the retired-form error; regenerated schema files
 **Consistency Checks**: `cargo nextest run -p candler-schemas` and `cargo nextest run -p candler-schemas drift` without the bless variable (expected: PASS)
 **Commit**: `feat(schemas)!: record what each run receives as its treatment`

@@ -277,11 +277,12 @@ only); `inputs[]`. A level is a value, or a table that fills the values under it
 level sets the model id and its provider settings together). The cells are the cartesian product
 of the factor levels, in the order the factors and levels are written; listing them is a pure
 function of the file (`ExperimentFile::cells`), and running them belongs to the orchestrator. A
-field path is dotted: `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`.
+field path is dotted: `^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$`, so a skill or harness name such as `htn-creator` is a segment.
 
 - **Table-valued paths.** Any other table in `fixed` or in a level flattens into one value per
   leaf. A path whose value is a table kept whole does not: `candler_schemas::execution::
-  TABLE_VALUED_PATHS` lists them, and holds `prompt.values`. Every value written at or below such a
+  HELD_WHOLE_PATHS` lists them (`prompt.values`, the free-key `hooks` and `instructions.global`, and
+  the paths that take a reference), and `takes_reference` answers for the last. Every value written at or below such a
   path, in `fixed` or in a factor's levels, nested (`[fixed.prompt.values]`) or quoted
   (`"prompt.values.x"`), folds into one object value at that path, placed where the first of them
   stood, so a cell holds one `prompt.values`. Two values that give one leaf, or one leaf below
