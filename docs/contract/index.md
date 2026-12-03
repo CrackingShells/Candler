@@ -84,6 +84,8 @@ Surfaces that name no page of their own: configuration, resolving, running, isol
 | `config.no_such_run` | No run of the store has a key that starts with the prefix given to `inspect`. | - | config |
 | `config.nothing_compared` | `diff` found no expectation that both evaluators graded in the same run, such as an evaluator version the store lacks. | - | config |
 | `config.plugin_dir_no_manifest` | A directory of `plugins.dirs` does not exist or holds neither `plugin.toml` nor `candler-plugin.toml`. | - | config |
+| `config.reference_absent` | A `ref:<config path>/<subpath>` entry of `isolation.build.context` or `isolation.build.requirements` names a configuration path at which the cell holds no reference. | - | experiment |
+| `config.reference_source_not_local` | A reference names a `source` with a URL scheme. A source is a local directory: Candler fetches nothing from a remote. | - | experiment |
 | `config.retired_setting` | `--set` names `request.treatment_source`, which `[treatment] source` in the experiment file replaced. | - | config |
 | `config.run_directory_invalid` | The directory given to `inspect` holds a `manifest.json` but is not named by a run key, or is not below the `runs` directory of a store. | - | config |
 | `config.toml_invalid` | A configuration file is not valid TOML. | - | config |
