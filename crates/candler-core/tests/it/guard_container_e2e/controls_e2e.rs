@@ -172,13 +172,14 @@ impl ControlWorld {
         };
         let mut job = spec(&["m"], &facts, 600, 1);
         let harness = json!({"name": driver.id().to_string(), "version": version});
-        let mut resolved = serde_json::to_value(&job.resolution).expect("a resolution");
+        let mut resolved =
+            serde_json::to_value(&job.resolutions[0].resolution).expect("a resolution");
         for value in resolved["values"].as_array_mut().expect("values") {
             if value["path"] == "harness" {
                 value["value"] = harness.clone();
             }
         }
-        job.resolution = serde_json::from_value(resolved).expect("a resolution");
+        job.resolutions[0].resolution = serde_json::from_value(resolved).expect("a resolution");
         let runner = DockerControlRunner::new(ControlContexts {
             base: base_context.into(),
             base_build_args: base_args,
@@ -200,7 +201,7 @@ impl ControlWorld {
 
     /// The harness value of the job's resolution.
     pub(crate) fn harness(&self) -> Value {
-        self.job
+        self.job.resolutions[0]
             .resolution
             .values
             .iter()

@@ -124,9 +124,10 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
 
 /// The name of the harness of the job's cells: the `harness` value of its resolution.
 fn harness_of(spec: &JobSpec) -> Result<String, CliError> {
-    spec.resolution
-        .values
-        .iter()
+    spec.resolutions
+        .first()
+        .into_iter()
+        .flat_map(|held| held.resolution.values.iter())
         .find(|value| value.path().as_str() == "harness") // BORROW: explicit .as_str()
         .and_then(|value| value.value())
         .and_then(|value| value.as_value().get("name"))

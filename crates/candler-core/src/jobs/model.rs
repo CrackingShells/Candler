@@ -10,26 +10,23 @@ use futures::future::BoxFuture;
 use tokio::sync::watch;
 
 use crate::evaluation::engine::RunSelection;
-use crate::resolve::layers::Resolution;
 use crate::runner::evidence::InputDigest;
 use crate::runner::plan::RunPlan;
-use crate::runner::references::ReferencePins;
+use crate::runner::references::Resolved;
 use crate::runner::{RunOutcome, Runtime};
 
 /// Everything the supervisor of a job needs, written to the job directory by `candler run` and
 /// read back by the detached supervisor. A spec that holds a key this version does not know (a
-/// `levels` list an older launcher wrote) is refused, not read without it.
+/// `levels` list or a single `resolution` an older launcher wrote) is refused, not read without it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct JobSpec {
     /// The experiment file.
     pub experiment: ExperimentFile,
-    /// The resolution of the experiment.
-    pub resolution: Resolution,
-    /// The references the experiment's cells hold, each with the pin it was given when the job
-    /// was planned. The supervisor plans from them and pins each source again before it stages.
-    #[serde(default, skip_serializing_if = "ReferencePins::is_empty")]
-    pub references: ReferencePins,
+    /// The resolutions of the experiment, one for each tuple of reference-factor levels its cells
+    /// hold. Each holds the pins of its references, which the supervisor pins again before it
+    /// stages; the settings are the same in all.
+    pub resolutions: Vec<Resolved>,
     /// The plans of the runs to start, in order.
     pub plans: Vec<RunPlan>,
     /// The job's budget.

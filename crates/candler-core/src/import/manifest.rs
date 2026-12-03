@@ -207,7 +207,10 @@ fn text_at(cell: &Comparable, path: &FieldPath) -> Option<String> {
 /// owning, beside its own path, the leaf its rule's `resolved` key names and every other varying
 /// leaf that maps one to one onto its levels (a native run of the design owns the reference
 /// alone, the leaves being what the legacy writer recorded beside it). The leaves come sorted.
-fn imported_factors(rules: &ImportRules, cells: &[&Comparable]) -> Vec<(FieldPath, Vec<FieldPath>)> {
+fn imported_factors(
+    rules: &ImportRules,
+    cells: &[&Comparable],
+) -> Vec<(FieldPath, Vec<FieldPath>)> {
     let lists: Vec<Vec<ResolvedValue>> = cells.iter().map(|cell| cell.values().to_vec()).collect();
     let varying = varying_paths(&lists);
     let mut taken: BTreeSet<FieldPath> = BTreeSet::new();

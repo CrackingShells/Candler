@@ -20,10 +20,10 @@ use super::servers::{check_each, stage_container};
 use super::session::image_of;
 use crate::isolation::model::ContainerPlan;
 use crate::isolation::{ExecOutput, Isolation};
+use crate::resolve::reference::references_in;
 use crate::runner::Runtime;
 use crate::runner::evidence::Inputs;
 use crate::runner::plan::{CellId, RunPlan};
-use crate::resolve::reference::references_in;
 
 /// Why the check refused the job.
 #[derive(Debug, thiserror::Error)]

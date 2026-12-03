@@ -20,8 +20,9 @@ use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep, T
 use candler_core::resolve::steps::image::ImageIdStep;
 use candler_core::resolve::steps::reference_pin::{ReferencePinStep, ReferenceRefusal};
 use candler_core::resolve::steps::{M2bServices, register_m2b_steps};
+use candler_core::runner::references::{Resolved, resolve_each};
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_schemas::execution::{Comparable, EventPayload};
+use candler_schemas::execution::{Comparable, EventPayload, ExperimentFile};
 use candler_schemas::primitives::{Digest, FieldPath, NameToken, RunKey};
 use candler_schemas::refusal::Refusal;
 use candler_schemas::values::{JsonValue, ResolvedValue};
@@ -645,4 +646,85 @@ async fn a_member_of_a_whole_instructions_table_is_pinned() {
     let pin = value_at(&held, "instructions.global.claude-code");
     assert_eq!(pin["tag"], json!("v1"), "the member is its pin: {pin}");
     assert!(pin.get("source").is_none(), "no source in the pin: {pin}");
+}
+
+/// Resolves an experiment whose factor `skills.cfg` has two levels, two directories that hold one
+/// `req.in` each, and whose build requirements name `ref:skills.cfg/req.in`, as `candler run`
+/// does: once for each level. Returns the resolutions, the two sources and what the image
+/// service was asked to lock.
+async fn two_levels_with_a_ref_entry() -> (tempfile::TempDir, Vec<Resolved>, [String; 2], Asked) {
+    let root = tempfile::tempdir().expect("a temp dir");
+    let dir = root.path().to_path_buf();
+    for (name, text) in [("cfg_a", "a==1\n"), ("cfg_b", "b==2\n")] {
+        std::fs::create_dir_all(dir.join(name)).expect("a directory");
+        std::fs::write(dir.join(name).join("req.in"), text).expect("a file");
+    }
+    let file = ExperimentFile::from_toml_str(
+        "schema = \"experiment/1\"\nreplicates = 1\n\n[[factors]]\npath = \"skills.cfg\"\nlevels = [{source = \"cfg_a\"}, {source = \"cfg_b\"}]\n\n[fixed]\n\"isolation.build.requirements\" = [\"ref:skills.cfg/req.in\"]\n\n[budget.per_run]\nwall_s = 5\n\n[harness]\nname = \"claude-code\"\n",
+    )
+    .expect("an experiment file");
+    let pins = Arc::new(PinStore::new(supervisor()));
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let image = ImageIdStep::new(
+        // TRAIT_OBJECT: the image service is a recording fake
+        Arc::new(Recorder(Arc::clone(&asked))),
+        Arc::clone(&pins),
+    )
+    .expect("a step");
+    let resolver = Resolver::new(config(&dir))
+        .register(Box::new(ReferencePinStep::new(pins).expect("a step")))
+        .expect("registers")
+        .register(Box::new(image))
+        .expect("registers");
+    let fixed = FileValues::new(
+        file.fixed()
+            .iter()
+            .map(|(path, value)| (path.clone(), value.clone())) // BORROW: the input owns its paths and values
+            .collect(),
+    )
+    .relative_to(&dir)
+    .expect("paths");
+    let input = ResolveInput::new(Vec::new()).file(fixed);
+    let each = resolve_each(&file, &dir, &resolver, &input)
+        .await
+        .expect("each level resolves");
+    let sources = ["cfg_a", "cfg_b"].map(|name| dir.join(name).display().to_string());
+    let asked = asked.lock().expect("the record").clone(); // BORROW: the caller owns the sources
+    (root, each, sources, asked)
+}
+
+/// Guards: a factor-level reference is resolved with its cell: each level's `sources[]` entry
+/// names the reference's own source, as a fixed reference's does.
+/// Oracle: the absolute directories written above, one for each level.
+/// Bite: pin the levels after the resolver, and no resolution holds the level's source.
+#[tokio::test]
+async fn a_factor_level_reference_has_its_own_source() {
+    let (_root, resolved, sources, _) = two_levels_with_a_ref_entry().await;
+    let from = |held: &Resolved| {
+        let entry = held
+            .resolution
+            .sources
+            .iter()
+            .find(|entry| entry.path().as_str() == "skills.cfg")
+            .expect("a source entry at the reference");
+        serde_json::to_value(entry).expect("JSON")["source"]["from"].clone()
+    };
+    let found: Vec<Value> = resolved.iter().map(from).collect();
+    assert_eq!(found, [json!(sources[0]), json!(sources[1])]);
+}
+
+/// Guards: a `ref:` build entry that names a factor-level reference builds from that level's
+/// extraction: the lock is asked for each level's file, not refused with "the cell holds none".
+/// Oracle: the two bytes written above, `a==1` and `b==2`.
+/// Bite: resolve once over the fixed values, and the entry names no reference.
+#[tokio::test]
+async fn a_ref_entry_builds_from_a_factor_level_reference() {
+    let (_root, _, _, asked) = two_levels_with_a_ref_entry().await;
+    assert_eq!(
+        asked,
+        vec![
+            ("req.in".to_owned(), b"a==1\n".to_vec()),
+            ("req.in".to_owned(), b"b==2\n".to_vec())
+        ]
+    );
 }

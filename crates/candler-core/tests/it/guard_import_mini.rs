@@ -1520,14 +1520,7 @@ mod mapping {
                 // BORROW: `.as_str()` and `.to_owned()` make the owned factor path
                 .map(|entry| text_of(entry, "factor"))
                 .collect();
-            assert_eq!(
-                factors,
-                [
-                    "plan.model",
-                    "plan.runs",
-                    "skills.htn-creator",
-                ]
-            );
+            assert_eq!(factors, ["plan.model", "plan.runs", "skills.htn-creator",]);
         }
         let first = imported.manifest(V3, 6);
         assert_eq!(text_of(&first, "started_at"), "2026-08-05T19:31:02.720762Z");

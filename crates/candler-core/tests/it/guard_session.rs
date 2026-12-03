@@ -297,9 +297,11 @@ async fn planned(
     };
     let outcome = plan_runs(&ctx, file, &resolution, Force::No, PlanMode::Check)?;
     let spec = JobSpec {
-        references: candler_core::runner::references::ReferencePins::default(),
         experiment: file.clone(),
-        resolution,
+        resolutions: vec![candler_core::runner::references::Resolved {
+            tuple: Vec::new(),
+            resolution,
+        }],
         plans: outcome.plans.clone(),
         budget: file.budget().clone(),
         force: false,

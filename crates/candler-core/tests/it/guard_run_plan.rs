@@ -994,6 +994,10 @@ fn a_forced_resume_keeps_the_stored_record() {
             .get(&stored_cell(model, &facts).digest())
             .expect("a record for the stored cell");
         let factors: Vec<String> = record.iter().map(|e| e.factor.to_string()).collect();
-        assert_eq!(factors, ["model.id"], "{model}: the stored record, not the edited file's");
+        assert_eq!(
+            factors,
+            ["model.id"],
+            "{model}: the stored record, not the edited file's"
+        );
     }
 }

@@ -410,9 +410,10 @@ pub async fn ensure(
     ctl: &JobControl,
 ) -> Result<ControlRef, OrchestrateError> {
     let harness = spec
-        .resolution
-        .values
-        .iter()
+        .resolutions
+        .first()
+        .into_iter()
+        .flat_map(|held| held.resolution.values.iter())
         .find(|value| value.path().as_str() == candler_schemas::execution::paths::HARNESS) // BORROW: compares the path
         .and_then(|value| value.value())
         .map(|value| value.as_value().clone()) // BORROW: the controls own the harness value

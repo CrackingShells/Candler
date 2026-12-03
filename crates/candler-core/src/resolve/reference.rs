@@ -234,8 +234,8 @@ struct Extracted {
 ///
 /// The key is the reference as the cell holds it, after the location rule. Cells that hold an
 /// equal reference wait on one pin; a tag is resolved once per plan. The extractions are removed
-/// when the store is dropped. One store serves a plan: the resolver's steps, the planner's
-/// `pin_references` and the runner's staging all pin and read through it.
+/// when the store is dropped. One store serves a plan: the resolver's steps, `resolve_each` (the planner's
+/// resolution of each tuple) and the runner's staging all pin and read through it.
 #[derive(Debug)]
 pub struct PinStore {
     supervisor: Arc<Supervisor>,

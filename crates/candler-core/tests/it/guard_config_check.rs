@@ -13,12 +13,12 @@ use std::fs;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::support::pins::resolve_references;
 use candler_core::isolation::ExecOutput;
 use candler_core::isolation::container::mounts::{MountMode, MountSpec};
 use candler_core::jobs::model::{JobOutcome, JobSpec};
 use candler_core::jobs::orchestrate::session::JobHost;
 use candler_core::resolve::reference::PinStore;
-use candler_core::runner::references::pin_references;
 use candler_core::supervise::Supervisor;
 use candler_harness::driver::{DriverError, HarnessDriver, Plan, Target};
 use candler_harness::reader::TraceReader;
@@ -608,18 +608,21 @@ fn a_reference_laid_out_over_a_rendered_file_is_refused() {
     let file = ExperimentFile::from_toml_str(&text).expect("an experiment file");
     let mut job = job(&["m1"]);
     let supervisor = Arc::new(Supervisor::new(Arc::new(support::job_orchestrate::Silent)));
-    let references = tokio::runtime::Builder::new_current_thread()
+    let base = job.resolutions[0].resolution.clone(); // BORROW: the job keeps its facts
+    let resolved = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("a runtime")
-        .block_on(pin_references(
+        .block_on(resolve_references(
             &file,
             refs.path(),
-            &PinStore::new(supervisor),
+            &Arc::new(PinStore::new(supervisor)),
+            &base,
+            None,
         ))
         .expect("the reference is pinned");
     job.experiment = file;
-    job.references = references;
+    job.resolutions = resolved;
     let mut driver = Checking::new(true);
     driver.vary = Vary::ListOfFile;
     let ran = run(job, driver, "ok");

@@ -412,7 +412,10 @@ impl JobHost for DockerHost {
     ) -> BoxFuture<'a, Result<Arc<dyn Gateway>, OrchestrateError>> {
         Box::pin(async move {
             let failed = |reason: String| OrchestrateError::Gateway { reason };
-            let endpoint = text_at(&spec.resolution, MODEL_ENDPOINT)
+            let endpoint = spec
+                .resolutions
+                .first()
+                .and_then(|held| text_at(&held.resolution, MODEL_ENDPOINT))
                 // BORROW: .to_owned() gives the error its own text
                 .ok_or_else(|| failed("model_endpoint_unset".to_owned()))?;
             // BORROW: .as_str() hands the endpoint to the parser
@@ -529,7 +532,15 @@ pub fn cells_of(
             .find(|plan| plan.cell == *digest)
             .and_then(|plan| plan.stored.as_ref())
             .unwrap_or(comparable);
-        let level = &spec.resolution;
+        let Some(held) = outcome
+            .resolutions
+            .get(digest)
+            .and_then(|index| spec.resolutions.get(*index))
+            .or_else(|| spec.resolutions.first())
+        else {
+            continue; // EXPLICIT: a job holds at least one resolution
+        };
+        let level = &held.resolution;
         let names = record_packages(level);
         let cell = CellRun::new(
             comparable.clone(),         // BORROW: the cell owns its comparable
@@ -635,8 +646,11 @@ impl JobSession {
         // TRAIT_OBJECT: the secrets are the environment's, or a fake in tests
         secrets: &dyn SecretSource,
     ) -> Result<Self, OrchestrateError> {
-        let name =
-            text_at(&spec.resolution, MODEL_TOKEN_SECRET).ok_or(OrchestrateError::TokenSetting)?;
+        let name = spec
+            .resolutions
+            .first()
+            .and_then(|held| text_at(&held.resolution, MODEL_TOKEN_SECRET))
+            .ok_or(OrchestrateError::TokenSetting)?;
         let service = host.gateway(rt, spec).await?;
         Self::open_service(rt, &name, service, experiment, host, secrets).await
     }

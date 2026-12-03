@@ -92,15 +92,16 @@ fn what_of(dir: &JobDir) -> String {
             .suite
             .file_name()
             .map_or_else(none, |name| format!("suite:{}", name.to_string_lossy())),
-        JobSpecFile::Run(spec) => experiment_of(&spec.experiment, &spec.resolution).map_or_else(
-            |_| none(),
-            |digest| {
-                format!(
-                    "experiment:{}",
-                    digest.hex().chars().take(SHORT).collect::<String>()
-                )
-            },
-        ),
+        JobSpecFile::Run(spec) => experiment_of(&spec.experiment, spec.resolutions.as_slice())
+            .map_or_else(
+                |_| none(),
+                |digest| {
+                    format!(
+                        "experiment:{}",
+                        digest.hex().chars().take(SHORT).collect::<String>()
+                    )
+                },
+            ),
     }
 }
 
