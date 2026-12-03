@@ -55,4 +55,10 @@ Reused: `is_pointer` and `Value::pointer` (the one pointer reader), `check()`, `
 
 ## Coordinator's go
 
-Pending.
+Go, 2026-12-03, with rulings R1-R5 below.
+
+- R1, the value form: a plain JSON `{"tag": ...}` and no change to `candler-schemas`. `leaves_of` keeps the value whole by its path (`kept_whole` -> `takes_reference_at`), so it is one leaf whatever its type. The key stays exactly `tag`, the key `ReferencePin` uses, so a reader that compares tags reads the same key on native and imported runs. The value builder's doc comment states the limit: tag only, no commit, digest or source. Typing it is carried to writers/readers/manifest_v2 as "a reader that deserialises a stored reference value must accept the imported tag-only form."
+- R2, the name check: none; the path is the authority, said in one line of the rule's doc comment.
+- R3, `[treatment]` stays required until `manifest_v2`. If a `[[reference]]` row and the `[treatment]` translation land on the same path, they must read the same pointer; otherwise refuse with `config.import_rule_invalid`, naming the path. Never two writers of one value. One test row for it.
+- R4, changed cell digests on re-import are accepted (old stores are not migrated). Confirm in step 2 that no guard pins a cell digest; if one does, stop and tell the coordinator rather than edit the guard.
+- R5, refusal: reuse `ImportError::Rules` / `config.import_rule_invalid` with the path in the detail; no new code.
