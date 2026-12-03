@@ -553,3 +553,37 @@ fn instruction_references_as_factor_levels_run_as_two_cells() {
     );
     world.remove();
 }
+
+/// Guards: I7, I12 — a tag moved in the checkout of a reference the experiment file fixes is
+/// refused when the experiment is run again, the refusal names the reference's path and shows the
+/// commit the run pinned and the one the tag names now, whether or not a `[treatment]` pins the
+/// same checkout; the moved pin is no new cell.
+/// Oracle: `git rev-parse` before and after the move, as the treatment's own guard reads them.
+/// Bite: leave the pins out of `check_facts`, and the run plans a new cell instead of refusing.
+#[test]
+fn a_moved_tag_of_a_fixed_reference_is_refused_on_resume() {
+    let world = world();
+    let mut text = fs::read_to_string(&world.experiment).unwrap();
+    text = text.replacen(
+        "permission_mode = \"plan\"\n",
+        &format!(
+            "permission_mode = \"plan\"\n\"skills.extra\" = {{source = \"{}\", tag = \"v1\", path = \".claude/skills/demo\"}}\n",
+            world.skills.display()
+        ),
+        1,
+    );
+    fs::write(&world.experiment, text).unwrap();
+    let out = world.launch();
+    finish(&world, &out);
+
+    let (before, after) = world.move_tag();
+    assert_ne!(before, after, "the tag moved");
+    let refused = world.launch();
+    let stderr = stderr_of(&refused);
+    assert!(!refused.status.success(), "the launcher refuses\n{stderr}");
+    assert!(
+        stderr.contains("skills.extra") && stderr.contains(&before) && stderr.contains(&after),
+        "the refusal names the reference and both commits ({before}, {after})\n{stderr}"
+    );
+    world.remove();
+}

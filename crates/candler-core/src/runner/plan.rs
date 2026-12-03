@@ -1076,6 +1076,29 @@ fn read_ledger(store: &Store) -> Result<Ledger, PlanError> {
     })
 }
 
+/// The value with each reference pin it holds replaced by a placeholder, so two values that differ
+/// only by a pin compare equal: a moved pin is a fact `check_facts` re-checks, and the cell stays
+/// the cell.
+fn masked(value: &ResolvedValue) -> Option<Value> {
+    value.value().map(|json| {
+        replace_in(value.path(), json.as_value(), &|_, held| {
+            serde_json::from_value::<ReferencePin>(held.clone()) // BORROW: .clone() hands the JSON to the deserializer
+                .ok()
+                .map(|_| Value::String(String::from("pin")))
+        })
+    })
+}
+
+/// The pin each reference of `cell` holds, by the path it is at.
+fn pins_of(cell: &Comparable) -> BTreeMap<FieldPath, Value> {
+    cell.values()
+        .iter()
+        .filter_map(|value| value.value().map(|json| (value.path(), json.as_value())))
+        .flat_map(|(path, json)| references_in(path, json))
+        .filter(|(_, held)| serde_json::from_value::<ReferencePin>(held.clone()).is_ok()) // BORROW: .clone() hands the JSON to the deserializer
+        .collect()
+}
+
 /// Reports whether a stored cell answers a fresh cell: they agree on every path but the facts.
 ///
 /// A path the experiment file or an explicit argument sets must hold the same value in both. A
@@ -1086,6 +1109,8 @@ fn answers(stored: &Comparable, cell: &FreshCell<'_>) -> bool {
     let fresh = cell.comparable.values();
     let counterpart = |path: &FieldPath| fresh.iter().find(|value| value.path() == path);
     let is_fact = |path: &FieldPath| path.as_str() == ISOLATION_IMAGE; // BORROW: explicit .as_str()
+    // a moved pin is a re-checked fact (see `check_facts`), not another cell
+    let same = |one: &ResolvedValue, other: &ResolvedValue| masked(one) == masked(other);
     if stored.harness().name != cell.comparable.harness().name {
         return false;
     }
@@ -1096,7 +1121,7 @@ fn answers(stored: &Comparable, cell: &FreshCell<'_>) -> bool {
     {
         match counterpart(value.path()) {
             None => return false,
-            Some(own) if cell.declared.contains(value.path()) && own != value => return false,
+            Some(own) if cell.declared.contains(value.path()) && !same(own, value) => return false,
             Some(_) => {}
         }
     }
@@ -1104,10 +1129,9 @@ fn answers(stored: &Comparable, cell: &FreshCell<'_>) -> bool {
         .iter()
         .filter(|path| !is_fact(path))
         .all(|path| {
-            stored
-                .values()
-                .iter()
-                .any(|value| value.path() == path && counterpart(path) == Some(value))
+            stored.values().iter().any(|value| {
+                value.path() == path && counterpart(path).is_some_and(|own| same(own, value))
+            })
         })
 }
 
@@ -1276,6 +1300,25 @@ fn check_roots(stored: &Comparable, fresh: &Comparable) -> Vec<Deviation> {
         .collect()
 }
 
+/// The deviations of the references of a stored cell: each pin the fresh cell no longer holds,
+/// by the path of the reference, so a moved tag shows the commit the run pinned and the one the
+/// tag names now.
+fn check_pins(stored: &Comparable, fresh: &Comparable) -> Vec<Deviation> {
+    let (was, now) = (pins_of(stored), pins_of(fresh));
+    let paths: BTreeSet<&FieldPath> = was.keys().chain(now.keys()).collect();
+    paths
+        .into_iter()
+        // BORROW: .cloned() gives the deviation its own values
+        .filter_map(|path| {
+            differ(
+                path.as_str(),
+                was.get(path).cloned(),
+                now.get(path).cloned(),
+            )
+        })
+        .collect()
+}
+
 /// The facts of a stored cell that the fresh cell and resolution no longer hold: the image ID,
 /// the harness version, the treatment's tag-to-commit pin and the digest of each input and
 /// environment, in path order. A deviation holds names and digests, never a secret.
@@ -1318,6 +1361,7 @@ pub fn check_facts(
     .into_iter()
     .flatten()
     .chain(check_roots(stored, fresh))
+    .chain(check_pins(stored, fresh))
     .collect();
     // BORROW: explicit .as_str() instead of Deref coercion
     all.sort_by(|a, b| a.path.as_str().cmp(b.path.as_str()));
