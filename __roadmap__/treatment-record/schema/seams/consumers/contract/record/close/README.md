@@ -15,7 +15,7 @@ The campaign branch is clean, verified and ready for its PR
 ## Status
 ```mermaid
 graph TD
-    integration[Integration]:::planned
+    integration[Integration]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -26,7 +26,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `integration.md` | 📄 Leaf Task | ⬜ Planned |
+| `integration.md` | 📄 Leaf Task | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
