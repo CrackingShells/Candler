@@ -665,7 +665,7 @@ impl From<TreatmentRef> for TreatmentSpec {
 /// How a row of [`HELD_WHOLE_PATHS`] holds the value at and below its root.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Held {
+pub(crate) enum Held {
     /// A table whose keys are field path segments, folded into one object at the root.
     Table,
     /// A table whose keys are the harness's own words (a harness id, a hook event, a file name),
@@ -678,7 +678,7 @@ pub enum Held {
 /// Where a row of [`HELD_WHOLE_PATHS`] takes a reference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum TakesReference {
+pub(crate) enum TakesReference {
     /// At no path of the row.
     Nowhere,
     /// At the root itself.
@@ -690,13 +690,13 @@ pub enum TakesReference {
 /// One row of [`HELD_WHOLE_PATHS`].
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
-pub struct HeldPath {
+pub(crate) struct HeldPath {
     /// The root of the row, a dotted path.
-    pub root: &'static str,
+    pub(crate) root: &'static str,
     /// How the values at and below the root are folded.
-    pub held: Held,
+    pub(crate) held: Held,
     /// Where the row takes a reference, a table `{source, path?, tag?, commit?}` read as one leaf.
-    pub reference: TakesReference,
+    pub(crate) reference: TakesReference,
 }
 
 /// The paths whose values are kept whole: everything written at or below one of a table row
@@ -704,7 +704,7 @@ pub struct HeldPath {
 /// path, and any other table flattens into one value per leaf. A path takes a reference when its
 /// row says so; a value there is a reference when it is a table, so an inline text at
 /// `instructions.global.<harness>` stays valid, and no key ever makes a table a reference.
-pub const HELD_WHOLE_PATHS: [HeldPath; 5] = [
+pub(crate) const HELD_WHOLE_PATHS: [HeldPath; 5] = [
     HeldPath {
         root: paths::PROMPT_VALUES,
         held: Held::Table,
@@ -742,17 +742,23 @@ fn below_root<'a>(path: &'a str, row: &HeldPath) -> Option<&'a str> {
     }
 }
 
+/// Whether a reference goes at the path text `path`: a path of a row that takes one at its root,
+/// or one segment below it.
+fn takes_reference_at(path: &str) -> bool {
+    HELD_WHOLE_PATHS
+        .iter()
+        .any(|row| match (row.reference, below_root(path, row)) {
+            (TakesReference::AtRoot, Some(below)) => below.is_empty(),
+            (TakesReference::BelowRoot, Some(below)) => !below.is_empty() && !below.contains('.'),
+            _ => false,
+        })
+}
+
 /// Whether a reference goes at `path`: a path of a row that takes one at its root, or one segment
 /// below it. The resolver and the driver ask this, so no second list of these paths exists.
 #[must_use]
 pub fn takes_reference(path: &FieldPath) -> bool {
-    HELD_WHOLE_PATHS.iter().any(
-        |row| match (row.reference, below_root(path.as_str(), row)) {
-            (TakesReference::AtRoot, Some(below)) => below.is_empty(),
-            (TakesReference::BelowRoot, Some(below)) => !below.is_empty() && !below.contains('.'),
-            _ => false,
-        },
-    )
+    takes_reference_at(path.as_str())
 }
 
 /// Whether the path text `path` is, or lies below, a table whose keys are free.
@@ -763,17 +769,10 @@ fn free_keys(path: &str) -> bool {
 }
 
 /// Whether a value at the path text `path` is kept whole, as one leaf: a free-key table or
-/// anything below one, and a path that takes a reference or lies below one. The one predicate the
+/// anything below one, and a path that takes a reference. The one predicate the
 /// flattening of `[fixed]`, of a level's table and of [`leaves_of`] share.
 fn kept_whole(path: &str) -> bool {
-    free_keys(path)
-        || HELD_WHOLE_PATHS.iter().any(|row| {
-            below_root(path, row).is_some_and(|below| match row.reference {
-                TakesReference::Nowhere => false,
-                TakesReference::AtRoot => true,
-                TakesReference::BelowRoot => !below.is_empty(),
-            })
-        })
+    free_keys(path) || takes_reference_at(path)
 }
 
 /// The folded table path that `path` is or lies below, if any.
@@ -991,7 +990,7 @@ impl Level {
     /// A level that is a table whose leaves fill paths.
     ///
     /// The keys are read against the factor's path when the factor's cells are built: below a path
-    /// of [`HELD_WHOLE_PATHS`] with free keys they are free, anywhere else each must be a field path segment.
+    /// of the held-whole paths with free keys they are free, anywhere else each must be a field path segment.
     ///
     /// # Errors
     /// Returns [`ExecutionError::EmptyTable`] if the table holds no value.

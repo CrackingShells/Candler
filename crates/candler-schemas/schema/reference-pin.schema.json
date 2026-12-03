@@ -19,7 +19,7 @@
   "$id": "urn:candler:schemas:reference-pin",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "What a cell holds in place of a [`Reference`]: the extracted content's path and digest and its\ngit identity, and no `source`, so two checkouts of one commit give one cell.\n\nThis serde form is the canonical form the cell digest hashes.",
+  "description": "What a cell holds in place of a [`Reference`]: the extracted content's path and digest and its\ngit identity, and no `source`, so two checkouts of one commit give one cell.\n\nThis serde form is the canonical form the cell digest hashes. The depth 3 resolver builds it.",
   "properties": {
     "commit": {
       "$ref": "#/$defs/GitCommit",

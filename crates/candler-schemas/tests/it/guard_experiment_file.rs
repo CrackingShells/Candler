@@ -17,7 +17,7 @@ fn cont_train() -> String {
 }
 
 /// The JSON value a cell holds at `path`, if it holds one.
-fn value_at<'a>(cell: &'a [ResolvedValue], path: &str) -> Option<&'a Value> {
+pub(super) fn value_at<'a>(cell: &'a [ResolvedValue], path: &str) -> Option<&'a Value> {
     cell.iter()
         // BORROW: .as_str() compares the path text
         .find(|value| value.path().as_str() == path)

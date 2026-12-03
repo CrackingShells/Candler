@@ -6,18 +6,14 @@
 use candler_schemas::execution::{ExecutionError, ExperimentFile};
 use serde_json::{Value, json};
 
-use super::guard_experiment_file::with_tables;
+use super::guard_experiment_file::{value_at, with_tables};
 
 const SKILL: &str =
     "{ source = \"../..\", path = \".claude/skills/htn-creator\", tag = \"v0.4.2\" }";
 
 /// The value the first cell holds at `path`.
 fn held(file: &ExperimentFile, path: &str) -> Option<Value> {
-    file.cells().first()?.iter().find_map(|value| {
-        (value.path().as_str() == path)
-            .then(|| value.value().map(|json| json.as_value().clone()))
-            .flatten()
-    })
+    value_at(file.cells().first()?, path).cloned()
 }
 
 fn fixed_file(fixed: &str) -> Result<ExperimentFile, ExecutionError> {
@@ -137,6 +133,17 @@ fn a_reference_shaped_table_where_none_is_taken_flattens() {
     assert_eq!(held(&file, "model.id"), None);
     assert_eq!(held(&file, "model.id.source"), Some(json!(".")));
     assert_eq!(held(&file, "model.id.path"), Some(json!("x")));
+}
+
+/// Guards: a reference is held whole at exactly the depth the catalogue names: a quoted key that
+/// reaches `skills.a.b` is not a reference path and flattens like any table.
+/// Oracle: the leaves are the table's keys, written by hand.
+/// Bite: hold anything below `skills` whole: the cell holds `skills.a.b`.
+#[test]
+fn a_table_two_segments_below_skills_is_not_held_whole() {
+    let file = fixed_file("skills.\"a.b\" = { source = \".\" }\n").expect("it parses");
+    assert_eq!(held(&file, "skills.a.b"), None);
+    assert_eq!(held(&file, "skills.a.b.source"), Some(json!(".")));
 }
 
 /// Guards: a malformed reference, with an unknown key, a source that is not text or a path that

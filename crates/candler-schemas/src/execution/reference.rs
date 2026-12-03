@@ -57,7 +57,7 @@ object_only!(Reference);
 /// What a cell holds in place of a [`Reference`]: the extracted content's path and digest and its
 /// git identity, and no `source`, so two checkouts of one commit give one cell.
 ///
-/// This serde form is the canonical form the cell digest hashes.
+/// This serde form is the canonical form the cell digest hashes. The depth 3 resolver builds it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(remote = "Self")]
 #[serde(deny_unknown_fields)]
@@ -92,7 +92,9 @@ pub struct ReferencePin {
 object_only!(ReferencePin);
 
 impl ReferencePin {
-    /// A pin of the content with `digest`, with no path, commit or tag; they are public fields.
+    /// A pin of the content with `digest`, with no path, commit or tag; those are public fields to
+    /// set. The struct is `non_exhaustive`, so the resolver outside this crate can build a pin only
+    /// through this constructor.
     #[must_use]
     pub const fn new(digest: Digest) -> Self {
         Self {
@@ -107,6 +109,7 @@ impl ReferencePin {
 /// A build entry that names a file inside a reference: `ref:<config path>/<subpath>`. The config
 /// path is a dotted field path that takes a reference and holds no `/`; the subpath is a path
 /// inside the extraction of the reference the cell holds there. It replaces `treatment:<path>`.
+/// The depth 3 resolver reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct RefEntry {
