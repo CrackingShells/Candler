@@ -22,5 +22,3 @@ wall_s = 3600
 [harness]
 name = "claude-code"
 
-[treatment]
-name = "htn-creator"

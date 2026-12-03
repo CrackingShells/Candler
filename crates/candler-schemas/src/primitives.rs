@@ -383,12 +383,25 @@ pub(crate) use text_type;
 
 /// A `schema` field whose text is not the version marker its document carries.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("schema tag differs from `{expected}` (got {value:?})")]
+#[error(
+    "schema tag differs from `{expected}` (got {value:?}){}",
+    tag_advice(expected, value)
+)]
 pub(crate) struct SchemaTagError {
     /// The version marker the document carries.
     pub(crate) expected: &'static str,
     /// The text the field held.
     pub(crate) value: String,
+}
+
+/// What to do about a run manifest of the version before the treatment record: nothing reads it,
+/// so the run is imported again or run again.
+fn tag_advice(expected: &str, value: &str) -> &'static str {
+    if expected == "run-manifest/2" && value == "run-manifest/1" {
+        ": a `run-manifest/1` record has no treatment record and is not migrated; re-import the results or rerun the experiment"
+    } else {
+        ""
+    }
 }
 
 /// Checks that the text of a `schema` field is the version marker `expected`.

@@ -42,6 +42,7 @@ fn execution_path(error: &ExecutionError) -> Option<String> {
         | ExecutionError::Unsorted { .. }
         | ExecutionError::EmptyList { .. }
         | ExecutionError::Duplicate { .. }
+        | ExecutionError::TreatmentFormRetired { .. }
         | ExecutionError::ReservedRoot { .. }
         | ExecutionError::ReservedValue { .. }
         | ExecutionError::AbsolutePath { .. }
@@ -160,6 +161,12 @@ refusal_table! {
         "experiment.entry_repeated",
         Side::Experiment,
         "A list holds the same entry twice: a fixed path, a factor path or an input kind.",
+        "-",
+    ),
+    TreatmentFormRetired { .. } => row(
+        "config.treatment_form_retired",
+        Side::Config,
+        "The experiment file, a `--set` argument or a build entry uses a retired form of the treatment: the `[treatment]` table, the setting `request.treatment` or a `treatment` build entry. The message writes the same configuration as a reference at `skills.<name>`.",
         "-",
     ),
     ReservedRoot { .. } => row(

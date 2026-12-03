@@ -2,7 +2,7 @@
   "$defs": {
     "Comparable": {
       "additionalProperties": false,
-      "description": "What the cell digest hashes: every resolved value, the harness, the treatment, the catalog digests an imported run recorded, the inputs and the plug-in environments of a run, each list sorted and without duplicates.",
+      "description": "What the cell digest hashes: every resolved value, the harness, the catalog digests an imported run recorded, the inputs and the plug-in environments of a run, each list sorted and without duplicates.",
       "properties": {
         "environments": {
           "$comment": "Sorted by the text of the plug-in then the lock digest in code point order, without a repeated entry; the Rust reader refuses a list that is not.",
@@ -32,10 +32,6 @@
           },
           "type": "array"
         },
-        "treatment": {
-          "$ref": "#/$defs/TreatmentRef",
-          "description": "The treatment the run applied."
-        },
         "values": {
           "$comment": "Sorted by path in code point order, without a repeated path; JSON Schema cannot state this, and the Rust reader refuses a list that is not.",
           "description": "Every resolved value by field path, sorted by path; a value without `value` was not recorded.",
@@ -48,7 +44,6 @@
       "required": [
         "values",
         "harness",
-        "treatment",
         "inputs",
         "environments"
       ],
@@ -508,25 +503,33 @@
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])(?![\\s\\S])",
       "type": "string"
     },
-    "TreatmentRef": {
+    "TreatmentEntry": {
       "additionalProperties": false,
-      "description": "The treatment an experiment applies: a name, and the tag and commit it is pinned to.",
+      "description": "What a run receives of one factor: the factor, the leaves it owns and the value the run holds\nat each of them.",
       "properties": {
-        "commit": {
-          "$ref": "#/$defs/GitCommit",
-          "description": "The commit the treatment is pinned to."
+        "factor": {
+          "$ref": "#/$defs/FieldPath",
+          "description": "The path of the factor, as the experiment file writes it."
         },
-        "name": {
-          "$ref": "#/$defs/Name",
-          "description": "The name of the treatment."
+        "level": {
+          "description": "The value of the run at each owned leaf it holds, sorted by path. A reference is its pin,\nnever its source; an imported run may have no value to record.",
+          "items": {
+            "$ref": "#/$defs/ResolvedValue"
+          },
+          "type": "array"
         },
-        "tag": {
-          "description": "The tag the treatment is pinned to, as its source names it.",
-          "type": "string"
+        "owns": {
+          "description": "The leaves the factor owns, sorted: the paths its levels fill, a reference being one leaf.",
+          "items": {
+            "$ref": "#/$defs/FieldPath"
+          },
+          "type": "array"
         }
       },
       "required": [
-        "name"
+        "factor",
+        "owns",
+        "level"
       ],
       "type": "object"
     },
@@ -665,7 +668,7 @@
   "$id": "urn:candler:schemas:run-manifest",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A run's manifest: what it was, what it resolved and how it ended, with the version marker `run-manifest/1` in `schema`.",
+  "description": "A run's manifest: what it was, what it resolved and how it ended, with the version marker `run-manifest/2` in `schema`.",
   "properties": {
     "comparable": {
       "$ref": "#/$defs/Comparable",
@@ -695,13 +698,6 @@
       "$ref": "#/$defs/Digest",
       "description": "The digest of the experiment's sorted cell digests."
     },
-    "factors": {
-      "description": "The field paths that vary across the experiment's cells.",
-      "items": {
-        "$ref": "#/$defs/FieldPath"
-      },
-      "type": "array"
-    },
     "host": {
       "description": "The host that ran it.",
       "type": "string"
@@ -730,8 +726,8 @@
       "description": "The key of the run."
     },
     "schema": {
-      "const": "run-manifest/1",
-      "description": "The version marker of the document: always `run-manifest/1`.",
+      "const": "run-manifest/2",
+      "description": "The version marker of the document: always `run-manifest/2`.",
       "type": "string"
     },
     "secrets": {
@@ -742,7 +738,7 @@
       "type": "array"
     },
     "sources": {
-      "$comment": "Each path of `comparable.values` has exactly one entry, and each of `harness`, `treatment` and the non-empty lists `snapshots` (present only in an imported run), `inputs` and `environments` has an entry at the root path or at a path under it; no other path appears and no path repeats. JSON Schema cannot state this, and the Rust reader refuses a list that differs.",
+      "$comment": "Each path of `comparable.values` has exactly one entry, and each of `harness` and the non-empty lists `snapshots` (present only in an imported run), `inputs` and `environments` has an entry at the root path or at a path under it; no other path appears and no path repeats. JSON Schema cannot state this, and the Rust reader refuses a list that differs.",
       "description": "Where each value came from: one entry per value, and one or more entries under each typed root the cell holds; never an entry for a setting.",
       "items": {
         "$ref": "#/$defs/SourceEntry"
@@ -752,13 +748,21 @@
     "started_at": {
       "$ref": "#/$defs/Timestamp",
       "description": "When the run started."
+    },
+    "treatment": {
+      "$comment": "Each `owns` is sorted and without a repeated path, each path of `level` is in `owns` and the paths of `level` rise, and the `owns` of two entries share no path and none lies below another; JSON Schema cannot state this, and the Rust reader refuses a record that differs.",
+      "description": "What the run received under the design: for each factor, the leaves it owns and the value\nthe run holds at each. Outside the cell digest.",
+      "items": {
+        "$ref": "#/$defs/TreatmentEntry"
+      },
+      "type": "array"
     }
   },
   "required": [
     "schema",
     "run",
     "experiment",
-    "factors",
+    "treatment",
     "comparable",
     "sources",
     "secrets",

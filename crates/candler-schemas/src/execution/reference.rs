@@ -54,6 +54,21 @@ pub struct Reference {
 
 object_only!(Reference);
 
+impl Reference {
+    /// A reference to the root of `source`, with no path, tag or commit; those are public fields to
+    /// set. The struct is `non_exhaustive`, so a caller outside this crate builds one through this
+    /// constructor, whatever the form it reads it from.
+    #[must_use]
+    pub fn new(source: impl Into<String>) -> Self {
+        Self {
+            source: source.into(),
+            path: None,
+            tag: None,
+            commit: None,
+        }
+    }
+}
+
 /// What a cell holds in place of a [`Reference`]: the extracted content's path and digest and its
 /// git identity, and no `source`, so two checkouts of one commit give one cell.
 ///

@@ -13,7 +13,7 @@ const SKILL: &str =
 
 /// The value the first cell holds at `path`.
 fn held(file: &ExperimentFile, path: &str) -> Option<Value> {
-    value_at(file.cells().first()?, path).cloned()
+    value_at(&file.cells().first()?.values, path).cloned()
 }
 
 fn fixed_file(fixed: &str) -> Result<ExperimentFile, ExecutionError> {

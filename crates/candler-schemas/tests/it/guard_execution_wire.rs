@@ -3,11 +3,11 @@
 //! each record refuse what R01 forbids.
 
 use candler_schemas::execution::{
-    Budget, Comparable, Deviation, DigestRef, Envelope, EnvironmentRef, ExperimentFile,
-    ExperimentInput, Factor, HarnessIdentity, HarnessRequest, ImportRecord, ImportSource,
-    ImportedRequest, InputAudience, InputEntry, Integrity, JobRecord, Level, PerRunCaps,
-    RunManifest, RunTree, SecretPresence, StrayProcess, SupervisorIdentity, TreatmentRef,
-    TreatmentSpec, TreeEntry, input_list_digest,
+    Budget, Comparable, Deviation, DigestRef, Envelope, EnvironmentRef, ExecutionError,
+    ExperimentFile, ExperimentInput, Factor, HarnessIdentity, HarnessRequest, ImportRecord,
+    ImportSource, ImportedRequest, InputAudience, InputEntry, Integrity, JobRecord, Level,
+    PerRunCaps, RetiredForm, RunManifest, RunTree, SecretPresence, StrayProcess,
+    SupervisorIdentity, TreatmentEntry, TreeEntry, input_list_digest,
 };
 use candler_schemas::primitives::{Digest, RelPath};
 use serde::de::DeserializeOwned;
@@ -147,12 +147,11 @@ fn start() -> Value {
     json!({"kind": "darwin", "sec": 1_700_000_000, "usec": 5})
 }
 
-/// A hand-written cell: one value, the harness and the treatment, and no list entries.
+/// A hand-written cell: one value and the harness, and no list entries.
 fn comparable() -> Value {
     json!({
         "values": [{"path": "plan.a", "value": 1}],
         "harness": {"name": "h", "version": "1.0.0"},
-        "treatment": {"name": "t"},
         "inputs": [],
         "environments": []
     })
@@ -161,15 +160,14 @@ fn comparable() -> Value {
 /// A hand-written manifest of that cell.
 fn manifest() -> Value {
     json!({
-        "schema": "run-manifest/1",
+        "schema": "run-manifest/2",
         "run": {"cell": digest_text('f'), "replicate": 1, "attempt": 1},
         "experiment": digest_text('0'),
-        "factors": [],
+        "treatment": [],
         "comparable": comparable(),
         "sources": [
             {"path": "plan.a", "source": {"kind": "experiment_file"}},
-            {"path": "harness", "source": {"kind": "experiment_file"}},
-            {"path": "treatment", "source": {"kind": "experiment_file"}}
+            {"path": "harness", "source": {"kind": "experiment_file"}}
         ],
         "secrets": [],
         "measured": [],
@@ -230,11 +228,10 @@ fn execution_records_refuse_the_list_form() {
     object_not_list::<PerRunCaps>("PerRunCaps", caps.clone(), json!([5])); // BORROW: .clone() reuses the caps
     object_not_list::<Budget>("Budget", budget.clone(), json!([caps])); // BORROW: .clone() reuses the budget
     object_not_list::<HarnessRequest>("HarnessRequest", json!({"name": "h"}), json!(["h"]));
-    object_not_list::<TreatmentRef>("TreatmentRef", json!({"name": "t"}), json!(["t"]));
-    object_not_list::<TreatmentSpec>(
-        "TreatmentSpec",
-        json!({"name": "t", "source": "skills"}),
-        json!(["t", null, null, "skills"]),
+    object_not_list::<TreatmentEntry>(
+        "TreatmentEntry",
+        json!({"factor": "plan.a", "owns": ["plan.a"], "level": [{"path": "plan.a", "value": 1}]}),
+        json!(["plan.a", ["plan.a"], [{"path": "plan.a", "value": 1}]]),
     );
     object_not_list::<ExperimentInput>(
         "ExperimentInput",
@@ -254,7 +251,7 @@ fn execution_records_refuse_the_list_form() {
     object_not_list::<ExperimentFile>(
         "ExperimentFile",
         json!({"schema": "experiment/1", "replicates": 1, "budget": budget,
-               "harness": {"name": "h"}, "treatment": {"name": "t"}}),
+               "harness": {"name": "h"}}),
         json!([
             "experiment/1",
             {},
@@ -356,7 +353,7 @@ fn execution_records_refuse_the_list_form() {
         "RunManifest",
         manifest(),
         json!([
-            "run-manifest/1",
+            "run-manifest/2",
             {"cell": digest_text('f'), "replicate": 1, "attempt": 1},
             digest_text('0'),
             [],
@@ -634,7 +631,7 @@ fn input_list_digest_refuses_empty_and_repeated_lists() {
 /// An experiment document with `head` between the replicates and the required tables.
 fn experiment_text(head: &str) -> String {
     format!(
-        "schema = \"experiment/1\"\nreplicates = 1\n{head}\n[budget.per_run]\nwall_s = 5\n[harness]\nname = \"h\"\n[treatment]\nname = \"t\"\n"
+        "schema = \"experiment/1\"\nreplicates = 1\n{head}\n[budget.per_run]\nwall_s = 5\n[harness]\nname = \"h\"\n"
     )
 }
 
@@ -679,24 +676,44 @@ fn declared_inputs_are_read_and_the_forbidden_ones_refused() {
     }
 }
 
-/// Guards: Experiment file — the treatment's source is read, and the reference a cell records drops it. Oracle: the TOML written by hand: the reference holds the name, tag and commit only.
+/// Guards: gate 5 — a retired form of the treatment is refused with one message that writes the
+/// reference at `skills.<name>`: the `[treatment]` table, the setting `request.treatment` as a fixed
+/// value or a factor, and a `treatment` build entry.
+/// Oracle: the reference written by hand from the retired table's own fields.
+/// Bite: drop the `treatment` key from the raw document (the table is then ignored, not refused).
 #[test]
-fn treatment_source_is_read_and_left_out_of_the_reference() {
-    let text = "schema = \"experiment/1\"\nreplicates = 1\n[budget.per_run]\nwall_s = 5\n[harness]\nname = \"h\"\n[treatment]\nname = \"t\"\ntag = \"v1\"\nsource = \"../skills\"\n";
-    let file = ExperimentFile::from_toml_str(text).expect("a treatment with a source");
-    assert_eq!(
-        file.treatment().and_then(|t| t.source.as_deref()),
-        Some("../skills")
+fn a_retired_treatment_form_is_refused_with_the_reference_that_replaces_it() {
+    let top = "schema = \"experiment/1\"\nreplicates = 1\n";
+    let tail = "[budget.per_run]\nwall_s = 5\n[harness]\nname = \"h\"\n";
+    let head = format!("{top}{tail}");
+    let refused = |extra: &str| {
+        // BORROW: .as_str() lends the built document to the parser
+        let error = ExperimentFile::from_toml_str(format!("{top}{extra}{tail}").as_str())
+            .expect_err("a retired form is refused");
+        assert!(
+            matches!(error, ExecutionError::TreatmentFormRetired { .. }),
+            "{extra}: {error}"
+        );
+        error.to_string()
+    };
+    let table = refused("[treatment]\nname = \"t\"\ntag = \"v1\"\nsource = \"../skills\"\n");
+    assert!(
+        table.contains(
+            "\"skills.t\" = { source = \"../skills\", path = \".claude/skills/t\", tag = \"v1\" }"
+        ),
+        "{table}"
     );
-    let reference =
-        serde_json::to_value(file.treatment().map(TreatmentSpec::reference)).expect("JSON");
-    assert_eq!(reference, json!({"name": "t", "tag": "v1"}));
-    let plain = text.replace("source = \"../skills\"\n", "");
-    let file = ExperimentFile::from_toml_str(plain.as_str()).expect("no source");
-    assert_eq!(
-        serde_json::to_value(file.treatment()).expect("JSON"),
-        json!({"name": "t", "tag": "v1"})
-    );
+    let fixed = refused("[fixed]\n\"request.treatment\" = \"t\"\n");
+    assert!(fixed.contains("skills.t"), "{fixed}");
+    let factor = refused("[[factors]]\npath = \"request.treatment\"\nlevels = [\"a\", \"b\"]\n");
+    assert!(factor.contains("`request.treatment`"), "{factor}");
+    let (form, inside) =
+        RetiredForm::of_entry(concat!("treatment", ":scripts/x")).expect("an entry");
+    let entry = ExecutionError::treatment_form_retired(form, None).to_string();
+    assert_eq!(inside, "scripts/x");
+    assert!(entry.contains("ref:skills.<name>/<path>"), "{entry}");
+    // a file with no skill at all is valid
+    ExperimentFile::from_toml_str(head.as_str()).expect("a file needs no treatment");
 }
 
 /// Guards: Run manifest — the evaluator-only inputs are absent when there are none, and a list that is unsorted or repeats an entry is refused. Oracle: the manifest written by hand; the lists follow the order rule of `comparable.inputs`.
@@ -771,7 +788,7 @@ fn container_role_egress_round_trips_and_the_older_roles_still_read() {
 /// Bite: accept 0 in the validator, or refuse a count beyond 32 bits with the cost code.
 #[test]
 fn replicates_are_checked_once() {
-    use candler_schemas::execution::{ExecutionError, check_replicates};
+    use candler_schemas::execution::check_replicates;
     assert!(matches!(
         check_replicates(0),
         Err(ExecutionError::Zero {
