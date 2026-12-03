@@ -602,29 +602,31 @@ fn refuse_equal_references(file: &ExperimentFile, levels: &Levels<'_>) -> Result
     let Some((pins, _)) = levels.references else {
         return Ok(());
     };
-    for factor in file
-        .factors()
-        .iter()
-        .filter(|factor| takes_reference(&factor.path))
-    {
-        let mut seen: Vec<(&ReferencePin, Value)> = Vec::new();
+    for factor in file.factors() {
+        // each reference a level holds, by the path it is at: the level's own value at a path
+        // that takes one, the members of the table `instructions.global` below it
+        let mut seen: Vec<(FieldPath, &ReferencePin, Value)> = Vec::new();
         for level in &factor.levels {
-            // a table level at a path that takes a reference is that one reference
             let table = match level {
                 Level::Value(value) => value.as_value().clone(), // BORROW: the list owns its levels
                 Level::Fill(table) => Value::Object(table.clone()), // BORROW: the list owns its levels
                 _ => continue, // EXPLICIT: a level of another kind holds no reference
             };
-            let Some(pin) = serde_json::from_value::<Reference>(table.clone()) // BORROW: .clone() hands the JSON to the deserializer
-                .ok()
-                .and_then(|written| pins.pin_of(&written))
-            else {
-                continue;
-            };
-            if let Some((_, first)) = seen.iter().find(|(held, _)| *held == pin) {
-                return Err(equal_references(&factor.path, first, &table));
+            for (path, held) in references_in(&factor.path, &table) {
+                let Some(pin) = serde_json::from_value::<Reference>(held)
+                    .ok()
+                    .and_then(|written| pins.pin_of(&written))
+                else {
+                    continue;
+                };
+                if let Some((_, _, first)) = seen
+                    .iter()
+                    .find(|(at, held, _)| *at == path && *held == pin)
+                {
+                    return Err(equal_references(&factor.path, first, &table));
+                }
+                seen.push((path, pin, table.clone())); // BORROW: the list owns the level
             }
-            seen.push((pin, table));
         }
     }
     Ok(())

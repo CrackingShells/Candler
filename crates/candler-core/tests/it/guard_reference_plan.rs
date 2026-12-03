@@ -287,3 +287,24 @@ async fn a_level_holding_an_evaluator_only_input_is_refused() {
     );
     assert!(error.to_string().contains("gt.txt"), "{error}");
 }
+
+/// Guards: two levels of a factor over the whole table `instructions.global` whose references pin
+/// to one content are refused, as two levels of a factor at one reference's own path are.
+/// Oracle: one file read through two spellings of its source gives one pin; the refusal names the
+/// factor.
+/// Bite: look only at factors whose own path takes a reference, and the plan is accepted.
+#[tokio::test]
+async fn two_levels_of_a_whole_table_factor_with_one_pin_are_refused() {
+    let dir = references_dir();
+    let texts = "[[factors]]\npath = \"instructions.global\"\nlevels = [{claude-code = {source = \"refs\", path = \"a.md\"}}, {claude-code = {source = \"refs/\", path = \"a.md\"}}]\n";
+    let file = file_of("", texts);
+    let error = plan(&file, dir.path(), &pin_store())
+        .await
+        .expect_err("two levels with one pin are one cell");
+    assert!(
+        error
+            .to_string()
+            .contains("of `instructions.global` pin to one reference"),
+        "{error}"
+    );
+}
