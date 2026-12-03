@@ -24,8 +24,8 @@ use crate::map_only::MapOnly;
 use crate::outcome::OutcomeRecord;
 use crate::primitives::{
     ContainerId, Digest, FieldPath, FormatError, JobId, Name, NameToken, NameVersion, ReasonCode,
-    RelPath, RequestId, RunKey, SEMVER_PATTERN, SecretName, Timestamp, object_only, present,
-    schema_tag, text_type,
+    RelPath, RequestId, RunKey, SEMVER_PATTERN, SchemaTagError, SecretName, Timestamp,
+    check_schema_tag, object_only, present, schema_tag, text_type,
 };
 use crate::process::{ChildRecord, ExitStatus, ProcessStart};
 use crate::refusal::read_value;
@@ -3018,6 +3018,25 @@ pub struct RunManifest {
 }
 
 impl RunManifest {
+    /// Checks the `schema` field of a stored manifest before the manifest is read, so a record of
+    /// another version is refused with its [`SchemaTagError`], not as text a reader failed on.
+    ///
+    /// # Errors
+    /// Returns [`SchemaTagError`] when `bytes` hold a `schema` field that is not
+    /// [`RUN_MANIFEST_SCHEMA`]. A text that is no JSON object with a string `schema` passes: reading
+    /// it as a manifest says what is wrong with it.
+    pub fn check_schema_tag(bytes: &[u8]) -> Result<(), SchemaTagError> {
+        #[derive(Deserialize)]
+        struct Head {
+            schema: String,
+        }
+        match serde_json::from_slice::<Head>(bytes) {
+            // BORROW: explicit .as_str() to compare with the marker
+            Ok(head) => check_schema_tag(RUN_MANIFEST_SCHEMA, head.schema.as_str()),
+            Err(_) => Ok(()),
+        }
+    }
+
     /// Starts a manifest; the run, the experiment digest, the cell and the integrity must be set
     /// before it builds.
     #[must_use]

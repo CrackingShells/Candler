@@ -5,6 +5,7 @@ use std::str::FromStr as _;
 
 use candler_schemas::execution::{ExperimentFile, RunManifest, TreatmentEntry};
 use candler_schemas::primitives::FieldPath;
+use candler_schemas::refusal::Refusal as _;
 use candler_schemas::values::{JsonValue, ResolvedValue};
 use serde_json::{Value, json};
 
@@ -263,4 +264,22 @@ fn a_version_one_manifest_is_refused_with_the_way_out() {
         text.contains("run-manifest/2") && text.contains("re-import") && text.contains("rerun"),
         "{text}"
     );
+}
+
+/// Guards: G10's first half — the tag check reads the `schema` field of a stored manifest before the
+/// manifest, and hands back the tag error typed, so a store can answer with its code.
+/// Oracle: the old tag written by hand; a current manifest and a text that is no document.
+/// Bite: return `Ok` for every tag: the version-one record passes the check.
+#[test]
+fn the_tag_check_refuses_a_version_one_manifest_typed() {
+    let mut old = manifest(&json!([]));
+    old["schema"] = json!("run-manifest/1");
+    let bytes = serde_json::to_vec(&old).expect("JSON writes");
+    let error = RunManifest::check_schema_tag(&bytes).expect_err("refused");
+    assert!(error.to_string().contains("run-manifest/1"), "{error}");
+    assert_eq!(error.code().as_str(), "format.schema_tag_mismatch");
+    let current = serde_json::to_vec(&manifest(&json!([]))).expect("JSON writes");
+    RunManifest::check_schema_tag(&current).expect("the current tag passes");
+    RunManifest::check_schema_tag(b"not json")
+        .expect("a text that is no document is left to the reader");
 }
