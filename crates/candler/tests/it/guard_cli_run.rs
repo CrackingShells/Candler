@@ -70,12 +70,12 @@ fn b35_run_returns_supervisor_outlives() {
         fs::read_to_string(dir.path().join("supervisor.log")).unwrap_or_default()
     );
 
-    // No process carries a marker of this job's: the gateway, the skill archive, a control
+    // No process carries a marker of this job's: the gateway, a reference pin, a control
     // container of the supervisor, or a run key the fake saw.
     let calls = world.calls();
     let mut markers = vec![
         "CANDLER_RUN=gateway ".to_owned(),
-        "CANDLER_RUN=skill-archive ".to_owned(),
+        "CANDLER_RUN=reference-pin ".to_owned(),
         format!("CANDLER_RUN=control-{}-", supervisor.pid()),
     ];
     for key in cli_run::run_keys(&calls) {
