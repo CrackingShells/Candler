@@ -880,6 +880,8 @@ fn refuse_instruction_collision<'c>(
 /// What the store keeps of one stored cell: its record and the secrets any attempt saw.
 struct Stored {
     comparable: Comparable,
+    /// What the cell received under the design when it was stored: a resume keeps it.
+    treatment: Vec<TreatmentEntry>,
     secrets: Vec<SecretPresence>,
     experiment: Digest,
 }
@@ -944,6 +946,8 @@ fn read_ledger(store: &Store) -> Result<Ledger, PlanError> {
             groups.entry(experiment.clone()).or_default().push(Stored {
                 // BORROW: .clone() gives the plan its own copy of the stored cell
                 comparable: manifest.comparable().clone(),
+                // BORROW: .to_vec() gives the plan its own copy of the stored record
+                treatment: manifest.treatment().to_vec(),
                 secrets,
                 experiment,
             });
@@ -1388,7 +1392,7 @@ pub fn plan_runs<'a>(
     let mut per_cell: Vec<(Digest, Option<Comparable>, Vec<Deviation>)> = Vec::new();
     let mut changed: Vec<Deviation> = Vec::new();
     for (cell, found) in cells.iter().zip(matched) {
-        let (digest, pinned, deviations) = match found {
+        let (digest, pinned, deviations, treatment) = match found {
             Some(held) => {
                 check_names(&held.comparable, &cell.comparable)?;
                 let mut deviations =
@@ -1400,9 +1404,12 @@ pub fn plan_runs<'a>(
                     // BORROW: the plan carries the stored cell as written
                     Some(held.comparable.clone()),
                     deviations,
+                    // the record is the stored one: a resume never rebuilds it from the file
+                    held.treatment.clone(), // BORROW: the outcome owns the record
                 )
             }
-            None => (cell.comparable.digest(), None, Vec::new()),
+            // BORROW: a new cell's record is what the file's design gives it
+            None => (cell.comparable.digest(), None, Vec::new(), cell.treatment.clone()),
         };
         for deviation in &deviations {
             if !changed.contains(deviation) {
@@ -1413,8 +1420,7 @@ pub fn plan_runs<'a>(
         digests.insert(digest.clone()); // BORROW: the set keeps the digest beside the plan
         // BORROW: the map keeps the digest and the fresh cell beside the plan
         fresh.insert(digest.clone(), cell.comparable.clone());
-        // BORROW: the map keeps the digest and the cell's record beside the plan
-        treatments.insert(digest.clone(), cell.treatment.clone());
+        treatments.insert(digest.clone(), treatment);
         if cell.idle_derived {
             idle_derived.insert(digest.clone());
         }
