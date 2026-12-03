@@ -41,5 +41,23 @@ Branch `feat/reference-planner`. Commits: `1b846a04` and `213aa3e2` (architectur
 
 - `writers`: `treatment_levels`, `level_of_cell`, `Levels` as one resolution per treatment level and the `fresh_cells` rebuild, which `Cell.levels` replaces; `JobSpec.levels`.
 - `manifest_v2`: the typed `treatment` root and `[treatment]` (the file still requires it, so the no-skill half of G7 stays red), the shim (`legacy.rs`, `TreatmentIdentityStep`, `ReferencePins::held`'s resolution half, the ground truth's fallback pin), `skills()` and its 14 fakes; `request.treatment` in `request_settings` and `input_for_level`.
-- Not covered: the `sources[]` entry of a factor-level pin in a cell's manifest says `experiment_file`, not the reference's source (the source is in `JobSpec.references`); a `ref:` build entry that names a factor-level reference (the resolver reads only the resolution's).
-- Hand-offs seen: the `CANDLER_RUN=skill-archive` marker check in `guard_cli_run` now checks for a process that no longer exists.
+- Not covered, with the owner:
+  - `JobSpec.references` folds into `Cell.levels` and `sources[]` (writers).
+  - A factor-level pin's `sources[]` entry says `experiment_file`, not the reference's source (writers).
+  - A `ref:` build entry that names a factor-level reference is refused with a misleading "the cell holds none" (writers, once levels go through the resolver).
+  - `runner::references::pin_reference` duplicates `legacy.rs::reference_at` (manifest_v2, as a `Reference` constructor in `candler-schemas` when `legacy.rs` goes).
+  - `exec/mod.rs::is_executable` is a third copy of the `0o111` check: the other two are `gather.rs` (inline) and `import/read.rs` (private, import_rules' scope); left, noted.
+  - `candler resolve` declares no input, so its ground truth is empty and it scans nothing after `pin_references`; only `run` does.
+- Hand-offs seen: the `CANDLER_RUN=skill-archive` marker check in `guard_cli_run` now checks `reference-pin`, and was seen to find a planted process.
+
+## Verifier round 1 (fixes)
+
+| Point | Fix |
+|:--|:--|
+| 1 ground truth | `GroundTruth::exposures_in` is the one scan (the step uses it too); `ReferencePins::refuse_ground_truth` after `pin_references` in `run`; guards `a_level_holding_an_evaluator_only_input_is_refused` and `guard_ground_truth_cli::run_refuses_a_factor_level_that_holds_the_ground_truth` (red with the call removed). New `PlanError::GroundTruth` delegates to the existing code |
+| 2 moved tag | `answers` masks pins when matching cells, `check_facts` compares the pins at reference paths (`check_pins`); guard `a_moved_tag_of_a_fixed_reference_is_refused_on_resume` (red without `check_pins`) |
+| 3 silent ignore | `refuse_unlaid` refuses a non-reference where the layout is a directory, with `config.reference_not_laid_out`; guard row for a text, a number and a list |
+| 4 whole-table factor | `refuse_equal_references` reads the references in each level's value; guard red on the old code |
+| 5 | staging guard `each_cell_is_staged_with_its_own_instruction_file` (red with the layout lookup off); supervisor refusal `a_tree_that_moved_since_the_plan_is_refused_by_the_supervisor` (red with the comparison off) |
+| 6 | marker is `reference-pin` |
+| 7 | `pin_of` and `repin` crate-private; `held` skips a resolver pin the file's references already gave (test red on the old dedupe) |
