@@ -35,7 +35,7 @@ use crate::values::{JsonValue, MeasuredValue, ResolvedValue, SourceEntry, Values
 pub mod paths;
 mod reference;
 
-pub use reference::Reference;
+pub use reference::{RefEntry, Reference, ReferencePin};
 
 /// The version marker of an experiment file, written in its `schema` field.
 pub const EXPERIMENT_SCHEMA: &str = "experiment/1";
@@ -55,6 +55,7 @@ pub(crate) fn roots() -> Vec<GeneratedSchema> {
     vec![
         GeneratedSchema::of::<ExperimentFile>("experiment"),
         GeneratedSchema::of::<Reference>("reference"),
+        GeneratedSchema::of::<ReferencePin>("reference-pin"),
         GeneratedSchema::of::<RunManifest>("run-manifest"),
         GeneratedSchema::of::<RunTree>("run-tree"),
         GeneratedSchema::of::<JobRecord>("job-record"),
@@ -745,15 +746,13 @@ fn below_root<'a>(path: &'a str, row: &HeldPath) -> Option<&'a str> {
 /// below it. The resolver and the driver ask this, so no second list of these paths exists.
 #[must_use]
 pub fn takes_reference(path: &FieldPath) -> bool {
-    HELD_WHOLE_PATHS
-        .iter()
-        .any(|row| match (row.reference, below_root(path.as_str(), row)) {
+    HELD_WHOLE_PATHS.iter().any(
+        |row| match (row.reference, below_root(path.as_str(), row)) {
             (TakesReference::AtRoot, Some(below)) => below.is_empty(),
-            (TakesReference::BelowRoot, Some(below)) => {
-                !below.is_empty() && !below.contains('.')
-            }
+            (TakesReference::BelowRoot, Some(below)) => !below.is_empty() && !below.contains('.'),
             _ => false,
-        })
+        },
+    )
 }
 
 /// Whether the path text `path` is, or lies below, a table whose keys are free.
@@ -788,18 +787,16 @@ fn table_root(path: &FieldPath) -> Option<&'static str> {
 
 /// Refuses a table at `path` that takes a reference, or a table below `path` that does, unless it
 /// reads as a [`Reference`]. `pointer` is where the value sits in the document.
-fn check_references(
-    path: &FieldPath,
-    value: &Value,
-    pointer: &str,
-) -> Result<(), ExecutionError> {
+fn check_references(path: &FieldPath, value: &Value, pointer: &str) -> Result<(), ExecutionError> {
     let read = |value: &Value, pointer: String| match value {
-        Value::Object(_) => Reference::deserialize(value)
-            .map(drop)
-            .map_err(|error| ExecutionError::Document {
-                detail: error.to_string(),
-                path: pointer,
-            }),
+        Value::Object(_) => {
+            Reference::deserialize(value)
+                .map(drop)
+                .map_err(|error| ExecutionError::Document {
+                    detail: error.to_string(),
+                    path: pointer,
+                })
+        }
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => {
             Ok(())
         }
@@ -807,12 +804,15 @@ fn check_references(
     if takes_reference(path) {
         return read(value, pointer.to_owned());
     }
-    let holds_children = HELD_WHOLE_PATHS.iter().any(|row| {
-        row.reference == TakesReference::BelowRoot && row.root == path.as_str()
-    });
+    let holds_children = HELD_WHOLE_PATHS
+        .iter()
+        .any(|row| row.reference == TakesReference::BelowRoot && row.root == path.as_str());
     if let (true, Value::Object(table)) = (holds_children, value) {
         for (key, child) in table {
-            read(child, format!("{pointer}/{}", key.replace('~', "~0").replace('/', "~1")))?;
+            read(
+                child,
+                format!("{pointer}/{}", key.replace('~', "~0").replace('/', "~1")),
+            )?;
         }
     }
     Ok(())
@@ -4484,7 +4484,10 @@ mod guards {
         let cases = [
             ("skills.htn-creator", json!({"source": "..", "tag": "v1"})),
             ("skills.htn-creator", json!({"path": "p", "digest": digest})),
-            ("instructions.workspace", json!({"source": ".", "path": "w.md"})),
+            (
+                "instructions.workspace",
+                json!({"source": ".", "path": "w.md"}),
+            ),
             ("instructions.global.claude-code", json!({"source": "."})),
         ];
         for (path, value) in cases {

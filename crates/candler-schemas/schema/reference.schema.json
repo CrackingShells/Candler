@@ -14,7 +14,7 @@
   "$id": "urn:candler:schemas:reference",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Agent configuration named, not held: a skill, an instruction file. It is written in `[fixed]` or\nas a factor's level at a path that takes one (see [`takes_reference`](super::takes_reference)).\n\nA reference is one leaf for ownership. The resolver of the depth that follows reads it and\nreplaces it in the cell by a pin, so nothing here reaches the cell digest.",
+  "description": "Agent configuration named, not held: a skill, an instruction file. It is written in `[fixed]` or\nas a factor's level at a path that takes one (see [`takes_reference`](super::takes_reference)).\n\nA reference is one leaf for ownership. The resolver replaces it in the cell by its\n[`ReferencePin`], so nothing here reaches the cell digest.",
   "properties": {
     "commit": {
       "$ref": "#/$defs/GitCommit",

@@ -8,7 +8,8 @@ use serde_json::{Value, json};
 
 use super::guard_experiment_file::with_tables;
 
-const SKILL: &str = "{ source = \"../..\", path = \".claude/skills/htn-creator\", tag = \"v0.4.2\" }";
+const SKILL: &str =
+    "{ source = \"../..\", path = \".claude/skills/htn-creator\", tag = \"v0.4.2\" }";
 
 /// The value the first cell holds at `path`.
 fn held(file: &ExperimentFile, path: &str) -> Option<Value> {
@@ -175,4 +176,119 @@ fn a_malformed_reference_is_refused_at_its_pointer() {
         )),
         "/fixed/instructions.global/claude-code"
     );
+}
+
+/// Guards: gate 3, `ref:<config path>/<subpath>` splits at the first `/`, a dotted config path and
+/// dots in the subpath both parse, the entry prints as it was written, and an entry whose path
+/// takes no reference, has no subpath or climbs out is refused.
+/// Oracle: the splits are written by hand.
+/// Bite: split at the last `/` or at the first `.`: the subpath or the config path is wrong.
+#[test]
+fn a_ref_entry_names_a_config_path_and_a_subpath() {
+    use candler_schemas::execution::RefEntry;
+    use std::str::FromStr as _;
+
+    for (text, config, sub) in [
+        (
+            "ref:skills.htn-creator/scripts/requirements.txt",
+            "skills.htn-creator",
+            "scripts/requirements.txt",
+        ),
+        (
+            "ref:instructions.workspace/a.b.md",
+            "instructions.workspace",
+            "a.b.md",
+        ),
+        (
+            "ref:instructions.global.claude-code/x",
+            "instructions.global.claude-code",
+            "x",
+        ),
+    ] {
+        let entry = RefEntry::from_str(text).expect(text);
+        assert_eq!(entry.config_path.as_str(), config, "{text}");
+        assert_eq!(entry.subpath.as_str(), sub, "{text}");
+        assert_eq!(entry.to_string(), text);
+    }
+    for bad in [
+        "skills.htn-creator/x",
+        "ref:skills.htn-creator",
+        "ref:skills.htn-creator/",
+        "ref:skills/x",
+        "ref:model.id/x",
+        "ref:hooks/x",
+        "ref:skills.a/../x",
+        "ref:skills.a/./x",
+        "ref:skills.a.b/x",
+        "ref:Skills.a/x",
+        "treatment:scripts/x",
+    ] {
+        assert!(RefEntry::from_str(bad).is_err(), "{bad}");
+    }
+}
+
+/// Guards: gate 3, the paths that take a reference are those the catalogue names and no others.
+/// Oracle: the list is written by hand from the design.
+/// Bite: take a reference at `hooks.<event>` or at the table root `skills`.
+#[test]
+fn only_the_catalogued_paths_take_a_reference() {
+    use candler_schemas::execution::takes_reference;
+    use candler_schemas::primitives::FieldPath;
+    use std::str::FromStr as _;
+
+    for (path, takes) in [
+        ("skills.htn-creator", true),
+        ("instructions.workspace", true),
+        ("instructions.global.claude-code", true),
+        ("skills", false),
+        ("skills.a.b", false),
+        ("instructions", false),
+        ("instructions.global", false),
+        ("instructions.workspace.x", false),
+        ("hooks.claude-code", false),
+        ("model.id", false),
+        ("skillset.a", false),
+    ] {
+        let path_of = FieldPath::from_str(path).expect(path);
+        assert_eq!(takes_reference(&path_of), takes, "{path}");
+    }
+}
+
+/// Guards: gate 4, a pin is `{path?, digest, commit?, tag?}` and its canonical form has no
+/// `source`: a pin that carries one is refused, so two checkouts of one commit write one text.
+/// Oracle: the canonical text is written by hand, keys in RFC 8785 order.
+/// Bite: give the pin a `source` field: the pin with a source reads, and the text differs.
+#[test]
+fn a_pin_has_no_source_in_its_canonical_form() {
+    use candler_schemas::canonical::to_jcs;
+    use candler_schemas::execution::ReferencePin;
+
+    let digest = format!("sha256:{}", "b".repeat(64));
+    let commit = "c".repeat(40);
+    let pin: ReferencePin = serde_json::from_value(
+        json!({"tag": "v1", "path": "a/b", "digest": digest, "commit": commit}),
+    )
+    .expect("a pin");
+    let text = to_jcs(&serde_json::to_value(&pin).expect("a value")).expect("a text");
+    assert_eq!(
+        text,
+        format!(r#"{{"commit":"{commit}","digest":"{digest}","path":"a/b","tag":"v1"}}"#)
+    );
+
+    let root: ReferencePin = serde_json::from_value(json!({"digest": digest})).expect("a root pin");
+    assert_eq!(
+        serde_json::to_value(&root).expect("a value"),
+        json!({"digest": digest})
+    );
+    for bad in [
+        json!({"digest": digest, "source": "."}),
+        json!({"path": "a"}),
+        json!({"digest": digest, "path": ""}),
+        json!({"digest": digest, "path": null}),
+    ] {
+        assert!(
+            serde_json::from_value::<ReferencePin>(bad.clone()).is_err(),
+            "{bad}"
+        );
+    }
 }

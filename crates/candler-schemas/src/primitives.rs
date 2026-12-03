@@ -1273,7 +1273,9 @@ pub const fn is_field_path(text: &str) -> bool {
         let fits = if segment_start {
             byte.is_ascii_lowercase()
         } else {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(*byte, b'_' | b'-' | b'.')
+            byte.is_ascii_lowercase()
+                || byte.is_ascii_digit()
+                || matches!(*byte, b'_' | b'-' | b'.')
         };
         if !fits {
             return false;

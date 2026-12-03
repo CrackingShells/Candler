@@ -100,6 +100,10 @@ pub const ISOLATION_BUILD_REQUIREMENTS: &str = "isolation.build.requirements";
 /// `treatment:<path in the treatment's checkout>`.
 pub const TREATMENT_SOURCE_PREFIX: &str = "treatment:";
 
+/// The prefix of a requirement source or build context read from a reference rather than a path:
+/// `ref:<config path>/<subpath>`, parsed by [`RefEntry`](crate::execution::RefEntry).
+pub const REFERENCE_SOURCE_PREFIX: &str = "ref:";
+
 /// A setting: the names of the files deleted from the env after the install, each matching
 /// `^[A-Za-z0-9._-]+$`.
 pub const ISOLATION_BUILD_PRUNE: &str = "isolation.build.prune";
