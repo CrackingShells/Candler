@@ -15,7 +15,7 @@ The reference form exists in the schemas, and every deeper level builds on it
 ## Status
 ```mermaid
 graph TD
-    reference_schemas[Reference schemas]:::planned
+    reference_schemas[Reference schemas]:::inprogress
     seams[Seams]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -27,7 +27,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `reference_schemas.md` | 📄 Leaf Task | ⬜ Planned |
+| `reference_schemas.md` | 📄 Leaf Task | 🔄 In Progress |
 | `seams/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
