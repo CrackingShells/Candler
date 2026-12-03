@@ -7,22 +7,23 @@
 //! own layer. Changing the build request moves the cell only through those values. The prune list
 //! keys the env image with the lock.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::Arc;
 
-use candler_schemas::execution::{DigestRef, GitCommit, TreatmentRef, TreatmentSpec};
+use candler_schemas::execution::{DigestRef, RefEntry, ReferencePin};
 use candler_schemas::primitives::{Digest, FieldPath, FormatError, Name, NameToken, plain_segment};
 use candler_schemas::values::{JsonValue, ValueSource};
 use futures::future::BoxFuture;
 use serde_json::Value;
 
-use super::identity::{Extracted, show_file, tree_at};
 use super::plugin_environment::{Fragment, STEP_BASE};
 use crate::isolation::image::{
     BuildSetting, Extension, ImageService, LockDigest, LockRequest, LockSource, package_name_ok,
 };
+use crate::resolve::legacy;
 use crate::resolve::preflight::{PreflightError, PreflightStep, ResolveContext, StepReport};
+use crate::resolve::reference::PinStore;
 use crate::supervise::Supervisor;
 use crate::tree::BuildContext;
 use candler_schemas::execution::paths;
@@ -68,12 +69,12 @@ pub struct ImageIdStep {
     name: NameToken,
     // TRAIT_OBJECT: the service is docker, or a fake in tests
     images: Arc<dyn ImageService>,
-    supervisor: Arc<Supervisor>,
+    pins: Arc<PinStore>,
 }
 
 impl ImageIdStep {
     /// A step that compiles the lock and asks `images` for the image it names; `supervisor` reads
-    /// requirement sources out of the pinned treatment commit.
+    /// the `treatment:` entries out of the pinned treatment commit, through a store of its own.
     ///
     /// # Errors
     /// [`FormatError`] when the step name is not a name token.
@@ -85,8 +86,15 @@ impl ImageIdStep {
         Ok(Self {
             name: NameToken::from_str("image_id@1")?,
             images,
-            supervisor,
+            pins: Arc::new(PinStore::new(supervisor)),
         })
+    }
+
+    /// The step, reading the extractions of `pins`, the store the pin steps filled.
+    #[must_use]
+    pub fn with_pins(mut self, pins: Arc<PinStore>) -> Self {
+        self.pins = pins;
+        self
     }
 }
 
@@ -101,21 +109,17 @@ impl PreflightStep for ImageIdStep {
     ) -> BoxFuture<'static, Result<StepReport, PreflightError>> {
         // BORROW: `Arc::clone` moves a share of the service into the future
         let images = Arc::clone(&self.images);
-        // BORROW: `Arc::clone` moves a share of the supervisor into the future
-        let supervisor = Arc::clone(&self.supervisor);
+        // BORROW: `Arc::clone` moves a share of the store into the future
+        let pins = Arc::clone(&self.pins);
         // BORROW: `.clone()` moves the step name into the future
         let step = self.name.clone();
         Box::pin(async move {
             let fragment = fragment_of(&ctx);
             let prune = prune_of(&ctx, fragment.as_ref())?;
             check_record_packages(&ctx)?;
-            let lock = lock_bytes(&ctx, fragment.as_ref(), &images, &supervisor).await?;
+            let lock = lock_bytes(&ctx, fragment.as_ref(), &images, &pins).await?;
             let lock_digest = Digest::of_bytes(&lock);
-            // The tree of a `treatment:` context lives until the image is built.
-            let (extension, _tree) = match extension_of(&ctx, &supervisor).await? {
-                Some((layer, tree)) => (Some(layer), tree),
-                None => (None, None),
-            };
+            let extension = extension_of(&ctx, &pins).await?;
             let inputs = match &extension {
                 Some(layer) => {
                     // BORROW: `.clone()` moves owned paths into the blocking read
@@ -249,12 +253,11 @@ fn declared_inputs(ctx: &ResolveContext) -> Result<Vec<DigestRef>, PreflightErro
 }
 
 /// The experiment's own layer, when both `isolation.build.dockerfile` and
-/// `isolation.build.context` are set, with the extracted tree when the context is
-/// `treatment:<path>`.
+/// `isolation.build.context` are set.
 async fn extension_of(
     ctx: &ResolveContext,
-    supervisor: &Supervisor,
-) -> Result<Option<(Extension, Option<Extracted>)>, PreflightError> {
+    pins: &PinStore,
+) -> Result<Option<Extension>, PreflightError> {
     let dockerfile = text_at(ctx, paths::ISOLATION_BUILD_DOCKERFILE)?;
     let context = text_at(ctx, paths::ISOLATION_BUILD_CONTEXT)?;
     match (dockerfile, context) {
@@ -265,14 +268,11 @@ async fn extension_of(
             paths::ISOLATION_BUILD_CONTEXT
         ))),
         (Some(dockerfile), Some(context)) => {
-            let (context, tree) = context_dir(ctx, supervisor, &context).await?;
-            Ok(Some((
-                Extension {
-                    dockerfile: ctx.config.cwd.join(dockerfile),
-                    context,
-                },
-                tree,
-            )))
+            let context = context_dir(ctx, pins, &context).await?;
+            Ok(Some(Extension {
+                dockerfile: ctx.config.cwd.join(dockerfile),
+                context,
+            }))
         }
         (None, None) => Ok(None),
         (Some(_), None) | (None, Some(_)) => Err(failed(format!(
@@ -283,38 +283,53 @@ async fn extension_of(
     }
 }
 
-/// The directory a build context names: a path relative to the experiment file, or, for
-/// `treatment:<path>`, `<path>` of the treatment's checkout at the pinned commit, extracted to a
-/// scratch directory the returned tree owns.
-pub(super) async fn context_dir(
+/// The file or directory a build entry reads from a reference's extraction, which the pin step
+/// made: `ref:<config path>/<subpath>` is `<subpath>` of the extraction of the reference the cell
+/// holds at `<config path>`; the retired `treatment:<path>` is `<path>` of the treatment's
+/// checkout at its pinned commit. `None` for an entry that is a path.
+async fn entry_path(
     ctx: &ResolveContext,
-    supervisor: &Supervisor,
-    text: &str,
-) -> Result<(PathBuf, Option<Extracted>), PreflightError> {
-    let Some(inside) = text.strip_prefix(paths::TREATMENT_SOURCE_PREFIX) else {
-        return Ok((ctx.config.cwd.join(text), None));
-    };
-    let (source, commit) = checkout_of(ctx, text)?;
-    let tree = tree_at(supervisor, &source, &commit, inside).await?;
-    Ok((tree.root().to_path_buf(), Some(tree)))
+    pins: &PinStore,
+    entry: &str,
+) -> Result<Option<PathBuf>, PreflightError> {
+    if let Some(inside) = entry.strip_prefix(paths::TREATMENT_SOURCE_PREFIX) {
+        let reference = legacy::entry_reference(ctx, entry, inside)?;
+        let pinned = pins.pin(&reference).await.map_err(PreflightError::from)?;
+        return Ok(Some(pinned.root().to_path_buf()));
+    }
+    if !entry.starts_with(paths::REFERENCE_SOURCE_PREFIX) {
+        return Ok(None);
+    }
+    let parsed = RefEntry::from_str(entry).map_err(|e| failed(format!("`{entry}`: {e}")))?;
+    let value = ctx.get(&parsed.config_path).ok_or_else(|| {
+        failed(format!(
+            "`{entry}` reads a reference, and the cell holds none at `{}`",
+            parsed.config_path
+        ))
+    })?;
+    let pin: ReferencePin =
+        serde_json::from_value(value.as_value().clone()) // BORROW: `.clone()` hands the JSON to the deserializer
+            .map_err(|e| failed(format!("`{}` holds no pin: {e}", parsed.config_path)))?;
+    let pinned = pins.held(&pin).ok_or_else(|| {
+        failed(format!(
+            "the pin at `{}` was made by no reference of this plan",
+            parsed.config_path
+        ))
+    })?;
+    Ok(Some(pinned.root().join(parsed.subpath.as_str())))
 }
 
-/// The treatment's checkout and the commit it is pinned to, for the `treatment:` entry `entry`.
-fn checkout_of(ctx: &ResolveContext, entry: &str) -> Result<(PathBuf, GitCommit), PreflightError> {
-    let treatment: TreatmentRef = read_value(ctx, paths::TREATMENT)?;
-    let commit = treatment.commit.ok_or_else(|| {
-        failed(format!(
-            "`{entry}` needs a treatment pinned to a commit, and the treatment has none"
-        ))
-    })?;
-    let spec: TreatmentSpec = read_value(ctx, paths::REQUEST_TREATMENT)?;
-    let source = spec.source.ok_or_else(|| {
-        failed(format!(
-            "`{entry}` is read from the treatment's checkout, and the treatment names no \
-             `treatment.source`"
-        ))
-    })?;
-    Ok((ctx.config.cwd.join(source), commit))
+/// The directory a build context names: a path relative to the experiment file, or a directory
+/// of a reference's extraction (see [`entry_path`]).
+pub(super) async fn context_dir(
+    ctx: &ResolveContext,
+    pins: &PinStore,
+    text: &str,
+) -> Result<PathBuf, PreflightError> {
+    Ok(match entry_path(ctx, pins, text).await? {
+        Some(dir) => dir,
+        None => ctx.config.cwd.join(text),
+    })
 }
 
 /// Whether the plug-in environment derived the value at `text`.
@@ -352,7 +367,7 @@ async fn lock_bytes(
     ctx: &ResolveContext,
     fragment: Option<&Fragment>,
     images: &Arc<dyn ImageService>,
-    supervisor: &Supervisor,
+    pins: &PinStore,
 ) -> Result<Vec<u8>, PreflightError> {
     if let Some(file) = text_at(ctx, paths::ISOLATION_BUILD_LOCK)? {
         if lock_split(ctx, fragment)? {
@@ -373,7 +388,7 @@ async fn lock_bytes(
         .unwrap_or_default();
     let mut sources: Vec<LockSource> = Vec::new();
     for entry in appended(own, requirements(ctx)?) {
-        let source = source_of(ctx, supervisor, &entry).await?;
+        let source = source_of(ctx, pins, &entry).await?;
         if fragment.is_some() && sources.iter().any(|held| held.name == source.name) {
             return Err(failed(format!(
                 "two requirement sources are named `{}`: the compiler reads each under its file name",
@@ -411,28 +426,23 @@ fn requirements(ctx: &ResolveContext) -> Result<Vec<String>, PreflightError> {
         .collect()
 }
 
-/// One requirement source: `treatment:<path>` read at the pinned commit, or a path relative to the
-/// experiment file.
+/// One requirement source: a file of a reference's extraction (see [`entry_path`]), or a path
+/// relative to the experiment file.
 async fn source_of(
     ctx: &ResolveContext,
-    supervisor: &Supervisor,
+    pins: &PinStore,
     entry: &str,
 ) -> Result<LockSource, PreflightError> {
-    let (path, bytes) = if let Some(inside) = entry.strip_prefix(paths::TREATMENT_SOURCE_PREFIX) {
-        let (source, commit) = checkout_of(ctx, entry)?;
-        let bytes = show_file(supervisor, &source, &commit, inside).await?;
-        (inside, bytes)
-    } else {
-        let path = ctx.config.cwd.join(entry);
-        let bytes = tokio::fs::read(&path).await.map_err(|e| {
-            failed(format!(
-                "the requirement source {} cannot be read: {e}",
-                path.display()
-            ))
-        })?;
-        (entry, bytes)
-    };
-    let name = Path::new(path)
+    let path = entry_path(ctx, pins, entry)
+        .await?
+        .unwrap_or_else(|| ctx.config.cwd.join(entry));
+    let bytes = tokio::fs::read(&path).await.map_err(|e| {
+        failed(format!(
+            "the requirement source {} cannot be read: {e}",
+            path.display()
+        ))
+    })?;
+    let name = path
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or_else(|| failed(format!("`{entry}` names no file")))?;

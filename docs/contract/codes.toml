@@ -1954,3 +1954,13 @@ variant = "TokenSecret"
 side = "experiment"
 enum = "ResolveError"
 variant = "ReplicatesPath"
+
+[resolve."config.reference_absent"]
+side = "experiment"
+enum = "ReferenceRefusal"
+variant = "Absent"
+
+[resolve."config.reference_source_not_local"]
+side = "experiment"
+enum = "ReferenceRefusal"
+variant = "NotLocal"

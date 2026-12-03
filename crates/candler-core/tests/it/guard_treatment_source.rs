@@ -21,23 +21,23 @@ use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
 /// Drops every event.
-struct Silent;
+pub(crate) struct Silent;
 
 impl EventSink for Silent {
     fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
 }
 
-fn fp(text: &str) -> FieldPath {
+pub(crate) fn fp(text: &str) -> FieldPath {
     text.parse().expect("a field path")
 }
 
-fn js(value: Value) -> JsonValue {
+pub(crate) fn js(value: Value) -> JsonValue {
     JsonValue::new(value).expect("a JSON value")
 }
 
 /// Derives the four typed roots the treatment step does not.
-struct OtherRoots {
-    name: NameToken,
+pub(crate) struct OtherRoots {
+    pub(crate) name: NameToken,
 }
 
 impl PreflightStep for OtherRoots {
@@ -67,7 +67,7 @@ impl PreflightStep for OtherRoots {
     }
 }
 
-fn git(dir: &Path, args: &[&str]) -> String {
+pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -116,7 +116,7 @@ async fn resolve(request: Value, cwd: &Path) -> Result<Resolution, String> {
         .map_err(|e| e.to_string())
 }
 
-fn comparable(resolution: &Resolution) -> Comparable {
+pub(crate) fn comparable(resolution: &Resolution) -> Comparable {
     let settings: Vec<FieldPath> = resolution
         .settings
         .iter()
@@ -138,7 +138,7 @@ fn treatment_source(resolution: &Resolution) -> Value {
 }
 
 /// Two checkouts of one commit: the original and a clone of it.
-fn two_checkouts() -> (tempfile::TempDir, PathBuf, PathBuf) {
+pub(crate) fn two_checkouts() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let root = tempfile::tempdir().expect("a temp dir");
     let one = root.path().join("one");
     std::fs::create_dir_all(&one).expect("a directory");
