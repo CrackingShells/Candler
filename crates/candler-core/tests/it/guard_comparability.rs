@@ -527,3 +527,56 @@ fn arms_differing_only_at_the_declared_key_are_comparable() {
         "only `a` differs and it is declared: {verdict:?}"
     );
 }
+
+/// An arm of two otherwise equal cells that holds one dockerfile input of digest `digest`, and a
+/// factor `factor` owning `owns`, with `level` its recorded level.
+fn arm_with_input(digest: char, owns: &str, level: &str) -> Result<ArmView, VerdictError> {
+    let mut doc = manifest_doc(
+        &json!({
+            "comparable": {
+                "values": [],
+                "harness": {"name": "claude-code", "version": "2.1.0"},
+                "snapshots": [],
+                "inputs": [{"kind": "dockerfile", "digest": digest_text(digest)}],
+                "environments": []
+            },
+            "init_tools": ["Read"]
+        }),
+        &[],
+    );
+    doc["treatment"] = json!([{
+        "factor": "f", "owns": [owns], "level": [{"path": owns, "value": level}]
+    }]);
+    doc["sources"] = json!([
+        {"path": "harness", "source": {"kind": "experiment_file"}},
+        {"path": "inputs", "source": {"kind": "experiment_file"}}
+    ]);
+    match serde_json::from_value::<RunManifest>(doc) {
+        Ok(manifest) => ArmView::from_manifest(&manifest),
+        Err(error) => Err(VerdictError::Malformed {
+            problem: "the manifest reader refused the arm",
+            path: error.to_string(),
+        }),
+    }
+}
+
+/// Guards: I7 — a differing entry under the typed root `inputs` is matched against `owns` by whole
+/// path like any value leaf: `inputs.dockerfile` owned by a factor whose level differs is
+/// accepted; with no owner it is refused, named `inputs`.
+/// Oracle: I7 as the redesign words it, and the writers' import, which owns the input entries a
+/// reference maps onto.
+/// Bite: treat `inputs` as one leaf, and the owned entry is refused.
+#[test]
+fn an_owned_input_entry_is_matched_like_a_value_leaf() {
+    let owned = class_verdict(&[
+        arm_with_input('1', "inputs.dockerfile", "a"),
+        arm_with_input('2', "inputs.dockerfile", "b"),
+    ]);
+    assert_eq!(owned, Verdict::Comparable);
+    let unowned = class_verdict(&[
+        arm_with_input('1', "model.id", "a"),
+        arm_with_input('2', "model.id", "b"),
+    ]);
+    let want = FieldPath::from_str("inputs").expect("a path");
+    assert_eq!(unowned, Verdict::Refused(vec![want]));
+}

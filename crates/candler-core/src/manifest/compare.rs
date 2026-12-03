@@ -259,9 +259,24 @@ fn flatten(cell: &Comparable) -> Leaves {
             put(vec!["harness".to_owned(), field], Some(leaf)); // BORROW: .to_owned() makes the owned segment
         }
     }
+    // Each input entry is a leaf at `inputs.<kind>`, so a factor can own it as it owns a value.
+    if let Value::Array(entries) = part_json(&cell.inputs()) {
+        for entry in entries {
+            let kind = entry
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let name = format!("inputs.{kind}");
+            let path = if FieldPath::from_str(name.as_str()).is_ok() {
+                name.split('.').map(str::to_owned).collect() // BORROW: .to_owned() makes the owned segment
+            } else {
+                vec!["inputs".to_owned()] // BORROW: .to_owned() makes the owned segment
+            };
+            put(path, Some(entry));
+        }
+    }
     let wholes = [
         ("snapshots", part_json(&cell.snapshots())),
-        ("inputs", part_json(&cell.inputs())),
         ("environments", part_json(&cell.environments())),
     ];
     for (root, leaf) in wholes {
@@ -323,7 +338,7 @@ fn differing_leaves(stored: &Comparable, observed: &Comparable) -> Vec<Deviation
 
 /// Whether two records declare the same factors with the same owned leaves, whatever the levels.
 #[must_use]
-pub fn same_declaration(one: &[TreatmentEntry], other: &[TreatmentEntry]) -> bool {
+pub(crate) fn same_declaration(one: &[TreatmentEntry], other: &[TreatmentEntry]) -> bool {
     one.len() == other.len()
         && one
             .iter()
@@ -395,8 +410,20 @@ fn residual(first: &ArmView, arm: &ArmView) -> Vec<FieldPath> {
         .into_iter()
         .map(|d| d.path)
         .filter(|path| !owned.contains(path))
-        // BORROW: explicit .as_str() instead of Deref coercion
-        .filter(|path| !(treated && BUILT_FROM_REFERENCE.contains(&path.as_str())))
+        .filter(|path| {
+            !(treated
+                && BUILT_FROM_REFERENCE
+                    .iter()
+                    .any(|root| path.relative_to(root).is_some()))
+        })
+        // An input entry is refused as the `inputs` it belongs to.
+        .map(|path| {
+            let is_input = path.segments().next() == Some("inputs");
+            match (is_input, FieldPath::from_str("inputs")) {
+                (true, Ok(root)) => root,
+                _ => path,
+            }
+        })
         .collect()
 }
 
