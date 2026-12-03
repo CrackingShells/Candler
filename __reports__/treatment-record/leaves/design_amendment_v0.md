@@ -31,4 +31,4 @@ Leaf `design_amendment`, branch `docs/treatment-record-design`. All rows are in 
 
 ## Eliott's go
 
-Not given yet. To be recorded here with date and his words.
+Given on 2026-12-03, after reviewing the diff and the points raised (the imported-run I7 exemption removed, the meaning of `analysis.treatment_records_disagree`, the I6 wording, the renamed verdict heading, `ref:` on `isolation.build.requirements` to be confirmed by the resolver leaf). His words: "Go". No findings to fix.
