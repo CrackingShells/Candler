@@ -8,6 +8,7 @@
 - [ ] `[cmd]` in the worktree, `cargo metadata --format-version 1 --no-deps | jq -r .target_directory` prints `<worktree>/target`
 - [ ] `[nl]` the coordinator's integration gate for depth 5 is recorded in the campaign README's trail
 **Success Gates**:
+- ⬜ A two-factor experiment (reference levels by `model.id` levels) is planned, run and recorded end to end through the binary, each run's `treatment` naming its levels (replaces `kt_two_levels_end_to_end`, deleted by `manifest_v2`)
 - ⬜ The planner and the session read a cell's levels from `Cell.levels`; `level_of_cell`, `treatment_levels`, the `fresh_cells` rebuild, and `session.rs`'s `level_of` and `cells_of` are gone, and the plans they produced are unchanged (the existing `runner::` and `guard_run_plan` tests pass without edits to their expectations)
 - ⬜ An imported run records one factor per varying leaf; a reference factor also owns the value leaves that map one to one onto it (for example `resolved_skill_version` beside `skills.htn-creator`), using `maps_one_to_one` moved here from `manifest/compare.rs`; the import's provisional record from `manifest_v2` is gone
 - ⬜ A record written by the import and a record written by a native run of the same design agree on `{factor, owns}` for the reference factor: one test builds both and compares them
