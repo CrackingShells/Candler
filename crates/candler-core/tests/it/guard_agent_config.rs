@@ -19,7 +19,7 @@ use candler_harness_opencode::driver::OpenCodeDriver;
 use candler_schemas::execution::ExperimentFile;
 use candler_schemas::primitives::Digest;
 use candler_schemas::refusal::Refusal;
-use candler_schemas::values::{JsonValue, ResolvedValue};
+use candler_schemas::values::JsonValue;
 use serde_json::{Value, json};
 
 use crate::support;
@@ -66,14 +66,10 @@ async fn planned(
             )
         })
         .collect();
-    let mut resolution = Resolver::new(config)
+    let resolution = Resolver::new(config)
         .resolve(ResolveInput::new(Vec::new()).file(FileValues::new(values)))
         .await
         .expect("the fixed values resolve");
-    resolution.settings.push(ResolvedValue::recorded(
-        "request.treatment".parse().expect("a field path"),
-        JsonValue::new(json!({"name": "t"})).expect("a JSON value"),
-    ));
     let (_dir, store, lock) = support::run_plan::fresh_store();
     let ctx = PlanCtx {
         store,

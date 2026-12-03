@@ -562,7 +562,7 @@ async fn level_image(rig: &Rig, tag: &str, text: &str) -> (String, String) {
     .expect("a step");
     let values = [
         ("isolation.build.lock", json!("lock.txt")),
-        ("request.treatment", json!({"name": "htn", "tag": tag})),
+        ("skills.htn", json!({"source": ".", "tag": tag})),
     ];
     let file = FileValues::new(
         values
