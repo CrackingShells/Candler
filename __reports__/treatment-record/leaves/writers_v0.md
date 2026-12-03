@@ -10,22 +10,32 @@ prior-version: none
 
 Branch `feat/record-writers`. Commits: e0016481 (architecture), 4dfdeca8 (resume), ef6148f9 (import). The leaf stopped at its spend cap with the resolver work not started.
 
+## Commits
+
+e0016481 architecture; 4dfdeca8 resume; ef6148f9 import; 5b879930 one walk (`references_in`, `replace_in` to `resolve/reference.rs`, `reference_pin@1` uses them); 314bec37 one resolution per reference-level tuple; 8be8defc two-factor gate.
+
 ## Gates
 
-| Gate | State | Evidence |
-|:--|:--|:--|
-| Forced resume keeps the stored record | done | `guard_run_plan::a_forced_resume_keeps_the_stored_record`: red (`["model"]` against `["model.id"]`), green after `Stored.treatment` |
-| Import: one factor per varying leaf, reference owns its leaves | done | `guard_import_mini::a_reference_factor_owns_the_leaves_that_map_onto_it_as_a_native_one_does`; `it_two_versions_record_each_varying_path` now lists `plan.model`, `skills.htn-creator`; `maps_one_to_one` restored from `7cf87dcb^` into `import/manifest.rs`, once |
-| Import and native agree | partly | native `{skills.htn-creator}` is a subset of the import's owns; equality cannot hold, the legacy leaves (`plan.skill_version`, `provenance.skill_version`, `resolved_skill_version`) exist only in an imported cell |
-| Two-factor end to end; levels from `Cell.levels`; factor-level reference resolved with its cell | not done | see below |
-| Scoped runs | pass | `runner::|jobs::|guard_run_plan` 15; `import::|guard_import_mini` 26; `guard_ingest::|guard_cli_run::` 31; clippy `-D warnings` on core and schemas clean |
+| Gate | Evidence |
+|:--|:--|
+| Forced resume keeps the stored record | `guard_run_plan::a_forced_resume_keeps_the_stored_record`, red (`["model"]`) then green |
+| Import: one factor per varying leaf, reference owns its leaves | `guard_import_mini::a_reference_factor_owns_the_leaves_that_map_onto_it_as_a_native_one_does`; `maps_one_to_one` restored once, in `import/manifest.rs` |
+| Native and import agree | native `owns` is a subset of the import's: the legacy leaves exist only in an imported cell |
+| One walk | `guard_reference_pin::a_member_of_a_whole_instructions_table_is_pinned` |
+| Factor-level reference read as a fixed one | `a_factor_level_reference_has_its_own_source` (`sources[]` names each level's source); `a_ref_entry_builds_from_a_factor_level_reference` (the lock is asked for each level's file) |
+| One extraction per pin across tuples | `guard_reference_plan::cells_that_share_a_reference_share_one_extraction` (a fixed skill shared by the two tuples of the texts factor: `Arc::ptr_eq`, three extractions) |
+| Old spec refused | `guard_job_orchestrate::t3_a_spec_with_one_resolution_is_refused`; key list in `t3_spec_has_no_levels_key` |
+| Two-factor end to end | `guard_cli_run::a_reference_factor_crossed_with_models_is_recorded_level_by_level`: four sealed runs, four distinct pairs of levels |
+| Scoped runs | core 156 and CLI 105 pass; `cargo check --workspace --all-targets` and clippy `-D warnings` clean |
 
-Deleted: `provisional_record`; the `tracks_treatment`/`maps_one_to_one` names were already gone from `compare.rs`.
+## Deleted
 
-## `varying_paths` and held tables
+`JobSpec.references`, `JobSpec.resolution`, `ReferencePins`, `pin_references`, `refuse_ground_truth` (the resolver's `ground_truth@1` now scans every tuple's pins), `Levels::pinned` over written tables, the provisional import record.
 
-The importer descends every object of `experiment.json` (`leaves`), so an imported cell holds flat leaves and no held-whole table; a factor is always at the leaf. An array is one leaf at its path. No test added for a table that cannot occur. The doc of `varying_paths` now names the import as its owner.
+## Added, with reason
 
-## Left, with the design in the architecture report
+`Resolved`/`Tuple`, `resolve_each` (one per-tuple entry point for `run`, `resolve` and the guards), `repin` over resolutions, `PlanOutcome.resolutions` (a cell's resolution by index). `FileValues::relative_to` reads the members of a whole `instructions.global` table.
 
-The per-tuple resolver call (F3): `Levels` as one resolution per reference-level tuple, `JobSpec.resolution` to `resolutions` (old spec refused, with its test), `JobSpec.references` and the `runner/references.rs` pre-pass deleted, `references_in` moved to `resolve/reference.rs`, `sources[]` and `ref:` for a factor-level reference, and the two-factor binary gate. `report.rs::treatment_key` is for readers.
+## Left
+
+Item 5 (the reference factor owning `inputs.<name>` entries): not done. A cell's inputs are many `{kind, digest}` entries per kind (the mini-corpus holds dozens of `skill` entries), so `inputs.<name>` is not one digest per cell; the leaf shape readers means must be fixed first. `report.rs::treatment_key` is for readers. `candler resolve` prints the first tuple's values.
