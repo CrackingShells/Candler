@@ -333,7 +333,7 @@ async fn paths_resolve_against_the_file_or_the_working_directory() {
             fp("isolation.build.requirements"),
             JsonValue::new(json!([
                 "reqs/base.txt",
-                "treatment:reqs/skill.txt",
+                "ref:skills.s/reqs/skill.txt",
                 "/abs/pin.txt"
             ]))
             .expect("a JSON value"),
@@ -366,7 +366,7 @@ async fn paths_resolve_against_the_file_or_the_working_directory() {
         setting("isolation.build.requirements"),
         Some(json!([
             format!("{root_text}/exp/reqs/base.txt"),
-            "treatment:reqs/skill.txt",
+            "ref:skills.s/reqs/skill.txt",
             "/abs/pin.txt"
         ]))
     );

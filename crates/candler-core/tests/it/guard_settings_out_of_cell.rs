@@ -1,8 +1,8 @@
 #![cfg(test)]
 //! Guards for the configuration surface (R01 §Agent environment and secrets): a setting an
 //! experiment file writes reaches the resolver as a setting and never the cell. Every experiment
-//! is planned through the route `candler run` takes: the file's `[fixed]`, `request.harness` and
-//! `request.treatment` are one file layer, resolved by the image step, then `plan_runs`.
+//! is planned through the route `candler run` takes: the file's `[fixed]` and `request.harness`
+//! are one file layer, resolved by the image step, then `plan_runs`.
 
 use crate::support;
 
@@ -108,10 +108,6 @@ impl PreflightStep for OtherRoots {
                 js(json!({"name": "claude-code", "version": "2.0.0"})),
             )
             .derive(
-                fp("treatment"),
-                js(json!({"name": "htn", "commit": "1".repeat(40)})),
-            )
-            .derive(
                 fp("environments"),
                 js(json!([{"plugin": "p@1.0.0", "lock_digest": digest}])),
             );
@@ -125,7 +121,7 @@ fn file_with(extra: &str, more: &str) -> ExperimentFile {
     let text = format!(
         "schema = \"experiment/1\"\nreplicates = 1\n\n[fixed]\n\"prompt.template\" = \"say hello\"\n{extra}\n\
          [[factors]]\npath = \"model.id\"\nlevels = [\"m1\"]\n{more}\n\
-         [budget.per_run]\nwall_s = 5\n\n[harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"htn\"\n"
+         [budget.per_run]\nwall_s = 5\n\n[harness]\nname = \"claude-code\"\n"
     );
     // BORROW: .as_str() lends the document to the parser
     ExperimentFile::from_toml_str(text.as_str()).expect("an experiment file")
@@ -419,7 +415,7 @@ async fn settings_out_of_cell_setting_as_factor_is_refused() {
     // varies no setting
     let budget = "[[factors]]\npath = \"budget\"\nlevels = [{ per_run = { turns = 5 } }, { per_run = { turns = 6 } }]\n";
     let text = format!(
-        "schema = \"experiment/1\"\nreplicates = 1\n\n{budget}\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"htn\"\n"
+        "schema = \"experiment/1\"\nreplicates = 1\n\n{budget}\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n"
     );
     // BORROW: .as_str() lends the document to the parser
     let file = ExperimentFile::from_toml_str(text.as_str()).expect("an experiment file");
@@ -428,7 +424,7 @@ async fn settings_out_of_cell_setting_as_factor_is_refused() {
     // a factor at a parent table whose levels fill no setting still plans one cell per level
     let parent = "[[factors]]\npath = \"model\"\nlevels = [{ id = \"a\" }, { id = \"b\" }]\n";
     let text = format!(
-        "schema = \"experiment/1\"\nreplicates = 1\n\n{parent}\n[budget.per_run]\nwall_s = 5\n\n[harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"htn\"\n"
+        "schema = \"experiment/1\"\nreplicates = 1\n\n{parent}\n[budget.per_run]\nwall_s = 5\n\n[harness]\nname = \"claude-code\"\n"
     );
     // BORROW: .as_str() lends the document to the parser
     let file = ExperimentFile::from_toml_str(text.as_str()).expect("an experiment file");
@@ -440,7 +436,7 @@ async fn settings_out_of_cell_setting_as_factor_is_refused() {
 
     let models = "[[factors]]\npath = \"model.id\"\nlevels = [\"m1\", \"m2\"]\n";
     let text = format!(
-        "schema = \"experiment/1\"\nreplicates = 1\n\n{models}\n[budget.per_run]\nwall_s = 5\n\n[harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"htn\"\n"
+        "schema = \"experiment/1\"\nreplicates = 1\n\n{models}\n[budget.per_run]\nwall_s = 5\n\n[harness]\nname = \"claude-code\"\n"
     );
     // BORROW: .as_str() lends the document to the parser
     let control = ExperimentFile::from_toml_str(text.as_str()).expect("an experiment file");
@@ -451,12 +447,12 @@ async fn settings_out_of_cell_setting_as_factor_is_refused() {
     );
 }
 
-/// Guards: R01 §Contracts & Invariants (I7) — every setting but the treatment still raises
-/// `SettingAsFactor` with its own path: each other path `is_setting` names given as a factor, and
-/// the `request` parent table filling `request.treatment`.
+/// Guards: R01 §Contracts & Invariants (I7) — every setting still raises
+/// `SettingAsFactor` with its own path: each path `is_setting` names given as a factor, and the
+/// `request` parent table filling `request.harness`.
 /// Oracle: the leaf path written by hand in each row.
 /// Bite: admit every `request.*` path (the `request.harness` and `request.inputs` rows, and the
-/// parent row, plan instead of being refused), or admit the treatment from a parent table.
+/// parent row, plan instead of being refused).
 #[tokio::test]
 async fn t2_other_settings_stay_refused() {
     let root = tempfile::tempdir().expect("a directory");
@@ -483,8 +479,8 @@ async fn t2_other_settings_stay_refused() {
     .map(value)
     .collect();
     rows.push((
-        "request.treatment".to_owned(),
-        "[[factors]]\npath = \"request\"\nlevels = [{ treatment = \"a\" }, { treatment = \"b\" }]\n"
+        "request.harness".to_owned(),
+        "[[factors]]\npath = \"request\"\nlevels = [{ harness = \"a\" }, { harness = \"b\" }]\n"
             .to_owned(),
     ));
     for (leaf, more) in rows {

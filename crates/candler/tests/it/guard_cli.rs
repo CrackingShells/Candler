@@ -31,22 +31,20 @@ fn digest_text(c: char) -> String {
 fn manifest() -> RunManifest {
     let body = |cell: &str| {
         json!({
-            "schema": "run-manifest/1",
+            "schema": "run-manifest/2",
             "run": {"cell": cell, "replicate": 1, "attempt": 1},
             "experiment": digest_text('0'),
-            "factors": [],
+            "treatment": [],
             "comparable": {
                 "values": [{"path": "plan.a", "value": 1}],
                 "harness": {"name": "h", "version": "1.0.0"},
-                "treatment": {"name": "t"},
                 "snapshots": [],
                 "inputs": [],
                 "environments": []
             },
             "sources": [
                 {"path": "plan.a", "source": {"kind": "experiment_file"}},
-                {"path": "harness", "source": {"kind": "experiment_file"}},
-                {"path": "treatment", "source": {"kind": "experiment_file"}}
+                {"path": "harness", "source": {"kind": "experiment_file"}}
             ],
             "secrets": [],
             "measured": [],
@@ -268,7 +266,7 @@ fn diff_exits_zero_without_a_change_and_two_without_a_to_record() {
 
 /// The sha256 of `fixtures/cli/mini-corpus-rules.toml`, from `shasum -a 256` on the file.
 const RULES_SHA256: &str =
-    "sha256:b4387a085012bd32701ecd9f968b419d719e9f33ff97fcbd21fa44164cc00ccb";
+    "sha256:ef4b70090540c01de1df8d0140f43d33f9207b64fab40aedf73a7e45e2148977";
 
 /// Guards: CLI2 stage one (import, show, diff; `evaluate` waits for the engine) — importing the M1
 /// mini-corpus with the fixture rules gives `show` the counts of the corpus's grading files, `diff`

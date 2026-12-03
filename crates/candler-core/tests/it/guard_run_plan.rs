@@ -372,13 +372,6 @@ fn changes() -> Vec<Change> {
             observed: json!([]),
         },
         Change {
-            name: "tag moved",
-            apply: |facts| facts.commit = "2".repeat(40),
-            path: "treatment",
-            stored: json!({"name": "htn", "tag": "v1", "commit": "1".repeat(40)}),
-            observed: json!({"name": "htn", "tag": "v1", "commit": "2".repeat(40)}),
-        },
-        Change {
             name: "input digest",
             apply: |facts| facts.input = Some('d'),
             path: "inputs.build",
@@ -399,7 +392,7 @@ fn two_cells() -> (tempfile::TempDir, candler_core::store::Store, PathBuf) {
 }
 
 /// Guards: B27 (I11, I3) — a resume replays the stored cell: a changed image ID, Claude Code
-/// version, secret or treatment tag is refused without `--force`, naming the changed path, and a
+/// version or secret is refused without `--force`, naming the changed path, and a
 /// refusal writes nothing; with nothing changed the resume plans, and with `--force` the plan
 /// still carries the stored cell.
 /// The order of the plans comes from `run_order`, so a plan is found by its cell.
@@ -877,13 +870,14 @@ fn b3_plan_runs_uses_the_experiment_seed() {
     assert_eq!(seed_of(&literal), 0x0807_0605_0403_0201);
 }
 
-/// Guards: T3 — a file with one treatment resolves once and plans the runs it planned before
-/// treatment levels existed: the same cells, the same experiment digest, the same order.
-/// Oracle: the cell digests, the experiment digest and the run order written below, taken from
-/// the planner before per-level resolution was written.
-/// Bite: key the cell by a level index, or add the level to a one-level cell.
+/// Guards: T3 — a file resolves once and plans the cells it always planned: the same bodies, the
+/// same experiment digest, the same order.
+/// Oracle: the cell digests, the experiment digest and the run order written below, worked out by
+/// an independent RFC 8785 script; each cell digest is the digest the cell had before the record
+/// left its body, with the `treatment` key deleted, and the script gives the old digests back.
+/// Bite: key the cell by a level index, or add a value to the cell.
 #[test]
-fn t3_one_level_plans_the_old_bytes() {
+fn t3_a_file_plans_the_bodies_it_always_planned() {
     let facts = Facts::base();
     let (_dir, store, lock) = fresh_store();
     let ctx = plan_ctx(&store, &lock, &facts);
@@ -901,8 +895,8 @@ fn t3_one_level_plans_the_old_bytes() {
         .iter()
         .map(|plan| (plan.cell.to_string(), plan.key.replicate()))
         .collect();
-    let m1 = "sha256:f935f4852108458ddbd26c7be1f5b38d9ae390e47b2b2330052bd92b049c43ec";
-    let m2 = "sha256:94d7583eabfaa4cd6116ed137aacbea7c81de62a87e951e0b3d58104c0f34aa8";
+    let m1 = "sha256:af45d11f8653069141dadfdbd1662df5ec7c5dc7b38a7effaadb705052ff25fc";
+    let m2 = "sha256:8c0d990ed6cc9809641f479d7b3d133881740d7874fb5c973aa044da75476bb6";
     let expected: Vec<(String, u32)> = [(m1, 1), (m2, 1), (m2, 2), (m1, 2)]
         .into_iter()
         .map(|(cell, replicate)| (cell.to_owned(), replicate))
@@ -910,7 +904,7 @@ fn t3_one_level_plans_the_old_bytes() {
     assert_eq!(
         (out.experiment.to_string(), planned),
         (
-            "sha256:a0d95d80aa505e22bdeb3a8c5123b0ddb0d85bc6fa000f016b8e053399a1cf06".to_owned(),
+            "sha256:9281e04710d687dbcd69735b264f9c29c6f7926e7651f4b83e5c880136a23a06".to_owned(),
             expected
         )
     );

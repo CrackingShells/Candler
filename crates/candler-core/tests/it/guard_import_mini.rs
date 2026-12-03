@@ -1500,7 +1500,8 @@ mod mapping {
             .unwrap_or_else(|| panic!("vector has no `{key}`"))
     }
 
-    /// The mini-corpus rules with one `[[reference]]` row per `(path, pointer)` of `rows`.
+    /// The mini-corpus rules, which hold a row at `skills.htn-creator`, with one more
+    /// `[[reference]]` row per `(path, pointer)` of `rows`.
     fn rules_with_references(
         rows: &[(&str, &str)],
     ) -> Result<candler_core::import::rules::ImportRules, ImportError> {
@@ -1537,8 +1538,7 @@ mod mapping {
     /// Bite: a value that adds `commit`, `digest` or `source`, or keeps the `name@` part, fails.
     #[test]
     fn a_reference_row_stores_the_tag_and_nothing_else() {
-        let rules = rules_with_references(&[("skills.htn-creator", "/plan/skill_version")])
-            .expect("the rules build");
+        let rules = legacy_rules::rules();
         let folder = LegacyFolder::read(&mini(), &rules).expect("the folder reads");
         let mapped = map_runs(&folder, &rules).expect("the runs map");
         let manifests: Vec<Value> = mapped
@@ -1572,11 +1572,8 @@ mod mapping {
     /// value. Oracle: the two paths and the tag of `/plan/skill_version` of the V3 cell.
     #[test]
     fn two_reference_rows_import_side_by_side() {
-        let rules = rules_with_references(&[
-            ("skills.htn-creator", "/plan/skill_version"),
-            ("instructions.workspace", "/plan/skill_version"),
-        ])
-        .expect("the rules build");
+        let rules = rules_with_references(&[("instructions.workspace", "/plan/skill_version")])
+            .expect("the rules build");
         let folder = LegacyFolder::read(&mini(), &rules).expect("the folder reads");
         let mapped = map_runs(&folder, &rules).expect("the runs map");
         let manifest = serde_json::to_value(&mapped.first().expect("a run").manifest)
@@ -1599,13 +1596,10 @@ mod mapping {
             .expect_err("the rules are refused");
         assert!(matches!(error, ImportError::Rules { .. }), "{error}");
         assert!(error.to_string().contains("model.id"), "{error}");
-        let error = rules_with_references(&[
-            ("skills.htn-creator", "/plan/skill_version"),
-            ("skills.htn-creator", "/plan/skill_version"),
-        ])
-        .expect_err("the rules are refused");
+        let error = rules_with_references(&[("skills.htn-creator", "/plan/skill_version")])
+            .expect_err("the rules are refused");
         assert!(error.to_string().contains("skills.htn-creator"), "{error}");
-        let error = rules_with_references(&[("skills.htn-creator", "plan/skill_version")])
+        let error = rules_with_references(&[("skills.other", "plan/skill_version")])
             .expect_err("the rules are refused");
         assert!(matches!(error, ImportError::Rules { .. }), "{error}");
     }
@@ -1615,8 +1609,8 @@ mod mapping {
     /// holds a model name with no `@`.
     #[test]
     fn a_reference_value_without_a_tag_is_refused() {
-        let rules = rules_with_references(&[("skills.htn-creator", "/plan/model")])
-            .expect("the rules build");
+        let rules =
+            rules_with_references(&[("skills.other", "/plan/model")]).expect("the rules build");
         let folder = LegacyFolder::read(&mini(), &rules).expect("the folder reads");
         let error = map_runs(&folder, &rules).expect_err("the import is refused");
         assert!(error.to_string().contains("/plan/model"), "{error}");
@@ -1631,8 +1625,7 @@ mod mapping {
         let cut = text.replace("htn-creator@v0.2.3", "htn-creator@");
         assert_ne!(cut, text, "the experiment file names no such version");
         fs::write(&experiment, cut).expect("the experiment file writes");
-        let rules = rules_with_references(&[("skills.htn-creator", "/plan/skill_version")])
-            .expect("the rules build");
+        let rules = legacy_rules::rules();
         let folder = LegacyFolder::read(&corpus, &rules).expect("the folder reads");
         let error = map_runs(&folder, &rules).expect_err("the import is refused");
         let message = error.to_string();

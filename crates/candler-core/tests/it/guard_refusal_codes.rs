@@ -762,6 +762,17 @@ fn wrapped_cases() -> Vec<Wrapped> {
         ),
         case(
             "ResolveError",
+            "RetiredForm",
+            Box::new(ResolveError::RetiredForm(
+                ExecutionError::treatment_form_retired(
+                    candler_schemas::execution::RetiredForm::BuildEntry,
+                    Some(&serde_json::json!("reqs/skill.txt")),
+                ),
+            )),
+            "config.treatment_form_retired",
+        ),
+        case(
+            "ResolveError",
             "Format",
             Box::new(ResolveError::Format(format())),
             "resolve.value_invalid",
@@ -844,6 +855,36 @@ fn wrapped_cases() -> Vec<Wrapped> {
             "Session",
             Box::new(PlanError::Session(session_refusal())),
             "experiment.session_refused",
+        ),
+        case(
+            "PlanError",
+            "Reference",
+            Box::new(PlanError::Reference(
+                candler_core::resolve::steps::reference_pin::ReferenceRefusal::NotLocal {
+                    detail: "the source is a URL".to_owned(),
+                },
+            )),
+            "config.reference_source_not_local",
+        ),
+        case(
+            "PlanError",
+            "Pin",
+            Box::new(PlanError::Pin(
+                candler_core::resolve::preflight::PreflightError::Failed {
+                    detail: "the reference cannot be pinned".to_owned(),
+                },
+            )),
+            "resolve.preflight_step_failed",
+        ),
+        case(
+            "PlanError",
+            "GroundTruth",
+            Box::new(PlanError::GroundTruth(
+                candler_core::resolve::steps::ground_truth::GroundTruthRefusal::Exposed {
+                    detail: "an evaluator-only input is in a reference".to_owned(),
+                },
+            )),
+            "isolation.ground_truth_exposed",
         ),
         case(
             "PlanError",

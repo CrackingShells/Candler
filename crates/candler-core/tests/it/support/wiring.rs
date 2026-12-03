@@ -446,7 +446,6 @@ pub fn agent_cid() -> ContainerId {
 fn facts() -> Facts {
     Facts {
         secrets: Vec::new(),
-        commit: crate::support::job_orchestrate::skill_repo().1.clone(), // BORROW: the facts own the commit text
         ..Facts::base()
     }
 }

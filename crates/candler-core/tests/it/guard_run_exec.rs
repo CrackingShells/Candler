@@ -295,22 +295,20 @@ fn digest_text(c: char) -> String {
 fn manifest() -> RunManifest {
     let body = |cell: &str| {
         json!({
-            "schema": "run-manifest/1",
+            "schema": "run-manifest/2",
             "run": {"cell": cell, "replicate": 1, "attempt": 1},
             "experiment": digest_text('0'),
-            "factors": [],
+            "treatment": [],
             "comparable": {
                 "values": [{"path": "plan.a", "value": 1}],
                 "harness": {"name": "h", "version": "1.0.0"},
-                "treatment": {"name": "t"},
                 "snapshots": [],
                 "inputs": [],
                 "environments": []
             },
             "sources": [
                 {"path": "plan.a", "source": {"kind": "experiment_file"}},
-                {"path": "harness", "source": {"kind": "experiment_file"}},
-                {"path": "treatment", "source": {"kind": "experiment_file"}}
+                {"path": "harness", "source": {"kind": "experiment_file"}}
             ],
             "secrets": [],
             "measured": [],

@@ -13,8 +13,7 @@ The spellings below are the most literal reading where R01 or a leaf leaves one 
 ASSUMED (also listed under Findings in the leaf report)
  1. Imported cells (`cell_digest.toml`, the three mini-corpus cells; rules of
     legacy_mapping.md Step 2 item 3): `comparable.values` holds each JSON leaf of
-    `experiment.json` under `plan.*` (without `plan.out_dir`), `provenance.*` and
-    `resolved_skill_version`, as a dotted path, a `null` leaf without `value`; the root
+    `experiment.json` under `plan.*` (without `plan.out_dir`) and `provenance.*`, as a dotted path, a `null` leaf without `value`; the root
     `schema_version` is left out. `harness` is `{name: "claude-code", version: <init line
     claude_code_version>}` without `driver`. The skill is the value
     `{tag}` at `skills.<name>`, `<name>@<tag>` split from `/plan/skill_version`
@@ -228,7 +227,6 @@ def mini_cell(cell):
     found = []
     leaves(experiment["plan"], "plan", found)
     leaves(experiment["provenance"], "provenance", found)
-    found.append(("resolved_skill_version", experiment["resolved_skill_version"]))
     values = []
     for path, value in found:
         if path == "plan.out_dir":

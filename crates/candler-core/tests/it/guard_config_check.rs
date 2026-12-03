@@ -271,7 +271,6 @@ impl HarnessDriver for Checking {
 fn facts() -> Facts {
     Facts {
         secrets: Vec::new(),
-        commit: support::job_orchestrate::skill_repo().1.clone(), // BORROW: the facts own the commit text
         ..Facts::base()
     }
 }
@@ -603,7 +602,7 @@ fn a_reference_laid_out_over_a_rendered_file_is_refused() {
     let refs = tempfile::tempdir().expect("a temp dir");
     fs::write(refs.path().join("a.md"), "a skill\n").expect("a file");
     let text = format!(
-        "schema = \"experiment/1\"\nreplicates = 1\n\n[[factors]]\npath = \"model.id\"\nlevels = [\"m1\"]\n\n[fixed]\n\"skills.demo\" = {{source = \"{}\", path = \"a.md\"}}\n\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"htn\"\n",
+        "schema = \"experiment/1\"\nreplicates = 1\n\n[[factors]]\npath = \"model.id\"\nlevels = [\"m1\"]\n\n[fixed]\n\"skills.demo\" = {{source = \"{}\", path = \"a.md\"}}\n\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n",
         refs.path().display()
     );
     let file = ExperimentFile::from_toml_str(&text).expect("an experiment file");

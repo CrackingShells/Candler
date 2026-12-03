@@ -110,7 +110,7 @@ fn references_dir() -> tempfile::TempDir {
 /// claude-code harness and the retired `[treatment]` table the file still requires.
 fn file_of(fixed: &str, factors: &str) -> ExperimentFile {
     let text = format!(
-        "schema = \"experiment/1\"\nreplicates = 1\n{factors}\n[fixed]\n{fixed}\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"htn\"\n"
+        "schema = \"experiment/1\"\nreplicates = 1\n{factors}\n[fixed]\n{fixed}\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n"
     );
     ExperimentFile::from_toml_str(&text).expect("an experiment file")
 }

@@ -5,8 +5,7 @@
 # Spellings that R01 leaves open are marked ASSUMED, as in gen_vectors.py:
 #  1. Imported cells (`cell_digest.toml`, the three mini-corpus cells; rules of
 #     legacy_mapping.md Step 2 item 3): `comparable.values` holds each JSON leaf of
-#     `experiment.json` under `plan.*` (without `plan.out_dir`), `provenance.*` and
-#     `resolved_skill_version`, as a dotted path, a `null` leaf without `value`; the root
+#     `experiment.json` under `plan.*` (without `plan.out_dir`) and `provenance.*`, as a dotted path, a `null` leaf without `value`; the root
 #     `schema_version` is left out. `harness` is `{name: "claude-code", version: <init line
 #     claude_code_version>}` without `driver`. The skill is the value
 #     `{tag}` at `skills.<name>`, `<name>@<tag>` split from `/plan/skill_version`
@@ -38,29 +37,29 @@
 [[vector]]
 cell = "20260806-035940_v0.2.3_claude-haiku-4-5_model-claude-haiku-4-5_skill_version-htn-creator-v0.2.3"
 run = 6
-path_form = "e950a25cadca1b826b28ff1ffd5129cd5445cb3ed31ec6e8c1dd5d4d0b9bd8e0-r6-a1"
+path_form = "0c938acf1e3fd298e0105d6ede483c6c6ee286b0f43f96ddd5623cb01fccaa07-r6-a1"
 evaluator = "htn-creator-eval@0.4.2"
 finished = "2026-10-28T02:17:58Z"
 unix_ms = 1793153878000
-hash = "dad810f6bd64589777304e4b9be29b2d47d2e2f8bbaec956a9f02a8c5c34405c"
-request_id = "01a1804c-c7f0-7dad-a043-daf591625ddc"
+hash = "7b11dc44a9824d03b461394945bf0e1dea74891baa4406e6b2a071c06a113a2a"
+request_id = "01a1804c-c7f0-77b1-8771-12a609340ed1"
 
 [[vector]]
 cell = "20260806-035940_v0.2.3_claude-haiku-4-5_model-claude-haiku-4-5_skill_version-htn-creator-v0.2.3"
 run = 17
-path_form = "e950a25cadca1b826b28ff1ffd5129cd5445cb3ed31ec6e8c1dd5d4d0b9bd8e0-r17-a1"
+path_form = "0c938acf1e3fd298e0105d6ede483c6c6ee286b0f43f96ddd5623cb01fccaa07-r17-a1"
 evaluator = "htn-creator-eval@0.4.2"
 finished = "2026-10-28T02:17:58Z"
 unix_ms = 1793153878000
-hash = "0d5110475f095791cd2732a216250e2f86a1154b486fa87f7a17f20a3f318d78"
-request_id = "01a1804c-c7f0-70d5-8441-1d7c255e4734"
+hash = "e368a70110813df2d7924a6d6ec6593cb39455b855d7b73ed6b4cdd394970ce5"
+request_id = "01a1804c-c7f0-7e36-a29c-044204f7cb5e"
 
 [[vector]]
 cell = "20260806-035940_v0.2.6_claude-haiku-4-5_model-claude-haiku-4-5_skill_version-htn-creator-0.2.6"
 run = 12
-path_form = "2e89b56200ca85210262f51ec0de0cfff98902eb70713607e45591bc8323d700-r12-a1"
+path_form = "314c35c1ca720780d990c032d64a6539edc7c080509ac8fa5e4d5852221e1bd0-r12-a1"
 evaluator = "htn-creator-eval@0.4.2"
 finished = "2026-10-28T02:17:58Z"
 unix_ms = 1793153878000
-hash = "bde4a014d9824d57626f54a82d86f5d0211a70173df06443867b4651a06620a7"
-request_id = "01a1804c-c7f0-7bde-9280-536609355d89"
+hash = "3bf0d6f482c9372e5202c0f5d80c13f329970f2668d7357c6f8c1f0b9d2b0c19"
+request_id = "01a1804c-c7f0-73bf-835b-d20b24dcb948"

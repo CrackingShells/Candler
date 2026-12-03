@@ -135,7 +135,7 @@ fn stderr_of(out: &std::process::Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
-/// Guards: R01 §Experiment file — a relative `[treatment] source` is read from the experiment
+/// Guards: R01 §Experiment file — a relative `source` of a reference is read from the experiment
 /// file's directory, whatever directory `candler run` is started in.
 ///
 /// Oracle: hand-written: the skills repository sits beside the experiment file as `skills`, the
@@ -143,9 +143,9 @@ fn stderr_of(out: &std::process::Output) -> String {
 ///
 /// Bite: join the source to the working directory instead of the experiment file's directory.
 #[test]
-fn treatment_source_is_relative_to_the_experiment_file() {
+fn a_reference_source_is_relative_to_the_experiment_file() {
     let world = world();
-    world.set_source_line("source = \"skills\"\n");
+    world.set_source(Some("skills"));
     assert!(
         !world.work.join("skills").exists(),
         "the working directory holds no skills"
@@ -155,67 +155,35 @@ fn treatment_source_is_relative_to_the_experiment_file() {
     world.remove();
 }
 
-/// Guards: R01 §Experiment file — a treatment pinned to a tag that names no source is refused,
-/// and the refusal names `treatment.source`.
+/// Guards: R01 §Experiment file — a reference pinned to a tag that names no source is refused, and
+/// the refusal names `skills.demo`.
 ///
-/// Oracle: hand-written: the message must hold the path `treatment.source`, and no job starts.
+/// Oracle: hand-written: the message must hold the path `skills.demo`, and no job starts.
 ///
 /// Bite: drop the refusal of a tag with no source.
 #[test]
-fn treatment_source_is_required_by_a_tag() {
+fn a_reference_source_is_required_by_a_tag() {
     let world = world();
-    world.set_source_line("");
+    world.set_source(None);
     let out = world.launch();
     let stderr = stderr_of(&out);
     assert!(!out.status.success(), "the launcher refuses\n{stderr}");
     assert!(
-        stderr.contains("treatment.source"),
+        stderr.contains("skills.demo"),
         "the refusal names the path\n{stderr}"
     );
     assert!(
         String::from_utf8_lossy(&out.stdout).trim().is_empty(),
         "no job id is printed"
-    );
-    world.remove();
-}
-
-/// Guards: R01 §Experiment file — a treatment that names no tag, no commit and no source is
-/// refused before any job exists, and the refusal names `treatment.source`.
-///
-/// Oracle: hand-written: the message holds the path `treatment.source`, no job id is printed,
-/// and the store holds no job.
-///
-/// Bite: accept a treatment that names no source.
-#[test]
-fn treatment_source_is_required_by_a_name_alone() {
-    let world = world();
-    world.set_name_only();
-    let out = world.launch();
-    let stderr = stderr_of(&out);
-    assert!(!out.status.success(), "the launcher refuses\n{stderr}");
-    assert!(
-        stderr.contains("treatment.source"),
-        "the refusal names the path\n{stderr}"
-    );
-    assert!(
-        String::from_utf8_lossy(&out.stdout).trim().is_empty(),
-        "no job id is printed"
-    );
-    let jobs = world.store().join("jobs");
-    assert!(
-        fs::read_dir(&jobs)
-            .ok()
-            .is_none_or(|mut found| found.next().is_none()),
-        "no job directory exists"
     );
     world.remove();
 }
 
 /// Guards: R01 §Experiment file — the retired setting `request.treatment_source` is refused by
 /// name, a relative value and an absolute one alike, before any job exists, and the refusal
-/// points to `[treatment] source`.
+/// points to the `source` of the reference at `skills.<name>`.
 ///
-/// Oracle: hand-written: the message holds the setting's path and `[treatment] source`, no job
+/// Oracle: hand-written: the message holds the setting's path and `skills.<name>`, no job
 /// id is printed and the store holds no job.
 ///
 /// Bite: drop the refusal of the setting in `request_settings`.
@@ -232,7 +200,7 @@ fn treatment_source_setting_is_refused_by_name() {
             "{value}: the launcher refuses\n{stderr}"
         );
         assert!(
-            stderr.contains("request.treatment_source") && stderr.contains("[treatment] source"),
+            stderr.contains("request.treatment_source") && stderr.contains("skills.<name>"),
             "{value}: the refusal names the setting and its replacement\n{stderr}"
         );
         assert!(
@@ -250,19 +218,19 @@ fn treatment_source_setting_is_refused_by_name() {
     world.remove();
 }
 
-/// Guards: R01 §Experiment file — a source given by `--set request.treatment` is read against
-/// the current directory, as a command-line path is, and its `from` is an absolute path with no
-/// `.` or `..` segment.
+/// Guards: R01 §Experiment file — a source given by `--set` for a reference is read against the
+/// current directory, as a command-line path is, and its `from` is an absolute path with no `.`
+/// or `..` segment.
 ///
 /// Oracle: hand-written: the skills repository is `../skills` from the working directory, and
 /// the manifest's `from` must name that repository, canonically, without a relative segment.
 ///
 /// Bite: leave the `--set` source unresolved.
 #[test]
-fn treatment_source_given_by_set_is_relative_to_the_cwd() {
+fn a_reference_source_given_by_set_is_relative_to_the_cwd() {
     let world = world();
-    let treatment = r#"request.treatment={"name":"demo","tag":"v1","source":"../skills"}"#;
-    let out = world.launch_with(&["--set", treatment]);
+    let skill = r#"skills.extra={"source":"../skills","tag":"v1","path":".claude/skills/demo"}"#;
+    let out = world.launch_with(&["--set", skill]);
     finish(&world, &out);
     let layout = StoreLayout::new(&world.store());
     let mut froms = Vec::new();
@@ -317,7 +285,7 @@ fn collect_from(value: &serde_json::Value, found: &mut Vec<String>) {
 ///
 /// Bite: resolve the tag to the stored commit instead of reading it from the checkout again.
 #[test]
-fn treatment_source_moved_tag_is_refused_on_resume() {
+fn a_moved_tag_of_the_skill_is_refused_on_resume() {
     let world = world();
     let out = world.launch();
     finish(&world, &out);
@@ -328,8 +296,8 @@ fn treatment_source_moved_tag_is_refused_on_resume() {
     let stderr = stderr_of(&refused);
     assert!(!refused.status.success(), "the launcher refuses\n{stderr}");
     assert!(
-        stderr.contains("treatment"),
-        "the refusal names the treatment\n{stderr}"
+        stderr.contains("skills.demo"),
+        "the refusal names the reference\n{stderr}"
     );
     assert!(
         stderr.contains(&before) && stderr.contains(&after),
@@ -387,19 +355,6 @@ fn run_git(dir: &std::path::Path, args: &[&str]) {
     assert!(status.success(), "git {args:?} failed");
 }
 
-/// Adds the factor `request.treatment` with the table levels `levels` (TOML text) to the
-/// world's experiment.
-fn declare_levels(world: &World, levels: &str) {
-    let text = fs::read_to_string(&world.experiment).unwrap();
-    let factor = format!("[[factors]]\npath = \"request.treatment\"\nlevels = {levels}\n\n");
-    assert!(text.contains("[budget.per_run]"));
-    fs::write(
-        &world.experiment,
-        text.replace("[budget.per_run]", &format!("{factor}[budget.per_run]")),
-    )
-    .unwrap();
-}
-
 /// A second commit of the skills repository, tagged `v2`.
 fn tag_second_commit(world: &World) {
     let skill = world.skills.join(".claude").join("skills").join("demo");
@@ -408,21 +363,20 @@ fn tag_second_commit(world: &World) {
     run_git(&world.skills, &["tag", "v2"]);
 }
 
-/// Guards: T3 through the binary -- an experiment whose `request.treatment` factor has two table
-/// levels plans one cell per level: two sealed runs whose manifests hold two treatment
-/// references, and no level is reported unresolved.
+/// Guards: T3 through the binary -- an experiment whose `skills.demo` factor has two table
+/// levels plans one cell per level: two sealed runs whose manifests hold two pins, and no level
+/// is reported unresolved.
 /// Oracle: the tags `v1` and `v2` written in the experiment, one on each of two commits of the
 /// skills repository.
 /// Bite: fold every cell to the first level, or leave a treatment table out of the level count.
 #[test]
-fn t3_cli_two_levels_plan_two_cells() {
+fn t3_cli_two_reference_levels_plan_two_cells() {
     let world = world();
     tag_second_commit(&world);
     let source = world.skills.display().to_string();
-    declare_levels(
-        &world,
+    world.declare_skill_levels(
         &format!(
-            "[{{name = \"demo\", tag = \"v1\", source = \"{source}\"}}, {{name = \"demo\", tag = \"v2\", source = \"{source}\"}}]"
+            "[{{source = \"{source}\", path = \".claude/skills/demo\", tag = \"v1\"}}, {{source = \"{source}\", path = \".claude/skills/demo\", tag = \"v2\"}}]"
         ),
     );
     let out = world.launch();
@@ -437,7 +391,12 @@ fn t3_cli_two_levels_plan_two_cells() {
         .iter()
         .map(|text| {
             let manifest: serde_json::Value = serde_json::from_str(text).unwrap();
-            manifest["comparable"]["treatment"]["tag"]
+            manifest["comparable"]["values"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|value| value["path"] == "skills.demo")
+                .unwrap()["value"]["tag"]
                 .as_str()
                 .unwrap()
                 .to_owned()
@@ -445,17 +404,17 @@ fn t3_cli_two_levels_plan_two_cells() {
         .collect();
     tags.sort();
     tags.dedup();
-    assert_eq!(tags, ["v1", "v2"], "one treatment reference for each level");
+    assert_eq!(tags, ["v1", "v2"], "one pin for each level");
     world.remove();
 }
 
-/// Guards: ruling 2 through the binary -- two table levels that resolve to one treatment
-/// reference (one name, tag and commit, read from two checkouts) are refused before any job
-/// exists, and the refusal names both levels.
+/// Guards: ruling 2 through the binary -- two table levels that pin to one content (one tag and
+/// commit, read from two checkouts) are refused before any job exists, and the refusal names both
+/// levels.
 /// Oracle: the two checkouts, `skills` and its clone `skills2`, written in the experiment.
 /// Bite: skip the equality check between levels.
 #[test]
-fn t3_cli_equal_levels_are_refused() {
+fn t3_cli_equal_reference_levels_are_refused() {
     let world = world();
     let first = world.skills.display().to_string();
     let second = format!("{first}2");
@@ -463,10 +422,9 @@ fn t3_cli_equal_levels_are_refused() {
         world.skills.parent().unwrap(),
         &["clone", "-q", first.as_str(), second.as_str()],
     );
-    declare_levels(
-        &world,
+    world.declare_skill_levels(
         &format!(
-            "[{{name = \"demo\", tag = \"v1\", source = \"{first}\"}}, {{name = \"demo\", tag = \"v1\", source = \"{second}\"}}]"
+            "[{{source = \"{first}\", path = \".claude/skills/demo\", tag = \"v1\"}}, {{source = \"{second}\", path = \".claude/skills/demo\", tag = \"v1\"}}]"
         ),
     );
     let out = world.launch();
@@ -485,38 +443,9 @@ fn t3_cli_equal_levels_are_refused() {
     world.remove();
 }
 
-/// Guards: I7 -- a table level of `request.treatment` admits the four fields of a treatment and no
-/// other leaf: `request.treatment.foo` is refused, naming the path, before any job exists.
-/// Oracle: the leaf written in the experiment.
-/// Bite: admit any leaf under `request.treatment`.
-#[test]
-fn t3_cli_stray_treatment_leaf_is_refused() {
-    let world = world();
-    let source = world.skills.display().to_string();
-    declare_levels(
-        &world,
-        &format!(
-            "[{{name = \"demo\", tag = \"v1\", source = \"{source}\", foo = \"x\"}}, {{name = \"demo\", tag = \"v1\", source = \"{source}\"}}]"
-        ),
-    );
-    let out = world.launch();
-    let stderr = stderr_of(&out);
-    assert!(!out.status.success(), "the launcher refuses\n{stderr}");
-    assert!(
-        stderr.contains("request.treatment.foo"),
-        "the refusal names the leaf\n{stderr}"
-    );
-    assert!(
-        String::from_utf8_lossy(&out.stdout).trim().is_empty(),
-        "no job id is printed"
-    );
-    world.remove();
-}
-
 /// Guards: references as the levels of a factor run through the binary: two instruction files
 /// named by reference at `instructions.global.claude-code` are pinned once each, laid out at the
-/// harness's instruction file, and run as two cells, beside the `[treatment]` table the file
-/// still requires.
+/// harness's instruction file, and run as two cells, beside the skill the file fixes.
 ///
 /// Oracle: the SHA-256 digests of the two files' bytes, computed here with `Digest::of_bytes`; the
 /// manifests of the two sealed runs hold each digest and no `source`.
@@ -550,40 +479,6 @@ fn instruction_references_as_factor_levels_run_as_two_cells() {
     assert!(
         manifests.iter().all(|text| !text.contains("\"refs\"")),
         "no manifest holds the written source"
-    );
-    world.remove();
-}
-
-/// Guards: I7, I12 — a tag moved in the checkout of a reference the experiment file fixes is
-/// refused when the experiment is run again, the refusal names the reference's path and shows the
-/// commit the run pinned and the one the tag names now, whether or not a `[treatment]` pins the
-/// same checkout; the moved pin is no new cell.
-/// Oracle: `git rev-parse` before and after the move, as the treatment's own guard reads them.
-/// Bite: leave the pins out of `check_facts`, and the run plans a new cell instead of refusing.
-#[test]
-fn a_moved_tag_of_a_fixed_reference_is_refused_on_resume() {
-    let world = world();
-    let mut text = fs::read_to_string(&world.experiment).unwrap();
-    text = text.replacen(
-        "permission_mode = \"plan\"\n",
-        &format!(
-            "permission_mode = \"plan\"\n\"skills.extra\" = {{source = \"{}\", tag = \"v1\", path = \".claude/skills/demo\"}}\n",
-            world.skills.display()
-        ),
-        1,
-    );
-    fs::write(&world.experiment, text).unwrap();
-    let out = world.launch();
-    finish(&world, &out);
-
-    let (before, after) = world.move_tag();
-    assert_ne!(before, after, "the tag moved");
-    let refused = world.launch();
-    let stderr = stderr_of(&refused);
-    assert!(!refused.status.success(), "the launcher refuses\n{stderr}");
-    assert!(
-        stderr.contains("skills.extra") && stderr.contains(&before) && stderr.contains(&after),
-        "the refusal names the reference and both commits ({before}, {after})\n{stderr}"
     );
     world.remove();
 }

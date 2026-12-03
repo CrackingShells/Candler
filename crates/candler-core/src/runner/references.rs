@@ -393,7 +393,7 @@ mod tests {
         git(repo.path(), &["tag", "v1"]);
         let source = repo.path().display().to_string();
         let file = ExperimentFile::from_toml_str(&format!(
-            "schema = \"experiment/1\"\nreplicates = 1\n\n[fixed]\n\"skills.x\" = {{source = \"{source}\", path = \"s\", tag = \"v1\"}}\n\n[budget.per_run]\nwall_s = 5\n\n[harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"t\"\n"
+            "schema = \"experiment/1\"\nreplicates = 1\n\n[fixed]\n\"skills.x\" = {{source = \"{source}\", path = \"s\", tag = \"v1\"}}\n\n[budget.per_run]\nwall_s = 5\n\n[harness]\nname = \"claude-code\"\n"
         ))
         .expect("an experiment file");
         // TRAIT_OBJECT: the supervisor reports to no job
@@ -423,7 +423,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join("a.md"), "be brief\n").expect("a file");
         let file = ExperimentFile::from_toml_str(
-            "schema = \"experiment/1\"\nreplicates = 1\n\n[fixed]\n\"instructions.workspace\" = {source = \".\", path = \"a.md\"}\n\n[budget.per_run]\nwall_s = 5\n\n[harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"t\"\n",
+            "schema = \"experiment/1\"\nreplicates = 1\n\n[fixed]\n\"instructions.workspace\" = {source = \".\", path = \"a.md\"}\n\n[budget.per_run]\nwall_s = 5\n\n[harness]\nname = \"claude-code\"\n",
         )
         .expect("an experiment file");
         let new_store = || {

@@ -417,7 +417,7 @@ mod tests {
 
     fn file(fixed: &str) -> ExperimentFile {
         let text = format!(
-            "schema = \"experiment/1\"\nreplicates = 3\n{fixed}\n[budget.per_run]\nwall_s = 5\n\n[harness]\nname = \"h\"\n\n[treatment]\nname = \"t\"\n"
+            "schema = \"experiment/1\"\nreplicates = 3\n{fixed}\n[budget.per_run]\nwall_s = 5\n\n[harness]\nname = \"h\"\n"
         );
         ExperimentFile::from_toml_str(&text).expect("an experiment file")
     }

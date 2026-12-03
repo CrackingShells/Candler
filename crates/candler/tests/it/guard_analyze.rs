@@ -86,7 +86,6 @@ fn manifest(spec: &Spec) -> RunManifest {
         })
         .collect();
     sources.push(json!({"path": "harness", "source": {"kind": "experiment_file"}}));
-    sources.push(json!({"path": "treatment", "source": {"kind": "experiment_file"}}));
     let mut block: Vec<(String, Value)> = vec![
         ("eval_infra.commit".to_owned(), json!("abc1234")),
         ("eval_infra.dirty".to_owned(), json!(false)),
@@ -107,16 +106,39 @@ fn manifest(spec: &Spec) -> RunManifest {
     for (path, value) in &spec.measured {
         measured.push(json!({"path": path, "value": value, "source": {"kind": "experiment_file"}}));
     }
+    // A factor owns the recorded paths at or under it, and its level is their values.
+    let treatment: Vec<Value> = spec
+        .factors
+        .iter()
+        .filter_map(|factor| {
+            let owned: Vec<&Value> = values
+                .iter()
+                .filter(|v| {
+                    v.get("value").is_some()
+                        && v["path"].as_str().is_some_and(|path| {
+                            path == *factor
+                                || path.strip_prefix(*factor).is_some_and(|r| r.starts_with('.'))
+                        })
+                })
+                .collect();
+            (!owned.is_empty()).then(|| {
+                json!({
+                    "factor": factor,
+                    "owns": owned.iter().map(|v| v["path"].clone()).collect::<Vec<_>>(),
+                    "level": owned.iter().map(|v| json!({"path": v["path"], "value": v["value"]})).collect::<Vec<_>>(),
+                })
+            })
+        })
+        .collect();
     let body = |cell: &str| {
         json!({
-            "schema": "run-manifest/1",
+            "schema": "run-manifest/2",
             "run": {"cell": cell, "replicate": spec.replicate, "attempt": 1},
             "experiment": digest_text(spec.experiment),
-            "factors": spec.factors,
+            "treatment": treatment,
             "comparable": {
                 "values": values,
                 "harness": {"name": "h", "version": "1.0.0"},
-                "treatment": {"name": "t"},
                 "snapshots": [],
                 "inputs": [],
                 "environments": []
@@ -331,7 +353,7 @@ fn experiment_of(dir: &Path, factors: &[(&str, &[&str])]) -> PathBuf {
         .expect("a string writes");
     }
     text.push_str(
-        "[budget.per_run]\nturns = 30\nwall_s = 600\nmax_cost_usd = 1.0\n\n[harness]\nname = \"h\"\n\n[treatment]\nname = \"t\"\n",
+        "[budget.per_run]\nturns = 30\nwall_s = 600\nmax_cost_usd = 1.0\n\n[harness]\nname = \"h\"\n",
     );
     fs::write(&path, text).expect("the experiment file writes");
     path
@@ -1067,13 +1089,6 @@ fn a2_a_wrong_experiment_is_refused_through_the_binary() {
         );
         assert_eq!(record["side"], "experiment", "{label}: {record}");
     }
-    let (dir, store) = fixture(&two_by_two(&["plan"]));
-    let out = analyze(dir.path(), &store, &[]);
-    let record = record_of(&out);
-    assert_eq!(
-        record["code"], "analysis.factor_broader_than_variation",
-        "{record}"
-    );
 }
 
 /// Guards: A1 — a cell in two comparability classes is two arms through the binary: each arm names its

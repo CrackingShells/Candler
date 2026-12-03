@@ -28,11 +28,12 @@ fn digest_text(c: char) -> String {
 /// cell's real digest.
 fn manifest(model: &str, block: Option<&str>, replicate: u32) -> RunManifest {
     let mut values = vec![json!({"path": "plan.model", "value": model})];
-    let mut treatment =
-        vec![json!({"factor": "plan.model", "owns": ["plan.model"], "level": model})];
+    let mut treatment = vec![
+        json!({"factor": "plan.model", "owns": ["plan.model"], "level": [{"path": "plan.model", "value": model}]}),
+    ];
     if let Some(level) = block {
         values.push(json!({"path": "plan.other", "value": level}));
-        treatment.push(json!({"factor": "plan.other", "owns": ["plan.other"], "level": level}));
+        treatment.push(json!({"factor": "plan.other", "owns": ["plan.other"], "level": [{"path": "plan.other", "value": level}]}));
     }
     let mut sources: Vec<Value> = values
         .iter()

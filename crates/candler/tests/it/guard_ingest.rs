@@ -226,8 +226,7 @@ fn i1_each_stream_becomes_one_run() {
 /// Without it a stream ingested earlier would find its held run keyed by another cell.
 ///
 /// Oracle: the sha256 of the cell text written by hand, with the sorted keys and `"snapshots":[]`,
-/// computed with `Digest::of_bytes`; the harness and treatment members are copied from the stored
-/// manifest.
+/// computed with `Digest::of_bytes`; the harness member is copied from the stored manifest.
 ///
 /// Bite: leave `.snapshots(vec![])` out of the raw cell (the key vanishes and the key's cell
 /// digest differs).
@@ -245,9 +244,8 @@ fn i1_a_raw_cell_keeps_the_digest_it_had_with_an_empty_snapshots_list() {
             "{name}: the empty list is kept"
         );
         let text = format!(
-            "{{\"environments\":[],\"harness\":{},\"inputs\":[],\"snapshots\":[],\"treatment\":{},\"values\":[]}}",
+            "{{\"environments\":[],\"harness\":{},\"inputs\":[],\"snapshots\":[],\"values\":[]}}",
             canonical(&cell["harness"]),
-            canonical(&cell["treatment"]),
         );
         let expected = candler_schemas::primitives::Digest::of_bytes(text.as_bytes());
         assert_eq!(

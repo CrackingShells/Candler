@@ -201,7 +201,6 @@ fn comparable_of(values: &[(String, Value)]) -> Comparable {
     serde_json::from_value(json!({
         "values": entries,
         "harness": {"name": "claude-code", "version": "2.1.311"},
-        "treatment": {"name": "htn"},
         "inputs": [],
         "environments": [],
     }))
@@ -602,7 +601,7 @@ pub async fn execute_controlled(
         .parse()
         .expect("a digest");
     let mut paths: Vec<&str> = values.iter().map(|(path, _)| path.as_str()).collect();
-    paths.extend(["harness", "treatment"]);
+    paths.push("harness");
     paths.sort_unstable();
     let sources: Vec<candler_schemas::values::SourceEntry> = serde_json::from_value(Value::Array(
         paths
