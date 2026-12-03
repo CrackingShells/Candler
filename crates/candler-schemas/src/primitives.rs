@@ -126,7 +126,7 @@ pub enum FormatError {
         /// The text that was parsed.
         value: String,
     },
-    /// A [`FieldPath`] that is not dotted segments of `[a-z][a-z0-9_]*`.
+    /// A [`FieldPath`] that is not dotted segments of `[a-z][a-z0-9_-]*`.
     #[error("field path {problem} (got {value:?})")]
     FieldPath {
         /// What is wrong with the text.
@@ -259,7 +259,7 @@ const BOOT_ID_PATTERN: &str = concat!(
     "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
     end_re!()
 );
-const FIELD_PATH_PATTERN: &str = concat!("^[a-z][a-z0-9_]*(?:[.][a-z][a-z0-9_]*)*", end_re!());
+const FIELD_PATH_PATTERN: &str = concat!("^[a-z][a-z0-9_-]*(?:[.][a-z][a-z0-9_-]*)*", end_re!());
 const MARKER_PATTERN: &str = concat!("^[0-9A-Za-z][0-9A-Za-z._-]*", end_re!());
 const CONTAINER_ID_PATTERN: &str = concat!("^[0-9a-f]{12,64}", end_re!());
 const EVIDENCE_REF_PATTERN: &str = concat!(
@@ -1261,7 +1261,7 @@ impl FromStr for BootId {
 }
 
 /// Reports whether `text` is a [`FieldPath`]: segments joined by `.`, each a lowercase letter
-/// followed by lowercase letters, digits or `_`.
+/// followed by lowercase letters, digits, `_` or `-`.
 ///
 /// It is the check of [`FieldPath::from_str`] and of [`field_path!`](crate::field_path), which
 /// runs it at compile time.
@@ -1273,7 +1273,9 @@ pub const fn is_field_path(text: &str) -> bool {
         let fits = if segment_start {
             byte.is_ascii_lowercase()
         } else {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(*byte, b'_' | b'.')
+            byte.is_ascii_lowercase()
+                || byte.is_ascii_digit()
+                || matches!(*byte, b'_' | b'-' | b'.')
         };
         if !fits {
             return false;
@@ -1285,7 +1287,7 @@ pub const fn is_field_path(text: &str) -> bool {
 }
 
 text_type!(FieldPath {
-    description: "A dotted path to a field: one or more segments joined by `.`, each a lowercase letter followed by lowercase letters, digits or `_`.",
+    description: "A dotted path to a field: one or more segments joined by `.`, each a lowercase letter followed by lowercase letters, digits, `_` or `-`.",
     pattern: FIELD_PATH_PATTERN,
 });
 
@@ -1339,7 +1341,7 @@ impl FieldPath {
         format!("{}.{segments}", self.text)
             .parse()
             .map_err(|_| FormatError::FieldPath {
-                problem: "is joined with a segment that is not `[a-z][a-z0-9_]*`",
+                problem: "is joined with a segment that is not `[a-z][a-z0-9_-]*`",
                 value: segments.into(),
             })
     }
@@ -1373,7 +1375,7 @@ impl FromStr for FieldPath {
             Ok(Self { text: text.into() })
         } else {
             Err(FormatError::FieldPath {
-                problem: "is not segments of `[a-z][a-z0-9_]*` joined by `.`",
+                problem: "is not segments of `[a-z][a-z0-9_-]*` joined by `.`",
                 value: text.into(),
             })
         }

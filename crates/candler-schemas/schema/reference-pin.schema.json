@@ -1,0 +1,46 @@
+{
+  "$defs": {
+    "Digest": {
+      "description": "A content digest: `sha256:` followed by 64 lowercase hex digits.",
+      "pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])",
+      "type": "string"
+    },
+    "GitCommit": {
+      "description": "A git commit: 40 or 64 lowercase hex digits.",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})(?![\\s\\S])",
+      "type": "string"
+    },
+    "RelPath": {
+      "description": "A run-relative POSIX path: non-empty, with no leading `/`, no empty segment, no `.` or `..` segment, no NUL and no `\\`.",
+      "pattern": "^(?!\\.\\.?(?:/|(?![\\s\\S])))[^/\\\\\\x00]+(?:/(?!\\.\\.?(?:/|(?![\\s\\S])))[^/\\\\\\x00]+)*(?![\\s\\S])",
+      "type": "string"
+    }
+  },
+  "$id": "urn:candler:schemas:reference-pin",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "What a cell holds in place of a [`Reference`]: the extracted content's path and digest and its\ngit identity, and no `source`, so two checkouts of one commit give one cell.\n\nThis serde form is the canonical form the cell digest hashes. The depth 3 resolver builds it.",
+  "properties": {
+    "commit": {
+      "$ref": "#/$defs/GitCommit",
+      "description": "The commit the content was read at, when the source is a git checkout."
+    },
+    "digest": {
+      "$ref": "#/$defs/Digest",
+      "description": "The content digest of the extracted path."
+    },
+    "path": {
+      "$ref": "#/$defs/RelPath",
+      "description": "The file or directory of the source that was extracted; omitted for its root."
+    },
+    "tag": {
+      "description": "The tag the reference named, as its source names it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "digest"
+  ],
+  "title": "ReferencePin",
+  "type": "object"
+}

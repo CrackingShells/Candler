@@ -1,0 +1,41 @@
+{
+  "$defs": {
+    "GitCommit": {
+      "description": "A git commit: 40 or 64 lowercase hex digits.",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})(?![\\s\\S])",
+      "type": "string"
+    },
+    "RelPath": {
+      "description": "A run-relative POSIX path: non-empty, with no leading `/`, no empty segment, no `.` or `..` segment, no NUL and no `\\`.",
+      "pattern": "^(?!\\.\\.?(?:/|(?![\\s\\S])))[^/\\\\\\x00]+(?:/(?!\\.\\.?(?:/|(?![\\s\\S])))[^/\\\\\\x00]+)*(?![\\s\\S])",
+      "type": "string"
+    }
+  },
+  "$id": "urn:candler:schemas:reference",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Agent configuration named, not held: a skill, an instruction file. It is written in `[fixed]` or\nas a factor's level at a path that takes one (see [`takes_reference`](super::takes_reference)).\n\nA reference is one leaf for ownership. The resolver replaces it in the cell by its\n[`ReferencePin`], so nothing here reaches the cell digest.",
+  "properties": {
+    "commit": {
+      "$ref": "#/$defs/GitCommit",
+      "description": "The commit the configuration is read at."
+    },
+    "path": {
+      "$ref": "#/$defs/RelPath",
+      "description": "A file or a directory inside `source`. Omitted, it is the root of `source`: [`RelPath`]\nrefuses an empty path and `.`, so omission is the one spelling of the root."
+    },
+    "source": {
+      "description": "The directory the configuration is in, as written: relative to the experiment file, or to\nthe working directory when `--set` gives it. A URL is the resolver's to refuse.",
+      "type": "string"
+    },
+    "tag": {
+      "description": "The tag of the source's git history the configuration is read at.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "source"
+  ],
+  "title": "Reference",
+  "type": "object"
+}

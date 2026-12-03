@@ -11,6 +11,7 @@ mod guard_import_origin;
 mod guard_jcs;
 mod guard_mcp_server;
 mod guard_pattern_vectors;
+mod guard_reference;
 mod guard_refusal;
 mod guard_rpc_wire;
 mod guard_trace_wire;

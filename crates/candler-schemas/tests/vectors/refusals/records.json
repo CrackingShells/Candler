@@ -51,7 +51,7 @@
         "code": "format.field_path_invalid",
         "side": "config",
         "path": "/fixed/a~1b~0c",
-        "message": "field path is not segments of `[a-z][a-z0-9_]*` joined by `.` (got \"a/b~c\")",
+        "message": "field path is not segments of `[a-z][a-z0-9_-]*` joined by `.` (got \"a/b~c\")",
         "causes": []
       }
     }
