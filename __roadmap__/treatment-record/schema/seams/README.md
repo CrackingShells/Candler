@@ -15,7 +15,7 @@ Every reference is pinned once and has a layout, or is refused
 ## Status
 ```mermaid
 graph TD
-    reference_resolver[Reference resolver]:::inprogress
+    reference_resolver[Reference resolver]:::done
     driver_layouts[Driver layouts]:::done
     consumers[Consumers]:::planned
     classDef done       fill:#166534,color:#bbf7d0
@@ -28,7 +28,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `reference_resolver.md` | 📄 Leaf Task | 🔄 In Progress |
+| `reference_resolver.md` | 📄 Leaf Task | ✅ Done |
 | `driver_layouts.md` | 📄 Leaf Task | ✅ Done |
 | `consumers/` | 📁 Directory | ⬜ Planned |
 
