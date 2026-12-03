@@ -7,19 +7,17 @@
 //! the same store, the same location rule and the same refusals as `reference_pin@1`.
 
 use std::path::Path;
-use std::str::FromStr as _;
 use std::sync::Arc;
 
-use candler_schemas::execution::paths::INSTRUCTIONS_GLOBAL;
 use candler_schemas::execution::{ExperimentFile, Reference, ReferencePin, takes_reference};
 use candler_schemas::primitives::FieldPath;
 use candler_schemas::values::{JsonValue, ResolvedValue, SourceEntry, ValueSource};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::resolve::layers::{FileValues, Resolution};
 use crate::resolve::preflight::PreflightError;
-use crate::resolve::reference::{PinError, PinStore, Pinned};
+use crate::resolve::reference::{PinError, PinStore, Pinned, references_in};
 use crate::resolve::steps::ground_truth::GroundTruth;
 use crate::resolve::steps::reference_pin::ReferenceRefusal;
 use crate::runner::plan::{PlanError, differ};
@@ -216,57 +214,6 @@ fn pin_reference(source: &str, pin: &ReferencePin) -> Reference {
     reference.tag.clone_from(&pin.tag);
     reference.commit.clone_from(&pin.commit);
     reference
-}
-
-/// The references a cell value holds, each with the path it is at: the value itself at a path
-/// that takes one, and each member of the table `instructions.global`, which a cell holds whole
-/// and whose members are the references at `instructions.global.<harness>`. A member that is an
-/// inline text is no reference.
-pub(crate) fn references_in(path: &FieldPath, value: &Value) -> Vec<(FieldPath, Value)> {
-    if takes_reference(path) {
-        return vec![(path.clone(), value.clone())]; // BORROW: the caller owns the list
-    }
-    if path.as_str() != INSTRUCTIONS_GLOBAL {
-        return Vec::new();
-    }
-    let Some(members) = value.as_object() else {
-        return Vec::new();
-    };
-    members
-        .iter()
-        .filter_map(|(key, member)| {
-            let at = FieldPath::from_str(&format!("{INSTRUCTIONS_GLOBAL}.{key}")).ok()?;
-            (takes_reference(&at) && member.is_object()).then(|| (at, member.clone())) // BORROW: the caller owns the list
-        })
-        .collect()
-}
-
-/// `value` with each reference it holds (see [`references_in`]) replaced by what `swap` gives
-/// for it; a reference `swap` gives nothing for stays as it is.
-pub(crate) fn replace_in(
-    path: &FieldPath,
-    value: &Value,
-    swap: &dyn Fn(&FieldPath, &Value) -> Option<Value>,
-) -> Value {
-    if takes_reference(path) {
-        return swap(path, value).unwrap_or_else(|| value.clone()); // BORROW: the caller owns the value
-    }
-    let (true, Some(members)) = (path.as_str() == INSTRUCTIONS_GLOBAL, value.as_object()) else {
-        return value.clone(); // BORROW: the caller owns the value
-    };
-    Value::Object(
-        members
-            .iter()
-            .map(|(key, member)| {
-                let swapped = FieldPath::from_str(&format!("{INSTRUCTIONS_GLOBAL}.{key}"))
-                    .ok()
-                    .filter(|at| takes_reference(at) && member.is_object())
-                    .and_then(|at| swap(&at, member));
-                // BORROW: the new table owns its keys and members
-                (key.clone(), swapped.unwrap_or_else(|| member.clone()))
-            })
-            .collect(),
-    )
 }
 
 /// The tables of `file`'s cells at paths that take a reference, each distinct one once, with the

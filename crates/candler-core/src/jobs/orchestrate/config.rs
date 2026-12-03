@@ -23,7 +23,7 @@ use crate::isolation::{ExecOutput, Isolation};
 use crate::runner::Runtime;
 use crate::runner::evidence::Inputs;
 use crate::runner::plan::{CellId, RunPlan};
-use crate::runner::references::references_in;
+use crate::resolve::reference::references_in;
 
 /// Why the check refused the job.
 #[derive(Debug, thiserror::Error)]

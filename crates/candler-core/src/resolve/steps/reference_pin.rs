@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use std::str::FromStr;
 use std::sync::Arc;
 
-use candler_schemas::execution::{RefEntry, Reference, paths, takes_reference};
+use candler_schemas::execution::{RefEntry, Reference, paths};
 use candler_schemas::primitives::{FieldPath, FormatError, NameToken};
 use candler_schemas::values::JsonValue;
 use futures::future::BoxFuture;
@@ -25,7 +25,7 @@ use super::image::{fragment_of, requirement_entries};
 use crate::resolve::preflight::{
     CheckResult, PreflightError, PreflightStep, ResolveContext, StepReport,
 };
-use crate::resolve::reference::{PinError, PinStore};
+use crate::resolve::reference::{PinError, PinStore, references_in};
 
 /// The name of the step.
 pub const STEP_NAME: &str = "reference_pin@1";
@@ -139,36 +139,37 @@ impl PreflightStep for ReferencePinStep {
             let mut report = StepReport::new(step);
             let mut held: BTreeSet<FieldPath> = BTreeSet::new();
             for resolved in &ctx.values {
-                let path = resolved.path();
                 let Some(value) = resolved.value().map(JsonValue::as_value) else {
                     continue;
                 };
-                if !takes_reference(path) || !value.is_object() {
-                    continue;
-                }
-                let reference: Reference = serde_json::from_value(value.clone()) // BORROW: `.clone()` hands the JSON to the deserializer
-                    .map_err(|e| failed(format!("`{path}` is not a reference: {e}")))?;
-                match pins.pin(&reference).await {
-                    Ok(pinned) => {
-                        let pin = serde_json::to_value(pinned.pin())
-                            .map_err(|e| failed(e.to_string()))
-                            .and_then(|json| {
-                                JsonValue::new(json).map_err(|e| failed(e.to_string()))
-                            })?; // BORROW: .to_string() gives owned text
-                        report = report.derive_from(path.clone(), pin, reference.source); // BORROW: the report owns its path
-                        held.insert(path.clone()); // BORROW: the set owns its path
+                for (path, table) in references_in(resolved.path(), value) {
+                    if !table.is_object() {
+                        continue;
                     }
-                    Err(PinError::NotLocal { source }) => {
-                        let detail = ReferenceRefusal::not_local(path, &source).to_string(); // BORROW: .to_string() gives owned text
-                        report = report.check(CheckResult::new(
-                            NameToken::from_str(CHECK_NOT_LOCAL)
-                                .map_err(|e| failed(e.to_string()))?, // BORROW: .to_string() gives owned text
-                            false,
-                            detail,
-                        ));
-                    }
-                    Err(PinError::Failed(error)) => {
-                        return Err(failed(format!("the reference at `{path}`: {error}")));
+                    let reference: Reference = serde_json::from_value(table) // BORROW: the reference owns the table
+                        .map_err(|e| failed(format!("`{path}` is not a reference: {e}")))?;
+                    match pins.pin(&reference).await {
+                        Ok(pinned) => {
+                            let pin = serde_json::to_value(pinned.pin())
+                                .map_err(|e| failed(e.to_string()))
+                                .and_then(|json| {
+                                    JsonValue::new(json).map_err(|e| failed(e.to_string()))
+                                })?; // BORROW: .to_string() gives owned text
+                            report = report.derive_from(path.clone(), pin, reference.source); // BORROW: the report owns its path
+                            held.insert(path); // BORROW: the set owns its path
+                        }
+                        Err(PinError::NotLocal { source }) => {
+                            let detail = ReferenceRefusal::not_local(&path, &source).to_string(); // BORROW: .to_string() gives owned text
+                            report = report.check(CheckResult::new(
+                                NameToken::from_str(CHECK_NOT_LOCAL)
+                                    .map_err(|e| failed(e.to_string()))?, // BORROW: .to_string() gives owned text
+                                false,
+                                detail,
+                            ));
+                        }
+                        Err(PinError::Failed(error)) => {
+                            return Err(failed(format!("the reference at `{path}`: {error}")));
+                        }
                     }
                 }
             }

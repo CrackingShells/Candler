@@ -40,7 +40,8 @@ use crate::resolve::steps::plugin_environment::{plugin_egress, unite_egress};
 use crate::resolve::steps::reference_pin::ReferenceRefusal;
 use crate::resolve::steps::session::{self, SessionRefusal};
 use crate::runner::order::{run_order, seed_of};
-use crate::runner::references::{ReferencePins, references_in, replace_in};
+use crate::resolve::reference::{references_in, replace_in};
+use crate::runner::references::ReferencePins;
 use crate::store::Store;
 use candler_schemas::execution::paths::{self, HARNESS, HARNESS_VERSION, ISOLATION_IMAGE, SECRETS};
 

@@ -630,3 +630,19 @@ pub(crate) fn two_checkouts() -> (tempfile::TempDir, PathBuf, PathBuf) {
     assert!(out.status.success(), "{out:?}");
     (root, one, two)
 }
+
+/// Guards: the resolver's walk and the planner's are one: a member of the whole table
+/// `instructions.global` is a reference at `instructions.global.<harness>` and is pinned.
+/// Oracle: the digest of `# skill\n`, as written by hand into the checkout.
+/// Bite: stop the walk at `takes_reference(path)`, and no member is pinned.
+#[tokio::test]
+async fn a_member_of_a_whole_instructions_table_is_pinned() {
+    let (root, one, _) = two_checkouts();
+    let table = json!({"claude-code": skill(&one)});
+    let held = resolve(vec![("instructions.global", table)], vec![], root.path())
+        .await
+        .expect("resolves");
+    let pin = value_at(&held, "instructions.global.claude-code");
+    assert_eq!(pin["tag"], json!("v1"), "the member is its pin: {pin}");
+    assert!(pin.get("source").is_none(), "no source in the pin: {pin}");
+}
