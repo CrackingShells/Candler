@@ -605,10 +605,13 @@ async fn tree_at(
 
 /// The references a cell value holds, each with the path it is at: the value itself at a path
 /// that takes one, and each member of the table `instructions.global`, which a cell holds whole
-/// and whose members are the references at `instructions.global.<harness>`. A member that is an
-/// inline text is no reference.
+/// and whose members are the references at `instructions.global.<harness>`. An inline text, at
+/// a path that takes a reference or as a member, is no reference.
 pub(crate) fn references_in(path: &FieldPath, value: &Value) -> Vec<(FieldPath, Value)> {
     if takes_reference(path) {
+        if !value.is_object() {
+            return Vec::new();
+        }
         return vec![(path.clone(), value.clone())]; // BORROW: the caller owns the list
     }
     if path.as_str() != INSTRUCTIONS_GLOBAL {
@@ -633,7 +636,7 @@ pub(crate) fn replace_in(
     value: &Value,
     swap: &dyn Fn(&FieldPath, &Value) -> Option<Value>,
 ) -> Value {
-    if takes_reference(path) {
+    if takes_reference(path) && value.is_object() {
         return swap(path, value).unwrap_or_else(|| value.clone()); // BORROW: the caller owns the value
     }
     let (true, Some(members)) = (path.as_str() == INSTRUCTIONS_GLOBAL, value.as_object()) else {
@@ -656,7 +659,42 @@ pub(crate) fn replace_in(
 
 #[cfg(test)]
 mod tests {
-    use super::is_url;
+    use std::str::FromStr;
+
+    use candler_schemas::primitives::FieldPath;
+    use serde_json::json;
+
+    use super::{is_url, references_in};
+
+    /// Guards: inline text is no reference, at a path that takes one or as a member of
+    /// `instructions.global`, so a factor of inline texts is not resolved once per level.
+    /// Oracle: the reference form is a table (design §1), written by hand.
+    #[test]
+    fn inline_text_is_no_reference() {
+        let at = |text: &str| FieldPath::from_str(text).expect("a field path");
+        let table = json!({"source": "."});
+        let found = |path: &str, value: &serde_json::Value| {
+            references_in(&at(path), value)
+                .into_iter()
+                .map(|(path, _)| path.as_str().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            found("instructions.workspace", &json!("text")),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            found("instructions.workspace", &table),
+            ["instructions.workspace"]
+        );
+        assert_eq!(
+            found(
+                "instructions.global",
+                &json!({"claude-code": "text", "opencode": table})
+            ),
+            ["instructions.global.opencode"]
+        );
+    }
 
     /// Guards: the scheme rule of RFC 3986 — a letter, then letters, digits, `+`, `-` or `.`, then
     /// `://`; a path, a Windows drive and a name with a colon are no URL.
