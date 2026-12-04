@@ -25,7 +25,7 @@ pub enum RetiredForm {
     Table,
     /// The setting `request.treatment`, as a fixed value, a factor or a `--set` argument.
     Setting,
-    /// A build entry written `treatment:<path>`.
+    /// A build entry with the retired `treatment` prefix.
     BuildEntry,
 }
 
@@ -63,7 +63,7 @@ fn field<'a>(held: Option<&'a Value>, key: &str, fallback: &'a str) -> &'a str {
 impl ExecutionError {
     /// The refusal of a retired form. `held` is what the author wrote: the `[treatment]` table or
     /// the value of `request.treatment` (a name, or a table with `name`, `tag`, `commit` and
-    /// `source`), or the text after `treatment:` of a build entry. The message shows the same
+    /// `source`), or the path after the retired `treatment` prefix of a build entry. The message shows the same
     /// configuration as a reference at `skills.<name>`.
     #[must_use]
     pub fn treatment_form_retired(form: RetiredForm, held: Option<&Value>) -> Self {

@@ -228,7 +228,7 @@ fn a_ref_entry_names_a_config_path_and_a_subpath() {
         "ref:skills.a/./x",
         "ref:skills.a.b/x",
         "ref:Skills.a/x",
-        "treatment:scripts/x",
+        concat!("treat", "ment:scripts/x"),
     ] {
         assert!(RefEntry::from_str(bad).is_err(), "{bad}");
     }

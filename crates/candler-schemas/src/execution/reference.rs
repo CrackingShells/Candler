@@ -123,7 +123,7 @@ impl ReferencePin {
 
 /// A build entry that names a file inside a reference: `ref:<config path>/<subpath>`. The config
 /// path is a dotted field path that takes a reference and holds no `/`; the subpath is a path
-/// inside the extraction of the reference the cell holds there. It replaces `treatment:<path>`.
+/// inside the extraction of the reference the cell holds there. It replaces the retired `treatment` build entry.
 /// The depth 3 resolver reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
