@@ -71,7 +71,10 @@ impl ExecutionError {
             .and_then(Value::as_str)
             .map_or_else(|| field(held, "name", "<name>"), |text| text);
         let replacement = if form == RetiredForm::BuildEntry {
-            format!("write `ref:skills.{name}/<path>` for a file inside the skill's reference")
+            let inside = held.and_then(Value::as_str).unwrap_or("<path>");
+            format!(
+                "write `ref:skills.<name>/{inside}` for a file inside the skill's reference, with the reference at `skills.<name>`"
+            )
         } else {
             let source = field(held, "source", "<source>");
             let mut table = format!("{{ source = \"{source}\", path = \"{SKILLS_ROOT}/{name}\"");
