@@ -1,0 +1,11 @@
+[project]
+name = "colgrep-study-reads-env"
+version = "0.0.0"
+requires-python = ">=3.12"
+dependencies = ["colgrep-study"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+colgrep-study = { path = "../../../colgrep_study", editable = true }

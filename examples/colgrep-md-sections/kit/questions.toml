@@ -1,0 +1,804 @@
+[[question]]
+id = "paper-deep-01"
+source = "paper"
+stratum = "deep_md"
+prompt = "In the paper on compiling HTN planning domains in several passes, how large is the standard deviation, in percent, of Claude Haiku's structural output-quality score when it works with no skill at all?"
+answer_variants = ["10.4"]
+answer_tokens_start = 7373
+anchors = ["haiku", "v2h"]
+
+[[question.gold]]
+path = "paper/doc-03.paper.md"
+lines = "665-666"
+
+[[question.gold]]
+path = "paper/doc-03.paper.md"
+lines = "1278-1282"
+
+
+[[question]]
+id = "paper-deep-02"
+source = "paper"
+stratum = "deep_md"
+prompt = "How many primitive actions does the HTN plan reach in the laboratory scaling case study of the HTN paper when 96 samples are processed?"
+answer_variants = ["611"]
+answer_tokens_start = 7712
+anchors = ["primitive actions for a"]
+
+[[question.gold]]
+path = "paper/doc-08.paper.md"
+lines = "647-650"
+
+
+[[question]]
+id = "paper-deep-03"
+source = "paper"
+stratum = "deep_md"
+prompt = "When the same planning scenarios were run under two published releases of the GTPyhop package, across how many rows of results was the agreement checked?"
+answer_variants = ["134"]
+answer_tokens_start = 11197
+anchors = ["gtpyhop"]
+
+[[question.gold]]
+path = "paper/doc-01.paper.md"
+lines = "894-896"
+
+
+[[question]]
+id = "paper-deep-04"
+source = "paper"
+stratum = "deep_md"
+prompt = "In the three-model comparison of the domain-authoring skill, roughly how many context producers did Claude Haiku write for each domain, while hardly any value was ever read back?"
+answer_variants = ["eleven", "11"]
+answer_tokens_start = 17328
+anchors = ["context produc"]
+
+[[question.gold]]
+path = "paper/doc-01.paper.md"
+lines = "1427-1429"
+
+
+[[question]]
+id = "paper-deep-05"
+source = "paper"
+stratum = "deep_md"
+prompt = "When the artificial sunflower-field images were generated, which cut-off value was used on the Perlin noise texture to decide where weeds could appear?"
+answer_variants = ["0.75"]
+answer_tokens_start = 14795
+anchors = ["perlin"]
+
+[[question.gold]]
+path = "paper/doc-04.paper.md"
+lines = "1100-1101"
+
+
+[[question]]
+id = "paper-deep-06"
+source = "paper"
+stratum = "deep_md"
+prompt = "In the appendix with the complete benchmark results of the multi-pass HTN compiler, how many of the planned measurements were obtained by direct answer rather than by proxy?"
+answer_variants = ["13"]
+answer_tokens_start = 14213
+anchors = ["directly answered"]
+
+[[question.gold]]
+path = "paper/doc-03.paper.md"
+lines = "1234-1235"
+
+
+[[question]]
+id = "paper-shallow-01"
+source = "paper"
+stratum = "shallow_md"
+prompt = "Who chaired the examination committee for the Osaka University doctoral thesis about modelling biology with real-time technology?"
+answer_variants = ["ueda masahiro", "masahiro ueda", "ueda"]
+answer_tokens_start = 334
+anchors = ["chair"]
+
+[[question.gold]]
+path = "paper/doc-09.paper.md"
+lines = "85"
+
+
+[[question]]
+id = "paper-shallow-02"
+source = "paper"
+stratum = "shallow_md"
+prompt = "On which date did the Royal Society journal accept the paper by Jacopin, Lehtinen, Debarre and Blanquart on how multidrug resistance evolves?"
+answer_variants = ["2020-07-06"]
+answer_tokens_start = 125
+anchors = ["accepted"]
+
+[[question.gold]]
+path = "paper/doc-02.paper.md"
+lines = "16-18"
+
+
+[[question]]
+id = "report-deep-01"
+source = "report"
+stratum = "deep_md"
+prompt = "When the canary test targeting the container that hosts the agent first came out green against a real Docker daemon, how long did the run take, in seconds?"
+answer_variants = ["107.7"]
+answer_tokens_start = 4211
+anchors = ["e2e", "green"]
+
+[[question.gold]]
+path = "report/__reports__/m5b-egress-proxy/leaves/ground_truth_e2e_v0.md"
+lines = "53"
+
+
+[[question]]
+id = "report-deep-02"
+source = "report"
+stratum = "deep_md"
+prompt = "After the second round of fixes on the egress proxy leaf, how many tests did nextest report as passed for candler-core plus candler?"
+answer_variants = ["431"]
+answer_tokens_start = 3881
+anchors = ["nextest"]
+
+[[question.gold]]
+path = "report/__reports__/m5b-egress-proxy/leaves/egress_proxy_v0.md"
+lines = "79"
+
+
+[[question]]
+id = "report-deep-03"
+source = "report"
+stratum = "deep_md"
+prompt = "Which commit stripped the default from the Claude Code version build argument in the Dockerfile building the base layer, leaving older cached base images stale?"
+answer_variants = ["7e121511"]
+answer_tokens_start = 2763
+anchors = ["base", "dockerfile"]
+
+[[question.gold]]
+path = "report/__reports__/m5b-egress-proxy/leaves/ground_truth_e2e_v0.md"
+lines = "39"
+
+
+[[question]]
+id = "report-deep-04"
+source = "report"
+stratum = "deep_md"
+prompt = "In the run-execution design, for roughly how many seconds is a failed transport retried, so that the wall clock limit stops the run before it finishes?"
+answer_variants = ["85"]
+answer_tokens_start = 18352
+anchors = ["transport failure"]
+
+[[question.gold]]
+path = "report/__design__/architecture.md"
+lines = "859-860"
+
+
+[[question]]
+id = "report-deep-05"
+source = "report"
+stratum = "deep_md"
+prompt = "Which commit does the frozen golden-regrade artifact of the rikyu domain sit at on its regrade branch?"
+answer_variants = ["7efa1b7"]
+answer_tokens_start = 35967
+anchors = ["commit", "artifact"]
+
+[[question.gold]]
+path = "report/__design__/architecture.md"
+lines = "1676"
+
+
+[[question]]
+id = "report-deep-06"
+source = "report"
+stratum = "deep_md"
+prompt = "In the surface-consolidation verdicts, how many of the version-checked notes in the contract documentation may only be renewed after a genuine re-read of the source?"
+answer_variants = ["21"]
+answer_tokens_start = 14502
+anchors = ["checked: v@"]
+
+[[question.gold]]
+path = "report/__reports__/m6b-surface-consolidation/01-findings_verdicts_v0.md"
+lines = "351"
+
+[[question.gold]]
+path = "report/__reports__/m6b-surface-consolidation/01-findings_verdicts_v1.md"
+lines = "367"
+
+[[question.gold]]
+path = "report/__reports__/m6b-surface-consolidation/01-findings_verdicts_v2.md"
+lines = "376"
+
+[[question.gold]]
+path = "report/__reports__/m6b-surface-consolidation/01-findings_verdicts_v3.md"
+lines = "405"
+
+[[question.gold]]
+path = "report/__reports__/m6b-surface-consolidation/01-findings_verdicts_v0.md"
+lines = "175"
+
+[[question.gold]]
+path = "report/__reports__/m6b-surface-consolidation/01-findings_verdicts_v1.md"
+lines = "191"
+
+[[question.gold]]
+path = "report/__reports__/m6b-surface-consolidation/01-findings_verdicts_v2.md"
+lines = "201"
+
+[[question.gold]]
+path = "report/__reports__/m6b-surface-consolidation/01-findings_verdicts_v3.md"
+lines = "225"
+
+[[question.gold]]
+path = "report/__reports__/m6b-surface-consolidation/leaves/codes_review_v0.md"
+lines = "100"
+
+[[question.gold]]
+path = "report/__reports__/m6b-surface-consolidation/leaves/codes_review_v0.md"
+lines = "162-163"
+
+[[question.gold]]
+path = "report/__reports__/m6b-surface-consolidation/leaves/codes_review_v0.md"
+lines = "175"
+
+[[question.excluded]]
+path = "report/__reports__/m6b-surface-consolidation/leaves/docs_and_skills_v0.md"
+lines = "88"
+reason = "21 ends the README line range 16-21, not the stamp count"
+
+
+[[question]]
+id = "report-shallow-01"
+source = "report"
+stratum = "shallow_md"
+prompt = "What load average did the machine show when the ground-truth canary leaf started, against the brief's stated limit?"
+answer_variants = ["76"]
+answer_tokens_start = 89
+anchors = ["load average"]
+
+[[question.gold]]
+path = "report/__reports__/m5b-egress-proxy/leaves/ground_truth_e2e_v0.md"
+lines = "6"
+
+
+[[question]]
+id = "report-shallow-02"
+source = "report"
+stratum = "shallow_md"
+prompt = "On the evaluation environment measured on 28 October 2026, how many milliseconds does a bare interpreter need to start?"
+answer_variants = ["34"]
+answer_tokens_start = 833
+anchors = ["interpreter"]
+
+[[question.gold]]
+path = "report/__design__/architecture.md"
+lines = "51-53"
+
+[[question.excluded]]
+path = "report/__reports__/m2a-evaluation-parity/throughput/00-regrade_profile_v0.md"
+lines = "10"
+reason = "34 ms is the plug-in share of one request cost (21 ms is the boot), not the bare interpreter start"
+
+
+[[question]]
+id = "code-deep-01"
+source = "code"
+stratum = "deep_md"
+prompt = "On the live run with the real colgrep, how many seconds of wall time, to the hundredth of a second, did the cold index build take through the server?"
+answer_variants = ["16.18"]
+answer_tokens_start = 2318
+anchors = ["cold"]
+
+[[question.gold]]
+path = "code/__reports__/colgrep_mcp/02-findings_e2e_validation_v0.md"
+lines = "113"
+
+
+[[question]]
+id = "code-deep-02"
+source = "code"
+stratum = "deep_md"
+prompt = "In the reviewer's table, how many milliseconds, to two decimal places, had the author claimed as the earlier time of the file-listing fold benchmark?"
+answer_variants = ["63.43"]
+answer_tokens_start = 3623
+anchors = ["find_files"]
+
+[[question.gold]]
+path = "code/__reports__/consistency/01-observation_review_v0.md"
+lines = "200"
+
+
+[[question]]
+id = "code-shallow-01"
+source = "code"
+stratum = "shallow_md"
+prompt = "In the diagram of today's situation in the maintenance-plugin architecture report, how many lines did the contributor guide file have?"
+answer_variants = ["92"]
+answer_tokens_start = 650
+anchors = ["contributing"]
+
+[[question.gold]]
+path = "code/__reports__/dev_plugin/00-architecture_v0.md"
+lines = "23"
+
+[[question.gold]]
+path = "code/__reports__/dev_plugin/03-knowledge_transfer_v0.md"
+lines = "6"
+
+[[question.excluded]]
+path = "report/__reports__/m2a-evaluation-parity/helper_release/00-report_v0.md"
+lines = "17"
+reason = "92 here is unrelated to the contributor guide line count"
+
+
+[[question]]
+id = "code-shallow-02"
+source = "code"
+stratum = "shallow_md"
+prompt = "On the repository's very first push to the main branch, how many Windows tests failed?"
+answer_variants = ["73"]
+answer_tokens_start = 212
+anchors = ["push main (first)", "first run: 73"]
+
+[[question.gold]]
+path = "code/__reports__/repo_health/03-findings_ci_matrix_v0.md"
+lines = "29"
+
+[[question.gold]]
+path = "code/__reports__/repo_health/03-findings_ci_matrix_v0.md"
+lines = "20"
+
+[[question.gold]]
+path = "code/__reports__/repo_health/README.md"
+lines = "14"
+
+[[question.excluded]]
+path = "code/__reports__/repo_health/03-findings_ci_matrix_v0.md"
+lines = "31"
+reason = "second push (setup-uv@v10.1.0), a later run that happens to fail the same 73 Windows tests; not the first push"
+
+[[question.excluded]]
+path = "code/__reports__/repo_health/03-findings_ci_matrix_v0.md"
+lines = "40"
+reason = "root-cause row: 73 failures downstream of one WinError 193, not a per-push count"
+
+
+[[question]]
+id = "code-code-01"
+source = "code"
+stratum = "code_answer"
+prompt = "In the policy hook, how many seconds does the git subprocess get when it checks whether a path lies inside a work tree?"
+answer_variants = ["2"]
+answer_tokens_start = 2048
+anchors = ["in_work_tree"]
+
+[[question.gold]]
+path = "code/hooks/colgrep_policy.py"
+lines = "144"
+
+
+[[question]]
+id = "code-code-02"
+source = "code"
+stratum = "code_answer"
+prompt = "In the canned index-build summary printed by the stand-in colgrep script in the tests, how many deleted files are reported?"
+answer_variants = ["199"]
+answer_tokens_start = 2194
+anchors = ["deleted"]
+
+[[question.gold]]
+path = "code/server/tests/fake_colgrep.py"
+lines = "150"
+
+[[question.gold]]
+path = "code/server/tests/fixtures/colgrep/init_stderr.txt"
+lines = "3"
+
+[[question.gold]]
+path = "code/__reports__/colgrep_mcp/evidence/colgrep/01_cold_init.stderr.txt"
+lines = "3"
+
+[[question.gold]]
+path = "code/server/tests/test_adapter.py"
+lines = "371"
+
+[[question.gold]]
+path = "code/server/tests/test_textparse.py"
+lines = "97"
+
+[[question.gold]]
+path = "code/server/tests/test_textparse.py"
+lines = "102"
+
+[[question.gold]]
+path = "code/server/tests/test_textparse.py"
+lines = "159"
+
+[[question.excluded]]
+path = "report/__reports__/diet/00-architecture_diet_plan_v0.md"
+lines = "209"
+reason = "199 is part of a Rust source line range, unrelated to a deleted-file count"
+
+
+[[question]]
+id = "code-code-03"
+source = "code"
+stratum = "code_answer"
+prompt = "How many trailing characters of the captured stderr get quoted by the exception raised when colgrep exits with a failure status?"
+answer_variants = ["500"]
+answer_tokens_start = 276
+anchors = ["stderr"]
+
+[[question.gold]]
+path = "code/server/colgrep_mcp/adapter.py"
+lines = "38"
+
+[[question.excluded]]
+path = "code/__reports__/harness_wiring/00-architecture_v0.md"
+lines = "221"
+reason = "2 500 tokens is the Codex per-handler budget, not a stderr tail length"
+
+[[question.excluded]]
+path = "code/__roadmap__/colgrep_mcp/research_colgrep_behaviour.md"
+lines = "6"
+reason = "50-500 is a file-count range for a test corpus"
+
+
+[[question]]
+id = "code-code-04"
+source = "code"
+stratum = "code_answer"
+prompt = "In the helper inside the policy hook that clears the stale index of a removed worktree, how many seconds is the status subprocess given before it is abandoned?"
+answer_variants = ["20"]
+answer_tokens_start = 3435
+anchors = ["\"status\", path"]
+
+[[question.gold]]
+path = "code/hooks/colgrep_policy.py"
+lines = "255"
+
+
+
+
+[[question]]
+id = "paper-deep-07"
+source = "paper"
+stratum = "deep_md"
+prompt = "In the cost comparison of the three authoring models, how many dollars does one run of the newest Sonnet model cost at the usual API prices?"
+answer_variants = ["3.12"]
+answer_tokens_start = 18963
+anchors = ["claude-sonnet-5"]
+
+[[question.gold]]
+path = "paper/doc-01.paper.md"
+lines = "1631-1637"
+
+
+[[question]]
+id = "paper-deep-08"
+source = "paper"
+stratum = "deep_md"
+prompt = "How large is the container image that one trap scenario of the HPC domain tries to cache in a small home directory?"
+answer_variants = ["9.6"]
+answer_tokens_start = 7725
+anchors = ["gib"]
+
+[[question.gold]]
+path = "paper/doc-01.paper.md"
+lines = "519-520"
+
+
+[[question]]
+id = "paper-deep-09"
+source = "paper"
+stratum = "deep_md"
+prompt = "In the oscillator simulation, at which position value does the oscillator cross the line that kills its agent?"
+answer_variants = ["1.4"]
+answer_tokens_start = 8578
+anchors = ["crosses position"]
+
+[[question.gold]]
+path = "paper/doc-06.paper.md"
+lines = "539-541"
+
+
+[[question]]
+id = "paper-deep-10"
+source = "paper"
+stratum = "deep_md"
+prompt = "In the appendix showing Pass 1 fragments of the multi-pass HTN compiler, how many lines long is the complete file produced after the whole pipeline?"
+answer_variants = ["884"]
+answer_tokens_start = 15354
+anchors = ["post-pipeline"]
+
+[[question.gold]]
+path = "paper/doc-03.paper.md"
+lines = "1382"
+
+
+[[question]]
+id = "paper-deep-11"
+source = "paper"
+stratum = "deep_md"
+prompt = "What integer initialised the pseudo-random stream in the simulations behind the figure comparing ODE and stochastic solutions?"
+answer_variants = ["12357"]
+answer_tokens_start = 27434
+anchors = ["was set to 12357"]
+
+[[question.gold]]
+path = "paper/doc-09.paper.md"
+lines = "1404-1405"
+
+
+[[question]]
+id = "paper-deep-12"
+source = "paper"
+stratum = "deep_md"
+prompt = "According to the thesis background on whole-cell simulation, how many parameter values underlie the gut bacterium E. coli description?"
+answer_variants = ["19000"]
+answer_tokens_start = 69514
+anchors = ["parameter values"]
+
+[[question.gold]]
+path = "paper/doc-09.paper.md"
+lines = "2717-2719"
+
+
+[[question]]
+id = "paper-shallow-03"
+source = "paper"
+stratum = "shallow_md"
+prompt = "On which date does the arXiv stamp of the second version of the Adams et al. paper on how local laws of conservation emerge in biological evolution read?"
+answer_variants = ["2024-07-17"]
+answer_tokens_start = 2008
+anchors = ["arxiv:"]
+
+[[question.gold]]
+path = "paper/doc-07.paper.md"
+lines = "125"
+
+
+[[question]]
+id = "paper-shallow-04"
+source = "paper"
+stratum = "shallow_md"
+prompt = "What is the number after the slash in the DOI of the Osaka University repository entry of Eliott Jacopin's doctoral thesis?"
+answer_variants = ["96344"]
+answer_tokens_start = 116
+anchors = ["doi.org"]
+
+[[question.gold]]
+path = "paper/doc-09.paper.md"
+lines = "20"
+
+
+[[question]]
+id = "report-deep-07"
+source = "report"
+stratum = "deep_md"
+prompt = "In the dogfooding report, how many completion tokens did the first classification pass by the medium reasoning model produce?"
+answer_variants = ["13578"]
+answer_tokens_start = 2621
+anchors = ["completion"]
+
+[[question.gold]]
+path = "report/__reports__/diet/05-findings_dogfooding_pass_v0.md"
+lines = "73"
+
+
+[[question]]
+id = "report-deep-08"
+source = "report"
+stratum = "deep_md"
+prompt = "In the throughput proof's later guard-timing section, how many seconds, to the millisecond, did the full workspace test run total in its summary?"
+answer_variants = ["11.803"]
+answer_tokens_start = 3235
+anchors = ["nextest run --workspace"]
+
+[[question.gold]]
+path = "report/__reports__/m2a-evaluation-parity/throughput/throughput_proof/00-report_v0.md"
+lines = "98"
+
+
+[[question]]
+id = "report-deep-09"
+source = "report"
+stratum = "deep_md"
+prompt = "In the OpenCode probe's real-model runs, how many tokens of the prompt did the third run serve from cache?"
+answer_variants = ["9408"]
+answer_tokens_start = 4876
+anchors = ["cached input tokens"]
+
+[[question.gold]]
+path = "report/__reports__/m4-session-runner/leaves/opencode_facts_v0.md"
+lines = "93"
+
+
+[[question]]
+id = "report-deep-10"
+source = "report"
+stratum = "deep_md"
+prompt = "By how many lines does the diet plan say the M6b work grew the repository?"
+answer_variants = ["3300"]
+answer_tokens_start = 5408
+anchors = ["m6b added"]
+
+[[question.gold]]
+path = "report/__reports__/diet/00-architecture_diet_plan_v0.md"
+lines = "222"
+
+
+[[question]]
+id = "report-deep-11"
+source = "report"
+stratum = "deep_md"
+prompt = "On which commit did the settings leaf of the session runner build, after its rebase on the feature branch?"
+answer_variants = ["d30f830"]
+answer_tokens_start = 4234
+anchors = ["rebased onto it"]
+
+[[question.gold]]
+path = "report/__reports__/m4-session-runner/leaves/opencode_settings_v0.md"
+lines = "86"
+
+
+[[question]]
+id = "report-deep-12"
+source = "report"
+stratum = "deep_md"
+prompt = "At which commit, when level zero closed, did the flaky timing test begin failing?"
+answer_variants = ["8872d38a", "8872d38"]
+answer_tokens_start = 3193
+anchors = ["first seen failing"]
+
+[[question.gold]]
+path = "report/__reports__/m6b-surface-consolidation/03-knowledge_transfer_build_v0.md"
+lines = "131"
+
+
+[[question]]
+id = "report-shallow-03"
+source = "report"
+stratum = "shallow_md"
+prompt = "How large, in bytes, is the arm64 Linux release tarball of OpenCode that the session runner's probe verified?"
+answer_variants = ["120326654"]
+answer_tokens_start = 17
+anchors = ["opencode-linux-arm64"]
+
+[[question.gold]]
+path = "report/__reports__/m4-session-runner/leaves/opencode_facts_v0.md"
+lines = "3"
+
+
+[[question]]
+id = "report-shallow-04"
+source = "report"
+stratum = "shallow_md"
+prompt = "In the helper-context leaf's failed attempt, how many reasoning tokens did the last step spend before it ran out of output budget?"
+answer_variants = ["31995"]
+answer_tokens_start = 1704
+anchors = ["reasoning tokens"]
+
+[[question.gold]]
+path = "report/__reports__/run-context/leaves/helper_context_v0.md"
+lines = "70"
+
+
+[[question]]
+id = "code-deep-03"
+source = "code"
+stratum = "deep_md"
+prompt = "In the server code review, by what factor did the budgeted text rendering overshoot the requested size?"
+answer_variants = ["2.15"]
+answer_tokens_start = 4715
+anchors = ["requested budget"]
+
+[[question.gold]]
+path = "code/__reports__/colgrep_mcp/02-observation_code_review_v0.md"
+lines = "179"
+
+
+[[question]]
+id = "code-deep-04"
+source = "code"
+stratum = "deep_md"
+prompt = "In the reviewer's standalone benchmark of the fold over raw hits, how many milliseconds, to four decimal places, did the new function take?"
+answer_variants = ["0.1138"]
+answer_tokens_start = 3426
+anchors = ["_file_hits_from_raw"]
+
+[[question.gold]]
+path = "code/__reports__/dev_plugin/02-observation_review_v0.md"
+lines = "183"
+
+
+[[question]]
+id = "code-shallow-03"
+source = "code"
+stratum = "shallow_md"
+prompt = "In the workspace-discovery findings on the signature check, the starting point that the branch is measured against has no probing capability in the server package. Which commit does that report say removed it?"
+answer_variants = ["8f9490f"]
+answer_tokens_start = 584
+anchors = ["withdrawn by"]
+
+[[question.gold]]
+path = "code/__reports__/workspace_discovery/04-findings_dump_only_signature_v0.md"
+lines = "46-47"
+
+
+[[question]]
+id = "code-shallow-04"
+source = "code"
+stratum = "shallow_md"
+prompt = "After the match-units rework, how many milliseconds does a search with limit 15 take on the fake adapter of the benchmark?"
+answer_variants = ["2.13"]
+answer_tokens_start = 212
+anchors = ["stub adapter"]
+
+[[question.gold]]
+path = "code/__reports__/match_units/00-knowledge_transfer_v0.md"
+lines = "13"
+
+
+[[question]]
+id = "code-code-05"
+source = "code"
+stratum = "code_answer"
+prompt = "How many seconds does the hook configuration for the worktree-removal event allow its command to run?"
+answer_variants = ["90"]
+answer_tokens_start = 176
+anchors = ["worktreeremove"]
+
+[[question.gold]]
+path = "code/hooks/worktree-remove.json"
+lines = "10"
+
+[[question.gold]]
+path = "code/colgrep-mcp.spec.json"
+lines = "60"
+
+
+[[question]]
+id = "code-code-06"
+source = "code"
+stratum = "code_answer"
+prompt = "In the search tool test with a config file hit, what best score is expected for that file?"
+answer_variants = ["1.4321"]
+answer_tokens_start = 3698
+anchors = ["best_score"]
+
+[[question.gold]]
+path = "code/server/tests/test_tools_search.py"
+lines = "310"
+
+[[question.gold]]
+path = "code/server/tests/fixtures/hits_small.json"
+lines = "36"
+
+[[question.gold]]
+path = "code/server/tests/fixtures/hits_small.json"
+lines = "42"
+
+
+[[question]]
+id = "code-code-07"
+source = "code"
+stratum = "code_answer"
+prompt = "In the recorded timing file of the cold index build in the colgrep behaviour evidence, how many seconds did it take, to six decimal places?"
+answer_variants = ["15.069852"]
+answer_tokens_start = 0
+anchors = ["15.0698"]
+
+[[question.gold]]
+path = "code/__reports__/colgrep_mcp/evidence/colgrep/01_cold_init.time"
+lines = "1"
+
+
+[[question]]
+id = "code-code-08"
+source = "code"
+stratum = "code_answer"
+prompt = "In the recorded timing file of the clear command in the colgrep behaviour evidence, how many seconds did it take, to six decimal places?"
+answer_variants = ["0.042323"]
+answer_tokens_start = 0
+anchors = ["0.0423"]
+
+[[question.gold]]
+path = "code/__reports__/colgrep_mcp/evidence/colgrep/06_clear.time"
+lines = "1"

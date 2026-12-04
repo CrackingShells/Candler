@@ -1,0 +1,281 @@
+schema = "experiment/1"
+replicates = 3
+secrets = [
+    "RIVAULT_LLM_INFERENCE",
+]
+inputs = [
+    { kind = "questions", path = "questions.toml", audience = "evaluators" },
+    { kind = "manifest", path = "pool/manifest.json", audience = "evaluators" },
+    { kind = "lines", path = "pool/lines.sqlite", audience = "evaluators" },
+]
+
+[fixed]
+permission_mode = "bypassPermissions"
+"model.endpoint" = "https://<llm-endpoint>"
+"model.token_secret" = "RIVAULT_LLM_INFERENCE"
+"isolation.build.dockerfile" = "treatment/docker/Dockerfile"
+"isolation.build.context" = "treatment:docker"
+"prompt.template" = """
+{text}
+
+The documents are the files under /srv/corpus. Find the answer in them. Then create /work/outputs with mkdir -p and write a JSON object to /work/outputs/answer.json with two keys. The key \"answer\" holds the answer alone, with its unit if it has one, and nothing else. The key \"locations\" holds a list with one entry for each place in the documents that states the answer: an object with the key \"path\" (the file, as it is under /srv/corpus) and the key \"lines\" (the first and last line of the passage, like \"40-46\"). Reply with the single word done. This is a non-interactive run: proceed without asking for confirmation."""
+
+[[fixed.hooks.claude-code.settings.SessionStart]]
+matcher = "startup|resume"
+hooks = [
+    { type = "command", command = "colgrep --session-hook", timeout = 10 },
+]
+
+[[fixed.hooks.claude-code.settings.SessionStart]]
+hooks = [
+    { type = "command", command = "sh .claude/hooks/cache_nonce.sh" },
+]
+
+[[fixed.hooks.claude-code.settings.PreToolUse]]
+matcher = "Grep|Glob"
+
+[[fixed.hooks.claude-code.settings.PreToolUse.hooks]]
+type = "command"
+command = "echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"additionalContext\":\"Reminder: colgrep is available for semantic code search. Consider using colgrep for better results.\"}}'"
+timeout = 5
+
+[[fixed.hooks.claude-code.settings.PreToolUse]]
+matcher = "Task"
+hooks = [
+    { type = "command", command = "colgrep --task-hook", timeout = 10 },
+]
+
+[fixed.hooks.claude-code.files]
+"cache_nonce.sh" = """
+#!/bin/sh
+# SessionStart hook: gives every Claude Code session its own random nonce as additional context.
+# RiVault's LiteLLM proxy answers a repeated request body from its response cache; Claude Code
+# builds the same first request in every session of a cell, so without this the replicates of a
+# cell come back as copies. The nonce makes each session's request body unique. The same file is
+# used in both arms (study probe P6).
+nonce=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \\n')
+printf '{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"run-nonce: %s\"}}\\n' \"$nonce\"
+"""
+
+[[factors]]
+path = "model.id"
+levels = [
+    "RiVault/Reasoning-Small",
+    "RiVault/Instruction-Small",
+    "RiVault/Agentic-Medium",
+    "RiVault/Instruction-Medium",
+    "RiVault/Reasoning-Large",
+]
+
+[[factors]]
+path = "prompt.values"
+
+[[factors.levels]]
+question = "paper-deep-01"
+text = "In the paper on compiling HTN planning domains in several passes, how large is the standard deviation, in percent, of Claude Haiku's structural output-quality score when it works with no skill at all?"
+
+[[factors.levels]]
+question = "paper-deep-02"
+text = "How many primitive actions does the HTN plan reach in the laboratory scaling case study of the HTN paper when 96 samples are processed?"
+
+[[factors.levels]]
+question = "paper-deep-03"
+text = "When the same planning scenarios were run under two published releases of the GTPyhop package, across how many rows of results was the agreement checked?"
+
+[[factors.levels]]
+question = "paper-deep-04"
+text = "In the three-model comparison of the domain-authoring skill, roughly how many context producers did Claude Haiku write for each domain, while hardly any value was ever read back?"
+
+[[factors.levels]]
+question = "paper-deep-05"
+text = "When the artificial sunflower-field images were generated, which cut-off value was used on the Perlin noise texture to decide where weeds could appear?"
+
+[[factors.levels]]
+question = "paper-deep-06"
+text = "In the appendix with the complete benchmark results of the multi-pass HTN compiler, how many of the planned measurements were obtained by direct answer rather than by proxy?"
+
+[[factors.levels]]
+question = "paper-shallow-01"
+text = "Who chaired the examination committee for the Osaka University doctoral thesis about modelling biology with real-time technology?"
+
+[[factors.levels]]
+question = "paper-shallow-02"
+text = "On which date did the Royal Society journal accept the paper by Jacopin, Lehtinen, Debarre and Blanquart on how multidrug resistance evolves?"
+
+[[factors.levels]]
+question = "report-deep-01"
+text = "When the canary test targeting the container that hosts the agent first came out green against a real Docker daemon, how long did the run take, in seconds?"
+
+[[factors.levels]]
+question = "report-deep-02"
+text = "After the second round of fixes on the egress proxy leaf, how many tests did nextest report as passed for candler-core plus candler?"
+
+[[factors.levels]]
+question = "report-deep-03"
+text = "Which commit stripped the default from the Claude Code version build argument in the Dockerfile building the base layer, leaving older cached base images stale?"
+
+[[factors.levels]]
+question = "report-deep-04"
+text = "In the run-execution design, for roughly how many seconds is a failed transport retried, so that the wall clock limit stops the run before it finishes?"
+
+[[factors.levels]]
+question = "report-deep-05"
+text = "Which commit does the frozen golden-regrade artifact of the rikyu domain sit at on its regrade branch?"
+
+[[factors.levels]]
+question = "report-deep-06"
+text = "In the surface-consolidation verdicts, how many of the version-checked notes in the contract documentation may only be renewed after a genuine re-read of the source?"
+
+[[factors.levels]]
+question = "report-shallow-01"
+text = "What load average did the machine show when the ground-truth canary leaf started, against the brief's stated limit?"
+
+[[factors.levels]]
+question = "report-shallow-02"
+text = "On the evaluation environment measured on 28 October 2026, how many milliseconds does a bare interpreter need to start?"
+
+[[factors.levels]]
+question = "code-deep-01"
+text = "On the live run with the real colgrep, how many seconds of wall time, to the hundredth of a second, did the cold index build take through the server?"
+
+[[factors.levels]]
+question = "code-deep-02"
+text = "In the reviewer's table, how many milliseconds, to two decimal places, had the author claimed as the earlier time of the file-listing fold benchmark?"
+
+[[factors.levels]]
+question = "code-shallow-01"
+text = "In the diagram of today's situation in the maintenance-plugin architecture report, how many lines did the contributor guide file have?"
+
+[[factors.levels]]
+question = "code-shallow-02"
+text = "On the repository's very first push to the main branch, how many Windows tests failed?"
+
+[[factors.levels]]
+question = "code-code-01"
+text = "In the policy hook, how many seconds does the git subprocess get when it checks whether a path lies inside a work tree?"
+
+[[factors.levels]]
+question = "code-code-02"
+text = "In the canned index-build summary printed by the stand-in colgrep script in the tests, how many deleted files are reported?"
+
+[[factors.levels]]
+question = "code-code-03"
+text = "How many trailing characters of the captured stderr get quoted by the exception raised when colgrep exits with a failure status?"
+
+[[factors.levels]]
+question = "code-code-04"
+text = "In the helper inside the policy hook that clears the stale index of a removed worktree, how many seconds is the status subprocess given before it is abandoned?"
+
+[[factors.levels]]
+question = "paper-deep-07"
+text = "In the cost comparison of the three authoring models, how many dollars does one run of the newest Sonnet model cost at the usual API prices?"
+
+[[factors.levels]]
+question = "paper-deep-08"
+text = "How large is the container image that one trap scenario of the HPC domain tries to cache in a small home directory?"
+
+[[factors.levels]]
+question = "paper-deep-09"
+text = "In the oscillator simulation, at which position value does the oscillator cross the line that kills its agent?"
+
+[[factors.levels]]
+question = "paper-deep-10"
+text = "In the appendix showing Pass 1 fragments of the multi-pass HTN compiler, how many lines long is the complete file produced after the whole pipeline?"
+
+[[factors.levels]]
+question = "paper-deep-11"
+text = "What integer initialised the pseudo-random stream in the simulations behind the figure comparing ODE and stochastic solutions?"
+
+[[factors.levels]]
+question = "paper-deep-12"
+text = "According to the thesis background on whole-cell simulation, how many parameter values underlie the gut bacterium E. coli description?"
+
+[[factors.levels]]
+question = "paper-shallow-03"
+text = "On which date does the arXiv stamp of the second version of the Adams et al. paper on how local laws of conservation emerge in biological evolution read?"
+
+[[factors.levels]]
+question = "paper-shallow-04"
+text = "What is the number after the slash in the DOI of the Osaka University repository entry of Eliott Jacopin's doctoral thesis?"
+
+[[factors.levels]]
+question = "report-deep-07"
+text = "In the dogfooding report, how many completion tokens did the first classification pass by the medium reasoning model produce?"
+
+[[factors.levels]]
+question = "report-deep-08"
+text = "In the throughput proof's later guard-timing section, how many seconds, to the millisecond, did the full workspace test run total in its summary?"
+
+[[factors.levels]]
+question = "report-deep-09"
+text = "In the OpenCode probe's real-model runs, how many tokens of the prompt did the third run serve from cache?"
+
+[[factors.levels]]
+question = "report-deep-10"
+text = "By how many lines does the diet plan say the M6b work grew the repository?"
+
+[[factors.levels]]
+question = "report-deep-11"
+text = "On which commit did the settings leaf of the session runner build, after its rebase on the feature branch?"
+
+[[factors.levels]]
+question = "report-deep-12"
+text = "At which commit, when level zero closed, did the flaky timing test begin failing?"
+
+[[factors.levels]]
+question = "report-shallow-03"
+text = "How large, in bytes, is the arm64 Linux release tarball of OpenCode that the session runner's probe verified?"
+
+[[factors.levels]]
+question = "report-shallow-04"
+text = "In the helper-context leaf's failed attempt, how many reasoning tokens did the last step spend before it ran out of output budget?"
+
+[[factors.levels]]
+question = "code-deep-03"
+text = "In the server code review, by what factor did the budgeted text rendering overshoot the requested size?"
+
+[[factors.levels]]
+question = "code-deep-04"
+text = "In the reviewer's standalone benchmark of the fold over raw hits, how many milliseconds, to four decimal places, did the new function take?"
+
+[[factors.levels]]
+question = "code-shallow-03"
+text = "In the workspace-discovery findings on the signature check, the starting point that the branch is measured against has no probing capability in the server package. Which commit does that report say removed it?"
+
+[[factors.levels]]
+question = "code-shallow-04"
+text = "After the match-units rework, how many milliseconds does a search with limit 15 take on the fake adapter of the benchmark?"
+
+[[factors.levels]]
+question = "code-code-05"
+text = "How many seconds does the hook configuration for the worktree-removal event allow its command to run?"
+
+[[factors.levels]]
+question = "code-code-06"
+text = "In the search tool test with a config file hit, what best score is expected for that file?"
+
+[[factors.levels]]
+question = "code-code-07"
+text = "In the recorded timing file of the cold index build in the colgrep behaviour evidence, how many seconds did it take, to six decimal places?"
+
+[[factors.levels]]
+question = "code-code-08"
+text = "In the recorded timing file of the clear command in the colgrep behaviour evidence, how many seconds did it take, to six decimal places?"
+
+[[factors]]
+path = "request.treatment"
+levels = [
+    { name = "colgrep-study", tag = "colgrep-base", source = "treatment_repo" },
+    { name = "colgrep-study", tag = "colgrep-with-md-matches", source = "treatment_repo" },
+]
+
+[budget]
+wall_s = 57600
+max_parallel = 4
+
+[budget.per_run]
+wall_s = 900
+turns = 40
+
+[harness]
+name = "claude-code"

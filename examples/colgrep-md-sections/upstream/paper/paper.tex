@@ -1,0 +1,186 @@
+\documentclass[10pt,twocolumn,a4paper]{article}
+% Build: pdflatex paper && pdflatex paper   (questions.tex comes from make_questions.py)
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{times}
+\usepackage[hmargin=15mm,top=11mm,bottom=12mm,columnsep=6mm]{geometry}
+\usepackage{array}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{tikz}
+\usepackage{caption}
+\usepackage[hidelinks]{hyperref}
+\urlstyle{same}
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\setlength{\parskip}{0pt}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\newcommand{\cg}{\texttt{colgrep}}
+\newcommand{\Main}{\emph{main}}
+\newcommand{\Sec}{\emph{sections}}
+\newcommand{\pt}{\,points}
+\makeatletter
+\newcommand\questionrows{\@@input questions.tex }
+\renewcommand\section{\@startsection{section}{1}{\z@}{-1.6ex plus -.5ex minus -.2ex}{0.6ex}{\normalfont\large\bfseries}}
+\renewcommand\paragraph{\@startsection{paragraph}{4}{\z@}{0.8ex plus .3ex}{-0.6em}{\normalfont\normalsize\bfseries}}
+\makeatother
+
+\title{\vspace{-11mm}\Large\bfseries Indexing markdown by heading section in \cg:\\ the effect on coding agents\vspace{-2mm}}
+\author{Eliott Jacopin, RIKEN}
+\date{\vspace{-4mm}December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent \cg{} indexes a markdown file as one unit, and its encoder reads at most 2,048 tokens of a unit. We split markdown files at their headings and measured the effect on Claude Code agents that use \cg{}, in 1,440 runs: 48 questions about a pool of 690 files, five open-weight models, three runs of each question with and without the split. The number of files an agent reads changed by less than 15\,\% (ratio 0.958, 90\,\% confidence interval (CI) [0.895, 1.025]). Agents answered correctly 2.6 percentage points more often (95\,\% CI [+0.6, +4.7]) under a 40-turn budget, because fewer runs used up the budget. The other measures are descriptive. Agents read less markdown, but the largest gain in correct answers is on the 8 questions answered in code, which the 2,048-token limit does not explain.
+\end{abstract}
+
+\section{The change}
+
+\cg{}, LightOn's search tool for code bases, cuts each file into units (a function, a class, a section of a \LaTeX{} document), embeds each unit with the encoder LateOn-Code-edge, which keeps one vector per token, and returns the units that best match a query by meaning and by keyword~\cite{lasbordes,lighton}. Coding agents such as Claude Code call it in place of \texttt{grep}. In \cg{} 1.8.5 a markdown file is a single unit. A hit on a note therefore names the whole file (issue \#205 of lightonai/next-plaid), and the encoder embeds only the first 2,048 tokens of a long note, so the rest of it can be found by keyword only.
+
+The change splits markdown files at their headings (\texttt{\#\#~Title}, or a title underlined with \texttt{===} or \texttt{---}), as \cg{} already splits \LaTeX{} at \verb|\section|, and cuts a section longer than 60 lines or 4,000 bytes at paragraph breaks. On the pool of this study, the 403 markdown files give 4,206 units instead of 403, and the 1,119 code units do not change. Indexing the pool took 45\,s instead of 36\,s, and the index grew from 27.6\,MB to 56.4\,MB (one run each).
+
+Smaller units should let an agent reach a passage without opening the whole file, above all a passage past token 2,048. They could also crowd code out of the results, or cost the agent turns. We compare stock 1.8.5, called \Main, with the same release plus the splitter, called \Sec; each is an arm of the experiment. Before the 1,440 runs we asked two questions, each with the smallest effect that would matter: does the change alter how many files an agent reads by 15\,\% or more (Q1), and does it lower the share of correct answers by 5 percentage points or more (Q2), and if not, does it raise it?
+
+
+\section{Primary results}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\footnotesize]
+  % (a) Q1: ratio axis 0.80 to 1.25 over 7.6 cm
+  \begin{scope}[x=16.889cm, xshift=-13.511cm]
+    \fill[black!10] (0.85,-0.35) rectangle (1.17647,0.35);
+    \draw[black!60] (1,-0.35) -- (1,0.35);
+    \draw (0.80,-0.35) -- (1.25,-0.35);
+    \foreach \t/\l in {0.85/0.85, 0.90/0.90, 0.95/0.95, 1.00/1.00, 1.05/1.05, 1.17647/{1/0.85}}
+      \draw (\t,-0.35) -- (\t,-0.42) node[below] {\l};
+    \draw[line width=0.5pt] (0.8827,0) -- (1.0390,0);
+    \draw[line width=2.4pt] (0.8947,0) -- (1.0251,0);
+    \fill[white] (0.9577,0) circle (2.2pt); \draw[line width=0.8pt] (0.9577,0) circle (2.2pt);
+    \node[anchor=west] at (0.80,0.62) {\textbf{(a)} Files read per run, ratio \Sec{} / \Main{}};
+  \end{scope}
+  % (b) Q2: difference axis -6 to +6 points over 7.6 cm
+  \begin{scope}[yshift=-1.85cm, x=0.6333cm, xshift=3.8cm]
+    \draw[black!60] (0,-0.35) -- (0,0.35);
+    \draw[dashed, line width=0.7pt] (-5,-0.35) -- (-5,0.35) node[above, font=\scriptsize] {margin};
+    \draw (-6,-0.35) -- (6,-0.35);
+    \foreach \t in {-6,-4,-2,0,2,4,6} \draw (\t,-0.35) -- (\t,-0.42) node[below] {$\t$};
+    \draw[line width=0.5pt] (0.574,0) -- (4.704,0);
+    \draw[line width=2.4pt] (0.917,0) -- (4.361,0);
+    \fill[white] (2.639,0) circle (2.2pt); \draw[line width=0.8pt] (2.639,0) circle (2.2pt);
+    \node[anchor=west] at (-6,0.85) {\textbf{(b)} Answers correct, \Sec{} $-$ \Main{} (points)};
+  \end{scope}
+\end{tikzpicture}
+\caption{The two primary results. Circles are estimates, thick bars 90\,\% CIs and thin bars 95\,\% CIs (jackknife-t over the 48 questions). (a)~The 90\,\% CI lies inside the band [0.85, 1/0.85]: file reads changed by less than 15\,\%. (b)~The 90\,\% CI lies above the margin of $-5$\pt{} (not worse) and the 95\,\% CI above 0 (better), under a 40-turn budget.}
+\label{fig:primary}
+\end{figure}
+
+\paragraph{Q1, files read.} The ratio is 0.958, 90\,\% CI [0.895, 1.025] (95\,\% CI [0.883, 1.039]). The 90\,\% interval lies inside the band [0.85, 1/0.85], so the number of files an agent reads changed by less than 15\,\% (Figure~\ref{fig:primary}a).
+
+\paragraph{Q2, answers correct.} \Sec{} answered correctly 2.6\pt{} more often: 90\,\% CI [+0.9, +4.4], 95\,\% CI [+0.6, +4.7]. The change is not worse, since the 90\,\% interval clears the margin of $-5$\pt{}, and it is better, since the 95\,\% interval excludes 0 (Figure~\ref{fig:primary}b). This holds under a 40-turn budget, the limit on each run, where a run stopped without an answer counts as wrong (Section~\ref{sec:method}). The gain comes from runs that would otherwise stop at the budget: 42 of 720 runs (5.8\,\%) reached 40 turns on \Sec{} against 64 of 719 (8.9\,\%) on \Main{}, a difference of $-3.1$\pt{} (95\,\% CI [$-5.8$, $-0.3$]). Among the runs not stopped at the budget, \Main{} answered 97.6\,\% correctly and \Sec{} 97.5\,\%. Under a higher budget, or none, the gain could shrink.
+
+\paragraph{Robustness.} Both verdicts stay the same under three other intervals (bootstrap-t, the bias-corrected and accelerated (BCa) bootstrap, a t interval over questions), under a negative-binomial mixed model for Q1 (0.958 [0.899, 1.024]), and when the 7 attempts stopped by the 900\,s limit on a run are scored as failures in place of their retries (Q2 +2.8\pt{} [+0.7, +4.8]).
+
+\section{Method}\label{sec:method}
+
+\paragraph{Runs.} Each run is one Claude Code 2.1.311 session in a container, driven by Candler 0.20.0, a runner for experiments on agents built on large language models (LLMs) that we are developing. Claude Code's model is replaced by one of five open-weight models. The two arms differ only in the \cg{} binary and the index it built of the pool. In both arms \cg{} is offered through the hooks (scripts that advertise \cg{} to the agent) that \texttt{colgrep \mbox{-{}-install-claude-code} \mbox{-{}-hook-mode} colgrep} installs. No sentence in the prompt asks the agent to use it, and Claude Code's built-in tools stay available. The agent receives one question and writes a short answer with the files and lines it relies on. A run stops after 40 turns or 900\,s. A run stopped at 40 turns without an answer counts as wrong; a run stopped at 900\,s was run again once. Each model answers each question three times in each arm: \texttt{Qwen/\allowbreak{}Qwen3.8-\allowbreak{}27B}, \texttt{google/\allowbreak{}gemma-\allowbreak{}4-\allowbreak{}26B-\allowbreak{}A4B-\allowbreak{}it}, \texttt{deepseek-\allowbreak{}ai/\allowbreak{}DeepSeek-\allowbreak{}V4-\allowbreak{}Flash} (version of 31/07), \texttt{nvidia/\allowbreak{}NVIDIA-\allowbreak{}Nemotron-\allowbreak{}3.5-\allowbreak{}Super-\allowbreak{}VL-\allowbreak{}120B-\allowbreak{}A12B} and \texttt{XiaomiMiMo/\allowbreak{}MiMo-\allowbreak{}V2.6-\allowbreak{}Pro-\allowbreak{}RL}. Candler shuffles the runs of each round of replicates, so the two arms alternate in time, and each run carries a random nonce because the serving endpoint answers a repeated request from its cache. One run on \Main{} hit the 900\,s limit on both attempts and has no result, so \Main{} has 719 runs and \Sec{} 720.
+
+\paragraph{Pool and questions.} The pool holds 690 files (88,594 lines): nine research papers converted to markdown, the design reports of Candler, and the Python repository colgrep-mcp v0.7.1. Each of the 48 questions (Appendix~\ref{app:questions}) has a short keyed answer, such as a number or a commit hash, so grading is a string match and is blind to the arm. A question paraphrases its passage and shares no unique literal string with it, so \texttt{grep} alone cannot find the passage, and every model failed every question when asked without tools. In 28 questions, called deep, the answer lies past token 2,048 of a markdown file, where the encoder of \Main{} never reads; in 12, called shallow, it lies before; 8 are answered in code or data files.
+
+\paragraph{Measures.} A file read is a pair (tool call, pool file) in which the tool result handed lines of that file to the model: through the \texttt{Read} tool, or through a shell command whose output is the file's content (\texttt{cat}, \texttt{sed~-n}, \texttt{head}) rather than search results. Shell commands are parsed with tree-sitter-bash and given a role by a fixed table. On 200 calls drawn independently of the rules, a blind labeller agreed on every read event (Cohen's $\kappa = 1.000$, 27 events). Tokens, turns and wall time come from Claude Code's report of each run. File F1 and line overlap (Jaccard) compare the cited files and lines with those holding the answer.
+
+\paragraph{How the design was reached.} The design copies what applies of LightOn's colgrep-agent benchmark~\cite{lighton}: Claude Code with the \cg{} hooks, three runs per question, an interval over questions. It compares \cg{} with no \cg{} (Section~\ref{sec:disc}), so the studies are only partly comparable. Q1 and Q2 are primary. Q3 (tokens), Q4 (markdown characters read), Q5 (whole markdown files read), Q6 (correct answers on code questions) and Q7 (Q1 on deep questions against the others) were planned as secondary. The smallest effects that matter were fixed before any data: 15\,\% for Q1, which gives the band [0.85, 1/0.85], symmetric on the log scale; a non-inferiority margin of $-5$\pt{} for Q2; 10\,\% for Q3 to Q5 and $-10$\pt{} for Q6.
+
+The first design had 24 questions. A known-truth simulation, 2,000 synthetic datasets per scenario generated differently from what the analysis assumes, showed that at this number of questions the BCa interval LightOn report had a false-positive rate of 8.5 to 11\,\% and covered as little as 87.6\,\%. A jackknife-t interval over questions had 5.9\,\%, close to the nominal 5\,\%, and became the primary interval. A dry run of 24 runs then measured run-to-run noise above the value derived from LightOn's published interval. With that noise, the smallest true Q1 ratio detected with 80\,\% power was 0.805 with 24 questions, short of 0.85, and 0.853 with 36, barely at it; Q3 to Q5 were not powered at 0.90 with either number. With 48 questions, under the literature and the dry-run noise, Q1 detects a true ratio of 0.85 with 84 to 90\,\% power and a false-positive rate of 4.9 to 6.3\,\%; Q2 reaches 80\,\% power for a true gain of 1.1 to 1.3\pt{}. The design was fixed at 48 questions $\times$ 5 models $\times$ 3 runs $\times$ 2 arms = 1,440 runs, with Q3 to Q7 descriptive.
+
+\paragraph{Analysis.} Each estimate pairs the arms within a block (question $\times$ model) and treats the 48 questions as independent clusters. The primary interval is a jackknife-t: a t interval whose standard error comes from leaving out one question at a time. Ratios are means per run, \Sec{} over \Main{}; differences are \Sec{} minus \Main{}, in percentage points. The equivalence test of Q1 and the non-inferiority test of Q2 use 90\,\% intervals (5\,\% on each side); the superiority test of Q2 uses the 95\,\% interval.
+
+\section{Descriptive results}
+
+The experiment was sized for Q1 and Q2 only, so the measures below are estimates with 95\,\% intervals and support no claim (Table~\ref{tab:desc}). Agents read fewer markdown characters (Q4) and read a whole markdown file less often (Q5). The intervals for tokens (Q3) and wall time include 1, and turns and search calls are a little lower.
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Descriptive measures, \Sec{} against \Main{}, with 95\,\% CIs.}
+\label{tab:desc}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Ratio of means per run & Estimate & 95\,\% CI \\
+\midrule
+Q3 Tokens (input + output) & 0.977 & [0.924, 1.033] \\
+Q4 Markdown characters read & 0.863 & [0.762, 0.977] \\
+Q5 Whole markdown files read & 0.786 & [0.691, 0.894] \\
+Q7 Q1 on deep questions vs others & 0.997 & [0.849, 1.171] \\
+Turns & 0.953 & [0.916, 0.992] \\
+Wall time & 1.027 & [0.927, 1.137] \\
+Search calls & 0.926 & [0.872, 0.982] \\
+Files read with the \texttt{Read} tool & 0.932 & [0.835, 1.040] \\
+Tokens, priced with cache & 0.969 & [0.913, 1.028] \\
+\midrule
+Difference, points & & \\
+\midrule
+Q6 Correct, code questions (8) & +7.5 & [+1.2, +13.8] \\
+Correct, deep questions (28) & +1.9 & [$-0.8$, +4.6] \\
+Correct, shallow questions (12) & +1.1 & [$-2.9$, +5.1] \\
+Runs stopped at 40 turns & $-3.1$ & [$-5.8$, $-0.3$] \\
+Cited file in the gold set & +0.3 & [$-1.4$, +2.0] \\
+File F1 (precision and recall) & +2.0 & [+0.1, +4.0] \\
+Line overlap (Jaccard) & $-0.7$ & [$-3.3$, +2.0] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Answers correct and runs stopped at 40 turns, per model (144 runs per arm and model, 143 for gemma on \Main).}
+\label{tab:models}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Model & \Main & \Sec & Stopped \\
+\midrule
+Qwen3.8-27B & 85.4\,\% & 90.3\,\% & 24 / 15 \\
+gemma-4-26B-A4B-it & 81.8\,\% & 86.1\,\% & 19 / 10 \\
+DeepSeek-V4-Flash & 88.9\,\% & 94.4\,\% & 18 / 11 \\
+Nemotron-3.5-Super & 95.1\,\% & 93.8\,\% & 2 / 6 \\
+MiMo-V2.6-Pro-RL & 99.3\,\% & 98.6\,\% & 1 / 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three results are not explained. The gain was expected on the 28 questions whose answer the encoder of \Main{} cannot reach, but it is largest on the questions answered in code (+7.5\pt{}), and the reads ratio on deep questions is the same as on the others (Q7, 0.997). Why sections help is therefore not established. The three models that most often hit the budget on \Main{} gained 4.3 to 5.6\pt{}; two did not improve (Table~\ref{tab:models}): Nemotron went from 95.1\,\% to 93.8\,\% correct, with 6 runs at the budget against 2, and MiMo from 99.3\,\% to 98.6\,\%. Finally, cited files matched the files holding the answer better (file F1, +2.0\pt{}), but answers citing at least one of them did not rise (+0.3\pt{}), nor did line overlap ($-0.7$\pt{}).
+
+\section{Discussion}\label{sec:disc}
+
+The evidence is coherent, with some unexplained parts. Splitting markdown by heading changes the number of files an agent reads by less than 15\,\% and, under a 40-turn budget, makes agents answer correctly more often, because fewer runs use up the budget. The cost is an index twice as large and indexing 9\,s longer on this pool.
+
+LightOn report that \cg{} saves 24.6\,\% of tokens (95\,\% bootstrap interval over questions, 16 to 32\,\%) against no \cg{}~\cite{lighton}. That is a different contrast, on Sonnet with a judge model, and does not predict our token ratio of 0.977.
+
+The study covers one pool, 48 questions and five open-weight models, and its inferences hold for these models only. Claude models were not tested. Within these limits, we read this as enough to integrate the change, possibly with adjustments the maintainers of \cg{} may want. The run data, the analysis and the reports are at \url{https://github.com/CrackingShells/Candler/tree/main/examples/colgrep-md-sections}, and Candler at \url{https://github.com/CrackingShells/Candler}.
+
+
+\onecolumn
+\makeatletter\renewcommand\section{\@startsection{section}{1}{\z@}{-1.0ex}{0.3ex}{\normalfont\normalsize\bfseries}}\makeatother
+\begin{thebibliography}{2}\footnotesize\setlength{\itemsep}{0pt}
+\bibitem{lasbordes} M.~Lasbordes et al. \emph{Small agents with semantic search: efficient multilingual code localization.} arXiv:2610.05099, 2026.
+\bibitem{lighton} M.~Lasbordes et al. \emph{ColGrep-Agent: cutting frontier coding agents' tokens by a third.} Hugging Face blog, 12 October 2026. \url{https://huggingface.co/blog/lightonai/colgrep-agent}
+\end{thebibliography}
+
+\makeatletter\renewcommand\section{\@startsection{section}{1}{\z@}{-1.6ex plus -.5ex minus -.2ex}{0.6ex}{\normalfont\large\bfseries}}\makeatother
+\appendix
+\section{The 48 questions}\label{app:questions}
+\noindent Grouped by where the answer lies. ``Deep'' means that the answer starts past token 2,048 of its markdown file, counted with the tokenizer of LateOn-Code-edge. Answers list every accepted form after normalisation. The papers are named \texttt{doc-NN.paper.md}; the other paths are those of the Candler repository (\texttt{report/}) and of colgrep-mcp v0.7.1 (\texttt{code/}).
+
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{24mm}>{\raggedright\arraybackslash}p{78mm}>{\raggedright\arraybackslash}p{22mm}>{\raggedright\arraybackslash}p{44mm}@{}}
+\toprule
+Id & Question & Answer & File(s) holding the answer \\
+\midrule
+\endhead
+\questionrows
+\bottomrule
+\end{longtable}
+\end{document}

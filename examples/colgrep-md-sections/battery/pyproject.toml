@@ -1,0 +1,25 @@
+[project]
+name = "colgrep-battery"
+version = "0.1.0"
+description = "Statistical battery, simulator and export of the colgrep markdown-sections study"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy==2.5.5",
+    "scipy==1.18.1",
+    "pandas==3.1.2",
+    "matplotlib==3.11.2",
+    "jsonschema==4.26.0",
+]
+
+[project.optional-dependencies]
+glmm = ["bambi==0.22.0"]
+
+[dependency-groups]
+dev = ["pytest==9.2.0"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

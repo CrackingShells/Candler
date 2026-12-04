@@ -1,0 +1,22 @@
+{
+  "md_files": 7842,
+  "units": 117563,
+  "panics": [],
+  "violations": 0,
+  "cap_exceedances": 9,
+  "total_s": 0.334526242999999,
+  "max_s": 0.00455325,
+  "max_file": "repo-13:CHANGELOG.md",
+  "violation_samples": [],
+  "exceedances": [
+    "repo-33:__threads__/adb-profiling/cycles/cycle-003/HANDOFF.md: lines  26..26 (1 lines, 4368 chars, Section) sig=\"work-depth: Depth clearly matches the co\"",
+    "repo-33:__threads__/adb-profiling/cycles/cycle-003/HANDOFF.md: lines  60..60 (1 lines, 4366 chars, Section) sig=\"work-depth: Depth clearly matches the co\"",
+    "repo-03:__statera__/user_words.md: lines  28..28 (1 lines, 4681 chars, Section) sig=\"So let's use the remaining budget for so\"",
+    "repo-54:ROADMAP.md: lines  392..392 (1 lines, 9640 chars, Section) sig=\"*Living document — update as plans evolv\"",
+    "repo-34:__reports__/p53-mdm2/README.md: lines  55..55 (1 lines, 4322 chars, Section) sig=\"- [15-cycle008_findings_v0.md](15-cycle0\"",
+    "repo-34:__reports__/p53-mdm2/README.md: lines  57..57 (1 lines, 4338 chars, Section) sig=\"- [15-results_consumption_boundary_v0.md\"",
+    "repo-34:__roadmap__/p53-mdm2-v2/p6_results_consumption/README.md: lines  4..4 (1 lines, 5027 chars, Section) sig=\"Answers the PI's 2026-07-29 workstream q\"",
+    "repo-34:__threads__/p53-mdm2/cycles/cycle-008/HANDOFF.md: lines  8..8 (1 lines, 4143 chars, Section) sig=\"next_decision: 'Cycle-008 found the 2026\"",
+    "repo-34:__threads__/p53-mdm2/cycles/cycle-008/HANDOFF.md: lines  15..15 (1 lines, 4135 chars, Section) sig=\"Next decision: Cycle-008 found the 2026-\""
+  ]
+}

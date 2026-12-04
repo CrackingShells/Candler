@@ -1,0 +1,32 @@
+[project]
+name = "colgrep-study"
+version = "0.1.0"
+description = "Trace reading, tool roles, alignment and grading of the colgrep markdown-sections study"
+requires-python = ">=3.12"
+dependencies = [
+    "candler-evaluator",
+    "tree-sitter==0.25.2",
+    "tree-sitter-bash==0.25.1",
+]
+
+[dependency-groups]
+dev = ["pytest==9.2.0"]
+kit = ["tomli-w==1.2.0"]  # make_experiment.py writes the experiment file
+
+[tool.uv]
+package = true
+default-groups = ["dev", "kit"]
+
+[tool.uv.sources]
+candler-evaluator = { path = "../../../../python/candler-evaluator" }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["colgrep_study"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = ["treatment_repo", ".venv", "fixtures"]

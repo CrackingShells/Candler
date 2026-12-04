@@ -1,0 +1,123 @@
+# The S3 expectations (architecture v2). `roles.labels` always passes, so the reads outcomes that depend on
+# it are never blocked by a classifier outage; the battery reads these outcomes and nothing else.
+schema = "suite/1"
+
+[[expectations]]
+id = "roles.labels"
+role = "descriptive"
+kind = "labels"
+depends_on = []
+
+[expectations.evaluator]
+name = "tool-roles"
+range = "^0.1"
+
+[expectations.params]
+
+[[expectations]]
+id = "success.answer_correct"
+role = "gate"
+kind = "answer_correct"
+depends_on = ["roles.labels"]
+
+[expectations.evaluator]
+name = "reads"
+range = "^0.1"
+
+[expectations.params]
+
+[[expectations]]
+id = "success.located_file"
+role = "gate"
+kind = "located_file"
+depends_on = ["roles.labels"]
+
+[expectations.evaluator]
+name = "reads"
+range = "^0.1"
+
+[expectations.params]
+
+[[expectations]]
+id = "success.file_f1"
+role = "quality"
+kind = "file_f1"
+depends_on = ["roles.labels"]
+
+[expectations.evaluator]
+name = "reads"
+range = "^0.1"
+
+[expectations.params]
+
+[[expectations]]
+id = "success.line_jaccard"
+role = "quality"
+kind = "line_jaccard"
+depends_on = ["roles.labels"]
+
+[expectations.evaluator]
+name = "reads"
+range = "^0.1"
+
+[expectations.params]
+
+[[expectations]]
+id = "success.hedged"
+role = "descriptive"
+kind = "hedged"
+depends_on = ["roles.labels"]
+
+[expectations.evaluator]
+name = "reads"
+range = "^0.1"
+
+[expectations.params]
+
+[[expectations]]
+id = "reads.events"
+role = "descriptive"
+kind = "events"
+depends_on = ["roles.labels"]
+
+[expectations.evaluator]
+name = "reads"
+range = "^0.1"
+
+[expectations.params]
+
+[[expectations]]
+id = "reads.shown_chars"
+role = "descriptive"
+kind = "shown_chars"
+depends_on = ["roles.labels"]
+
+[expectations.evaluator]
+name = "reads"
+range = "^0.1"
+
+[expectations.params]
+
+[[expectations]]
+id = "reads.search_calls"
+role = "descriptive"
+kind = "search_calls"
+depends_on = ["roles.labels"]
+
+[expectations.evaluator]
+name = "reads"
+range = "^0.1"
+
+[expectations.params]
+
+[[expectations]]
+id = "success.termination"
+role = "descriptive"
+kind = "termination"
+depends_on = ["roles.labels"]
+
+[expectations.evaluator]
+name = "reads"
+range = "^0.1"
+
+[expectations.params]

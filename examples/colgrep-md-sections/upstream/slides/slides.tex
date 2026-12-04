@@ -1,0 +1,190 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+% Build: pdflatex slides && pdflatex slides
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{tikz}
+\usepackage{booktabs}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{\hfill\scriptsize\color{black!50}\insertframenumber\hspace{4mm}\vspace{3mm}}
+\setbeamercolor{frametitle}{fg=black}
+\setbeamerfont{frametitle}{series=\bfseries,size=\large}
+\setbeamercolor{structure}{fg=black!70}
+\newcommand{\cg}{\texttt{colgrep}}
+\newcommand{\Main}{\emph{main}}
+\newcommand{\Sec}{\emph{sections}}
+\definecolor{mainc}{HTML}{E8702A}
+\definecolor{secc}{HTML}{2A7BE8}
+
+\title{Indexing markdown by heading section in \cg}
+\subtitle{The effect on coding agents, in 1,440 runs}
+\author{Eliott Jacopin, RIKEN}
+\date{December 2026}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+% ---------------------------------------------------------------- results first
+\begin{frame}{Files read per run changed by less than 15\,\%}
+\centering
+\begin{tikzpicture}[font=\small]
+  \begin{scope}[x=28cm, xshift=-28cm]
+    \fill[black!10] (0.85,-0.5) rectangle (1.17647,0.5);
+    \node[font=\footnotesize, black!60, anchor=south] at (1.0132,0.5) {band [0.85, 1/0.85] (Q1)};
+    \draw[black!60] (1,-0.5) -- (1,0.5);
+    \draw (0.80,-0.5) -- (1.25,-0.5);
+    \foreach \t/\l in {0.80/0.80, 0.85/0.85, 0.90/0.90, 0.95/0.95, 1.00/1.00, 1.05/1.05, 1.10/1.10, 1.17647/{1/0.85}, 1.25/1.25}
+      \draw (\t,-0.5) -- (\t,-0.6) node[below] {\l};
+    \draw[line width=0.8pt] (0.8827,0) -- (1.0390,0);
+    \draw[line width=4pt] (0.8947,0) -- (1.0251,0);
+    \fill[white] (0.9577,0) circle (4pt); \draw[line width=1.2pt] (0.9577,0) circle (4pt);
+    \node[anchor=south] at (0.9577,0.12) {0.958};
+    \node[anchor=north] at (1.025,-1.25) {ratio of means, \Sec{} / \Main{}};
+  \end{scope}
+\end{tikzpicture}
+
+\vspace{4mm}
+\begin{minipage}{0.86\textwidth}\small
+The 90\,\% interval [0.895, 1.025] (thick) lies inside the band, so the number of files an agent reads changed by less than 15\,\%. Thin bar: 95\,\% interval [0.883, 1.039].
+\end{minipage}
+\end{frame}
+
+\begin{frame}{Answers correct: +2.6 points, under a 40-turn budget}
+\centering
+\begin{tikzpicture}[font=\small]
+  \begin{scope}[x=1.05cm]
+    \draw[black!60] (0,-0.5) -- (0,0.5);
+    \draw[dashed, line width=1pt] (-5,-0.5) -- (-5,0.5) node[above] {margin $-5$ (Q2)};
+    \draw (-6,-0.5) -- (6,-0.5);
+    \foreach \t in {-6,-4,-2,0,2,4,6} \draw (\t,-0.5) -- (\t,-0.6) node[below] {$\t$};
+    \draw[line width=0.8pt] (0.574,0) -- (4.704,0);
+    \draw[line width=4pt] (0.917,0) -- (4.361,0);
+    \fill[white] (2.639,0) circle (4pt); \draw[line width=1.2pt] (2.639,0) circle (4pt);
+    \node[anchor=south] at (2.639,0.12) {+2.6};
+    \node[anchor=north] at (0,-1.25) {difference in answers correct, \Sec{} $-$ \Main{} (percentage points)};
+  \end{scope}
+\end{tikzpicture}
+
+\vspace{4mm}
+\begin{minipage}{0.86\textwidth}\small
+Not worse: the 90\,\% interval [+0.9, +4.4] clears the margin. Better: the 95\,\% interval [+0.6, +4.7] excludes 0. A run stopped at 40 turns without an answer counts as wrong.
+\end{minipage}
+\end{frame}
+
+\begin{frame}{The gain comes from runs that would otherwise stop at the budget}
+\centering
+\begin{tikzpicture}[font=\small, y=-0.78cm, x=0.24cm]
+  \foreach \m/\a/\b/\g [count=\i] in {Qwen3.8-27B/24/15/{+4.9}, gemma-4-26B-A4B-it/19/10/{+4.3}, DeepSeek-V4-Flash/18/11/{+5.6}, Nemotron-3.5-Super/2/6/{$-1.4$}, MiMo-V2.6-Pro-RL/1/0/{$-0.7$}} {
+    \node[anchor=east] at (-1,\i) {\m};
+    \fill[mainc] (0,\i-0.32) rectangle (\a,\i-0.02);
+    \fill[secc] (0,\i+0.02) rectangle (\b,\i+0.32);
+    \node[anchor=west, font=\scriptsize, mainc] at (\a,\i-0.17) {\a};
+    \node[anchor=west, font=\scriptsize, secc] at (\b,\i+0.17) {\b};
+    \node[anchor=east] at (40,\i) {\g};
+  }
+  \draw (0,0.5) -- (0,5.5);
+  \node[anchor=south west, font=\footnotesize] at (0,0.4) {runs stopped at 40 turns, of 144};
+  \node[anchor=south east, font=\footnotesize] at (40,0.4) {correct, points};
+  \fill[mainc] (0,6.3) rectangle (1.2,6.6); \node[anchor=west, font=\footnotesize] at (1.4,6.45) {\Main};
+  \fill[secc] (8,6.3) rectangle (9.2,6.6); \node[anchor=west, font=\footnotesize] at (9.4,6.45) {\Sec};
+\end{tikzpicture}
+
+\vspace{2mm}
+\begin{minipage}{0.86\textwidth}\small
+42 of 720 runs stopped at the budget on \Sec{}, 64 of 719 on \Main{} ($-3.1$ points, 95\,\% CI [$-5.8$, $-0.3$]). Among the runs not stopped, \Main{} answered 97.6\,\% correctly and \Sec{} 97.5\,\%. Under a higher budget, or none, the gain could shrink.
+\end{minipage}
+\end{frame}
+
+\begin{frame}{Descriptive: agents read less markdown}
+\centering
+\begin{tikzpicture}[font=\small, y=-0.52cm]
+  \begin{scope}[x=16cm, xshift=-16cm]
+    \draw[black!60] (1,0.4) -- (1,7.6);
+    \foreach \l/\lo/\e/\hi [count=\i] in {Q3 tokens (input + output)/0.924/0.977/1.033, Q4 markdown characters read/0.762/0.863/0.977, Q5 whole markdown files read/0.691/0.786/0.894, Turns/0.916/0.953/0.992, Wall time/0.927/1.027/1.137, Search calls/0.872/0.926/0.982, Files read with the Read tool/0.835/0.932/1.040} {
+      \node[anchor=east] at (0.66,\i) {\l};
+      \draw[line width=2.4pt] (\lo,\i) -- (\hi,\i);
+      \fill[white] (\e,\i) circle (2.6pt); \draw[line width=0.9pt] (\e,\i) circle (2.6pt);
+    }
+    \draw (0.68,7.6) -- (1.16,7.6);
+    \foreach \t in {0.70,0.80,0.90,1.00,1.10} \draw (\t,7.6) -- (\t,7.75) node[below] {\t};
+    \node[anchor=north] at (0.92,8.5) {ratio of means, \Sec{} / \Main{}, with 95\,\% CI};
+  \end{scope}
+\end{tikzpicture}
+
+\vspace{1mm}
+\begin{minipage}{0.86\textwidth}\small
+The experiment was sized for the two primary results only; these estimates support no claim. Agents read fewer markdown characters and fewer whole markdown files. Tokens and wall time do not move clearly.
+\end{minipage}
+\end{frame}
+
+\begin{frame}{Not explained: the largest gain is on questions answered in code}
+\centering
+\begin{tikzpicture}[font=\small, y=-0.8cm]
+  \begin{scope}[x=0.5cm]
+    \draw[black!60] (0,0.4) -- (0,3.6);
+    \foreach \l/\lo/\e/\hi [count=\i] in {Deep markdown (28)/-0.8/1.9/4.6, Shallow markdown (12)/-2.9/1.1/5.1, Answer in code (8)/1.2/7.5/13.8} {
+      \node[anchor=east] at (-4,\i) {\l};
+      \draw[line width=2.4pt] (\lo,\i) -- (\hi,\i);
+      \fill[white] (\e,\i) circle (2.6pt); \draw[line width=0.9pt] (\e,\i) circle (2.6pt);
+      \node[anchor=south, font=\footnotesize] at (\e,\i-0.1) {\e};
+    }
+    \draw (-4,3.6) -- (14,3.6);
+    \foreach \t in {-4,0,4,8,12} \draw (\t,3.6) -- (\t,3.72) node[below] {$\t$};
+    \node[anchor=north] at (5,4.4) {difference in answers correct, points, with 95\,\% CI};
+  \end{scope}
+\end{tikzpicture}
+
+\vspace{1mm}
+\begin{minipage}{0.86\textwidth}\small
+The gain was expected on the 28 deep questions, whose answer lies past token 2,048, where the encoder of \Main{} never reads. It is largest on code questions, and the reads ratio on deep questions equals the others (0.997). Why sections help is not established.
+\end{minipage}
+\end{frame}
+
+% ---------------------------------------------------------------- then the change and the method
+\begin{frame}{The change}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}\small
+\textbf{\cg{} 1.8.5 (\Main)}
+\begin{itemize}
+\item A markdown file is one unit.
+\item A hit names the whole file.
+\item The encoder embeds only the first 2,048 tokens of a unit.
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}\small
+\textbf{With the splitter (\Sec)}
+\begin{itemize}
+\item Units are heading sections, cut at paragraph breaks past 60 lines or 4,000 bytes.
+\item On this pool: 403 markdown files give 4,206 units instead of 403; code units unchanged.
+\item Cost: index 27.6 to 56.4\,MB, indexing 36 to 45\,s.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{How it was measured}
+\small
+\begin{itemize}
+\item Claude Code 2.1.311 driven by Candler, with five open-weight models: Qwen3.8-27B, gemma-4-26B-A4B-it, DeepSeek-V4-Flash, Nemotron-3.5-Super, MiMo-V2.6-Pro-RL.
+\item The two arms differ only in the \cg{} binary and its index. \cg{} is offered through its own Claude Code hooks; no prompt sentence asks for it.
+\item 48 questions on 690 files (papers, design reports, a Python repository), each with a short keyed answer and no unique literal string to grep.
+\item 48 questions $\times$ 5 models $\times$ 3 runs $\times$ 2 arms = 1,440 runs; a run stops after 40 turns or 900\,s.
+\item Intervals: jackknife-t over the 48 questions. The design was sized by a known-truth simulation and a dry run.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Reading}
+\small
+\begin{itemize}
+\item The evidence is coherent, with some unexplained parts.
+\item Files read changed by less than 15\,\%; under a 40-turn budget, agents answer correctly more often, because fewer runs use up the budget.
+\item One pool, 48 questions, five open-weight models; Claude models were not tested.
+\item Within these limits, enough to integrate the change, possibly with adjustments the maintainers of \cg{} may want.
+\end{itemize}
+\vspace{3mm}
+{\footnotesize Paper, run data and analysis: \url{https://github.com/CrackingShells/Candler/tree/main/examples/colgrep-md-sections}}
+\end{frame}
+
+\end{document}
