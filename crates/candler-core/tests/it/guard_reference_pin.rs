@@ -53,17 +53,9 @@ async fn resolve(
     cwd: &Path,
 ) -> Result<Resolution, ResolveError> {
     let pins = Arc::new(PinStore::new(supervisor()));
-    // The cell digest needs the typed root the retired treatment step derives.
-    let treatment = ("treatment", json!({"name": "demo"}));
-    let file = FileValues::new(
-        values
-            .into_iter()
-            .chain([treatment])
-            .map(|(p, v)| (fp(p), js(v)))
-            .collect(),
-    )
-    .relative_to(cwd)
-    .expect("paths");
+    let file = FileValues::new(values.into_iter().map(|(p, v)| (fp(p), js(v))).collect())
+        .relative_to(cwd)
+        .expect("paths");
     let mut input = ResolveInput::new(Vec::new()).file(file);
     // `--set` values are read against the working directory, as `request_settings` does
     for (path, value) in explicit {

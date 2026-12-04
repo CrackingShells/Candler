@@ -42,13 +42,10 @@ async fn planned(
     driver: Option<Arc<dyn HarnessDriver>>,
     mounted: &[(&str, &str)],
 ) -> Result<BTreeSet<Digest>, PlanError> {
-    let mut all = vec![
-        (
-            "harness",
-            json!({"name": "claude-code", "version": "2.1.311"}),
-        ),
-        ("treatment", json!({"name": "t"})),
-    ];
+    let mut all = vec![(
+        "harness",
+        json!({"name": "claude-code", "version": "2.1.311"}),
+    )];
     all.extend(fixed.iter().map(|(path, value)| (*path, value.clone())));
     let cwd = Path::new("/work");
     let config = Arc::new(Config::new(

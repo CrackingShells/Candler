@@ -919,14 +919,13 @@ fn control_cell(
     let comparable: Comparable = serde_json::from_value(json!({
         "values": entries,
         "harness": harness,
-        "treatment": {"name": "control"},
         "snapshots": [],
         "inputs": [],
         "environments": [],
     }))
     .map_err(|e| format!("the control's cell: {e}"))?;
     let mut paths: Vec<&str> = values.iter().map(|(path, _)| *path).collect();
-    paths.extend(["harness", "treatment"]);
+    paths.push("harness");
     paths.sort_unstable();
     let sources: Vec<SourceEntry> = serde_json::from_value(Value::Array(
         paths

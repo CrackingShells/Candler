@@ -177,7 +177,6 @@ fn cell(mode: &str, model: &str, idle: bool) -> CellRun {
     let comparable = serde_json::from_value(json!({
         "values": values,
         "harness": {"name": "claude-code", "version": "2.1.311"},
-        "treatment": {"name": "htn"},
         "snapshots": [],
         "inputs": [],
         "environments": [],
