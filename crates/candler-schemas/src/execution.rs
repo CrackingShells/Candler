@@ -1927,8 +1927,8 @@ enum PathState {
 /// The paths whose values are not the same in every cell: those a cell records with a value that
 /// another cell records differently, records as `unrecorded`, or does not hold at all.
 ///
-/// The provisional treatment record of an imported run has one factor for each of these, and
-/// this is the only function that computes them. The paths come sorted and unique. Two values are the
+/// The importer's record of an imported run has one factor for each of these (a reference it
+/// names absorbs some), and this is the only function that computes them. The paths come sorted and unique. Two values are the
 /// same when their RFC 8785 texts are, so `1` and `1.0` do not vary.
 #[must_use]
 pub fn varying_paths(cells: &[Vec<ResolvedValue>]) -> Vec<FieldPath> {
