@@ -7,6 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0](https://github.com/CrackingShells/Candler/compare/v0.20.0...v0.21.0) - 2026-12-04
+
+### Documentation
+
+- *(api)* resolve the layout and the reference pin doc links
+
+### Features
+
+- *(manifest)* match input entries against owns by whole path
+- *(analysis)* read levels and ownership from the treatment record
+- *(manifest)* judge a comparison by what each factor owns
+- *(importer)* own the input leaves that follow a reference
+- *(importer)* record one factor per varying leaf
+- *(runner)* pin each reference once and stage it from its layout
+- *(importer)* name a reference in the import rules
+- *(resolve)* pin every reference of a cell
+
+### Fixes
+
+- *(runner)* compare a reference's identity when a stored cell answers
+- *(api)* refuse a skill given as text, again
+- *(api)* drop the retired treatment root from the control cell
+- *(api)* read inline instruction text as no reference
+- *(run-store)* refuse an old manifest with its schema tag code
+- *(runner)* keep the stored record on a forced resume
+- *(api)* refuse a job spec that holds an unknown key
+- *(api)* keep the resolved version beside the reference
+- *(runner)* pin a tag-only reference once in the supervisor
+- *(runner)* refuse equal pins in the levels of a whole-table factor
+- *(runner)* refuse a value that is no reference at a skill path
+- *(runner)* refuse a moved tag of a declared reference on resume
+- *(runner)* scan the cells' references for ground truth
+- *(importer)* refuse an empty reference tag
+- *(resolve)* give a refused reference its one code
+- *(resolve)* close the review findings of the reference pin
+
+### Refactoring
+
+- *(runner)* resolve each reference-level tuple with its cells
+- *(runner)* one walk finds the references of a value
+- *(api)* drop the last retired names
+- *(api)* [**breaking**] build every crate on the treatment record
+- *(isolation)* keep import package names free of hyphens
+
 ## [0.20.0](https://github.com/CrackingShells/Candler/compare/v0.19.0...v0.20.0) - 2026-12-01
 
 ### Documentation

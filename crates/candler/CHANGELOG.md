@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0](https://github.com/CrackingShells/Candler/compare/v0.20.0...v0.21.0) - 2026-12-04
+
+### Documentation
+
+- *(api)* resolve the layout and the reference pin doc links
+
+### Features
+
+- *(analysis)* read levels and ownership from the treatment record
+- *(runner)* pin each reference once and stage it from its layout
+- *(importer)* name a reference in the import rules
+- *(manifest)* match input entries against owns by whole path
+- *(manifest)* judge a comparison by what each factor owns
+- *(importer)* own the input leaves that follow a reference
+- *(importer)* record one factor per varying leaf
+- *(resolve)* pin every reference of a cell
+- *(api)* say where each driver lays out a reference
+- *(api)* render only inline instruction text
+
+### Fixes
+
+- *(run-store)* refuse an old manifest with its schema tag code
+- *(api)* keep the resolved version beside the reference
+- *(runner)* refuse a moved tag of a declared reference on resume
+- *(runner)* scan the cells' references for ground truth
+- *(resolve)* close the review findings of the reference pin
+- *(runner)* compare a reference's identity when a stored cell answers
+- *(api)* refuse a skill given as text, again
+- *(api)* drop the retired treatment root from the control cell
+- *(api)* read inline instruction text as no reference
+- *(runner)* keep the stored record on a forced resume
+- *(api)* refuse a job spec that holds an unknown key
+- *(runner)* pin a tag-only reference once in the supervisor
+- *(runner)* refuse equal pins in the levels of a whole-table factor
+- *(runner)* refuse a value that is no reference at a skill path
+- *(importer)* refuse an empty reference tag
+- *(resolve)* give a refused reference its one code
+- *(api)* keep the layout to what collect does not already exclude
+
+### Refactoring
+
+- *(runner)* resolve each reference-level tuple with its cells
+- *(api)* drop the last retired names
+- *(api)* [**breaking**] build every crate on the treatment record
+- *(runner)* one walk finds the references of a value
+- *(isolation)* keep import package names free of hyphens
+- *(api)* ask takes_reference which skill paths the layout holds
+
 ## [0.20.0](https://github.com/CrackingShells/Candler/compare/v0.19.0...v0.20.0) - 2026-12-01
 
 ### Documentation

@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0](https://github.com/CrackingShells/Candler/compare/schemas@0.15.0...schemas@0.16.0) - 2026-12-04
+
+### Documentation
+
+- *(schemas)* say the importer writes the record of an imported run
+
+### Features
+
+- *(schemas)* hand back a document's schema tag error
+- *(schemas)* list the leaves a cell holds with their values
+- *(schemas)* [**breaking**] record what each run receives as its treatment
+- *(schemas)* [**breaking**] let an instruction value be a pinned reference
+- *(schemas)* name a reference from a build entry and pin it
+- *(schemas)* accept a reference at the paths that take one
+- *(schemas)* allow a hyphen in a field path segment
+
+### Fixes
+
+- *(schemas)* show the path a retired build entry held in its message
+
+### Refactoring
+
+- *(schemas)* spell the retired treatment forms without their names
+- *(schemas)* keep the held-path catalogue inside the crate
+
 ## [0.15.0](https://github.com/CrackingShells/Candler/compare/schemas@0.14.0...schemas@0.15.0) - 2026-11-25
 
 ### Documentation

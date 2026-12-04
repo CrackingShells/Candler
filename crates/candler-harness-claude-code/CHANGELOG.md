@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0](https://github.com/CrackingShells/Candler/compare/v0.20.0...v0.21.0) - 2026-12-04
+
+### Features
+
+- *(api)* say where each driver lays out a reference
+- *(api)* render only inline instruction text
+
+### Fixes
+
+- *(api)* keep the layout to what collect does not already exclude
+
+### Refactoring
+
+- *(api)* [**breaking**] build every crate on the treatment record
+
 ## [0.18.0](https://github.com/CrackingShells/Candler/compare/v0.17.0...v0.18.0) - 2026-11-25
 
 ### Features
