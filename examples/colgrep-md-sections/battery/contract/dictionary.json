@@ -1,0 +1,609 @@
+{
+  "variables": [
+    {
+      "name": "question",
+      "type": "string",
+      "role": "id",
+      "description": "Question id <source>-<depth|code>-<nn> (S1); the unit of independence"
+    },
+    {
+      "name": "model",
+      "type": "string",
+      "role": "id",
+      "description": "Model block; the inference is conditional on these 5",
+      "allowed_values": [
+        "Qwen/Qwen3.8-27B",
+        "google/gemma-4-26B-A4B-it",
+        "deepseek-ai/DeepSeek-V4-Flash",
+        "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B",
+        "XiaomiMiMo/MiMo-V2.6-Pro-RL"
+      ]
+    },
+    {
+      "name": "arm",
+      "type": "string",
+      "role": "id",
+      "description": "Level of the colgrep factor",
+      "allowed_values": [
+        "colgrep-base",
+        "colgrep-with-md-matches"
+      ]
+    },
+    {
+      "name": "replicate",
+      "type": "integer",
+      "role": "id",
+      "description": "Replicate number of the run, from 1",
+      "units": "unitless",
+      "range": [
+        1,
+        9
+      ]
+    },
+    {
+      "name": "stratum",
+      "type": "string",
+      "role": "factor",
+      "description": "Question stratum",
+      "allowed_values": [
+        "deep_md",
+        "shallow_md",
+        "code_answer"
+      ]
+    },
+    {
+      "name": "source",
+      "type": "string",
+      "role": "factor",
+      "description": "Source of the question's gold",
+      "allowed_values": [
+        "paper",
+        "report",
+        "code"
+      ]
+    },
+    {
+      "name": "integrity",
+      "type": "string",
+      "role": "factor",
+      "description": "Whether the run counts (analysis keeps valid runs only)",
+      "allowed_values": [
+        "valid",
+        "invalid"
+      ]
+    },
+    {
+      "name": "answer_correct",
+      "type": "integer",
+      "role": "outcome",
+      "description": "success.answer_correct: 1 = pass",
+      "units": "unitless",
+      "range": [
+        0,
+        1
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "located_file",
+      "type": "integer",
+      "role": "outcome",
+      "description": "success.located_file: 1 = pass",
+      "units": "unitless",
+      "range": [
+        0,
+        1
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "file_f1",
+      "type": "number",
+      "role": "outcome",
+      "description": "success.file_f1 weight num/den",
+      "units": "unitless",
+      "range": [
+        0,
+        1
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "line_jaccard",
+      "type": "number",
+      "role": "outcome",
+      "description": "success.line_jaccard weight num/den",
+      "units": "unitless",
+      "range": [
+        0,
+        1
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "hedged",
+      "type": "integer",
+      "role": "outcome",
+      "description": "success.hedged counts {hedged}: 1 = the answer also states a second, different value of the key's kind (descriptive; it never changes the grade)",
+      "units": "unitless",
+      "range": [
+        0,
+        1
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "termination",
+      "type": "string",
+      "role": "outcome",
+      "description": "success.termination: how the run ended, from the answer file and Claude Code's own result subtype (descriptive; capped_fallback runs are scored from the files they read)",
+      "allowed_values": [
+        "submitted",
+        "capped_submitted",
+        "capped_fallback",
+        "other_no_answer"
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "ev_read_tool_md_whole",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.events read_tool.md.whole: read events of that tool, file kind and extent",
+      "units": "count",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "ev_read_tool_md_partial",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.events read_tool.md.partial: read events of that tool, file kind and extent",
+      "units": "count",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "ev_read_tool_code_whole",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.events read_tool.code.whole: read events of that tool, file kind and extent",
+      "units": "count",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "ev_read_tool_code_partial",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.events read_tool.code.partial: read events of that tool, file kind and extent",
+      "units": "count",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "ev_read_tool_other_whole",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.events read_tool.other.whole: read events of that tool, file kind and extent",
+      "units": "count",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "ev_read_tool_other_partial",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.events read_tool.other.partial: read events of that tool, file kind and extent",
+      "units": "count",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "ev_bash_md_whole",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.events bash.md.whole: read events of that tool, file kind and extent",
+      "units": "count",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "ev_bash_md_partial",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.events bash.md.partial: read events of that tool, file kind and extent",
+      "units": "count",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "ev_bash_code_whole",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.events bash.code.whole: read events of that tool, file kind and extent",
+      "units": "count",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "ev_bash_code_partial",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.events bash.code.partial: read events of that tool, file kind and extent",
+      "units": "count",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "ev_bash_other_whole",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.events bash.other.whole: read events of that tool, file kind and extent",
+      "units": "count",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "ev_bash_other_partial",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.events bash.other.partial: read events of that tool, file kind and extent",
+      "units": "count",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "chars_read_md",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.shown_chars read.md: characters of that kind shown by that role",
+      "units": "characters",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "chars_read_code",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.shown_chars read.code: characters of that kind shown by that role",
+      "units": "characters",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "chars_read_other",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.shown_chars read.other: characters of that kind shown by that role",
+      "units": "characters",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "chars_search_md",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.shown_chars search.md: characters of that kind shown by that role",
+      "units": "characters",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "chars_search_code",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.shown_chars search.code: characters of that kind shown by that role",
+      "units": "characters",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "chars_search_other",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.shown_chars search.other: characters of that kind shown by that role",
+      "units": "characters",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "chars_list_md",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.shown_chars list.md: characters of that kind shown by that role",
+      "units": "characters",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "chars_list_code",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.shown_chars list.code: characters of that kind shown by that role",
+      "units": "characters",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "chars_list_other",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.shown_chars list.other: characters of that kind shown by that role",
+      "units": "characters",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "search_calls",
+      "type": "integer",
+      "role": "outcome",
+      "description": "reads.search_calls summed over tool keys",
+      "units": "count",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "rolesrc_table",
+      "type": "integer",
+      "role": "outcome",
+      "description": "roles.labels notes with src=table: calls labelled that way",
+      "units": "count",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "rolesrc_classifier",
+      "type": "integer",
+      "role": "outcome",
+      "description": "roles.labels notes with src=classifier: calls labelled that way",
+      "units": "count",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "rolesrc_unparsed",
+      "type": "integer",
+      "role": "outcome",
+      "description": "roles.labels notes with src=unparsed: calls labelled that way",
+      "units": "count",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "tok_in",
+      "type": "integer",
+      "role": "outcome",
+      "description": "measured run.usage.input_tokens",
+      "units": "tokens",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "tok_out",
+      "type": "integer",
+      "role": "outcome",
+      "description": "measured run.usage.output_tokens",
+      "units": "tokens",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "tok_cache_creation",
+      "type": "integer",
+      "role": "outcome",
+      "description": "measured run.usage.cache_creation_input_tokens",
+      "units": "tokens",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "tok_cache_read",
+      "type": "integer",
+      "role": "outcome",
+      "description": "measured run.usage.cache_read_input_tokens",
+      "units": "tokens",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "turns",
+      "type": "integer",
+      "role": "outcome",
+      "description": "measured run.num_turns",
+      "units": "turns",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "wall_ms",
+      "type": "integer",
+      "role": "outcome",
+      "description": "measured run.duration_ms",
+      "units": "ms",
+      "range": [
+        0,
+        1000000000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    },
+    {
+      "name": "cost_usd",
+      "type": "number",
+      "role": "outcome",
+      "description": "measured run.cost_usd",
+      "units": "usd",
+      "range": [
+        0,
+        100000
+      ],
+      "missing_codes": [
+        "NA"
+      ]
+    }
+  ]
+}

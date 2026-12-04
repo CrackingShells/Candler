@@ -1,0 +1,22 @@
+{
+  "contract_version": 1,
+  "study": "colgrep-md-sections",
+  "research_questions": ["RQ1"],
+  "statistical_questions": ["Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7"],
+  "protocol_version": "analysis-plan@2026-12-03",
+  "datasets": [
+    {
+      "id": "runs",
+      "path": "../tests/fixtures/export.csv",
+      "format": "csv",
+      "origin": "pilot",
+      "dictionary": "dictionary.json",
+      "unit": "question",
+      "provenance": {
+        "instrument": "export.py over hand-built fixtures of `analyze` and `inspect` JSON (tests/fixtures); not Candler output",
+        "dates": {"start": "2026-12-03", "end": "2026-12-03"}
+      }
+    }
+  ],
+  "evolution_log": []
+}

@@ -1,0 +1,85 @@
+{
+  "colgrep-base": {
+    "commit": "c6c091d7ee14c81206bb28af90d8ff506fd0235e",
+    "sha256": "b2dc9fa670e5a555530c3e0b13d4d2cad6f7413be6027e7e277ba38d903f8e13",
+    "version": "1.8.5",
+    "build_s": 164,
+    "units": {
+      "md": 403,
+      "code": 1119
+    },
+    "index_bytes": 27605606,
+    "index_s": 36,
+    "encoder": {
+      "model": "lightonai/LateOn-Code-edge",
+      "revision": "4bcdf5ed93f791259eb130b577a240f753d68dd8",
+      "sha256": {
+        "config.json": "c1413b20ad05927b8226aa2223b3ae104cd04c8541fe1300bdcf455fc8667601",
+        "config_sentence_transformers.json": "34942289dec20e285b07132aa1d09980ed776a0bc34e531dd7b49c4701876871",
+        "model.onnx": "ac5a92a685512b163c3c591438f518379309d2a98c4818a9c6e2986f789dc8ef",
+        "model_int8.onnx": "eac35bdaa862e2762e6455337f7a3e704b05dbc4259f00929fcc8e10207f11c7",
+        "onnx_config.json": "fa4fef89820dcdc33c5504c62c1d5efc19603cfbfebf02368a70d51a4dbe6651",
+        "tokenizer.json": "a388b94942e98e5c661c6c23f919842285738bfd123a0d148dea0c56287505d0"
+      }
+    },
+    "index_location": {
+      "default": "$HOME/.local/share/colgrep/indices/<project_name>-<8 hex of xxh3_64(abs_project_path|model)>/",
+      "override_env": "COLGREP_DATA_DIR (index root; config.json is read from its parent dir)",
+      "index_dir": "pool-3ed91006 for /pool",
+      "read_only": "fails: search takes .lock and index/merged_codes.lock even with --no-update",
+      "remedy": "copy the index dir into a writable data dir; 31 ms (base) / 64 ms (md) to tmpfs; the project must sit at the same absolute path as when indexed"
+    },
+    "git_tree": "758d5d9422146d8da26e726514da0777eef02d0b"
+  },
+  "colgrep-with-md-matches": {
+    "commit": "7f1e8558211278083f83b0ab3c84edbcbbf4c607",
+    "sha256": "59dc09118980aaa026cb87168f4cb0dddd7342ccbafdc2f537491276d814b55c",
+    "version": "1.8.5+cs.1",
+    "build_s": 71,
+    "units": {
+      "md": 4206,
+      "code": 1119
+    },
+    "index_bytes": 56427901,
+    "index_s": 45,
+    "encoder": {
+      "model": "lightonai/LateOn-Code-edge",
+      "revision": "4bcdf5ed93f791259eb130b577a240f753d68dd8",
+      "sha256": {
+        "config.json": "c1413b20ad05927b8226aa2223b3ae104cd04c8541fe1300bdcf455fc8667601",
+        "config_sentence_transformers.json": "34942289dec20e285b07132aa1d09980ed776a0bc34e531dd7b49c4701876871",
+        "model.onnx": "ac5a92a685512b163c3c591438f518379309d2a98c4818a9c6e2986f789dc8ef",
+        "model_int8.onnx": "eac35bdaa862e2762e6455337f7a3e704b05dbc4259f00929fcc8e10207f11c7",
+        "onnx_config.json": "fa4fef89820dcdc33c5504c62c1d5efc19603cfbfebf02368a70d51a4dbe6651",
+        "tokenizer.json": "a388b94942e98e5c661c6c23f919842285738bfd123a0d148dea0c56287505d0"
+      }
+    },
+    "index_location": {
+      "default": "$HOME/.local/share/colgrep/indices/<project_name>-<8 hex of xxh3_64(abs_project_path|model)>/",
+      "override_env": "COLGREP_DATA_DIR (index root; config.json is read from its parent dir)",
+      "index_dir": "pool-3ed91006 for /pool",
+      "read_only": "fails: search takes .lock and index/merged_codes.lock even with --no-update",
+      "remedy": "copy the index dir into a writable data dir; 31 ms (base) / 64 ms (md) to tmpfs; the project must sit at the same absolute path as when indexed"
+    },
+    "git_tree": "706b20da214e425f17d881eb71c8f70285197f25"
+  },
+  "onnxruntime": {
+    "version": "1.23.0",
+    "version_source": "colgrep/src/onnx_runtime.rs:33 `const ORT_VERSION: &str = \"1.23.0\"`, identical at c6c091d and 7f1e855",
+    "volume_path": "colgrep-study-hf:/hf/ort/libonnxruntime.so",
+    "sha256": "1f1fc4208df20478ff58c4a08b48877f2613d828cd3c0db560c9cf98677a8690",
+    "bytes": 18562312,
+    "origin": "libonnxruntime.so.1.23.0 from the PyPI wheel (upstream GitHub download URL answers 404)",
+    "wheel": "onnxruntime-1.23.0-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl",
+    "wheel_sha256": "974e327ca3b6d43da404b9a45df1f61e2503667fde46843ee7ad1567a98f3f0b",
+    "wheel_checked_at": "https://pypi.org/pypi/onnxruntime/1.23.0/json"
+  },
+  "_notes": {
+    "pool": "provisional pool (paper/ report/ code/); counts to be re-read on the real pool",
+    "units_md": "language=markdown rows of index/metadata.db (document for base, section for the fork)",
+    "units_code": "all other rows",
+    "index_s": "docker run wall time of `colgrep init -y /pool`, model and ONNX Runtime cached, 12-CPU Docker VM",
+    "build_s": "first build cold (164 s), second reuses the cargo cache (71 s)",
+    "target": "linux/arm64, rust:1-bookworm, rustc 1.100.1, default features"
+  }
+}

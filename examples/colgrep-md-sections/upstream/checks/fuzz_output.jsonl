@@ -1,0 +1,4 @@
+{"seed":1,"cases":1500,"units":18088,"panics":0,"violations":0,"cap_exceedances":5310,"multi_line_cap_exceedances":0,"total_s":0.040991417,"max_case_s":0.000088042,"violation_samples":[],"exceedance_samples":[]}
+{"seed":3,"cases":1500,"units":18246,"panics":0,"violations":0,"cap_exceedances":5446,"multi_line_cap_exceedances":0,"total_s":0.041263375,"max_case_s":0.000069667,"violation_samples":[],"exceedance_samples":[]}
+{"seed":5,"cases":1500,"units":18787,"panics":0,"violations":0,"cap_exceedances":5705,"multi_line_cap_exceedances":0,"total_s":0.042269667,"max_case_s":0.000089458,"violation_samples":[],"exceedance_samples":[]}
+{"seed":7,"cases":1500,"units":18335,"panics":0,"violations":0,"cap_exceedances":5475,"multi_line_cap_exceedances":0,"total_s":0.041683959,"max_case_s":0.000077,"violation_samples":[],"exceedance_samples":[]}

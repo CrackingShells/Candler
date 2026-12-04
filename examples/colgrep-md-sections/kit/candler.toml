@@ -1,0 +1,4 @@
+# The project configuration: run candler from this directory. The store is chosen by CANDLER_STORE
+# (one store per experiment, v2 S5) and the uv state by XDG_STATE_HOME outside the store.
+[plugins]
+dirs = ["plugins/tool_roles", "plugins/reads"]

@@ -1,0 +1,9 @@
+{
+  "comparable": {
+    "treatment": {
+      "name": "colgrep",
+      "tag": "colgrep-with-md-matches",
+      "commit": "0000000"
+    }
+  }
+}

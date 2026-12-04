@@ -1,0 +1,98 @@
+schema = "experiment/1"
+replicates = 2
+secrets = [
+    "RIVAULT_LLM_INFERENCE",
+]
+inputs = [
+    { kind = "questions", path = "questions.toml", audience = "evaluators" },
+    { kind = "manifest", path = "pool/manifest.json", audience = "evaluators" },
+    { kind = "lines", path = "pool/lines.sqlite", audience = "evaluators" },
+]
+
+[fixed]
+permission_mode = "bypassPermissions"
+"model.endpoint" = "https://<llm-endpoint>"
+"model.token_secret" = "RIVAULT_LLM_INFERENCE"
+"isolation.build.dockerfile" = "treatment/docker/Dockerfile"
+"isolation.build.context" = "treatment:docker"
+"prompt.template" = """
+{text}
+
+The documents are the files under /srv/corpus. Find the answer in them. Then create /work/outputs with mkdir -p and write a JSON object to /work/outputs/answer.json with two keys. The key \"answer\" holds the answer alone, with its unit if it has one, and nothing else. The key \"locations\" holds a list with one entry for each place in the documents that states the answer: an object with the key \"path\" (the file, as it is under /srv/corpus) and the key \"lines\" (the first and last line of the passage, like \"40-46\"). Reply with the single word done. This is a non-interactive run: proceed without asking for confirmation."""
+
+[[fixed.hooks.claude-code.settings.SessionStart]]
+matcher = "startup|resume"
+hooks = [
+    { type = "command", command = "colgrep --session-hook", timeout = 10 },
+]
+
+[[fixed.hooks.claude-code.settings.SessionStart]]
+hooks = [
+    { type = "command", command = "sh .claude/hooks/cache_nonce.sh" },
+]
+
+[[fixed.hooks.claude-code.settings.PreToolUse]]
+matcher = "Grep|Glob"
+
+[[fixed.hooks.claude-code.settings.PreToolUse.hooks]]
+type = "command"
+command = "echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"additionalContext\":\"Reminder: colgrep is available for semantic code search. Consider using colgrep for better results.\"}}'"
+timeout = 5
+
+[[fixed.hooks.claude-code.settings.PreToolUse]]
+matcher = "Task"
+hooks = [
+    { type = "command", command = "colgrep --task-hook", timeout = 10 },
+]
+
+[fixed.hooks.claude-code.files]
+"cache_nonce.sh" = """
+#!/bin/sh
+# SessionStart hook: gives every Claude Code session its own random nonce as additional context.
+# RiVault's LiteLLM proxy answers a repeated request body from its response cache; Claude Code
+# builds the same first request in every session of a cell, so without this the replicates of a
+# cell come back as copies. The nonce makes each session's request body unique. The same file is
+# used in both arms (study probe P6).
+nonce=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \\n')
+printf '{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"run-nonce: %s\"}}\\n' \"$nonce\"
+"""
+
+[[factors]]
+path = "model.id"
+levels = [
+    "RiVault/Reasoning-Small",
+    "RiVault/Agentic-Medium",
+]
+
+[[factors]]
+path = "prompt.values"
+
+[[factors.levels]]
+question = "paper-deep-05"
+text = "When the artificial sunflower-field images were generated, which cut-off value was used on the Perlin noise texture to decide where weeds could appear?"
+
+[[factors.levels]]
+question = "report-shallow-01"
+text = "What load average did the machine show when the ground-truth canary leaf started, against the brief's stated limit?"
+
+[[factors.levels]]
+question = "code-code-01"
+text = "In the policy hook, how many seconds does the git subprocess get when it checks whether a path lies inside a work tree?"
+
+[[factors]]
+path = "request.treatment"
+levels = [
+    { name = "colgrep-study", tag = "colgrep-base", source = "treatment_repo" },
+    { name = "colgrep-study", tag = "colgrep-with-md-matches", source = "treatment_repo" },
+]
+
+[budget]
+wall_s = 57600
+max_parallel = 4
+
+[budget.per_run]
+wall_s = 900
+turns = 40
+
+[harness]
+name = "claude-code"

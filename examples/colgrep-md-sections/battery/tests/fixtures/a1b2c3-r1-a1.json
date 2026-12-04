@@ -1,0 +1,195 @@
+{
+  "schema": "inspect-run/1",
+  "run": "a1b2c3-r1-a1",
+  "sealed": true,
+  "integrity": {
+    "kind": "valid"
+  },
+  "experiment": "x",
+  "job": null,
+  "started_at": "2026-12-03T10:00:00Z",
+  "ended_at": "2026-12-03T10:05:00Z",
+  "host": {},
+  "import": null,
+  "mcp": {},
+  "instructions": {},
+  "hooks": {},
+  "provenance": {},
+  "measured": {
+    "run.usage": {
+      "input_tokens": 90000,
+      "output_tokens": 4000,
+      "cache_creation_input_tokens": 20000,
+      "cache_read_input_tokens": 150000,
+      "service_tier": "standard"
+    },
+    "run.cost_usd": 1.2,
+    "run.num_turns": 22,
+    "run.duration_ms": 180000
+  },
+  "outcomes": [
+    {
+      "evaluator": "reads@0.1.0",
+      "expectation": "success.answer_correct",
+      "role": "gate",
+      "status": "pass",
+      "cause": null,
+      "evidence": [],
+      "request": "019350aa-0000-7000-8000-000000000003"
+    },
+    {
+      "evaluator": "reads@0.1.0",
+      "expectation": "success.located_file",
+      "role": "gate",
+      "status": "pass",
+      "cause": null,
+      "evidence": [],
+      "request": "019350aa-0000-7000-8000-000000000003"
+    },
+    {
+      "evaluator": "reads@0.1.0",
+      "expectation": "success.file_f1",
+      "role": "quality",
+      "status": "fail",
+      "value": {
+        "kind": "fraction",
+        "num": 2,
+        "den": 3
+      },
+      "weight": {
+        "num": 2,
+        "den": 3
+      },
+      "cause": null,
+      "evidence": [],
+      "request": "019350aa-0000-7000-8000-000000000003"
+    },
+    {
+      "evaluator": "reads@0.1.0",
+      "expectation": "success.line_jaccard",
+      "role": "quality",
+      "status": "fail",
+      "value": {
+        "kind": "fraction",
+        "num": 1,
+        "den": 2
+      },
+      "weight": {
+        "num": 1,
+        "den": 2
+      },
+      "cause": null,
+      "evidence": [],
+      "request": "019350aa-0000-7000-8000-000000000003"
+    },
+    {
+      "evaluator": "reads@0.1.0",
+      "expectation": "reads.events",
+      "role": "descriptive",
+      "status": "pass",
+      "value": {
+        "kind": "counts",
+        "counts": {
+          "read_tool.md.whole": 3,
+          "read_tool.md.partial": 0,
+          "read_tool.code.whole": 0,
+          "read_tool.code.partial": 0,
+          "read_tool.other.whole": 0,
+          "read_tool.other.partial": 0,
+          "bash.md.whole": 2,
+          "bash.md.partial": 0,
+          "bash.code.whole": 0,
+          "bash.code.partial": 1,
+          "bash.other.whole": 0,
+          "bash.other.partial": 0
+        }
+      },
+      "cause": null,
+      "evidence": [],
+      "request": "019350aa-0000-7000-8000-000000000003"
+    },
+    {
+      "evaluator": "reads@0.1.0",
+      "expectation": "reads.shown_chars",
+      "role": "descriptive",
+      "status": "pass",
+      "value": {
+        "kind": "counts",
+        "counts": {
+          "read.md": 60000,
+          "read.code": 800,
+          "read.other": 0,
+          "search.md": 0,
+          "search.code": 300,
+          "search.other": 0,
+          "list.md": 0,
+          "list.code": 0,
+          "list.other": 0
+        }
+      },
+      "cause": null,
+      "evidence": [],
+      "request": "019350aa-0000-7000-8000-000000000003"
+    },
+    {
+      "evaluator": "reads@0.1.0",
+      "expectation": "reads.search_calls",
+      "role": "descriptive",
+      "status": "pass",
+      "value": {
+        "kind": "counts",
+        "counts": {
+          "bash": 4,
+          "colgrep": 5
+        }
+      },
+      "cause": null,
+      "evidence": [],
+      "request": "019350aa-0000-7000-8000-000000000003"
+    },
+    {
+      "evaluator": "tool_roles@0.1.0",
+      "expectation": "roles.labels",
+      "role": "descriptive",
+      "status": "pass",
+      "value": {
+        "kind": "counts",
+        "counts": {
+          "read": 6,
+          "search": 9
+        }
+      },
+      "cause": null,
+      "evidence": [
+        {
+          "ref": "event:s#0",
+          "note": "{\"call\": \"event:s#0\", \"role\": \"read\", \"stage\": \"cat\", \"src\": \"table\", \"cache\": null}"
+        },
+        {
+          "ref": "event:s#1",
+          "note": "{\"call\": \"event:s#1\", \"role\": \"read\", \"stage\": \"cat\", \"src\": \"table\", \"cache\": null}"
+        },
+        {
+          "ref": "event:s#2",
+          "note": "{\"call\": \"event:s#2\", \"role\": \"read\", \"stage\": \"cat\", \"src\": \"classifier\", \"cache\": null}"
+        }
+      ],
+      "request": "019350aa-0000-7000-8000-000000000003"
+    },
+    {
+      "evaluator": "reads@0.1.0",
+      "expectation": "success.hedged",
+      "role": "descriptive",
+      "status": "pass",
+      "value": {
+        "kind": "counts",
+        "counts": {
+          "hedged": 0
+        }
+      },
+      "cause": null,
+      "evidence": [],
+      "request": "019350aa-0000-7000-8000-000000000003"
+    }
+  ]
+}

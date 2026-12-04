@@ -1,0 +1,7 @@
+files in dump: 53646 branch-only: 0
+{'skipped_nolang': 6969, 'compared': 38835, 'identical': 38835}
+md files: 7842
+md base units: {'Document': 7832, 'none': 10} 7842
+md branch units: {'Section': 117563, 'none': 10} 117573
+differences: 0
+LANG [["Json", 18494], ["Python", 5451], ["Cpp", 4105], ["C", 3279], ["Rust", 1814], ["TypeScript", 1512], ["Text", 1250], ["Shell", 316], ["Yaml", 309], ["Toml", 294], ["Cuda", 280], ["Cmake", 264], ["Glsl", 188], ["Css", 142], ["Go", 123], ["Xml", 113], ["Sql", 81], ["JavaScript", 69], ["Html", 58], ["Ini", 43], ["Latex", 32], ["Markdown", 28], ["ObjectiveC", 25], ["Powershell", 24], ["Dockerfile", 23], ["Svelte", 21], ["Swift", 15], ["Makefile", 12], ["Nix", 6], ["Assembly", 3], ["Proto", 3], ["R", 2], ["AsciiDoc", 1]]
