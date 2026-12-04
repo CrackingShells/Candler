@@ -18,7 +18,7 @@ use candler_schemas::distinct::first_clash;
 use candler_schemas::execution::check_replicates;
 use candler_schemas::execution::{
     Comparable, Deviation, ExecutionError, ExperimentFile, Factor, Integrity, Level, ReferencePin,
-    RunManifest, SecretPresence, TreatmentEntry, experiment_digest,
+    RunManifest, SecretPresence, TreatmentEntry, experiment_digest, takes_reference,
 };
 use candler_schemas::field_path;
 use candler_schemas::primitives::{Digest, FieldPath, JobId, RunKey, SecretName};
@@ -580,6 +580,20 @@ fn refuse_unlaid(
     store: Option<&PinStore>,
 ) -> Result<(), PlanError> {
     let harness = driver.id().to_string(); // BORROW: .to_string() gives owned text
+    // a text, a number or a list at a skill's path is no reference, and the skill would be dropped
+    if let Some(value) = values.iter().find(|value| {
+        takes_reference(value.path())
+            && value
+                .value()
+                .is_some_and(|json| !json.as_value().is_object())
+            && matches!(driver.layout(value.path()), Some(Target::Dir { .. }))
+    }) {
+        return Err(PlanError::ReferenceNotLaidOut {
+            path: value.path().to_string(), // BORROW: .to_string() gives owned text
+            harness,
+            why: "a skill is a reference: give a table with a `source`".to_owned(), // BORROW: the error owns the reason
+        });
+    }
     let held = values.iter().filter_map(|value| {
         value
             .value()
@@ -593,8 +607,7 @@ fn refuse_unlaid(
             why: why.to_owned(),      // BORROW: the error owns the reason
         };
         let Ok(pin) = serde_json::from_value::<ReferencePin>(table) else {
-            // an inline text is an instruction; at a skill's path a value that is no reference
-            // is a skill that would be dropped
+            // at a skill's path a table that is no pin is a skill that would be dropped
             if matches!(driver.layout(path), Some(Target::Dir { .. })) {
                 return Err(refuse(
                     "a skill is a reference: give a table with a `source`",
