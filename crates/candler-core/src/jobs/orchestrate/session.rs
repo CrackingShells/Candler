@@ -11,9 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use candler_schemas::container::ContainerRole;
-use candler_schemas::execution::{
-    Comparable, EventPayload, SecretPresence, TreatmentRef, TreatmentSpec,
-};
+use candler_schemas::execution::{Comparable, EventPayload, SecretPresence};
 use candler_schemas::primitives::{Digest, FieldPath, Marker, NameToken, SecretName};
 use candler_schemas::values::{ResolvedValue, SourceEntry, ValueSource};
 use futures::future::BoxFuture;
@@ -46,11 +44,11 @@ use crate::runner::{JobGateway, Runtime};
 use crate::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::paths::{
     ENVIRONMENTS, HARNESS, INPUTS, ISOLATION_EGRESS, ISOLATION_IMAGE, ISOLATION_RECORD_PACKAGES,
-    MODEL_ENDPOINT, MODEL_TOKEN_SECRET, REQUEST_TREATMENT, RUNNER_IDLE_S, TREATMENT,
+    MODEL_ENDPOINT, MODEL_TOKEN_SECRET, RUNNER_IDLE_S,
 };
 
 /// The roots of a cell that hold typed records; their sources are not value paths.
-const TYPED_ROOTS: [&str; 4] = [HARNESS, TREATMENT, INPUTS, ENVIRONMENTS];
+const TYPED_ROOTS: [&str; 3] = [HARNESS, INPUTS, ENVIRONMENTS];
 
 /// The marker the gateway's docker commands carry.
 const GATEWAY_MARKER: &str = "gateway";
@@ -73,9 +71,6 @@ pub enum OrchestrateError {
         /// Why, as a reason code or a message.
         reason: String,
     },
-    /// The setting that holds the treatment is not set, or does not hold a treatment.
-    #[error("the setting `request.treatment` is not set to a treatment")]
-    Treatment,
     /// The setting that names the gateway's secret is not set.
     #[error("the setting `model.token_secret` is not set")]
     TokenSetting,
@@ -275,19 +270,6 @@ fn text_at(resolution: &Resolution, path: &str) -> Option<String> {
         .map(str::to_owned) // BORROW: the caller owns the text
 }
 
-/// The treatment a resolution's `request.treatment` setting holds.
-fn treatment_of(resolution: &Resolution) -> Result<TreatmentSpec, OrchestrateError> {
-    resolution
-        .settings
-        .iter()
-        // BORROW: .as_str() compares the path with the one asked for
-        .find(|value| value.path().as_str() == REQUEST_TREATMENT)
-        .and_then(ResolvedValue::value)
-        // BORROW: .clone() hands the JSON to the deserializer, which takes it by value
-        .and_then(|value| serde_json::from_value(value.as_value().clone()).ok())
-        .ok_or(OrchestrateError::Treatment)
-}
-
 /// The names a resolution lists at `path`, among its values and its settings; none when the path
 /// is unset or does not hold a list of strings.
 fn strings_at(resolution: &Resolution, path: &str) -> Vec<String> {
@@ -430,7 +412,10 @@ impl JobHost for DockerHost {
     ) -> BoxFuture<'a, Result<Arc<dyn Gateway>, OrchestrateError>> {
         Box::pin(async move {
             let failed = |reason: String| OrchestrateError::Gateway { reason };
-            let endpoint = text_at(&spec.resolution, MODEL_ENDPOINT)
+            let endpoint = spec
+                .resolutions
+                .first()
+                .and_then(|held| text_at(&held.resolution, MODEL_ENDPOINT))
                 // BORROW: .to_owned() gives the error its own text
                 .ok_or_else(|| failed("model_endpoint_unset".to_owned()))?;
             // BORROW: .as_str() hands the endpoint to the parser
@@ -517,53 +502,14 @@ pub fn image_of(comparable: &Comparable) -> Option<String> {
         .map(str::to_owned) // BORROW: the caller owns the id
 }
 
-/// The resolution a cell runs under: the job's one resolution, or, for a job with levels, the
-/// level whose treatment reference the cell holds.
-///
-/// # Errors
-/// [`OrchestrateError::Treatment`] when no level holds the cell's treatment reference.
-pub fn level_of<'a>(
-    spec: &'a JobSpec,
-    comparable: &Comparable,
-) -> Result<&'a Resolution, OrchestrateError> {
-    if spec.levels.is_empty() {
-        return Ok(&spec.resolution);
-    }
-    spec.levels
-        .iter()
-        .find(|level| {
-            level
-                .values
-                .iter()
-                .find(|value| value.path().as_str() == TREATMENT)
-                .and_then(ResolvedValue::value)
-                // BORROW: .clone() hands the JSON to the deserializer, which takes it by value
-                .and_then(|value| {
-                    serde_json::from_value::<TreatmentRef>(value.as_value().clone()).ok()
-                })
-                .as_ref()
-                == Some(comparable.treatment())
-        })
-        .ok_or(OrchestrateError::Treatment)
-}
-
-/// The cells of a job: what each one is, with the secrets it needs and where its treatment is.
-///
-/// # Errors
-/// [`OrchestrateError::Treatment`] when the setting that holds the treatment is not set to a
-/// treatment.
+/// The cells of a job: what each one is, with the secrets it needs.
+#[must_use]
 pub fn cells_of(
     spec: &JobSpec,
     outcome: &PlanOutcome,
     present: &BTreeSet<SecretName>,
     packages: &BTreeMap<String, PackageReadings>,
-) -> Result<BTreeMap<CellId, Arc<CellRun>>, OrchestrateError> {
-    let factors: Vec<_> = spec
-        .experiment
-        .factors()
-        .iter()
-        .map(|factor| factor.path.clone()) // BORROW: each cell owns its factor paths
-        .collect();
+) -> BTreeMap<CellId, Arc<CellRun>> {
     let secrets: Vec<SecretPresence> = spec
         .experiment
         .secrets()
@@ -586,17 +532,24 @@ pub fn cells_of(
             .find(|plan| plan.cell == *digest)
             .and_then(|plan| plan.stored.as_ref())
             .unwrap_or(comparable);
-        let level = level_of(spec, comparable)?;
-        let source = treatment_of(level)?.source.map(PathBuf::from);
+        let Some(held) = outcome
+            .resolutions
+            .get(digest)
+            .and_then(|index| spec.resolutions.get(*index))
+            .or_else(|| spec.resolutions.first())
+        else {
+            continue; // EXPLICIT: a job holds at least one resolution
+        };
+        let level = &held.resolution;
         let names = record_packages(level);
         let cell = CellRun::new(
             comparable.clone(),         // BORROW: the cell owns its comparable
             outcome.experiment.clone(), // BORROW: the cell owns its experiment digest
-            factors.clone(),            // BORROW: the cell owns its factors
+            // BORROW: the cell owns its treatment record
+            outcome.treatments.get(digest).cloned().unwrap_or_default(),
             sources_of(written, level, outcome.idle_derived.contains(digest)),
             secrets.clone(), // BORROW: the cell owns its secrets
-            source,
-            inputs.clone(), // BORROW: the cell owns its inputs
+            inputs.clone(),  // BORROW: the cell owns its inputs
         )
         // BORROW: the cell owns the evaluator-only inputs
         .with_evaluation_inputs(spec.evaluation_inputs.clone())
@@ -611,7 +564,7 @@ pub fn cells_of(
         );
         cells.insert(digest.clone(), Arc::new(cell)); // BORROW: the map owns the cell digest
     }
-    Ok(cells)
+    cells
 }
 
 /// The distinct allowlists of a job's cells, each once, in canonical order. A cell without an
@@ -693,8 +646,11 @@ impl JobSession {
         // TRAIT_OBJECT: the secrets are the environment's, or a fake in tests
         secrets: &dyn SecretSource,
     ) -> Result<Self, OrchestrateError> {
-        let name =
-            text_at(&spec.resolution, MODEL_TOKEN_SECRET).ok_or(OrchestrateError::TokenSetting)?;
+        let name = spec
+            .resolutions
+            .first()
+            .and_then(|held| text_at(&held.resolution, MODEL_TOKEN_SECRET))
+            .ok_or(OrchestrateError::TokenSetting)?;
         let service = host.gateway(rt, spec).await?;
         Self::open_service(rt, &name, service, experiment, host, secrets).await
     }

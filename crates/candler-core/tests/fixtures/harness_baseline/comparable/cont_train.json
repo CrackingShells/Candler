@@ -11,10 +11,6 @@
       "version": "2.1.311"
     },
     "inputs": [],
-    "treatment": {
-      "commit": "1111111111111111111111111111111111111111",
-      "name": "htn"
-    },
     "values": [
       {
         "path": "budget.per_run.wall_s",
@@ -66,10 +62,6 @@
       "version": "2.1.311"
     },
     "inputs": [],
-    "treatment": {
-      "commit": "1111111111111111111111111111111111111111",
-      "name": "htn"
-    },
     "values": [
       {
         "path": "budget.per_run.wall_s",
@@ -121,10 +113,6 @@
       "version": "2.1.311"
     },
     "inputs": [],
-    "treatment": {
-      "commit": "1111111111111111111111111111111111111111",
-      "name": "htn"
-    },
     "values": [
       {
         "path": "budget.per_run.wall_s",
@@ -176,10 +164,6 @@
       "version": "2.1.311"
     },
     "inputs": [],
-    "treatment": {
-      "commit": "1111111111111111111111111111111111111111",
-      "name": "htn"
-    },
     "values": [
       {
         "path": "budget.per_run.wall_s",
@@ -231,10 +215,6 @@
       "version": "2.1.311"
     },
     "inputs": [],
-    "treatment": {
-      "commit": "1111111111111111111111111111111111111111",
-      "name": "htn"
-    },
     "values": [
       {
         "path": "budget.per_run.wall_s",
@@ -286,10 +266,6 @@
       "version": "2.1.311"
     },
     "inputs": [],
-    "treatment": {
-      "commit": "1111111111111111111111111111111111111111",
-      "name": "htn"
-    },
     "values": [
       {
         "path": "budget.per_run.wall_s",
@@ -341,10 +317,6 @@
       "version": "2.1.311"
     },
     "inputs": [],
-    "treatment": {
-      "commit": "1111111111111111111111111111111111111111",
-      "name": "htn"
-    },
     "values": [
       {
         "path": "budget.per_run.wall_s",
@@ -396,10 +368,6 @@
       "version": "2.1.311"
     },
     "inputs": [],
-    "treatment": {
-      "commit": "1111111111111111111111111111111111111111",
-      "name": "htn"
-    },
     "values": [
       {
         "path": "budget.per_run.wall_s",
@@ -451,10 +419,6 @@
       "version": "2.1.311"
     },
     "inputs": [],
-    "treatment": {
-      "commit": "1111111111111111111111111111111111111111",
-      "name": "htn"
-    },
     "values": [
       {
         "path": "budget.per_run.wall_s",
@@ -506,10 +470,6 @@
       "version": "2.1.311"
     },
     "inputs": [],
-    "treatment": {
-      "commit": "1111111111111111111111111111111111111111",
-      "name": "htn"
-    },
     "values": [
       {
         "path": "budget.per_run.wall_s",
@@ -561,10 +521,6 @@
       "version": "2.1.311"
     },
     "inputs": [],
-    "treatment": {
-      "commit": "1111111111111111111111111111111111111111",
-      "name": "htn"
-    },
     "values": [
       {
         "path": "budget.per_run.wall_s",
@@ -616,10 +572,6 @@
       "version": "2.1.311"
     },
     "inputs": [],
-    "treatment": {
-      "commit": "1111111111111111111111111111111111111111",
-      "name": "htn"
-    },
     "values": [
       {
         "path": "budget.per_run.wall_s",

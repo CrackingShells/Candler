@@ -237,8 +237,17 @@ impl HarnessDriver for LinesDriver {
     fn workspace_instruction_file(&self) -> &'static str {
         "AGENTS.md"
     }
-    fn skills(&self) -> candler_harness::skills::SkillTree {
-        candler_harness::skills::SkillTree::new(".claude/skills", ".claude/skills")
+    fn layout(
+        &self,
+        path: &candler_schemas::primitives::FieldPath,
+    ) -> Option<candler_harness::driver::Target> {
+        candler_harness::layout::HarnessLayout::new(
+            "fake",
+            ".claude/skills",
+            "AGENTS.md",
+            "AGENTS.md",
+        )
+        .target(path)
     }
 
     fn base_image(&self) -> candler_harness::spec::BaseImage {
@@ -506,8 +515,17 @@ impl HarnessDriver for DocumentDriver {
     fn workspace_instruction_file(&self) -> &'static str {
         "AGENTS.md"
     }
-    fn skills(&self) -> candler_harness::skills::SkillTree {
-        candler_harness::skills::SkillTree::new(".claude/skills", ".claude/skills")
+    fn layout(
+        &self,
+        path: &candler_schemas::primitives::FieldPath,
+    ) -> Option<candler_harness::driver::Target> {
+        candler_harness::layout::HarnessLayout::new(
+            "fake",
+            ".claude/skills",
+            "AGENTS.md",
+            "AGENTS.md",
+        )
+        .target(path)
     }
 
     fn base_image(&self) -> candler_harness::spec::BaseImage {
@@ -861,8 +879,17 @@ impl HarnessDriver for OpenShapedDriver {
     fn workspace_instruction_file(&self) -> &'static str {
         self.0.workspace_instruction_file()
     }
-    fn skills(&self) -> candler_harness::skills::SkillTree {
-        candler_harness::skills::SkillTree::new(".claude/skills", ".claude/skills")
+    fn layout(
+        &self,
+        path: &candler_schemas::primitives::FieldPath,
+    ) -> Option<candler_harness::driver::Target> {
+        candler_harness::layout::HarnessLayout::new(
+            "fake",
+            ".claude/skills",
+            "AGENTS.md",
+            "AGENTS.md",
+        )
+        .target(path)
     }
 
     fn base_image(&self) -> candler_harness::spec::BaseImage {

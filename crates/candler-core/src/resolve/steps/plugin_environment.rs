@@ -308,14 +308,14 @@ impl Fragment {
 }
 
 /// The path texts of a location value: a string, or the strings of a list that are not
-/// `treatment:` sources.
+/// `ref:` sources.
 fn location_texts<'a>(value: &'a Value) -> Vec<&'a str> {
     match value {
         Value::String(text) => vec![text.as_str()],
         Value::Array(items) => items
             .iter()
             .filter_map(Value::as_str)
-            .filter(|text| !text.starts_with(paths::TREATMENT_SOURCE_PREFIX))
+            .filter(|text| !crate::resolve::layers::is_entry(text))
             .collect(),
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::Object(_) => Vec::new(),
     }

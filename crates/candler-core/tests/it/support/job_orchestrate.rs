@@ -33,6 +33,7 @@ use candler_core::jobs::orchestrate::orchestrate_with;
 use candler_core::jobs::orchestrate::schedule::{Clock, wall_clock};
 use candler_core::jobs::orchestrate::session::{JobHost, OrchestrateError};
 use candler_core::jobs::slots::Slots;
+use candler_core::resolve::reference::PinStore;
 use candler_core::runner::Runtime;
 use candler_core::runner::evidence::provenance::EvalInfra;
 use candler_core::store::Store;
@@ -349,8 +350,19 @@ impl HarnessDriver for QuietDriver {
     fn workspace_instruction_file(&self) -> &'static str {
         "AGENTS.md"
     }
-    fn skills(&self) -> candler_harness::skills::SkillTree {
-        candler_harness::skills::SkillTree::new(".claude/skills", ".claude/skills")
+    /// The quiet harness lays out skills only: the instruction files have no layout.
+    fn layout(
+        &self,
+        path: &candler_schemas::primitives::FieldPath,
+    ) -> Option<candler_harness::driver::Target> {
+        candler_harness::layout::HarnessLayout::new(
+            "fake",
+            ".claude/skills",
+            "AGENTS.md",
+            "AGENTS.md",
+        )
+        .target(path)
+        .filter(|target| matches!(target, candler_harness::driver::Target::Dir { .. }))
     }
 
     fn base_image(&self) -> candler_harness::spec::BaseImage {
@@ -466,8 +478,11 @@ impl HarnessDriver for ObservingDriver {
     fn workspace_instruction_file(&self) -> &'static str {
         self.0.workspace_instruction_file()
     }
-    fn skills(&self) -> candler_harness::skills::SkillTree {
-        candler_harness::skills::SkillTree::new(".claude/skills", ".claude/skills")
+    fn layout(
+        &self,
+        path: &candler_schemas::primitives::FieldPath,
+    ) -> Option<candler_harness::driver::Target> {
+        self.0.layout(path)
     }
 
     fn base_image(&self) -> candler_harness::spec::BaseImage {
@@ -686,6 +701,7 @@ impl Rig {
         );
         let slots_dir = self.dir.path().join("slots");
         fs::create_dir_all(&slots_dir).expect("a directory");
+        let pins = Arc::new(PinStore::new(Arc::clone(&supervisor)));
         Runtime {
             supervisor,
             store: self.store.clone(),
@@ -696,6 +712,7 @@ impl Rig {
             gateway: None,
             job: self.job.clone(),
             driver: Arc::new(QuietDriver),
+            pins,
             cells: BTreeMap::new(),
             eval_infra: EvalInfra::default(),
         }
@@ -778,15 +795,9 @@ fn prune_empty_dirs(dir: &Path) {
 /// seconds of job wall clock and `parallel` runs at once.
 pub fn spec(models: &[&str], facts: &Facts, wall_s: u32, parallel: u32) -> JobSpec {
     let experiment: ExperimentFile = super::run_plan::experiment(models, 1);
-    let (repo, commit) = skill_repo();
-    let facts = Facts {
-        commit: commit.clone(), // BORROW: the facts own the commit text
-        ..facts.clone()
-    };
-    let mut resolved = serde_json::to_value(resolution(&facts)).expect("resolution JSON");
+    let mut resolved = serde_json::to_value(resolution(facts)).expect("resolution JSON");
     resolved["settings"] = json!([
         {"path": "model.token_secret", "value": "TEST_SECRET"},
-        {"path": "request.treatment", "value": {"name": "htn", "source": repo.display().to_string()}},
     ]);
     // Provenance: a resolution holds a source for each value and each setting it resolved, here
     // the experiment file; a factor path, which the cells set, has none.
@@ -797,8 +808,6 @@ pub fn spec(models: &[&str], facts: &Facts, wall_s: u32, parallel: u32) -> JobSp
             "inputs",
             "isolation.image",
             "model.token_secret",
-            "request.treatment",
-            "treatment",
         ]
         .map(|path| json!({"path": path, "source": {"kind": "experiment_file"}}))
     );
@@ -810,8 +819,10 @@ pub fn spec(models: &[&str], facts: &Facts, wall_s: u32, parallel: u32) -> JobSp
     .expect("a budget");
     JobSpec {
         experiment,
-        resolution: serde_json::from_value(resolved).expect("a resolution"),
-        levels: Vec::new(),
+        resolutions: vec![candler_core::runner::references::Resolved {
+            tuple: Vec::new(),
+            resolution: serde_json::from_value(resolved).expect("a resolution"),
+        }],
         plans: Vec::new(),
         budget,
         force: false,

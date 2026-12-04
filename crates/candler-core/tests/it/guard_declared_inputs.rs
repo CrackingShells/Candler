@@ -256,8 +256,13 @@ async fn resolved_inputs(
         Some(cwd.join("state")),
     ));
     let sink: Arc<dyn EventSink> = Arc::new(Silent);
-    let step =
-        ImageIdStep::new(Arc::new(OneImage), Arc::new(Supervisor::new(sink))).expect("a step");
+    let step = ImageIdStep::new(
+        Arc::new(OneImage),
+        Arc::new(candler_core::resolve::reference::PinStore::new(Arc::new(
+            Supervisor::new(sink),
+        ))),
+    )
+    .expect("a step");
     let values = settings
         .into_iter()
         .map(|(path, value)| (fp(path), js(value)))
@@ -556,8 +561,17 @@ impl HarnessDriver for Collecting {
     fn workspace_instruction_file(&self) -> &'static str {
         self.0.workspace_instruction_file()
     }
-    fn skills(&self) -> candler_harness::skills::SkillTree {
-        candler_harness::skills::SkillTree::new(".claude/skills", ".claude/skills")
+    fn layout(
+        &self,
+        path: &candler_schemas::primitives::FieldPath,
+    ) -> Option<candler_harness::driver::Target> {
+        candler_harness::layout::HarnessLayout::new(
+            "fake",
+            ".claude/skills",
+            "AGENTS.md",
+            "AGENTS.md",
+        )
+        .target(path)
     }
 
     fn base_image(&self) -> candler_harness::spec::BaseImage {
@@ -638,11 +652,12 @@ fn run_with(
     let mut job = spec(&["m"], &facts, 60, 1);
     job.inputs = declared.mounts.clone();
     job.evaluation_inputs = declared.evaluators.clone();
-    let mut resolution = serde_json::to_value(&job.resolution).expect("resolution JSON");
+    let mut resolution =
+        serde_json::to_value(&job.resolutions[0].resolution).expect("resolution JSON");
     resolution["values"].as_array_mut().expect("values").push(
         json!({"path": "inputs", "value": serde_json::to_value(&declared.agent).expect("refs")}),
     );
-    job.resolution = serde_json::from_value(resolution).expect("a resolution");
+    job.resolutions[0].resolution = serde_json::from_value(resolution).expect("a resolution");
     let (cancel, _keep) = watch::channel::<Option<JobCause>>(None);
     let ctl = JobControl {
         cancel: Arc::new(cancel),
@@ -977,7 +992,8 @@ fn declared_input_changed_byte_is_refused_on_resume() {
     let ctx = support::run_plan::plan_ctx(&store, &lock, &Facts::base());
     let file = support::run_plan::experiment(&["m"], 2);
     let resolution_of = |declared: &candler_core::experiment::inputs::ResolvedInputs| {
-        let mut value = serde_json::to_value(&ran.spec.resolution).expect("resolution JSON");
+        let mut value =
+            serde_json::to_value(&ran.spec.resolutions[0].resolution).expect("resolution JSON");
         for entry in value["values"].as_array_mut().expect("values") {
             if entry["path"] == "inputs" {
                 entry["value"] = serde_json::to_value(&declared.agent).expect("refs");

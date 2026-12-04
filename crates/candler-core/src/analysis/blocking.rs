@@ -4,9 +4,9 @@
 use std::collections::BTreeMap;
 
 use candler_schemas::execution::Integrity;
-use candler_schemas::execution::paths::{REQUEST_TREATMENT, TREATMENT};
 use candler_schemas::outcome::Role;
 use candler_schemas::primitives::{FieldPath, RunKey};
+use candler_schemas::values::ResolvedValue;
 use serde_json::Value;
 
 use super::bca::stratified_bca;
@@ -148,26 +148,45 @@ struct Gathered {
     b: Vec<(u64, u64)>,
 }
 
-/// The level a run's manifest records for a factor: for the treatment, the typed reference
-/// `{name, tag, commit}` of the cell's comparable, which `values` never holds; for another
-/// factor, the value at its path, `null` when it records none. A declared factor is never a
-/// strict prefix of a path where cells differ: `check_factors` refuses that before any level is
-/// read.
+/// The level a run's treatment record gives a factor, as one value: the value at its one owned
+/// leaf when that leaf is the factor's own path, else a table of the owned leaves nested by their
+/// path below the factor (a factor `model` that owns `model.id` has the level `{"id": "a"}`).
+/// `null` when the run records no such factor or a leaf with no value. A reference level is its
+/// pin, or `{tag}` for an imported run.
 pub(super) fn level_of(view: &RunView, factor: &FieldPath) -> Value {
-    let comparable = view.manifest.comparable();
-    if matches!(factor.as_str(), REQUEST_TREATMENT | TREATMENT) {
-        return serde_json::to_value(comparable.treatment()).unwrap_or(Value::Null);
-    }
-    if let Some(held) = comparable
-        .values()
+    let Some(entry) = view
+        .manifest
+        .treatment()
         .iter()
-        .find(|held| held.path() == factor)
-    {
-        return held
-            .value()
-            .map_or(Value::Null, |value| value.as_value().clone()); // BORROW: the key owns the level
+        .find(|entry| entry.factor == *factor)
+    else {
+        return Value::Null;
+    };
+    let json = |held: &ResolvedValue| {
+        held.value()
+            .map_or(Value::Null, |value| value.as_value().clone()) // BORROW: the key owns the level
+    };
+    match entry.level.as_slice() {
+        [] => Value::Null,
+        [only] if only.path() == factor => json(only),
+        leaves => {
+            let mut table = Value::Object(serde_json::Map::new());
+            for leaf in leaves {
+                let below = leaf.path().relative_to(factor.as_str()).unwrap_or_default();
+                let mut at = &mut table;
+                for segment in below.split('.').filter(|segment| !segment.is_empty()) {
+                    let Some(map) = at.as_object_mut() else {
+                        unreachable!("a nested level holds tables")
+                    };
+                    at = map
+                        .entry(segment.to_owned()) // BORROW: the table owns its keys
+                        .or_insert_with(|| Value::Object(serde_json::Map::new()));
+                }
+                *at = json(leaf);
+            }
+            table
+        }
     }
-    Value::Null
 }
 
 /// The valid runs at level `a` or `b` of the compared factor, grouped by the levels of the other

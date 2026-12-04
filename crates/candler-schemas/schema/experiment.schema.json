@@ -110,13 +110,8 @@
       "type": "object"
     },
     "FieldPath": {
-      "description": "A dotted path to a field: one or more segments joined by `.`, each a lowercase letter followed by lowercase letters, digits or `_`.",
-      "pattern": "^[a-z][a-z0-9_]*(?:[.][a-z][a-z0-9_]*)*(?![\\s\\S])",
-      "type": "string"
-    },
-    "GitCommit": {
-      "description": "A git commit: 40 or 64 lowercase hex digits.",
-      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})(?![\\s\\S])",
+      "description": "A dotted path to a field: one or more segments joined by `.`, each a lowercase letter followed by lowercase letters, digits, `_` or `-`.",
+      "pattern": "^[a-z][a-z0-9_-]*(?:[.][a-z][a-z0-9_-]*)*(?![\\s\\S])",
       "type": "string"
     },
     "HarnessRequest": {
@@ -193,38 +188,12 @@
       "description": "An environment-variable name: an uppercase ASCII letter or `_`, then uppercase letters, digits or `_`.",
       "pattern": "^[A-Z_][A-Z0-9_]*(?![\\s\\S])",
       "type": "string"
-    },
-    "TreatmentSpec": {
-      "additionalProperties": false,
-      "description": "The treatment an experiment file declares: a name, the tag and commit it is pinned to, and where its files are.",
-      "properties": {
-        "commit": {
-          "$ref": "#/$defs/GitCommit",
-          "description": "The commit the treatment is pinned to."
-        },
-        "name": {
-          "$ref": "#/$defs/Name",
-          "description": "The name of the treatment."
-        },
-        "source": {
-          "description": "Where the treatment's files are: a path relative to the experiment file, or to the working directory when `--set` gives it. It is recorded absolute and normalised.",
-          "type": "string"
-        },
-        "tag": {
-          "description": "The tag the treatment is pinned to, as its source names it.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "type": "object"
     }
   },
   "$id": "urn:candler:schemas:experiment",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "An experiment file: the values fixed in every cell, the factors whose levels make the cells, the replicates, the budget, the harness, the treatment and the names of the secrets the runs need.",
+  "description": "An experiment file: the values fixed in every cell, the factors whose levels make the cells, the replicates, the budget, the harness and the names of the secrets the runs need.",
   "properties": {
     "budget": {
       "$ref": "#/$defs/Budget",
@@ -252,7 +221,7 @@
       "default": {},
       "description": "The values every cell holds, by dotted field path.",
       "patternProperties": {
-        "^[a-z][a-z0-9_]*(?:[.][a-z][a-z0-9_]*)*(?![\\s\\S])": {
+        "^[a-z][a-z0-9_-]*(?:[.][a-z][a-z0-9_-]*)*(?![\\s\\S])": {
           "$comment": "Integers lie within ±(2^53 - 1); JSON Schema cannot state this, and the Rust reader refuses a larger one.",
           "description": "Any JSON value except null at the top, with finite numbers.",
           "type": [
@@ -298,10 +267,6 @@
         "$ref": "#/$defs/SecretName"
       },
       "type": "array"
-    },
-    "treatment": {
-      "$ref": "#/$defs/TreatmentSpec",
-      "description": "The treatment the runs apply, and where its files are. It may be absent when a factor of\n`request.treatment` gives each level its own."
     }
   },
   "required": [

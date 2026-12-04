@@ -410,9 +410,10 @@ pub async fn ensure(
     ctl: &JobControl,
 ) -> Result<ControlRef, OrchestrateError> {
     let harness = spec
-        .resolution
-        .values
-        .iter()
+        .resolutions
+        .first()
+        .into_iter()
+        .flat_map(|held| held.resolution.values.iter())
         .find(|value| value.path().as_str() == candler_schemas::execution::paths::HARNESS) // BORROW: compares the path
         .and_then(|value| value.value())
         .map(|value| value.as_value().clone()) // BORROW: the controls own the harness value
@@ -692,6 +693,7 @@ impl DockerControlRunner {
             gateway: None,
             job: job.clone(), // BORROW: the runtime owns its job id
             driver: Arc::clone(&rt.driver),
+            pins: Arc::clone(&rt.pins),
             cells: std::collections::BTreeMap::new(),
             eval_infra: rt.eval_infra.clone(), // BORROW: the runtime owns its build identity
         };
@@ -917,14 +919,13 @@ fn control_cell(
     let comparable: Comparable = serde_json::from_value(json!({
         "values": entries,
         "harness": harness,
-        "treatment": {"name": "control"},
         "snapshots": [],
         "inputs": [],
         "environments": [],
     }))
     .map_err(|e| format!("the control's cell: {e}"))?;
     let mut paths: Vec<&str> = values.iter().map(|(path, _)| *path).collect();
-    paths.extend(["harness", "treatment"]);
+    paths.push("harness");
     paths.sort_unstable();
     let sources: Vec<SourceEntry> = serde_json::from_value(Value::Array(
         paths
@@ -944,7 +945,6 @@ fn control_cell(
         Vec::new(),
         sources,
         secrets,
-        None,
         Inputs::default(),
     );
     let plan = RunPlan {

@@ -348,8 +348,8 @@
       "type": "string"
     },
     "FieldPath": {
-      "description": "A dotted path to a field: one or more segments joined by `.`, each a lowercase letter followed by lowercase letters, digits or `_`.",
-      "pattern": "^[a-z][a-z0-9_]*(?:[.][a-z][a-z0-9_]*)*(?![\\s\\S])",
+      "description": "A dotted path to a field: one or more segments joined by `.`, each a lowercase letter followed by lowercase letters, digits, `_` or `-`.",
+      "pattern": "^[a-z][a-z0-9_-]*(?:[.][a-z][a-z0-9_-]*)*(?![\\s\\S])",
       "type": "string"
     },
     "Finite": {
@@ -1196,7 +1196,7 @@
           "additionalProperties": false,
           "description": "The metadata of the run, keyed by the dotted path of the field.",
           "patternProperties": {
-            "^[a-z][a-z0-9_]*(?:[.][a-z][a-z0-9_]*)*(?![\\s\\S])": {
+            "^[a-z][a-z0-9_-]*(?:[.][a-z][a-z0-9_-]*)*(?![\\s\\S])": {
               "$comment": "Integers lie within ±(2^53 - 1); JSON Schema cannot state this, and the Rust reader refuses a larger one.",
               "description": "Any JSON value except null at the top, with finite numbers.",
               "type": [

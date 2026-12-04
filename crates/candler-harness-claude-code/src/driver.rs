@@ -6,9 +6,9 @@
 use std::str::FromStr as _;
 use std::time::Duration;
 
-use candler_harness::driver::{DriverError, HarnessDriver, Plan};
+use candler_harness::driver::{DriverError, HarnessDriver, Plan, Target};
+use candler_harness::layout::HarnessLayout;
 use candler_harness::reader::TraceReader;
-use candler_harness::skills::SkillTree;
 use candler_harness::spec::{
     AgentSetting, Answer, BaseImage, CLAUDE_CODE, Cell, CheckVerdict, CollectSpec, CommandSpec,
     DriverFact, EffortLevel, GatewayEnv, HarnessId, InstructionScope, LoadedFile, Observed,
@@ -27,6 +27,8 @@ use crate::{ClaudeCodeReader, detect, discovery, prepare, session};
 
 /// The first line of every `claude doctor` report.
 const DOCTOR_TITLE: &str = "Claude Code doctor";
+/// The directory of the workspace Claude Code reads skills from.
+const SKILLS_DIR: &str = ".claude/skills";
 /// The program the driver runs.
 pub(crate) const PROGRAM: &str = "claude";
 /// The variable that carries the gateway's address.
@@ -39,6 +41,16 @@ const GATEWAY_RESERVED: [&str; 3] = [GATEWAY_BASE_URL, GATEWAY_AUTH_TOKEN, "ANTH
 /// gave every harness before it applied a driver's own stop (`DEFAULT_GRACE` of
 /// `supervise/spawn.rs` at 40ef2fe).
 const STOP_GRACE: Duration = Duration::from_secs(5);
+
+/// Where Claude Code reads what a cell lays out: the one table `layout` and `collect` read.
+fn rows() -> HarnessLayout {
+    HarnessLayout::new(
+        CLAUDE_CODE,
+        SKILLS_DIR,
+        prepare::GLOBAL_FILE,
+        prepare::WORKSPACE_FILE,
+    )
+}
 
 /// The error for a value of the cell that cannot be used.
 pub(crate) fn invalid(path: &str, detail: String) -> DriverError {
@@ -181,8 +193,8 @@ impl HarnessDriver for ClaudeCodeDriver {
         crate::supported()
     }
 
-    fn skills(&self) -> SkillTree {
-        SkillTree::new(".claude/skills", ".claude/skills")
+    fn layout(&self, path: &FieldPath) -> Option<Target> {
+        rows().target(path)
     }
 
     fn base_image(&self) -> BaseImage {
@@ -462,10 +474,47 @@ impl HarnessDriver for ClaudeCodeDriver {
         specs.extend(
             discovery::exclusion_patterns()
                 .into_iter()
+                .chain(rows().workspace_exclusions())
                 .map(|pattern| CollectSpec::file(format!("!{pattern}"))),
         );
         // EXPLICIT: the log's path and stream name are constants that parse; were they refused, the log would go uncollected
         specs.extend(session::log_collect().ok());
         specs
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::str::FromStr as _;
+
+    use candler_harness::driver::Target;
+    use candler_schemas::primitives::FieldPath;
+
+    use super::rows;
+    use crate::prepare::HOOK_DIR;
+
+    /// Guards: no target the layout names lies under the directory of Candler's hook files. The
+    /// instruction files are the one intended overlap with a rendered file: the layout names the
+    /// place the driver renders inline text, so a reference there replaces the text, never a hook.
+    /// Oracle: the hook directory constant the renderer uses.
+    /// Bite: lay a skill out under `.claude/hooks`.
+    #[test]
+    fn no_laid_out_target_lies_under_the_hook_directory() {
+        for text in [
+            "skills.s",
+            "instructions.workspace",
+            "instructions.global.claude-code",
+        ] {
+            let path = FieldPath::from_str(text).expect("a field path");
+            let (Target::Dir { dir: at, .. } | Target::File { path: at, .. }) =
+                rows().target(&path).expect("laid out")
+            else {
+                panic!("a target");
+            };
+            assert!(
+                !at.as_str().starts_with(&format!("{HOOK_DIR}/")) && at.as_str() != HOOK_DIR,
+                "{text} at {at:?}"
+            );
+        }
     }
 }

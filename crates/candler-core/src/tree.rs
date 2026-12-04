@@ -336,35 +336,18 @@ impl BuildContext {
     /// # Errors
     /// The [`io::Error`] of a file that cannot be read.
     pub fn of(dockerfile: &Path, listing: &Listing) -> Result<Self, io::Error> {
-        let mut files = BTreeMap::new();
-        for entry in listing.entries() {
-            let digest = match entry.kind {
-                Kind::File => digest_file(&entry.abs)?,
-                Kind::Link => {
-                    let target = fs::read_link(&entry.abs).map_err(|e| at(&entry.abs, &e))?;
-                    let text = format!("symlink:{}", target.to_string_lossy());
-                    Digest::of_bytes(text.as_bytes())
-                }
-            };
-            files.insert(entry.rel.clone(), digest); // BORROW: the map owns its keys
-        }
         Ok(Self {
             dockerfile: digest_file(dockerfile)?,
-            context: files,
+            context: file_digests(listing)?,
         })
     }
 
     /// The inputs as the JSON object their digest is taken over.
     #[must_use]
     pub fn to_json(&self) -> Value {
-        let context: Vec<Value> = self
-            .context
-            .iter()
-            .map(|(path, digest)| json!({"path": path, "digest": digest}))
-            .collect();
         let mut object = Map::new();
         object.insert("dockerfile".to_owned(), json!(self.dockerfile)); // BORROW: owned key for the object
-        object.insert("context".to_owned(), Value::Array(context)); // BORROW: owned key for the object
+        object.insert("context".to_owned(), context_json(&self.context)); // BORROW: owned key for the object
         Value::Object(object)
     }
 
@@ -375,6 +358,46 @@ impl BuildContext {
     pub fn digest(&self) -> Result<Digest, CanonicalError> {
         Digest::of_canonical(&self.to_json())
     }
+}
+
+/// The digest of each file of `listing`, by its path relative to the listing's root; a link by the
+/// digest of its target text.
+fn file_digests(listing: &Listing) -> Result<BTreeMap<String, Digest>, io::Error> {
+    let mut files = BTreeMap::new();
+    for entry in listing.entries() {
+        let digest = match entry.kind {
+            Kind::File => digest_file(&entry.abs)?,
+            Kind::Link => {
+                let target = fs::read_link(&entry.abs).map_err(|e| at(&entry.abs, &e))?;
+                let text = format!("symlink:{}", target.to_string_lossy());
+                Digest::of_bytes(text.as_bytes())
+            }
+        };
+        files.insert(entry.rel.clone(), digest); // BORROW: the map owns its keys
+    }
+    Ok(files)
+}
+
+/// The `context` array of a digest's JSON: one `{path, digest}` per file.
+fn context_json(files: &BTreeMap<String, Digest>) -> Value {
+    Value::Array(
+        files
+            .iter()
+            .map(|(path, digest)| json!({"path": path, "digest": digest}))
+            .collect(),
+    )
+}
+
+/// The digest of the tree `listing` names: the SHA-256 of the canonical JSON of its files, the
+/// `context` of a [`BuildContext`] without a Dockerfile. What a reference's extraction is
+/// pinned by.
+///
+/// # Errors
+/// The [`io::Error`] of a file that cannot be read, or of a JSON with no canonical text.
+pub fn tree_digest(listing: &Listing) -> Result<Digest, io::Error> {
+    let files = file_digests(listing)?;
+    Digest::of_canonical(&json!({"context": context_json(&files)}))
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))
 }
 
 /// `error` with the path it failed on in its text.

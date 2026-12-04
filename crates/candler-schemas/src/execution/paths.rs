@@ -36,14 +36,15 @@ pub const INSTRUCTIONS_WORKSPACE: &str = "instructions.workspace";
 /// The root of the hooks of each harness, a cell value.
 pub const HOOKS: &str = "hooks";
 
+/// The root of the skills, a cell value: each `skills.<name>` is a reference to the skill's
+/// directory, written in the experiment file and replaced by its pin in the cell.
+pub const SKILLS: &str = "skills";
+
 /// A cell value: the permission mode.
 pub const PERMISSION_MODE: &str = "permission_mode";
 
 /// A setting: the harness the request names.
 pub const REQUEST_HARNESS: &str = "request.harness";
-
-/// A setting: the treatment the request names.
-pub const REQUEST_TREATMENT: &str = "request.treatment";
 
 /// A setting: the agent's declared inputs as `{kind, digest}`, which the image step merges into
 /// `inputs`.
@@ -89,12 +90,12 @@ pub const ISOLATION_BUILD_DOCKERFILE: &str = "isolation.build.dockerfile";
 pub const ISOLATION_BUILD_CONTEXT: &str = "isolation.build.context";
 
 /// A setting: the requirement sources the env lock is compiled from, each a path relative to the
-/// experiment file or `treatment:<path in the treatment's checkout>`.
+/// experiment file or `ref:<config path>/<subpath>`.
 pub const ISOLATION_BUILD_REQUIREMENTS: &str = "isolation.build.requirements";
 
-/// The prefix of a requirement source read from the treatment's repository rather than a path:
-/// `treatment:<path in the treatment's checkout>`.
-pub const TREATMENT_SOURCE_PREFIX: &str = "treatment:";
+/// The prefix of a requirement source or build context read from a reference rather than a path:
+/// `ref:<config path>/<subpath>`, parsed by [`RefEntry`](crate::execution::RefEntry).
+pub const REFERENCE_SOURCE_PREFIX: &str = "ref:";
 
 /// A setting: the names of the files deleted from the env after the install, each matching
 /// `^[A-Za-z0-9._-]+$`.
@@ -133,9 +134,6 @@ pub const HARNESS_VERSION: &str = "harness.version";
 /// The path a replayed cell's secrets deviation is reported at: the names of the secrets present.
 pub const SECRETS: &str = "secrets";
 
-/// A typed root, derived: the treatment `{name, tag, commit}`.
-pub const TREATMENT: &str = "treatment";
-
 /// A typed root, derived: the digests of the server sources and the Dockerfile.
 pub const INPUTS: &str = "inputs";
 
@@ -163,9 +161,9 @@ const _: () = {
     assert!(crate::primitives::is_field_path(TOOLS_ALLOWED));
     assert!(crate::primitives::is_field_path(TOOLS_DISALLOWED));
     assert!(crate::primitives::is_field_path(MCP));
+    assert!(crate::primitives::is_field_path(SKILLS));
     assert!(crate::primitives::is_field_path(PERMISSION_MODE));
     assert!(crate::primitives::is_field_path(REQUEST_HARNESS));
-    assert!(crate::primitives::is_field_path(REQUEST_TREATMENT));
     assert!(crate::primitives::is_field_path(REQUEST_INPUTS));
     assert!(crate::primitives::is_field_path(PROMPT_TEMPLATE));
     assert!(crate::primitives::is_field_path(PROMPT_VALUES));
@@ -196,7 +194,6 @@ const _: () = {
     assert!(crate::primitives::is_field_path(HARNESS));
     assert!(crate::primitives::is_field_path(HARNESS_VERSION));
     assert!(crate::primitives::is_field_path(SECRETS));
-    assert!(crate::primitives::is_field_path(TREATMENT));
     assert!(crate::primitives::is_field_path(INPUTS));
     assert!(crate::primitives::is_field_path(ENVIRONMENTS));
     assert!(crate::primitives::is_field_path(STORE_ROOT));

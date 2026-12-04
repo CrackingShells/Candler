@@ -16,17 +16,20 @@ use std::str::FromStr as _;
 use std::sync::Arc;
 
 use crate::frames::RawFileInfo;
-use candler_harness::driver::{HarnessDriver, Plan};
+use candler_harness::driver::{HarnessDriver, Plan, Target};
 use candler_harness::spec::{
     Cell, CommandSpec, FileRoot, Framing, GATEWAY_STREAM, Observed, PreparedFile, ProcessExit,
     RunTotals, StateKind, Workspace,
 };
 use candler_schemas::container::ContainerRole;
-use candler_schemas::execution::{EventPayload, Integrity, InvalidReason, RunManifest, RunTree};
-use candler_schemas::primitives::{ContainerId, Digest, Marker, RunKey};
+use candler_schemas::execution::{
+    Comparable, EventPayload, Integrity, InvalidReason, ReferencePin, RunManifest, RunTree,
+};
+use candler_schemas::primitives::{ContainerId, Digest, Marker, RelPath, RunKey};
 use candler_schemas::process::ExitStatus;
 use candler_schemas::raw::{RawRef, StreamName};
 use candler_schemas::trace::{RawFileRef, TraceFile, TraceHeader};
+use candler_schemas::values::ValueSource;
 use futures::future::BoxFuture;
 use tokio::sync::watch;
 
@@ -48,6 +51,7 @@ use super::evidence::session::{control_values, session_values};
 use super::evidence::tree::tree_json;
 use super::evidence::{Evidence, InputDigest, Inputs};
 use super::plan::RunPlan;
+use super::references::extraction_of;
 use super::{RunControl, RunOutcome, RunStatus, Runtime};
 use crate::isolation::container::agent_home;
 use crate::isolation::container::mounts::{MountMode, MountRoots, MountSpec, mounts};
@@ -57,15 +61,18 @@ use crate::isolation::model::ContainerPlan;
 use crate::isolation::{Isolation, IsolationError, RunOutputs};
 use crate::jobs::model::JobCause;
 use crate::jobs::slots::Slot;
+use crate::resolve::reference::references_in;
+use crate::resolve::reference::skip_git;
 use crate::store::blob::digest_of_file;
 use crate::store::layout::stream_of_raw_file;
 use crate::store::run::{Existing, RunWriter};
 use crate::store::{Store, StoreError};
 use crate::supervise::SuperviseError;
-use crate::supervise::git::{GitError, RecordDir, mark_executable, tree_at_commit};
+use crate::supervise::git::mark_executable;
 use crate::supervise::now;
 use crate::supervise::spawn::OutputSpec;
 use crate::supervise::stop::{Ended, Exit};
+use crate::tree::BuildContext;
 
 /// Executes the run `plan` while holding `slot`.
 ///
@@ -121,8 +128,8 @@ fn manifest_of(
         .integrity(integrity)
         .job(rt.job.clone()) // BORROW: the manifest owns the job id
         .started_at(started_at);
-    for factor in &cell.factors {
-        builder = builder.factor(factor.clone()); // BORROW: the manifest owns its factors
+    for entry in &cell.treatment {
+        builder = builder.treatment(entry.clone()); // BORROW: the manifest owns its treatment record
     }
     for source in &cell.sources {
         builder = builder.source(source.clone()); // BORROW: the manifest owns its sources
@@ -146,12 +153,12 @@ fn manifest_of(
 }
 
 /// The files a cell's run starts with: the driver's plan for the cell, and its prepared files and
-/// skill files written under `workspace_dir` and `home`, with the digest of each file by path.
-/// `scratch` holds the skill archive. It writes no run record.
+/// reference files written under `workspace_dir` and `home`, with the digest of each file by path.
+/// It writes no run record.
 ///
 /// # Errors
-/// [`ExecError`] when the driver refuses the cell, the skill tree cannot be archived or holds a
-/// path the driver renders, or a file cannot be written.
+/// [`ExecError`] when the driver refuses the cell, a reference holds a path the driver renders,
+/// a reference cannot be extracted or a file cannot be written.
 pub async fn stage_cell(
     rt: &Runtime,
     cell: &CellRun,
@@ -159,21 +166,17 @@ pub async fn stage_cell(
     view: &Cell<'_>,
     workspace_dir: &Path,
     home: &Path,
-    scratch: &Path,
 ) -> Result<(Plan, BTreeMap<String, Digest>), ExecError> {
     let plan = rt.driver.plan(view, &Workspace::new(workspace_dir))?;
     let prepared = &plan.prepared;
-    let skills = skill_files(rt, cell, comparable, scratch).await?;
+    let skills = reference_files(rt, cell, comparable).await?;
     let rendered: BTreeSet<&str> = prepared.files.iter().map(|f| f.path.as_str()).collect(); // BORROW: explicit .as_str()
     let mut written: BTreeMap<String, Digest> = BTreeMap::new();
     for file in &skills {
         if rendered.contains(file.path.as_str()) {
             // BORROW: the rendered set holds `&str`, so the path is lent as one
             return Err(IsolationError::Plan {
-                detail: format!(
-                    "the skill tree holds `{}`, which prepare renders",
-                    file.path
-                ),
+                detail: format!("a reference holds `{}`, which prepare renders", file.path),
             }
             .into());
         }
@@ -314,46 +317,80 @@ fn write_file(root: &Path, file: &PreparedFile) -> io::Result<Digest> {
     digest_of_file(&target).map_err(|error| io::Error::other(error.to_string()))
 }
 
-/// Archives the skill tree of the cell's treatment and returns its files; none when the
-/// treatment pins no commit.
-async fn skill_files(
+/// The files the references of a cell lay out: each pin of `comparable` at a path the harness lays
+/// out is read from the one extraction the plan's store holds for it and placed at the layout's
+/// target, a directory tree at a directory target and a file at a file target. A pin at a path
+/// the harness lays out nowhere is another harness's text and stays unused; an inline text is no
+/// pin.
+///
+/// # Errors
+/// [`ExecError`] when a pin has no extraction in the runtime's store or its extraction cannot be
+/// read.
+async fn reference_files(
     rt: &Runtime,
     cell: &CellRun,
-    comparable: &candler_schemas::execution::Comparable,
-    scratch: &Path,
+    comparable: &Comparable,
 ) -> Result<Vec<PreparedFile>, ExecError> {
-    let treatment = comparable.treatment();
-    if treatment.commit.is_none() {
-        return Ok(Vec::new());
-    }
-    let source = cell
-        .treatment_source
-        .as_deref()
-        .ok_or_else(|| IsolationError::Plan {
-            detail: "the treatment is pinned to a commit and names no source".to_owned(), // BORROW: owned text
-        })?;
-    let command = rt.driver.skills().archive_command(treatment, source)?;
-    let record = RecordDir::at(scratch.join("archive"))
-        .map_err(|e| local("cannot make the archive directory", &e))?;
-    let tar = tree_at_commit(
-        &rt.supervisor,
-        command.argv().to_vec(), // BORROW: the request owns its arguments
-        "skill-archive",
-        Some(&record),
-    )
-    .await
-    .map_err(|e| IsolationError::Plan {
-        detail: match e {
-            GitError::Failed(_) | GitError::TooLarge(_) | GitError::Signal(_) => {
-                "the skill tree could not be archived".to_owned() // BORROW: owned detail
+    let mut files = Vec::new();
+    for value in comparable.values() {
+        let Some(json) = value.value() else { continue };
+        for (path, table) in references_in(value.path(), json.as_value()) {
+            let Ok(pin) = serde_json::from_value::<ReferencePin>(table) else {
+                continue;
+            };
+            let Some(target) = rt.driver.layout(&path) else {
+                continue;
+            };
+            let source = cell
+                .sources
+                .iter()
+                .find(|entry| *entry.path() == path)
+                .and_then(|entry| {
+                    if let ValueSource::Derived { from, .. } = entry.source() {
+                        from.as_deref()
+                    } else {
+                        None
+                    }
+                });
+            let plan = |detail: String| IsolationError::Plan { detail };
+            let pinned = extraction_of(&rt.pins, &path, source, &pin)
+                .await
+                .map_err(|e| plan(e.to_string()))?; // BORROW: .to_string() gives owned text
+            match target {
+                Target::Dir { root, dir } => {
+                    let listing = BuildContext::walk()
+                        .screen(skip_git)
+                        .list(pinned.root())
+                        .map_err(|e| plan(format!("`{path}` cannot be read: {e}")))?;
+                    for entry in listing.entries() {
+                        let rel = RelPath::from_str(&format!("{dir}/{}", entry.rel))
+                            .map_err(|e| plan(format!("`{path}`: {e}")))?;
+                        let bytes = fs::read(&entry.abs)
+                            .map_err(|e| local("cannot read a reference file", &e))?;
+                        let mut file = PreparedFile::new(rel, bytes, is_executable(&entry.abs));
+                        file.root = root;
+                        files.push(file);
+                    }
+                }
+                Target::File { root, path: rel } => {
+                    let bytes = fs::read(pinned.root())
+                        .map_err(|e| local("cannot read a reference file", &e))?;
+                    let mut file = PreparedFile::new(rel, bytes, false);
+                    file.root = root;
+                    files.push(file);
+                }
+                // EXHAUSTIVE: a target this core does not know lays out nothing
+                _ => {}
             }
-            other @ (GitError::Record(_)
-            | GitError::Request(_)
-            | GitError::Run(_)
-            | GitError::Deadline) => other.to_string(),
-        },
-    })?;
-    Ok(rt.driver.skills().files(treatment, &tar)?)
+        }
+    }
+    Ok(files)
+}
+
+/// Whether the file at `path` has an executable bit.
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    fs::metadata(path).is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0)
 }
 
 /// Gives `container` the gateway variable names and the state paths of `driver`: the state paths
@@ -530,16 +567,7 @@ async fn drive(
             ..
         },
         written,
-    ) = stage_cell(
-        rt,
-        cell,
-        comparable,
-        &view,
-        &workspace_dir,
-        &home_dir,
-        &scratch,
-    )
-    .await?;
+    ) = stage_cell(rt, cell, comparable, &view, &workspace_dir, &home_dir).await?;
 
     let session = match session_config(&view)? {
         None => None,

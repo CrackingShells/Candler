@@ -59,12 +59,13 @@ Surfaces that name no page of their own: configuration, resolving, running, isol
 | Code | When | Path at fault | Side to fix |
 |---|---|---|---|
 | `analysis.ambiguous_evaluator_name` | A bare version is held by several evaluators; write `name@version`. | - | config |
-| `analysis.experiment_disagrees` | The factors of the file given with `--experiment` differ from the factors the manifests of a comparability class record, so the file is not the one that made these runs. | - | experiment |
+| `analysis.experiment_disagrees` | The factors of the file given with `--experiment`, or the levels it writes, differ from what the manifests of a comparability class record, so the file is not the one that made these runs. | - | experiment |
 | `analysis.experiment_unreadable` | The file given with `--experiment` cannot be read as an experiment file. | - | experiment |
-| `analysis.factor_broader_than_variation` | A comparability class's manifests record a factor that is a strict prefix of a path where its cells differ, so the record cannot be trusted to declare the variation. | - | environment |
+| `analysis.factor_broader_than_variation` | Lifted, no refusal emits it: A factor owns leaves, never a path prefix, so a recorded factor cannot be broader than the variation it names. | - | environment |
 | `analysis.mixed_evaluator_versions` | The store holds outcomes of several evaluator versions and the request names none; name one with `--evaluator`. | - | config |
 | `analysis.no_outcomes` | The store holds no outcome record, so there is nothing to analyse; run `evaluate` first. | - | environment |
 | `analysis.no_stored_trace` | The run given to `inspect --transcript` has no stored normalised trace, or the target is a job, which holds none. | - | config |
+| `analysis.treatment_records_disagree` | The runs of one comparability class record different factors or different owned leaves in their treatment, so the class has no one design to analyse. | - | environment |
 | `analysis.unknown_evaluator` | The evaluator, or the version, named has no outcome in the store. | - | config |
 | `cli.usage_invalid` | The command line is not one the parser accepts: an unknown option, a missing argument, or a value such as a `--set` without `=`. | - | config |
 | `config.ambiguous_run` | More than one run of the store has a key that starts with the prefix given to `inspect`. | - | config |
@@ -84,9 +85,13 @@ Surfaces that name no page of their own: configuration, resolving, running, isol
 | `config.no_such_run` | No run of the store has a key that starts with the prefix given to `inspect`. | - | config |
 | `config.nothing_compared` | `diff` found no expectation that both evaluators graded in the same run, such as an evaluator version the store lacks. | - | config |
 | `config.plugin_dir_no_manifest` | A directory of `plugins.dirs` does not exist or holds neither `plugin.toml` nor `candler-plugin.toml`. | - | config |
-| `config.retired_setting` | `--set` names `request.treatment_source`, which `[treatment] source` in the experiment file replaced. | - | config |
+| `config.reference_absent` | A `ref:<config path>/<subpath>` entry of `isolation.build.context` or `isolation.build.requirements` names a configuration path at which the cell holds no reference. | - | experiment |
+| `config.reference_not_laid_out` | A reference sits at a path the harness lays out nowhere, or its tree is the other kind (a directory where the layout makes a file, a file where it makes a directory); another harness's instruction text is no mistake and stays unused. | - | experiment |
+| `config.reference_source_not_local` | A reference names a `source` with a URL scheme. A source is a local directory: Candler fetches nothing from a remote. | - | experiment |
+| `config.retired_setting` | `--set` names `request.treatment_source`, which the `source` of the skill's reference at `skills.<name>` replaced. | - | config |
 | `config.run_directory_invalid` | The directory given to `inspect` holds a `manifest.json` but is not named by a run key, or is not below the `runs` directory of a store. | - | config |
 | `config.toml_invalid` | A configuration file is not valid TOML. | - | config |
+| `config.treatment_form_retired` | The experiment file, a `--set` argument or a build entry uses a retired form of the treatment: the `[treatment]` table, the setting `request.treatment` or a `treatment` build entry. The message writes the same configuration as a reference at `skills.<name>`. | - | config |
 | `config.unknown_key` | A configuration file holds a key that no table defines, such as a misspelt setting. | The unknown key in the configuration file named in the message. | config |
 | `config.upstream_ca_invalid` | `gateway.upstream_ca` names a file that cannot be read or holds no PEM certificate. | The `gateway.upstream_ca` key in the user configuration file named in the message. | config |
 | `config.wrong_type` | A configuration key holds a value of the wrong type. | The key in the configuration file named in the message. | config |
@@ -190,7 +195,7 @@ Surfaces that name no page of their own: configuration, resolving, running, isol
 | `jobs.supervisor_spawn_failed` | The supervisor process could not be started or given the job's spec. | - | environment |
 | `jobs.token_secret_unreadable` | The secret that `model.token_secret` names cannot be read. | - | environment |
 | `jobs.token_secret_unset` | The setting `model.token_secret` names no secret. | - | config |
-| `jobs.treatment_unset` | The setting `request.treatment` is not set to a treatment. | - | config |
+| `jobs.treatment_unset` | Lifted, no refusal emits it: The setting `request.treatment` no longer exists: a skill is a reference at `skills.<name>`, and a file with no skill is valid. | - | config |
 | `resolve.path_not_unicode` | A path that has to be written as a JSON string is not valid UTF-8. | - | config |
 | `resolve.preflight_failed` | At least one preflight step failed; every step ran and the message lists the failures. | - | environment |
 | `resolve.preflight_step_failed` | A preflight step failed before it could report, for example a missing directory or program. | - | environment |
@@ -199,7 +204,8 @@ Surfaces that name no page of their own: configuration, resolving, running, isol
 | `runner.census_no_init` | The harness reported no tool inventory, so it did not run usably. | - | environment |
 | `runner.experiment_locked` | Another supervisor holds the experiment, or a job that owns an unfinished attempt is alive. | - | environment |
 | `runner.fact_changed` | A fact re-checked now differs from the stored cell and the plan was not forced; `--force` accepts the difference. | - | environment |
-| `runner.stored_cell_unknown` | A past experiment has stored cells that no cell of this experiment answers, so it cannot be replayed. | - | experiment |
+| `runner.stored_cell_answers_many` | One stored cell answers several cells of this experiment and none of them holds its pins; give each level its own path or tag, or run this experiment in a store of its own. | - | experiment |
+| `runner.stored_cell_unknown` | A past experiment has stored cells that no cell of this experiment answers, so it cannot be replayed; declare every cell of the past experiment, or run this experiment in a store of its own. | - | experiment |
 | `store.digest_mismatch` | Bytes read from or written to the store do not have the digest that was expected of them. | - | environment |
 | `store.io_failed` | A file system call of the store failed, such as a read, a write or a rename. | - | environment |
 | `store.not_a_store` | The directory named as the store has no valid `store.json` marker. | - | environment |

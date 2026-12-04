@@ -15,9 +15,8 @@ use candler_schemas::execution::paths::{
     ISOLATION_IMAGE, ISOLATION_LIMITS, ISOLATION_LIMITS_CPUS, ISOLATION_LIMITS_MEMORY,
     ISOLATION_LIMITS_PIDS, ISOLATION_NETWORK, ISOLATION_RECORD_PACKAGES, MCP, MODEL_EFFORT,
     MODEL_ENDPOINT, MODEL_ID, MODEL_TOKEN_SECRET, PERMISSION_MODE, PLUGINS_DIRS, PROMPT_TEMPLATE,
-    PROMPT_VALUES, REQUEST_HARNESS, REQUEST_INPUTS, REQUEST_TREATMENT, RUNNER_IDLE_S, RUNNER_MODE,
-    SLOTS_COUNT, SLOTS_EVALUATORS, STORE_ROOT, TOOLS_ALLOWED, TOOLS_DISALLOWED, TREATMENT,
-    TREATMENT_SOURCE_PREFIX,
+    PROMPT_VALUES, REQUEST_HARNESS, REQUEST_INPUTS, RUNNER_IDLE_S, RUNNER_MODE, SKILLS,
+    SLOTS_COUNT, SLOTS_EVALUATORS, STORE_ROOT, TOOLS_ALLOWED, TOOLS_DISALLOWED,
 };
 use candler_schemas::primitives::FieldPath;
 use candler_schemas::servers::McpServerKind;
@@ -103,11 +102,9 @@ pub enum Reach {
     CandlerOnly,
 }
 
-/// The agent settings no configuration path reaches, each with where it comes from.
-pub const NO_PATH: [(AgentSetting, &str); 1] = [(
-    AgentSetting::Skills,
-    "the skills are the treatment's skill tree, not a configuration path",
-)];
+/// The agent settings no configuration path reaches, each with where it comes from. Every
+/// setting has a path since the skills have one, `skills.<name>`.
+pub const NO_PATH: [(AgentSetting, &str); 0] = [];
 
 /// One row of [`CONFIGURATION_PATHS`].
 #[derive(Debug, Clone, Copy)]
@@ -155,7 +152,7 @@ const fn key(path: &'static str, kind: Kind, file: ConfigFile, meaning: &'static
 }
 
 /// Every path the configuration surface names.
-pub const CONFIGURATION_PATHS: [PathRow; 51] = [
+pub const CONFIGURATION_PATHS: [PathRow; 49] = [
     row(
         MODEL_ID,
         Kind::Leaf,
@@ -231,6 +228,13 @@ pub const CONFIGURATION_PATHS: [PathRow; 51] = [
         "The instruction text at the root of the workspace.",
     ),
     row(
+        SKILLS,
+        Kind::Below,
+        Class::Value,
+        Reach::Agent(&[AgentSetting::Skills]),
+        "A skill, by name: a reference to its directory (`source`, `path`, `tag`, `commit`); the names are free.",
+    ),
+    row(
         HOOKS,
         Kind::Subtree,
         Class::Value,
@@ -250,13 +254,6 @@ pub const CONFIGURATION_PATHS: [PathRow; 51] = [
         Class::Request,
         Reach::CandlerOnly,
         "The harness the run uses.",
-    ),
-    row(
-        REQUEST_TREATMENT,
-        Kind::Leaf,
-        Class::Request,
-        Reach::CandlerOnly,
-        "The treatment the run applies.",
     ),
     row(
         REQUEST_INPUTS,
@@ -455,13 +452,6 @@ pub const CONFIGURATION_PATHS: [PathRow; 51] = [
         "The harness table; the names below belong to the harness.",
     ),
     row(
-        TREATMENT,
-        Kind::Subtree,
-        Class::Value,
-        Reach::CandlerOnly,
-        "The treatment table.",
-    ),
-    row(
         INPUTS,
         Kind::Subtree,
         Class::Value,
@@ -474,13 +464,6 @@ pub const CONFIGURATION_PATHS: [PathRow; 51] = [
         Class::Value,
         Reach::CandlerOnly,
         "The environments table.",
-    ),
-    row(
-        TREATMENT_SOURCE_PREFIX,
-        Kind::NotAPath,
-        Class::Value,
-        Reach::CandlerOnly,
-        "The prefix of a value that names a treatment source; the rest is the path.",
     ),
     key(
         STORE_ROOT,
@@ -558,8 +541,8 @@ fn covers(kind: Kind, root: &FieldPath, path: &FieldPath) -> bool {
 
 /// The settings `cell` sets, each with the path of the row that reaches it and with the value the
 /// cell gives it, in the order of [`CONFIGURATION_PATHS`]. The rows are the only place a path
-/// meets a setting. The skills and the session mode are not read here: the treatment holds the
-/// first, and the plan's session refuses the second.
+/// meets a setting. The skills and the session mode are not read here: a skill is a reference the driver's
+/// layout places, and the plan's session refuses the second.
 ///
 /// # Errors
 /// [`DriverError::InvalidValue`] when the effort or the permission mode is text no level or mode

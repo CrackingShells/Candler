@@ -7,9 +7,9 @@
 use std::str::FromStr as _;
 use std::time::Duration;
 
-use candler_harness::driver::{DriverError, HarnessDriver, Plan};
+use candler_harness::driver::{DriverError, HarnessDriver, Plan, Target};
+use candler_harness::layout::HarnessLayout;
 use candler_harness::reader::TraceReader;
-use candler_harness::skills::SkillTree;
 use candler_harness::spec::{
     AGENT_HOME, AGENT_WORKDIR, Action, AgentSetting, Answer, BaseImage, Cell, CheckVerdict,
     CollectSpec, CommandSpec, DriverFact, EnvEntry, GATEWAY_STREAM, GatewayEnv, GatewayRecord,
@@ -17,6 +17,7 @@ use candler_harness::spec::{
     StatePath, StopSignal, StopSpec, Workspace, gateway_records,
 };
 use candler_schemas::name;
+use candler_schemas::primitives::FieldPath;
 use candler_schemas::primitives::{RelPath, plain_arg};
 use candler_schemas::raw::StreamName;
 use candler_schemas::trace::{EndedBy, Session};
@@ -42,6 +43,9 @@ const STATE: [(&str, StateKind, &str); 5] = [
     ("XDG_STATE_HOME", StateKind::Dir, ".xdg/state"),
     ("OPENCODE_DB", StateKind::File, ".xdg/data/oc.db"),
 ];
+
+/// The directory of the workspace `OpenCode` reads skills from.
+const SKILLS_DIR: &str = ".opencode/skills";
 
 /// The model of the config check: one `OpenCode` cannot select, so the start ends at the model.
 const CHECK_MODEL: &str = "probe/none";
@@ -156,6 +160,19 @@ impl OpenCodeDriver {
         }
     }
 
+    /// Where `OpenCode` reads what a cell lays out: the one table `layout` and `collect` read.
+    fn rows() -> HarnessLayout {
+        HarnessLayout::new(
+            OPENCODE,
+            SKILLS_DIR,
+            prepare::config_path(
+                Self::state_subpath("XDG_CONFIG_HOME"),
+                prepare::INSTRUCTION_FILE,
+            ),
+            prepare::INSTRUCTION_FILE,
+        )
+    }
+
     fn state_subpath(env: &str) -> &'static str {
         STATE
             .iter()
@@ -173,10 +190,8 @@ impl HarnessDriver for OpenCodeDriver {
         crate::supported()
     }
 
-    fn skills(&self) -> SkillTree {
-        // A treatment's skills live in `.claude/skills` of its repository; `OpenCode` reads them
-        // from `.opencode/skills`.
-        SkillTree::new(".claude/skills", ".opencode/skills")
+    fn layout(&self, path: &FieldPath) -> Option<Target> {
+        Self::rows().target(path)
     }
 
     fn base_image(&self) -> BaseImage {
@@ -440,6 +455,9 @@ impl HarnessDriver for OpenCodeDriver {
         let mut specs = vec![CollectSpec::file("**/*".to_owned())]; // BORROW: .to_owned() makes the owned glob
         specs.extend(
             [".opencode/**", "**/.opencode/**"]
+                .into_iter()
+                .map(str::to_owned) // BORROW: .to_owned() makes the owned glob
+                .chain(Self::rows().workspace_exclusions())
                 .map(|pattern| CollectSpec::file(format!("!{pattern}"))),
         );
         // The export needs `--standalone` and the run's own database and XDG variables, which only
@@ -480,3 +498,41 @@ fn ambiguous_prefixes(names: &[String]) -> Result<(), DriverError> {
 
 /// The placeholder the core fills with the root session id.
 const SESSION_ID: &str = candler_harness::spec::SESSION_ID_PLACEHOLDER;
+
+#[cfg(test)]
+mod tests {
+    use std::str::FromStr as _;
+
+    use candler_harness::driver::Target;
+    use candler_schemas::primitives::FieldPath;
+
+    use super::OpenCodeDriver;
+    use crate::prepare::{PLUGIN_DIR, config_path};
+
+    /// Guards: no target the layout names lies under the directory of the plugin files Candler
+    /// renders. The instruction files are the one intended overlap with a rendered file: the layout
+    /// names the place the driver renders inline text, so a reference there replaces the text,
+    /// never a plugin.
+    /// Oracle: the plugin directory constant the renderer uses.
+    /// Bite: lay a skill out under the plugin directory.
+    #[test]
+    fn no_laid_out_target_lies_under_the_plugin_directory() {
+        let plugins = config_path(OpenCodeDriver::state_subpath("XDG_CONFIG_HOME"), PLUGIN_DIR);
+        for text in [
+            "skills.s",
+            "instructions.workspace",
+            "instructions.global.opencode",
+        ] {
+            let path = FieldPath::from_str(text).expect("a field path");
+            let (Target::Dir { dir: at, .. } | Target::File { path: at, .. }) =
+                OpenCodeDriver::rows().target(&path).expect("laid out")
+            else {
+                panic!("a target");
+            };
+            assert!(
+                !at.as_str().starts_with(&format!("{plugins}/")) && at.as_str() != plugins,
+                "{text} at {at:?}"
+            );
+        }
+    }
+}

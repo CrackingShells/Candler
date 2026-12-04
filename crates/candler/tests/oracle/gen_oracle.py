@@ -214,7 +214,7 @@ def leaves(value, prefix, out):
 
 
 def cell_comparable(corpus, cell):
-    """M1's ASSUMED 1 rule (`gen_vectors.py` mini_cell), re-written for the golden layout."""
+    """M1's ASSUMED 1 rule (`gen_vectors.py` mini_cell), re-written for the golden layout: the skill is a value at `skills.<name>`."""
     root = os.path.join(corpus, cell)
     experiment = load_json(os.path.join(root, "experiment.json"))
     catalog_sha = load_json(os.path.join(corpus, "PROVENANCE.json"))["catalog"]["sha256"]
@@ -223,6 +223,9 @@ def cell_comparable(corpus, cell):
     leaves(experiment["provenance"], "provenance", found)
     found.append(("resolved_skill_version", experiment["resolved_skill_version"]))
     values = [{"path": p} if v is None else {"path": p, "value": v} for p, v in found if p != "plan.out_dir"]
+    # the import's `[[reference]]` rule stores the tag alone, as a value at `skills.<name>`
+    name, tag = experiment["plan"]["skill_version"].rsplit("@", 1)
+    values.append({"path": f"skills.{name}", "value": {"tag": tag}})
     versions = set()
     for path in sorted(glob.glob(os.path.join(root, "_run_cache", "with_skill", "run-*", "agent_stream.jsonl.gz"))):
         with gzip.open(path, "rt", encoding="utf-8") as f:
@@ -236,11 +239,9 @@ def cell_comparable(corpus, cell):
             copied = load_json(os.path.join(dirpath, "timing.json"))["copied_inputs"]
             inputs.add(jtext([{"kind": c["role"], "digest": "sha256:" + c["sha256"]} for c in copied]))
     assert len(inputs) == 1, (cell, len(inputs))
-    name, tag = experiment["plan"]["skill_version"].rsplit("@", 1)
     c = {
         "values": sorted(values, key=lambda v: v["path"]),
         "harness": {"name": "claude-code", "version": versions.pop()},
-        "treatment": {"name": name, "tag": tag},
         "snapshots": [{"kind": "catalog", "digest": "sha256:" + catalog_sha}],
         "inputs": sorted(json.loads(inputs.pop()), key=lambda r: (r["kind"], r["digest"])),
         "environments": [],

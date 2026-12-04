@@ -255,7 +255,7 @@ fn o1_resolve_refuses_what_is_no_replicate_count_as_the_plan_does() {
     world.remove();
 }
 
-/// Guards: `resolve` accepts a valid experiment whose `request.treatment` factor has two table
+/// Guards: `resolve` accepts a valid experiment whose `skills.demo` factor has two table
 /// levels, each its own skills commit: every level has a resolution, so no level is reported
 /// unresolved.
 ///
@@ -268,15 +268,9 @@ fn o1_resolve_accepts_an_experiment_with_two_treatment_levels() {
     let models = Models::start(TOKEN);
     world.tag_new_commit("v2");
     let source = world.skills.display().to_string();
-    let text_of = fs::read_to_string(&world.experiment).unwrap();
-    let factor = format!(
-        "[[factors]]\npath = \"request.treatment\"\nlevels = [{{name = \"demo\", tag = \"v1\", source = \"{source}\"}}, {{name = \"demo\", tag = \"v2\", source = \"{source}\"}}]\n\n[budget.per_run]"
-    );
-    fs::write(
-        &world.experiment,
-        text_of.replace("[budget.per_run]", &factor),
-    )
-    .unwrap();
+    world.declare_skill_levels(&format!(
+        "[{{source = \"{source}\", path = \".claude/skills/demo\", tag = \"v1\"}}, {{source = \"{source}\", path = \".claude/skills/demo\", tag = \"v2\"}}]"
+    ));
     let out = resolve(&world, &models.url(), &[], Some(TOKEN));
     let stderr = text(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "stderr: {stderr}");
@@ -285,14 +279,13 @@ fn o1_resolve_accepts_an_experiment_with_two_treatment_levels() {
 }
 
 /// Guards: a treatment level that cannot be resolved is reported the same way whether it is the
-/// first level or a later one: the failed check goes through the failure lines on stdout, and the
-/// refusal on stderr is the preflight's.
+/// first level or a later one: the refusal on stderr is the reference preflight's, and it names the
+/// missing tag.
 ///
 /// Oracle: the exit code and the stdout and stderr of two real runs, one with the missing tag in
 /// the first level and one with it in the second; the tags are written here.
 ///
-/// Bite: a later level's preflight failure is returned as the refusal alone, so stdout stays
-/// empty and the failed check is not listed.
+/// Bite: a later level's preflight failure is worded or listed differently from the first one's.
 #[test]
 fn o1_resolve_reports_a_later_level_failure_like_a_first_one() {
     let world = world();
@@ -302,14 +295,10 @@ fn o1_resolve_reports_a_later_level_failure_like_a_first_one() {
     let outputs: Vec<Output> = [("nope", "v1"), ("v1", "nope")]
         .iter()
         .map(|(first, second)| {
-            let factor = format!(
-                "[[factors]]\npath = \"request.treatment\"\nlevels = [{{name = \"demo\", tag = \"{first}\", source = \"{source}\"}}, {{name = \"demo\", tag = \"{second}\", source = \"{source}\"}}]\n\n[budget.per_run]"
-            );
-            fs::write(
-                &world.experiment,
-                original.replace("[budget.per_run]", &factor),
-            )
-            .unwrap();
+            fs::write(&world.experiment, &original).unwrap();
+            world.declare_skill_levels(&format!(
+                "[{{source = \"{source}\", path = \".claude/skills/demo\", tag = \"{first}\"}}, {{source = \"{source}\", path = \".claude/skills/demo\", tag = \"{second}\"}}]"
+            ));
             resolve(&world, &models.url(), &[], Some(TOKEN))
         })
         .collect();
@@ -318,8 +307,8 @@ fn o1_resolve_reports_a_later_level_failure_like_a_first_one() {
     };
     assert_eq!(first.status.code(), Some(2), "{}", text(&first.stderr));
     assert!(
-        !first.stdout.is_empty(),
-        "no failure line for the first level: {}",
+        text(&first.stderr).contains("`refs/tags/nope^{commit}` does not name a commit"),
+        "the refusal names the missing tag: {}",
         text(&first.stderr)
     );
     assert_eq!(text(&later.stdout), text(&first.stdout));
@@ -644,10 +633,10 @@ fn seed_run_of_a(root: &Path) {
     let digest = |c: char| format!("sha256:{}", String::from(c).repeat(64));
     let body = |cell: &str| {
         json!({
-            "schema": "run-manifest/1",
+            "schema": "run-manifest/2",
             "run": {"cell": cell, "replicate": 1, "attempt": 1},
             "experiment": digest('0'),
-            "factors": [],
+            "treatment": [],
             "comparable": {
                 "values": [
                     {"path": "budget.per_run.wall_s", "value": 30},
@@ -656,7 +645,6 @@ fn seed_run_of_a(root: &Path) {
                     {"path": "prompt.template", "value": "say hello"}
                 ],
                 "harness": {"name": "h", "version": "1.0.0"},
-                "treatment": {"name": "t"},
                 "snapshots": [],
                 "inputs": [],
                 "environments": []
@@ -666,8 +654,7 @@ fn seed_run_of_a(root: &Path) {
                 {"path": "model.id", "source": {"kind": "experiment_file"}},
                 {"path": "permission_mode", "source": {"kind": "experiment_file"}},
                 {"path": "prompt.template", "source": {"kind": "experiment_file"}},
-                {"path": "harness", "source": {"kind": "experiment_file"}},
-                {"path": "treatment", "source": {"kind": "experiment_file"}}
+                {"path": "harness", "source": {"kind": "experiment_file"}}
             ],
             "secrets": [],
             "measured": [],
@@ -923,6 +910,7 @@ fn o3_live_on_a_pipe_prints_plain_lines_and_no_escape_byte() {
 #[test]
 fn o3_ps_shows_the_experiment_or_the_suite() {
     let world = world();
+    world.set_source(Some("skills"));
     let models = Models::start(TOKEN);
     let out = resolve(&world, &models.url(), &[], Some(TOKEN));
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
@@ -931,8 +919,10 @@ fn o3_ps_shows_the_experiment_or_the_suite() {
         ExperimentFile::from_toml_str(&fs::read_to_string(&world.experiment).unwrap()).unwrap();
     let spec = JobSpec {
         experiment: file.clone(),
-        resolution: resolution.clone(),
-        levels: Vec::new(),
+        resolutions: vec![candler_core::runner::references::Resolved {
+            tuple: Vec::new(),
+            resolution: resolution.clone(),
+        }],
         plans: Vec::new(),
         budget: file.budget().clone(),
         force: false,

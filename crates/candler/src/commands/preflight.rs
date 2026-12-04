@@ -13,13 +13,16 @@ use candler_core::isolation::layout;
 use candler_core::resolve::config::Config;
 use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput};
 use candler_core::resolve::preflight::{ResolveError, Resolver};
+use candler_core::resolve::reference::PinStore;
 use candler_core::resolve::steps::env::EnvRefusal;
 use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep};
 use candler_core::resolve::steps::{M2bServices, register_m2b_steps};
 use candler_core::runner::plan::{PlanError, experiment_of};
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::paths;
-use candler_schemas::execution::{EventPayload, ExperimentFile, Level};
+use candler_schemas::execution::{
+    EventPayload, ExecutionError, ExperimentFile, Level, retired_treatment_form, takes_reference,
+};
 use candler_schemas::primitives::{FieldPath, RunKey};
 use candler_schemas::refusal::pointer_of;
 use candler_schemas::values::JsonValue;
@@ -30,7 +33,7 @@ use super::refusal::{CliRefusal, FieldLocation, REQUEST_KEYS};
 use candler_harness::driver::HarnessDriver;
 use candler_harness::spec::AgentSetting;
 
-/// The path of the setting `[treatment] source` replaces; `--set` refuses it by name.
+/// The path of the setting the `source` of a reference replaces; `--set` refuses it by name.
 const RETIRED_TREATMENT_SOURCE: &str = concat!("request.", "treatment_source");
 
 /// The places the sources of the images are.
@@ -84,8 +87,8 @@ pub(crate) fn refused(reason: impl Into<String>) -> CliError {
     }
 }
 
-/// The resolver with the preflight steps of the image, the harness, the treatment and the ground
-/// truth registered; the services say where the harness reads its skills.
+/// The resolver with the preflight steps of the image, the harness, the references and the ground
+/// truth registered.
 ///
 /// # Errors
 /// [`ResolveError`] when a step name is registered twice or malformed.
@@ -94,7 +97,7 @@ pub fn compose_resolver(
     services: &M2bServices,
     truth: GroundTruth,
 ) -> Result<Resolver, ResolveError> {
-    let step = GroundTruthStep::new(truth, Arc::clone(&services.supervisor), services.skills)?;
+    let step = GroundTruthStep::new(truth, Arc::clone(&services.pins))?;
     register_m2b_steps(Resolver::new(config), services, step)
 }
 
@@ -217,14 +220,6 @@ fn check_file_paths(file: &ExperimentFile) -> Result<(), CliError> {
                 leaves(table, &mut Vec::new(), &mut found);
                 for keys in found {
                     let text = format!("{}.{}", factor.path, keys.join("."));
-                    let treatment_field = factor.path.as_str() == paths::REQUEST_TREATMENT
-                        && keys.len() == 1
-                        && keys.first().is_some_and(|key| {
-                            candler_core::runner::plan::TREATMENT_FIELDS.contains(&key.as_str())
-                        });
-                    if treatment_field {
-                        continue;
-                    }
                     if let Ok(path) = text.parse::<FieldPath>() {
                         let location = FieldLocation::Factor {
                             index,
@@ -241,10 +236,16 @@ fn check_file_paths(file: &ExperimentFile) -> Result<(), CliError> {
     Ok(())
 }
 
-/// Refuses the `--set` paths that name the retired setting, a key under `request` that no
-/// request setting has, or a path no path class knows.
+/// Refuses the `--set` paths that name a retired setting, a key under `request` that no request
+/// setting has, or a path no path class knows.
 fn check_set_paths(fields: &[(FieldPath, String)]) -> Result<(), CliError> {
-    for (path, _) in fields {
+    for (path, text) in fields {
+        if let Some(form) = retired_treatment_form(path) {
+            let held = serde_json::from_str::<serde_json::Value>(text).ok();
+            return Err(CliError::refused_by(
+                ExecutionError::treatment_form_retired(form, held.as_ref()),
+            ));
+        }
         if path.as_str() == RETIRED_TREATMENT_SOURCE {
             return Err(CliError::refused_by(CliRefusal::RetiredSetting {
                 path: RETIRED_TREATMENT_SOURCE.to_owned(), // BORROW: the refusal owns its path
@@ -270,36 +271,15 @@ fn check_env_source<'a>(paths: impl IntoIterator<Item = &'a FieldPath>) -> Resul
         })
 }
 
-/// The input with `level` as the setting `request.treatment`, its `source` relative to the
-/// experiment file's directory `dir` as the file writes it.
-pub(crate) fn input_for_level(
-    input: &ResolveInput,
-    level: &serde_json::Value,
-    dir: &Path,
-) -> Result<ResolveInput, CliError> {
-    let path = path_of(paths::REQUEST_TREATMENT)?;
-    let given = FileValues::new(vec![(path.clone(), json_of(level)?)]) // BORROW: the values own the path
-        .relative_to(dir)
-        .map_err(CliError::refused_by)?;
-    let mut input = input.clone(); // BORROW: each level resolves its own copy
-    if let (Some(file), Some((_, value))) = (input.file.as_mut(), given.values.into_iter().next()) {
-        file.values.retain(|(held, _)| *held != path);
-        file.values.push((path, value));
-    }
-    Ok(input)
-}
-
 /// What the experiment file and the command line ask for, as the input of a resolution: the
-/// file's fixed values, the settings `request.harness` and `request.treatment` it names, and the
-/// arguments of `--set` as explicit values. A location setting (the treatment's source, the build
-/// requirements, lock, Dockerfile and context) is relative to the file's directory when the file
-/// writes it, and to the working directory `cwd` when `--set` gives it; so is the `source` of a
-/// treatment that `--set request.treatment` gives.
+/// file's fixed values, the setting `request.harness` it names, and the arguments of `--set` as
+/// explicit values. A location setting (the build requirements, lock, Dockerfile and context) is
+/// relative to the file's directory when the file writes it, and to the working directory `cwd`
+/// when `--set` gives it; so is the `source` of a reference that `--set` gives.
 ///
 /// # Errors
-/// [`CliError::Coded`] when a value cannot be written as a setting, when `--set` names the
-/// retired setting of the treatment's checkout, which `[treatment] source` replaces, or when it
-/// names a key under `request` that no request setting has.
+/// [`CliError::Coded`] when a value cannot be written as a setting, when `--set` names a retired
+/// setting of the treatment, or when it names a key under `request` that no request setting has.
 pub fn request_settings(
     file: &ExperimentFile,
     experiment_dir: &Path,
@@ -321,9 +301,6 @@ pub fn request_settings(
         values.insert(path_of(paths::ENV)?, json_of(file.env())?);
     }
     values.insert(path_of(paths::REQUEST_HARNESS)?, json_of(file.harness())?);
-    if let Some(treatment) = file.treatment() {
-        values.insert(path_of(paths::REQUEST_TREATMENT)?, json_of(treatment)?);
-    }
     let file_values = FileValues::new(values.into_iter().collect())
         .relative_to(experiment_dir)
         .map_err(CliError::refused_by)?;
@@ -333,7 +310,7 @@ pub fn request_settings(
     check_set_paths(fields)?;
     for (path, text) in fields {
         let mut value = value_of(text)?;
-        if path.as_str() == paths::REQUEST_TREATMENT {
+        if takes_reference(path) {
             // BORROW: .clone() gives the file values their own path
             let given = FileValues::new(vec![(path.clone(), value.clone())])
                 .relative_to(cwd)
@@ -350,6 +327,8 @@ pub fn request_settings(
 /// The services the foreground preflight runs on.
 pub(crate) struct Foreground {
     pub(crate) cli: DockerCli,
+    /// The pins of the references this command's plan and its resolutions share.
+    pub(crate) pins: Arc<PinStore>,
     pub(crate) resolver: Resolver,
     pub(crate) gateway_context: PathBuf,
 }
@@ -416,15 +395,16 @@ pub(crate) fn foreground(
         Arc::clone(&driver),
     );
     let services = M2bServices {
+        pins: Arc::new(PinStore::new(Arc::clone(&supervisor))),
         supervisor,
         images: Arc::new(images),
         harness_supported: driver.supported(),
         session_capable: !driver.answer(AgentSetting::SessionMode).is_refused(),
-        skills: driver.skills(),
     };
     let resolver = compose_resolver(config, &services, truth).map_err(failed)?;
     Ok(Foreground {
         cli,
+        pins: Arc::clone(&services.pins),
         resolver,
         gateway_context: assets.gateway,
     })
@@ -437,7 +417,7 @@ mod tests {
 
     fn file(fixed: &str) -> ExperimentFile {
         let text = format!(
-            "schema = \"experiment/1\"\nreplicates = 3\n{fixed}\n[budget.per_run]\nwall_s = 5\n\n[harness]\nname = \"h\"\n\n[treatment]\nname = \"t\"\n"
+            "schema = \"experiment/1\"\nreplicates = 3\n{fixed}\n[budget.per_run]\nwall_s = 5\n\n[harness]\nname = \"h\"\n"
         );
         ExperimentFile::from_toml_str(&text).expect("an experiment file")
     }
@@ -516,5 +496,47 @@ x = \"y\"
                 "{channel}: {error}"
             );
         }
+    }
+
+    /// Guards: a reference that `--set` gives is read against the working directory, as the one
+    /// `source` of a `[fixed]` reference is read against the file's directory: the two spellings
+    /// of one directory reach the resolver as one absolute source, so they give one pin.
+    /// Oracle: the working directory is `/work` and the file's directory is `/work/study`; the
+    /// directory is written by hand as `shared` from the first and `../shared` from the second.
+    /// Bite: leave the `--set` value as written, and its source stays `shared`.
+    #[test]
+    fn a_set_reference_and_a_file_reference_read_one_directory() {
+        let fixed = file("[fixed]\n\"skills.demo\" = {source = \"../shared\"}\n");
+        let fields = vec![(
+            "skills.demo".parse().expect("a field path"),
+            "{\"source\": \"shared\"}".to_owned(),
+        )];
+        let input = request_settings(
+            &fixed,
+            Path::new("/work/study"),
+            &fields,
+            Path::new("/work"),
+        )
+        .expect("an input");
+        let source_of = |values: &[(FieldPath, JsonValue)]| {
+            values
+                .iter()
+                .find(|(path, _)| path.as_str() == "skills.demo")
+                .map(|(_, value)| value.as_value()["source"].clone())
+        };
+        let from_file = input
+            .file
+            .iter()
+            .flat_map(|file| file.values.iter())
+            .cloned()
+            .collect::<Vec<_>>();
+        assert_eq!(
+            source_of(&from_file),
+            Some(serde_json::json!("/work/shared"))
+        );
+        assert_eq!(
+            source_of(&input.explicit),
+            Some(serde_json::json!("/work/shared"))
+        );
     }
 }

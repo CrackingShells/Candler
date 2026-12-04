@@ -19,7 +19,7 @@ use candler_harness_opencode::driver::OpenCodeDriver;
 use candler_schemas::execution::ExperimentFile;
 use candler_schemas::primitives::Digest;
 use candler_schemas::refusal::Refusal;
-use candler_schemas::values::{JsonValue, ResolvedValue};
+use candler_schemas::values::JsonValue;
 use serde_json::{Value, json};
 
 use crate::support;
@@ -28,7 +28,7 @@ use crate::support;
 fn experiment_with(factors: &str) -> ExperimentFile {
     let text = format!(
         "schema = \"experiment/1\"\nreplicates = 1\n\n{factors}\n[budget.per_run]\nwall_s = 60\n\n\
-         [harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"t\"\n"
+         [harness]\nname = \"claude-code\"\n"
     );
     ExperimentFile::from_toml_str(&text).expect("an experiment")
 }
@@ -42,13 +42,10 @@ async fn planned(
     driver: Option<Arc<dyn HarnessDriver>>,
     mounted: &[(&str, &str)],
 ) -> Result<BTreeSet<Digest>, PlanError> {
-    let mut all = vec![
-        (
-            "harness",
-            json!({"name": "claude-code", "version": "2.1.311"}),
-        ),
-        ("treatment", json!({"name": "t"})),
-    ];
+    let mut all = vec![(
+        "harness",
+        json!({"name": "claude-code", "version": "2.1.311"}),
+    )];
     all.extend(fixed.iter().map(|(path, value)| (*path, value.clone())));
     let cwd = Path::new("/work");
     let config = Arc::new(Config::new(
@@ -66,14 +63,10 @@ async fn planned(
             )
         })
         .collect();
-    let mut resolution = Resolver::new(config)
+    let resolution = Resolver::new(config)
         .resolve(ResolveInput::new(Vec::new()).file(FileValues::new(values)))
         .await
         .expect("the fixed values resolve");
-    resolution.settings.push(ResolvedValue::recorded(
-        "request.treatment".parse().expect("a field path"),
-        JsonValue::new(json!({"name": "t"})).expect("a JSON value"),
-    ));
     let (_dir, store, lock) = support::run_plan::fresh_store();
     let ctx = PlanCtx {
         store,

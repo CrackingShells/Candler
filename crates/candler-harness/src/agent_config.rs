@@ -5,7 +5,8 @@
 //! holds `instructions.global` and `hooks` as tables whose keys are harness ids, spelled as
 //! registered, and every such key must be one of [`HARNESS_IDS`].
 
-use candler_schemas::agent_config::Instructions;
+use candler_schemas::agent_config::{InstructionText, Instructions};
+use candler_schemas::execution::paths::INSTRUCTIONS_GLOBAL;
 use candler_schemas::field_path;
 use candler_schemas::primitives::FieldPath;
 use serde::de::DeserializeOwned;
@@ -64,6 +65,32 @@ pub fn instructions(cell: &Cell<'_>, harness: &str) -> Result<Option<Instruction
         return Err(DriverError::MissingValue { path: global });
     }
     Ok(Some(found))
+}
+
+/// Whether `path` is `instructions.global.<key>` for a registered harness `key` other than
+/// `harness`: a path the cell may legitimately hold but the harness it runs never reads, since
+/// each driver reads only its own global text. `HarnessDriver::layout` answers `None` there, as it
+/// does for a path that cannot be laid out at all, and the planner (`planner_cli`, depth 4) tells
+/// the two apart with this: it accepts the first and refuses the second as
+/// `config.reference_not_laid_out`.
+#[must_use]
+pub fn names_another_harness(path: &FieldPath, harness: &str) -> bool {
+    path.relative_to(INSTRUCTIONS_GLOBAL)
+        .is_some_and(|key| key != harness && HARNESS_IDS.contains(&key))
+}
+
+/// The text of `value` when it is written inline, `None` when it is the pin of a file.
+///
+/// A driver renders what this returns. The runner places a pinned file at the target that
+/// [`crate::driver::HarnessDriver::layout`] names, from the resolver's extraction.
+#[must_use]
+pub fn inline(value: &InstructionText) -> Option<&str> {
+    // BORROW: explicit .as_str() instead of Deref coercion
+    if let InstructionText::Inline(text) = value {
+        Some(text.as_str())
+    } else {
+        None
+    }
 }
 
 /// The hooks of a cell for `harness`, read as the envelope `T` of that harness. `None` when the

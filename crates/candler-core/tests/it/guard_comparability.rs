@@ -30,7 +30,7 @@ struct Row {
     malformed_because: Option<String>,
 }
 
-/// The rows of the table, from the data file.
+/// The rows of the data file.
 fn rows() -> Vec<Row> {
     #[derive(Deserialize)]
     struct Table {
@@ -53,7 +53,7 @@ fn digest_text(c: char) -> String {
 /// The manifest document of one arm of a row: its literal `comparable`, a source for every value
 /// and typed root the cell holds, the measured tool list when the arm records one, and the
 /// manifest fields outside the hash the arm sets.
-fn manifest_doc(arm: &Value) -> Value {
+fn manifest_doc(arm: &Value, declared: &[String]) -> Value {
     // BORROW: explicit conversion makes the owned or borrowed form the next line needs
     let get = |key: &str| arm.get(key).cloned();
     let mut comparable = get("comparable").expect("an arm holds a comparable");
@@ -87,7 +87,7 @@ fn manifest_doc(arm: &Value) -> Value {
         })
         .collect();
     // BORROW: explicit conversion makes the owned or borrowed form the next line needs
-    paths.extend(["harness", "treatment"].map(str::to_owned));
+    paths.push("harness".to_owned());
     for list in ["snapshots", "inputs", "environments"] {
         let held = comparable.get(list).and_then(Value::as_array);
         if held.is_some_and(|items| !items.is_empty()) {
@@ -152,7 +152,7 @@ fn manifest_doc(arm: &Value) -> Value {
     }
     let int = |key: &str, default: u64| outside.get(key).and_then(Value::as_u64).unwrap_or(default);
     let mut doc = Map::new();
-    doc.insert("schema".into(), json!("run-manifest/1"));
+    doc.insert("schema".into(), json!("run-manifest/2"));
     doc.insert(
         "run".into(),
         json!({"cell": digest_text('f'), "replicate": int("run_replicate", 1), "attempt": int("run_attempt", 1)}),
@@ -165,10 +165,62 @@ fn manifest_doc(arm: &Value) -> Value {
             .cloned()
             .unwrap_or_else(|| json!(digest_text('0'))),
     );
-    doc.insert(
-        "factors".into(),
-        get("claimed").unwrap_or_else(|| json!([])),
-    );
+    let held: Vec<(String, Value)> = comparable
+        .get("values")
+        .and_then(Value::as_array)
+        .expect("values")
+        .iter()
+        .filter_map(|v| Some((v.get("path")?.as_str()?.to_owned(), v.get("value")?.clone())))
+        .collect();
+    let value_at = |leaf: &str| -> Option<Value> {
+        held.iter().find_map(|(path, value)| {
+            let rest = leaf.strip_prefix(path.as_str())?;
+            let below = if rest.is_empty() {
+                ""
+            } else {
+                rest.strip_prefix('.')?
+            };
+            below
+                .split('.')
+                .filter(|segment| !segment.is_empty())
+                .try_fold(value, |at, segment| at.get(segment))
+                .cloned()
+        })
+    };
+    // The arm's own record when it writes one in `claimed`, else the row's declaration. A declared
+    // path owns the leaves of the arm at or below it, or itself when the arm holds none.
+    let factors: Vec<String> = match get("claimed").and_then(|list| list.as_array().cloned()) {
+        Some(list) if !list.is_empty() => list
+            .iter()
+            .filter_map(|factor| factor.as_str().map(str::to_owned))
+            .collect(),
+        _ => declared.to_vec(),
+    };
+    let claimed: Vec<Value> = factors
+        .iter()
+        .map(|factor| {
+            let mut owns: Vec<&str> = held
+                .iter()
+                .map(|(path, _)| path.as_str())
+                .filter(|path| {
+                    *path == factor
+                        || path
+                            .strip_prefix(factor.as_str())
+                            .is_some_and(|r| r.starts_with('.'))
+                })
+                .collect();
+            if owns.is_empty() {
+                owns.push(factor);
+            }
+            owns.sort_unstable();
+            let level: Vec<Value> = owns
+                .iter()
+                .filter_map(|leaf| Some(json!({"path": leaf, "value": value_at(leaf)?})))
+                .collect();
+            json!({"factor": factor, "owns": owns, "level": level})
+        })
+        .collect();
+    doc.insert("treatment".into(), Value::Array(claimed));
     doc.insert("comparable".into(), comparable);
     doc.insert("sources".into(), Value::Array(sources));
     doc.insert(
@@ -211,14 +263,59 @@ fn manifest_doc(arm: &Value) -> Value {
 
 /// What reading one arm gives: its view, or the reason it is malformed. A document the manifest
 /// reader refuses is malformed, with the reader's own words.
-fn read_arm(arm: &Value) -> Result<ArmView, VerdictError> {
-    match serde_json::from_value::<RunManifest>(manifest_doc(arm)) {
+fn read_arm(arm: &Value, declared: &[String]) -> Result<ArmView, VerdictError> {
+    match serde_json::from_value::<RunManifest>(manifest_doc(arm, declared)) {
         Ok(manifest) => ArmView::from_manifest(&manifest),
         Err(error) => Err(VerdictError::Malformed {
             problem: "the manifest reader refused the arm",
             path: error.to_string(),
         }),
     }
+}
+
+/// The rows whose verdict is not the one they expect, each as a line saying so.
+fn disagreements(rows: &[Row]) -> Vec<String> {
+    let mut failures = Vec::new();
+    for row in rows {
+        let arms: Vec<Result<ArmView, VerdictError>> = row
+            .arms
+            .iter()
+            .map(|arm| read_arm(arm, row.declared.as_slice()))
+            .collect();
+        let got = class_verdict(arms.as_slice());
+        let ok = match (&row.expected, &got) {
+            (Value::String(word), Verdict::Comparable) => word == "comparable",
+            (Value::String(word), Verdict::Malformed(errors)) => {
+                word == "malformed"
+                    && row.malformed_because.as_ref().is_none_or(|needle| {
+                        errors
+                            .iter()
+                            // BORROW: explicit conversion makes the owned or borrowed form the next line needs
+                            .any(|e| e.to_string().contains(needle.as_str()))
+                    })
+            }
+            (Value::Object(map), Verdict::Refused(paths)) => {
+                let want: Vec<&str> = map
+                    .get("refused")
+                    .and_then(Value::as_array)
+                    .expect("refused paths")
+                    .iter()
+                    // BORROW: explicit conversion makes the owned or borrowed form the next line needs
+                    .map(|p| p.as_str().expect("a path"))
+                    .collect();
+                // BORROW: explicit .as_str() instead of Deref coercion
+                paths.iter().map(FieldPath::as_str).collect::<Vec<&str>>() == want
+            }
+            _ => false,
+        };
+        if !ok {
+            failures.push(format!(
+                "{} ({}): expected {}, got {got:?}",
+                row.id, row.source, row.expected
+            ));
+        }
+    }
+    failures
 }
 
 /// Guards: I7 — arms are compared only when they differ in declared factors alone: every other
@@ -261,59 +358,13 @@ fn class_verdict_table() {
         imported.len() >= 25,
         "the D7 rows are in the table, one or more per class: {imported:?}"
     );
-    let mut failures = Vec::new();
-    for row in &rows {
-        let declared: Vec<FieldPath> = row
-            .declared
-            .iter()
-            // BORROW: explicit conversion makes the owned or borrowed form the next line needs
-            .map(|p| FieldPath::from_str(p.as_str()).expect("a declared path"))
-            .collect();
-        let arms: Vec<Result<ArmView, VerdictError>> = row.arms.iter().map(read_arm).collect();
-        // BORROW: explicit conversion makes the owned or borrowed form the next line needs
-        let got = class_verdict(arms.as_slice(), declared.as_slice());
-        let ok = match (&row.expected, &got) {
-            (Value::String(word), Verdict::Comparable) => word == "comparable",
-            (Value::String(word), Verdict::Malformed(errors)) => {
-                word == "malformed"
-                    && row.malformed_because.as_ref().is_none_or(|needle| {
-                        errors
-                            .iter()
-                            // BORROW: explicit conversion makes the owned or borrowed form the next line needs
-                            .any(|e| e.to_string().contains(needle.as_str()))
-                    })
-            }
-            (Value::Object(map), Verdict::Refused(paths)) => {
-                let want: Vec<&str> = map
-                    .get("refused")
-                    .and_then(Value::as_array)
-                    .expect("refused paths")
-                    .iter()
-                    // BORROW: explicit conversion makes the owned or borrowed form the next line needs
-                    .map(|p| p.as_str().expect("a path"))
-                    .collect();
-                // BORROW: explicit .as_str() instead of Deref coercion
-                paths.iter().map(FieldPath::as_str).collect::<Vec<&str>>() == want
-            }
-            _ => false,
-        };
-        if !ok {
-            failures.push(format!(
-                "{} ({}): expected {}, got {got:?}",
-                row.id, row.source, row.expected
-            ));
-        }
-    }
+    let failures = disagreements(&rows);
     assert!(
         failures.is_empty(),
         "rows that disagree:\n{}",
         failures.join("\n")
     );
 }
-
-/// The factor the runs of the mini-corpus' two real cells differ in: the treatment, the one factor
-/// the importer declares for the version of the skill.
-const SKILL_FACTORS: [&str; 1] = ["request.treatment"];
 
 /// Imports the mini-corpus into a fresh store under rules whose file digested to `rules` and
 /// reads three runs of it as the arms of one comparability class: runs 6 and 17 of the v0.2.3 cell and run
@@ -330,7 +381,7 @@ fn arms_of(rules: &str, replicates: &[u32], live: bool) -> Vec<Result<ArmView, V
     let store = Store::init(dir.path()).expect("the store initialises");
     let digest =
         Digest::from_str(format!("sha256:{}", rules.repeat(64)).as_str()).expect("a sha256 digest");
-    let rules = legacy_rules::builder("resolved_skill_version")
+    let rules = legacy_rules::builder()
         .entry_params(legacy_rules::entry_params(&["scale", "text", "tier"]))
         .source_digest(digest)
         .build()
@@ -370,26 +421,17 @@ fn arms_of(rules: &str, replicates: &[u32], live: bool) -> Vec<Result<ArmView, V
         .collect()
 }
 
-/// The declared factors of the mini-corpus' comparability class.
-fn skill_factors() -> Vec<FieldPath> {
-    SKILL_FACTORS
-        .iter()
-        .map(|path| FieldPath::from_str(path).expect("a declared path"))
-        .collect()
-}
-
 /// Guards: I7 and R01 §Run manifest (imported comparability classes, D7) — three runs of the mini-corpus, read
 /// by the real importer under one import-rules digest, differ only in the skill version of their
-/// two cells; with that factor declared the comparability class is comparable, though the legacy build they
-/// record is dirty.
+/// two cells; the treatment record the import writes owns what differs, so the comparability class
+/// is comparable, though the legacy build they record is dirty.
 /// Oracle: the mini-corpus' two `experiment.json` files, diffed by hand with `jq -S`: they differ
-/// in `plan.out_dir` (which the importer files under `import`), `plan.skill_version`,
-/// `provenance.skill_version` and `resolved_skill_version`; both record `eval_infra` commit
-/// `0e84a75`, `dirty: true` and sandbox contract `v5`. The skill snapshot and the treatment are
-/// the typed fields that version travels in.
+/// in `plan.out_dir` (which the importer files under `import`), `plan.skill_version` and
+/// `provenance.skill_version`; both record `eval_infra` commit `0e84a75`, `dirty: true` and
+/// sandbox contract `v5`. The skill snapshot and the reference at `skills.htn-creator` are what
+/// that version travels in.
 /// Bite: read the measured provenance only (the importer records none there), so the comparability class is
-/// refused for its unrecorded commit; stop dropping a value path that maps one to one onto the
-/// treatment (`plan.skill_version` and its two spellings come back refused).
+/// refused for its unrecorded commit.
 #[test]
 fn imported_class_of_the_mini_corpus_is_comparable() {
     let arms = mini_arms("1");
@@ -399,7 +441,7 @@ fn imported_class_of_the_mini_corpus_is_comparable() {
         "every arm reads as imported: {arms:?}"
     );
     // BORROW: explicit conversion makes the owned or borrowed form the next line needs
-    let got = class_verdict(arms.as_slice(), skill_factors().as_slice());
+    let got = class_verdict(arms.as_slice());
     assert_eq!(got, Verdict::Comparable);
 }
 
@@ -419,67 +461,122 @@ fn imported_class_with_other_rules_is_refused() {
     arms.truncate(2);
     arms.push(flipped);
     // BORROW: explicit conversion makes the owned or borrowed form the next line needs
-    let got = class_verdict(arms.as_slice(), skill_factors().as_slice());
+    let got = class_verdict(arms.as_slice());
     let want = FieldPath::from_str("import.rules").expect("a path");
     assert_eq!(got, Verdict::Refused(vec![want]));
 }
 
-/// Guards: the comparability class verdict for a value path that tracks the treatment — only a comparability class whose
-/// arms are all imported drops it. The same three runs of the mini-corpus read as live arms, with
-/// `request.treatment` declared, keep refusing `plan.skill_version`, `provenance.skill_version`
-/// and `resolved_skill_version`, the paths where the v0.2.3 and v0.2.6 cells differ, though each
-/// maps one to one onto the treatment; the three provenance paths a live comparability class needs measured
-/// are refused as well, since the import records them as values. Oracle: the two
-/// `experiment.json` files diffed with `jq -S` (the three paths above, `plan.out_dir` filed under
-/// `import`) and the live rule `declared_covers` of D8, which names `request.treatment` as
-/// covering the typed `treatment` root only; the sorted list is written by hand.
-/// Bite: drop the all-imported condition (apply the treatment rule to live arms too), and the
-/// three skill paths vanish from the refusal.
-#[test]
-fn live_class_tracking_the_treatment_is_refused() {
-    let arms = arms_of("1", &[6, 17, 12], true);
-    assert!(
-        arms.iter()
-            .all(|arm| arm.as_ref().is_ok_and(|view| !view.is_imported())),
-        "every arm reads as live: {arms:?}"
+/// An arm that holds `prompt.values` as one table, with nothing else that could differ, and the
+/// factor `prompt.values.a` declared: it owns that leaf and records the value it holds there.
+fn arm_holding(table: &Value) -> Result<ArmView, VerdictError> {
+    let mut doc = manifest_doc(
+        &json!({
+            "comparable": {
+                "values": [{"path": "prompt.values", "value": table}],
+                "harness": {"name": "claude-code", "version": "2.1.0"},
+                "snapshots": [],
+                "inputs": [],
+                "environments": []
+            },
+            "init_tools": ["Read"]
+        }),
+        &[],
     );
-    // BORROW: explicit conversion makes the owned or borrowed form the next line needs
-    let got = class_verdict(arms.as_slice(), skill_factors().as_slice());
-    let want: Vec<FieldPath> = [
-        "plan.skill_version",
-        "provenance.eval_infra.commit",
-        "provenance.eval_infra.dirty",
-        "provenance.sandbox_contract",
-        "provenance.skill_version",
-        "resolved_skill_version",
-    ]
-    .iter()
-    .map(|path| FieldPath::from_str(path).expect("a path"))
-    .collect();
-    assert_eq!(got, Verdict::Refused(want));
+    doc["treatment"] = json!([{
+        "factor": "prompt.values.a",
+        "owns": ["prompt.values.a"],
+        "level": [{"path": "prompt.values.a", "value": table["a"]}]
+    }]);
+    match serde_json::from_value::<RunManifest>(doc) {
+        Ok(manifest) => ArmView::from_manifest(&manifest),
+        Err(error) => Err(VerdictError::Malformed {
+            problem: "the manifest reader refused the arm",
+            path: error.to_string(),
+        }),
+    }
 }
 
-/// Guards: an imported comparability class drops a value path only when its levels map one to one onto the
-/// treatments over every arm. Runs 6 (v0.2.3), 12 (v0.2.6) and 1 (the synthetic cell, a third
-/// treatment) with `request.treatment` declared: the three skill spellings map one to one and are
-/// dropped; `plan.model` (two cells share a model, three treatments) and `plan.runs` (20, 20 and 3)
-/// do not, and are refused by name. Oracle: the three `experiment.json` files read with `jq`:
-/// model `claude-haiku-4-5`, `claude-haiku-4-5`, `claude-synthetic-1`; runs 20, 20, 3; three
-/// distinct `skill_version` strings.
-/// Bite: drop a path that does not map one to one (skip the level count in `maps_one_to_one`).
+/// The verdict over two arms that hold `prompt.values` as `first` and `second`, with the one
+/// factor `prompt.values.a` declared.
+fn verdict_below_a_table(first: &Value, second: &Value) -> Verdict {
+    class_verdict(&[arm_holding(first), arm_holding(second)])
+}
+
+/// Guards: I7 — a declared factor below a table owns only its own key: arms that differ at `b`
+/// beside `a` are refused, the differing table named, though `a` differs too.
+/// Oracle: I7 as the redesign words it, "every differing leaf is owned by a declared factor whose
+/// levels differ": `b` differs (2 against 3) and no declared factor owns it.
+/// Bite: accept any leaf below a declared path, and the arms are comparable.
 #[test]
-fn imported_class_with_a_path_that_does_not_map_one_to_one_is_refused() {
-    let arms = arms_of("1", &[6, 12, 1], false);
+fn a_key_beside_the_declared_one_that_differs_is_refused() {
+    let verdict = verdict_below_a_table(&json!({"a": 1, "b": 2}), &json!({"a": 2, "b": 3}));
     assert!(
-        arms.iter()
-            .all(|arm| arm.as_ref().is_ok_and(ArmView::is_imported)),
-        "every arm reads as imported: {arms:?}"
+        matches!(&verdict, Verdict::Refused(paths) if !paths.is_empty()),
+        "a differing `b` is not owned by the factor `prompt.values.a`: {verdict:?}"
     );
-    // BORROW: explicit conversion makes the owned or borrowed form the next line needs
-    let got = class_verdict(arms.as_slice(), skill_factors().as_slice());
-    let want: Vec<FieldPath> = ["plan.model", "plan.runs"]
-        .iter()
-        .map(|path| FieldPath::from_str(path).expect("a path"))
-        .collect();
-    assert_eq!(got, Verdict::Refused(want));
+}
+
+/// Guards: I7 — arms that differ only at the declared key `a` of a table are comparable.
+/// Oracle: I7 as above: the one differing leaf, `a`, is owned by the declared factor.
+/// Bite: refuse a table whose declared key differs, and this turns red.
+#[test]
+fn arms_differing_only_at_the_declared_key_are_comparable() {
+    let verdict = verdict_below_a_table(&json!({"a": 1, "b": 2}), &json!({"a": 2, "b": 2}));
+    assert!(
+        matches!(verdict, Verdict::Comparable),
+        "only `a` differs and it is declared: {verdict:?}"
+    );
+}
+
+/// An arm of two otherwise equal cells that holds one dockerfile input of digest `digest`, and a
+/// factor `factor` owning `owns`, with `level` its recorded level.
+fn arm_with_input(digest: char, owns: &str, level: &str) -> Result<ArmView, VerdictError> {
+    let mut doc = manifest_doc(
+        &json!({
+            "comparable": {
+                "values": [],
+                "harness": {"name": "claude-code", "version": "2.1.0"},
+                "snapshots": [],
+                "inputs": [{"kind": "dockerfile", "digest": digest_text(digest)}],
+                "environments": []
+            },
+            "init_tools": ["Read"]
+        }),
+        &[],
+    );
+    doc["treatment"] = json!([{
+        "factor": "f", "owns": [owns], "level": [{"path": owns, "value": level}]
+    }]);
+    doc["sources"] = json!([
+        {"path": "harness", "source": {"kind": "experiment_file"}},
+        {"path": "inputs", "source": {"kind": "experiment_file"}}
+    ]);
+    match serde_json::from_value::<RunManifest>(doc) {
+        Ok(manifest) => ArmView::from_manifest(&manifest),
+        Err(error) => Err(VerdictError::Malformed {
+            problem: "the manifest reader refused the arm",
+            path: error.to_string(),
+        }),
+    }
+}
+
+/// Guards: I7 — a differing entry under the typed root `inputs` is matched against `owns` by whole
+/// path like any value leaf: `inputs.dockerfile` owned by a factor whose level differs is
+/// accepted; with no owner it is refused, named `inputs`.
+/// Oracle: I7 as the redesign words it, and the writers' import, which owns the input entries a
+/// reference maps onto.
+/// Bite: treat `inputs` as one leaf, and the owned entry is refused.
+#[test]
+fn an_owned_input_entry_is_matched_like_a_value_leaf() {
+    let owned = class_verdict(&[
+        arm_with_input('1', "inputs.dockerfile", "a"),
+        arm_with_input('2', "inputs.dockerfile", "b"),
+    ]);
+    assert_eq!(owned, Verdict::Comparable);
+    let unowned = class_verdict(&[
+        arm_with_input('1', "model.id", "a"),
+        arm_with_input('2', "model.id", "b"),
+    ]);
+    let want = FieldPath::from_str("inputs").expect("a path");
+    assert_eq!(unowned, Verdict::Refused(vec![want]));
 }

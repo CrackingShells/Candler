@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use candler_schemas::primitives::FormatError;
+use candler_schemas::primitives::{FormatError, SchemaTagError};
 use serde_json::Value;
 
 pub mod blob;
@@ -98,6 +98,14 @@ pub enum StoreError {
         path: PathBuf,
         /// What the reader said.
         detail: String,
+    },
+    /// A stored manifest is of another version: refused with the code of its schema tag error.
+    #[error("{}: {tag}", path.display())]
+    SchemaTag {
+        /// The manifest.
+        path: PathBuf,
+        /// The tag its `schema` field holds, against the one this program reads.
+        tag: SchemaTagError,
     },
     /// A digest or key could not be formed.
     #[error(transparent)]

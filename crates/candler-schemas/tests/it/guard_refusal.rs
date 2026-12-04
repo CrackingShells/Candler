@@ -182,7 +182,7 @@ const INTERNAL_CODES: [&str; 21] = [
 /// The variants of each error type the registry covers, counted by hand from the enums: each
 /// variant has a row, and the wrapping ones are marked as delegating.
 const VARIANT_COUNTS: [(&str, usize); 8] = [
-    ("ExecutionError", 26),
+    ("ExecutionError", 27),
     ("EvaluationError", 14),
     ("OutcomeError", 16),
     ("FormatError", 19),
@@ -590,7 +590,7 @@ fn c4_every_property_has_exactly_one_class_equal_to_the_hand_table() {
 }
 
 /// Guards: C4 — the sample rows the contract names are in the table with their class: the schema
-/// tag of the three author-written documents is `required`, a budget cap is `optional`, a treatment
+/// tag of the three author-written documents is `required`, a budget cap is `optional`, a harness
 /// name is `required`, a field Candler writes is `candler` and a stored label is `free`.
 /// Oracle: the hand-written (file, path, class) triples below.
 /// Bite: a sample row edited in the table; `schema` classed `candler`.
@@ -607,7 +607,7 @@ fn c4_the_sample_rows_hold() {
         assert_eq!(class(file, "schema"), "required", "{file}");
     }
     assert_eq!(class("experiment", "budget.max_parallel"), "optional");
-    assert_eq!(class("experiment", "treatment.name"), "required");
+    assert_eq!(class("experiment", "harness.name"), "required");
     assert_eq!(class("evaluator-evaluate-params", "scratch"), "candler");
     assert_eq!(class("suite", "expectations[].group"), "free");
 }
@@ -713,12 +713,6 @@ wall_s = 60
 [harness]
 name = "claude-code"
 version = "1.0.0"
-
-[treatment]
-name = "t"
-tag = "v1"
-commit = "0123456789abcdef0123456789abcdef01234567"
-source = "skills/t"
 
 [[inputs]]
 kind = "files"
@@ -830,7 +824,7 @@ fn c3_an_unknown_key_in_every_closed_table_is_refused_at_its_pointer() {
 /// An experiment file whose `replicates`, `fixed`/factor head and `budget.per_run` extra are given.
 fn experiment_file(replicates: u32, head: &str, per_run: &str, tail: &str) -> String {
     format!(
-        "schema = \"experiment/1\"\nreplicates = {replicates}\n{head}\n[budget.per_run]\nwall_s = 5\n{per_run}\n[harness]\nname = \"h\"\n[treatment]\nname = \"t\"\n{tail}"
+        "schema = \"experiment/1\"\nreplicates = {replicates}\n{head}\n[budget.per_run]\nwall_s = 5\n{per_run}\n[harness]\nname = \"h\"\n{tail}"
     )
 }
 

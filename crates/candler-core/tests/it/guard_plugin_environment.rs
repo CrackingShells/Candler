@@ -28,7 +28,8 @@ use candler_core::resolve::steps::image::ImageIdStep;
 use candler_core::resolve::steps::plugin_environment::{
     Fragment, FragmentError, PluginEnvironmentStep, plugin_egress, unite_egress,
 };
-use candler_core::runner::plan::{Force, PlanError, PlanMode, plan_runs};
+use candler_core::resolve::steps::reference_pin::ReferencePinStep;
+use candler_core::runner::plan::{Force, Levels, PlanError, PlanMode, plan_runs};
 use candler_core::store::Store;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_harness::driver::HarnessDriver as _;
@@ -118,10 +119,9 @@ impl ImageService for Recording {
     }
 }
 
-/// Derives the pinned treatment the `treatment:` sources are read from.
+/// Derives the harness identity, as the identity step does.
 struct Pinned {
     name: NameToken,
-    commit: String,
 }
 
 impl PreflightStep for Pinned {
@@ -133,15 +133,10 @@ impl PreflightStep for Pinned {
         &self,
         _ctx: Arc<ResolveContext>,
     ) -> BoxFuture<'static, Result<StepReport, PreflightError>> {
-        let report = StepReport::new(self.name.clone())
-            .derive(
-                fp("harness"),
-                js(json!({"name": "claude-code", "version": "2.1.311"})),
-            )
-            .derive(
-                fp("treatment"),
-                js(json!({"name": "htn", "commit": self.commit})),
-            );
+        let report = StepReport::new(self.name.clone()).derive(
+            fp("harness"),
+            js(json!({"name": "claude-code", "version": "2.1.311"})),
+        );
         Box::pin(async move { Ok(report) })
     }
 }
@@ -197,14 +192,13 @@ impl Rig {
 }
 
 /// An experiment file whose `[fixed]` holds `extra` lines and one factor, with the pinned skill
-/// repository as its treatment source.
+/// repository as the reference at `skills.htn`.
 fn file_with(extra: &str) -> ExperimentFile {
-    let (repo, _) = support::job_orchestrate::skill_repo();
+    let (repo, commit) = support::job_orchestrate::skill_repo();
     let text = format!(
-        "schema = \"experiment/1\"\nreplicates = 1\n\n[fixed]\n\"prompt.template\" = \"say hello\"\n{extra}\n\
+        "schema = \"experiment/1\"\nreplicates = 1\n\n[fixed]\n\"prompt.template\" = \"say hello\"\n\"skills.htn\" = {{source = \"{}\", commit = \"{commit}\"}}\n{extra}\n\
          [[factors]]\npath = \"model.id\"\nlevels = [\"m1\"]\n\n\
-         [budget.per_run]\nwall_s = 5\n\n[harness]\nname = \"claude-code\"\n\n\
-         [treatment]\nname = \"htn\"\nsource = \"{}\"\n",
+         [budget.per_run]\nwall_s = 5\n\n[harness]\nname = \"claude-code\"\n",
         repo.display()
     );
     // BORROW: .as_str() lends the document to the parser
@@ -227,16 +221,17 @@ async fn resolve(
     let asked = Arc::new(Mutex::new(Asked::default()));
     let config = Arc::new(Config::load(&rig.exp(), &ConfigEnv::default()).expect("a config"));
     let sink: Arc<dyn EventSink> = Arc::new(Silent);
+    let pins = Arc::new(candler_core::resolve::reference::PinStore::new(Arc::new(
+        Supervisor::new(sink),
+    )));
     let image = ImageIdStep::new(
         // TRAIT_OBJECT: the image service is a recording fake
         Arc::new(Recording(Arc::clone(&asked))),
-        Arc::new(Supervisor::new(sink)),
+        Arc::clone(&pins),
     )
     .expect("a step");
-    let (_, commit) = support::job_orchestrate::skill_repo();
     let pinned = Pinned {
         name: "pinned@1".parse().expect("a name@token"),
-        commit: commit.clone(), // BORROW: the step owns its commit
     };
     let mut values: Vec<(FieldPath, JsonValue)> = file
         .fixed()
@@ -247,10 +242,6 @@ async fn resolve(
         fp("request.harness"),
         js(serde_json::to_value(file.harness()).expect("JSON")),
     ));
-    values.push((
-        fp("request.treatment"),
-        js(serde_json::to_value(file.treatment()).expect("JSON")),
-    ));
     let layer = FileValues::new(values)
         .relative_to(&rig.exp())
         .expect("absolute paths");
@@ -258,6 +249,8 @@ async fn resolve(
         .register(Box::new(pinned))
         .expect("registers")
         .register(Box::new(PluginEnvironmentStep::new().expect("a step")))
+        .expect("registers")
+        .register(Box::new(ReferencePinStep::new(pins).expect("a step")))
         .expect("registers")
         .register(Box::new(image))
         .expect("registers")
@@ -272,6 +265,8 @@ async fn plan(rig: &Rig, file: &ExperimentFile) -> Result<Planned, PlanError> {
     plan_resolved(file, resolution, asked)
 }
 
+/// Plans `file` over `resolution` with the references pinned, as `candler run` does: the skill's
+/// source is absolute, so no directory is read against.
 fn plan_resolved(
     file: &ExperimentFile,
     resolution: Resolution,
@@ -279,7 +274,13 @@ fn plan_resolved(
 ) -> Result<Planned, PlanError> {
     let (_keep, store, lock) = fresh_store();
     let ctx = plan_ctx(&store, &lock, &Facts::base());
-    let outcome = plan_runs(&ctx, file, &resolution, Force::No, PlanMode::Check)?;
+    let outcome = plan_runs(
+        &ctx,
+        file,
+        Levels::from(&resolution),
+        Force::No,
+        PlanMode::Check,
+    )?;
     Ok(Planned {
         cells: outcome.fresh.into_values().collect(),
         resolution,
@@ -378,7 +379,7 @@ async fn equivalent_values_and_lock() {
 }
 
 /// Guards: R06 D4, N3 — an appended requirements list gives the lock of the same list written out
-/// by hand: the plug-in's sources first, then the experiment's, a `treatment:` entry included, a
+/// by hand: the plug-in's sources first, then the experiment's, a `ref:` entry included, a
 /// source the experiment repeats kept once at its first place.
 /// Oracle: the hand-written list through the existing path; the lock is the sources in order, so
 /// a list in another order or without the plug-in's entry gives another lock.
@@ -387,12 +388,12 @@ async fn equivalent_values_and_lock() {
 async fn equivalent_appended_requirements() {
     let rig = Rig::new(WEB);
     let plug = rig.plug();
-    let treatment = ".claude/skills/htn/SKILL.md";
+    let inside = ".claude/skills/htn/SKILL.md";
     let selected = plan(
         &rig,
         &file_with(&format!(
             "\"isolation.build.plugin\" = \"p/web\"\n\
-             \"isolation.build.requirements\" = [\"extra.txt\", \"treatment:{treatment}\", \"{plug}/req.txt\"]\n",
+             \"isolation.build.requirements\" = [\"extra.txt\", \"ref:skills.htn/{inside}\", \"{plug}/req.txt\"]\n",
             plug = plug.display()
         )),
     )
@@ -401,7 +402,7 @@ async fn equivalent_appended_requirements() {
     let by_hand = plan(
         &rig,
         &file_with(&format!(
-            "\"isolation.build.requirements\" = [\"{plug}/req.txt\", \"extra.txt\", \"treatment:{treatment}\"]\n",
+            "\"isolation.build.requirements\" = [\"{plug}/req.txt\", \"extra.txt\", \"ref:skills.htn/{inside}\"]\n",
             plug = plug.display()
         )),
     )
@@ -560,14 +561,14 @@ fn layer_paths_stay_in_the_plugin_directory() {
     }
     // The same environment without the way out loads, with its paths below the plug-in directory.
     let rig = Rig::new(
-        "[agent_environments.e.values]\n\"isolation.build.requirements\" = [\"req.txt\", \"treatment:x.txt\"]\n",
+        "[agent_environments.e.values]\n\"isolation.build.requirements\" = [\"req.txt\", \"ref:skills.htn/x.txt\"]\n",
     );
     let fragment = Fragment::load(&[rig.plug()], "p/e").expect("loads");
     assert_eq!(
         fragment.list("isolation.build.requirements"),
         [
             format!("{}/req.txt", rig.plug().display()),
-            "treatment:x.txt".to_owned()
+            "ref:skills.htn/x.txt".to_owned()
         ]
     );
 }
@@ -977,4 +978,66 @@ async fn a_plugins_mcp_servers_reach_opencode() {
             "type": "local", "command": ["python", "env/server.py"], "codemode": false
         }}})
     );
+}
+
+/// Resolves `file`'s fixed values through the plug-in step and the pin step alone.
+async fn pin_check(rig: &Rig, file: &ExperimentFile) -> Result<Resolution, ResolveError> {
+    let config = Arc::new(Config::load(&rig.exp(), &ConfigEnv::default()).expect("a config"));
+    let sink: Arc<dyn EventSink> = Arc::new(Silent);
+    let pins = Arc::new(candler_core::resolve::reference::PinStore::new(Arc::new(
+        Supervisor::new(sink),
+    )));
+    let values: Vec<(FieldPath, JsonValue)> = file
+        .fixed()
+        .iter()
+        .map(|(path, value)| (path.clone(), value.clone())) // BORROW: the layer owns its paths and values
+        .collect();
+    let layer = FileValues::new(values)
+        .relative_to(&rig.exp())
+        .expect("absolute paths");
+    Resolver::new(config)
+        .register(Box::new(PluginEnvironmentStep::new().expect("a step")))
+        .expect("registers")
+        .register(Box::new(
+            candler_core::resolve::steps::reference_pin::ReferencePinStep::new(pins)
+                .expect("a step"),
+        ))
+        .expect("registers")
+        .resolve(ResolveInput::new(Vec::new()).file(layer))
+        .await
+}
+
+/// Guards: gate 4 of `reference_resolver` — a plug-in environment's own `ref:` entry, in its
+/// requirements or in its build context, is checked as the experiment's is: with no reference at
+/// its path the cell is refused as `config.reference_absent`, naming the path to set.
+/// Oracle: the code of `docs/contract/codes.toml`; the environment's entries written by hand.
+/// Bite: read only the cell's own value of the requirements.
+#[tokio::test]
+async fn a_plugins_ref_entry_with_no_reference_is_refused() {
+    for (values, entry) in [
+        (
+            "\"isolation.build.requirements\" = [\"ref:skills.nope/req.txt\"]",
+            "ref:skills.nope/req.txt",
+        ),
+        (
+            "\"isolation.build.dockerfile\" = \"docker/Dockerfile\"\n\"isolation.build.context\" = \"ref:skills.nope/ctx\"",
+            "ref:skills.nope/ctx",
+        ),
+    ] {
+        let rig = Rig::new(&format!("[agent_environments.web.values]\n{values}\n"));
+        let refused = pin_check(&rig, &file_with("\"isolation.build.plugin\" = \"p/web\""))
+            .await
+            .expect_err("no reference is held at skills.nope");
+        let text = refused.to_string();
+        assert!(
+            matches!(
+                refused,
+                ResolveError::Reference(
+                    candler_core::resolve::steps::reference_pin::ReferenceRefusal::Absent { .. }
+                )
+            ) && text.contains(entry)
+                && text.contains("set a reference table at `skills.nope`"),
+            "{text}"
+        );
+    }
 }

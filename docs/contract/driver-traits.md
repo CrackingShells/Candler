@@ -2,7 +2,7 @@
 
 ## Surface
 
-The traits a harness driver crate implements: `HarnessDriver` describes how to prepare, launch, stop and collect one harness as data, `TraceReader` turns its output into sessions, and `SkillTree` places a treatment's skills; the core calls them and runs what they describe.
+The traits a harness driver crate implements: `HarnessDriver` describes how to prepare, launch, stop and collect one harness as data, `TraceReader` turns its output into sessions; `HarnessDriver::layout` places each reference of a cell where the harness reads it; the core calls them and runs what they describe.
 
 ## Version
 
@@ -34,7 +34,7 @@ Core line: `v0.20.0`; the `candler-harness` crate has the same version.
 | `HarnessDriver::state_paths` | `(&self) -> Vec<StatePath>` | optional | `Vec::new()` |
 | `HarnessDriver::census_from_gateway` | `(&self) -> bool` | optional | `false` |
 | `HarnessDriver::loaded_instructions` | `(&self, stream: &StreamName, bytes: &[u8]) -> Vec<LoadedFile>` | optional | `Vec::new()` |
-| `HarnessDriver::skills` | `(&self) -> SkillTree` | required | - |
+| `HarnessDriver::layout` | `(&self, path: &FieldPath) -> Option<Target>` | required | - |
 | `HarnessDriver::base_image` | `(&self) -> BaseImage` | required | - |
 | `HarnessDriver::offline_streams` | `(&self) -> Vec<StreamName>` | optional | `Vec::new()` |
 | `HarnessDriver::detect` | `(&self, sample: &[u8]) -> Option<semver::Version>` | required | - |

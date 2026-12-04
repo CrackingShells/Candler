@@ -38,3 +38,29 @@ fn run_refuses_a_copy_and_accepts_a_tree_without_one() {
         "{stderr}"
     );
 }
+
+/// Guards: I8 — a level of a factor of references whose file holds the bytes of an evaluator-only
+/// input is refused by `candler run`, naming the input and the reference's place, as a fixed
+/// reference is: the cells' references are pinned after the resolver.
+/// Oracle: hand-written; the canary is the literal string of the input seam.
+/// Bite: drop the `refuse_ground_truth` call of `run`, and the launcher accepts the file.
+#[test]
+fn run_refuses_a_factor_level_that_holds_the_ground_truth() {
+    let world = world();
+    declare_inputs(&world);
+    let dir = world.experiment.parent().unwrap().join("refs");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("leak.md"), format!("{CANARY_BYTES}\n")).unwrap();
+    fs::write(dir.join("fine.md"), "be brief\n").unwrap();
+    let mut text = fs::read_to_string(&world.experiment).unwrap();
+    text.push_str("\n[[factors]]\npath = \"instructions.global.claude-code\"\nlevels = [{source = \"refs\", path = \"leak.md\"}, {source = \"refs\", path = \"fine.md\"}]\n");
+    fs::write(&world.experiment, text).unwrap();
+    let out = world.launch();
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(!out.status.success(), "the launcher refuses\n{stderr}");
+    assert!(
+        stderr.contains("evaluator-only input `truth` (answer.txt)")
+            && stderr.contains("`leak.md` in the reference at `instructions.global.claude-code`"),
+        "{stderr}"
+    );
+}

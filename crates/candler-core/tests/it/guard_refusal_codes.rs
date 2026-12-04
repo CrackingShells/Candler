@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use candler_schemas::execution::RunManifest;
 use candler_schemas::refusal::{CatalogRow, Refusal, Side};
 use regex::Regex;
 
@@ -742,6 +743,16 @@ fn wrapped_cases() -> Vec<Wrapped> {
         ),
         case(
             "ResolveError",
+            "Reference",
+            Box::new(ResolveError::Reference(
+                candler_core::resolve::steps::reference_pin::ReferenceRefusal::NotLocal {
+                    detail: "the source is a URL".to_owned(),
+                },
+            )),
+            "config.reference_source_not_local",
+        ),
+        case(
+            "ResolveError",
             "Env",
             Box::new(ResolveError::Env(
                 candler_core::resolve::steps::env::EnvRefusal::Reserved {
@@ -749,6 +760,17 @@ fn wrapped_cases() -> Vec<Wrapped> {
                 },
             )),
             "experiment.env_reserved",
+        ),
+        case(
+            "ResolveError",
+            "RetiredForm",
+            Box::new(ResolveError::RetiredForm(
+                ExecutionError::treatment_form_retired(
+                    candler_schemas::execution::RetiredForm::BuildEntry,
+                    Some(&serde_json::json!("reqs/skill.txt")),
+                ),
+            )),
+            "config.treatment_form_retired",
         ),
         case(
             "ResolveError",
@@ -761,6 +783,16 @@ fn wrapped_cases() -> Vec<Wrapped> {
             "Format",
             Box::new(StoreError::Format(format())),
             "store.value_invalid",
+        ),
+        case(
+            "StoreError",
+            "SchemaTag",
+            Box::new(StoreError::SchemaTag {
+                path: PathBuf::from("manifest.json"),
+                tag: RunManifest::check_schema_tag(br#"{"schema":"run-manifest/1"}"#)
+                    .expect_err("a version one tag is refused"),
+            }),
+            "format.schema_tag_mismatch",
         ),
         case(
             "ExecError",
@@ -834,6 +866,36 @@ fn wrapped_cases() -> Vec<Wrapped> {
             "Session",
             Box::new(PlanError::Session(session_refusal())),
             "experiment.session_refused",
+        ),
+        case(
+            "PlanError",
+            "Reference",
+            Box::new(PlanError::Reference(
+                candler_core::resolve::steps::reference_pin::ReferenceRefusal::NotLocal {
+                    detail: "the source is a URL".to_owned(),
+                },
+            )),
+            "config.reference_source_not_local",
+        ),
+        case(
+            "PlanError",
+            "Pin",
+            Box::new(PlanError::Pin(
+                candler_core::resolve::preflight::PreflightError::Failed {
+                    detail: "the reference cannot be pinned".to_owned(),
+                },
+            )),
+            "resolve.preflight_step_failed",
+        ),
+        case(
+            "PlanError",
+            "GroundTruth",
+            Box::new(PlanError::GroundTruth(
+                candler_core::resolve::steps::ground_truth::GroundTruthRefusal::Exposed {
+                    detail: "an evaluator-only input is in a reference".to_owned(),
+                },
+            )),
+            "isolation.ground_truth_exposed",
         ),
         case(
             "PlanError",

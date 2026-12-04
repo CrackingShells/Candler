@@ -229,6 +229,13 @@ pub enum ResolveError {
     /// An evaluator-only input sits in what the agent receives, and no other step failed.
     #[error(transparent)]
     GroundTruth(#[from] crate::resolve::steps::ground_truth::GroundTruthRefusal),
+    /// A reference names a source that is not a local directory, or a `ref:` entry names a path at
+    /// which the cell holds no reference, and no other step failed.
+    #[error(transparent)]
+    Reference(#[from] crate::resolve::steps::reference_pin::ReferenceRefusal),
+    /// An experiment still uses a retired form of the treatment: a `treatment` build entry.
+    #[error(transparent)]
+    RetiredForm(candler_schemas::execution::ExecutionError),
     /// A path below `replicates` is given, and `replicates` is one setting with no fields.
     #[error("`{path}` is below `replicates`, which is one count with no fields")]
     ReplicatesPath {
@@ -414,6 +421,12 @@ fn step_refusal(reports: &[StepReport]) -> Option<ResolveError> {
             failed.explanation.as_str(), // BORROW: explicit .as_str()
         )
         .map(ResolveError::GroundTruth)
+    } else if step == crate::resolve::steps::reference_pin::STEP_NAME {
+        crate::resolve::steps::reference_pin::ReferenceRefusal::from_check(
+            failed.name.as_str(),        // BORROW: explicit .as_str()
+            failed.explanation.as_str(), // BORROW: explicit .as_str()
+        )
+        .map(ResolveError::Reference)
     } else if step == crate::resolve::steps::plugin_environment::STEP_NAME {
         crate::resolve::steps::plugin_environment::PluginEnvironmentRefusal::from_check(
             failed.name.as_str(),        // BORROW: explicit .as_str()

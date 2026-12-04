@@ -9,12 +9,11 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
-use candler_schemas::execution::{Integrity, RunManifest};
+use candler_schemas::execution::{Integrity, RunManifest, TreatmentEntry};
 use candler_schemas::outcome::Role;
 use candler_schemas::primitives::{Digest, ExpectationId, FieldPath, NameVersion, RunKey};
+use candler_schemas::values::JsonValue;
 use serde_json::Value;
-
-use candler_schemas::execution::paths::{REQUEST_TREATMENT, TREATMENT};
 
 use super::blocking::{
     Battery, BlockEffect, Blocked, Design, blocks_of, holm_families, level_of, test_blocked,
@@ -29,7 +28,7 @@ use super::tally::{ArmTally, ExpectationTally, Omitted, Rate, RunFacts, tally};
 use super::wilson::{Counts, Interval};
 use crate::evaluation::selection::rates::CellKey;
 use crate::evaluation::selection::select::{Selection, select};
-use crate::manifest::compare::{ArmView, Verdict, class_verdict, compare, covers};
+use crate::manifest::compare::{ArmView, Verdict, class_verdict, same_declaration};
 
 /// The role as it is reported: `gate`, `quality` or `descriptive`.
 #[must_use]
@@ -611,36 +610,22 @@ fn classes_of(runs: &[RunView]) -> Classes<'_> {
     classes
 }
 
-/// The declared factors that cover at least one path where the two arms differ.
+/// The declared factors whose recorded level differs between the two runs.
 fn factors_between<'a>(declared: &'a [FieldPath], a: &RunView, b: &RunView) -> Vec<&'a FieldPath> {
-    let paths: Vec<FieldPath> = compare(a.manifest.comparable(), b.manifest.comparable())
-        .into_iter()
-        .map(|deviation| deviation.path)
-        .collect();
     declared
         .iter()
-        .filter(|factor| {
-            let prefix: Vec<&str> = if factor.as_str() == REQUEST_TREATMENT {
-                vec![TREATMENT]
-            } else {
-                factor.segments().collect()
-            };
-            paths.iter().any(|path| {
-                let own: Vec<&str> = path.segments().collect();
-                covers(prefix.as_slice(), own.as_slice())
-            })
-        })
+        .filter(|factor| level_of(a, factor) != level_of(b, factor))
         .collect()
 }
 
 /// The verdict over every valid run of both arms, in key order.
-fn verdict_of(a: &[&RunView], b: &[&RunView], declared: &[FieldPath]) -> PairVerdict {
+fn verdict_of(a: &[&RunView], b: &[&RunView]) -> PairVerdict {
     let views: Vec<_> = a
         .iter()
         .chain(b.iter())
         .map(|view| ArmView::from_manifest(&view.manifest))
         .collect();
-    match class_verdict(views.as_slice(), declared) {
+    match class_verdict(views.as_slice()) {
         Verdict::Comparable => PairVerdict::Comparable,
         Verdict::Refused(paths) => {
             PairVerdict::Refused(paths.iter().map(ToString::to_string).collect())
@@ -895,98 +880,152 @@ fn entries_of(
     Ok(entries)
 }
 
-/// The factors a comparability class's manifests record: the paths that vary across the experiment's cells.
+/// The factors a comparability class's manifests record, sorted: the factors of the record of its
+/// first run, which `check_factors` has found equal to every other run's.
 fn recorded_factors(cells: &BTreeMap<CellKey, Vec<&RunView>>) -> Vec<FieldPath> {
-    let all: BTreeSet<&FieldPath> = cells
+    let all: BTreeSet<FieldPath> = cells
         .values()
         .flatten()
-        .flat_map(|view| view.manifest.factors())
-        .collect();
-    all.into_iter().cloned().collect() // BORROW: the list owns its paths
-}
-
-/// The paths where two arms of a comparability class differ, over the first run of each cell.
-fn differing(a: &RunView, b: &RunView) -> Vec<FieldPath> {
-    compare(a.manifest.comparable(), b.manifest.comparable())
+        .next()
         .into_iter()
-        .map(|deviation| deviation.path)
-        .collect()
+        .flat_map(|view| view.manifest.treatment())
+        .map(|entry| entry.factor.clone()) // BORROW: the list owns its paths
+        .collect();
+    all.into_iter().collect()
 }
 
-/// Checks the factors a comparability class's manifests record, and the factors of an experiment file when one
+/// The factor paths of a record, sorted, as a refusal names them.
+fn factor_names(record: &[TreatmentEntry]) -> Vec<String> {
+    let names: BTreeSet<String> = record
+        .iter()
+        .map(|entry| entry.factor.to_string())
+        .collect();
+    names.into_iter().collect()
+}
+
+/// Whether the level a stored run holds at a leaf is one the file writes there. Scalars and lists
+/// must be equal, and a leaf one side holds and the other does not differs. A table is a
+/// reference: the file holds its source and the store its pin, and `analyze` runs no resolver, so
+/// the two are compared by the `tag` they name (one side naming none differs) and by the `commit`
+/// when the file states one.
+fn same_level(want: Option<&Value>, have: Option<&Value>) -> bool {
+    match (want, have) {
+        (None, None) => true,
+        (Some(Value::Object(want)), Some(Value::Object(have))) => {
+            let text = |table: &serde_json::Map<String, Value>, key: &str| {
+                table.get(key).and_then(Value::as_str).map(str::to_owned)
+            };
+            text(want, "tag") == text(have, "tag")
+                && (!want.contains_key("commit") || text(want, "commit") == text(have, "commit"))
+        }
+        (Some(want), Some(have)) => want == have,
+        (Some(_), None) | (None, Some(_)) => false,
+    }
+}
+
+/// Whether a stored record is one a cell of the file would have written: the same factors and
+/// owned leaves, and at each leaf the file writes a level, the same level (`same_level`).
+fn written_by(cell: &[TreatmentEntry], stored: &[TreatmentEntry]) -> bool {
+    same_declaration(cell, stored)
+        && cell.iter().zip(stored).all(|(written, held)| {
+            written.level.iter().all(|want| {
+                let have = held.level.iter().find(|have| have.path() == want.path());
+                same_level(
+                    want.value().map(JsonValue::as_value),
+                    have.and_then(|have| have.value()).map(JsonValue::as_value),
+                )
+            })
+        })
+}
+
+/// Checks the treatment records of every comparability class, and the experiment file's when one
 /// is given, before any pair is compared.
 ///
-/// A recorded factor must not be broader than the variation it names: a factor that is a strict
-/// prefix of a path where two cells of the comparability class differ would make every difference under it
-/// look declared. When an experiment file is given, its factors must be the ones the manifests of
-/// every comparability class record.
+/// The runs of a class must record the same factors and owned leaves. When a file is given, the
+/// records of its cells (`ExperimentFile::treatment_of`) must have the factors of those the class
+/// records, and every record a run stored must be one a cell of the file writes.
 ///
 /// # Errors
-/// [`ReportError::FactorBroaderThanVariation`] and [`ReportError::ExperimentDisagrees`].
+/// [`ReportError::TreatmentRecordsDisagree`] and [`ReportError::ExperimentDisagrees`].
 pub fn check_factors(
     runs: &[RunView],
-    experiment: Option<&[FieldPath]>,
+    experiment: Option<&[Vec<TreatmentEntry>]>,
 ) -> Result<(), ReportError> {
     for (class, cells) in &classes_of(runs) {
-        let recorded = recorded_factors(cells);
-        let firsts: Vec<&RunView> = cells
-            .values()
-            .filter_map(|views| views.first().copied())
-            .collect();
-        for (at, one) in firsts.iter().enumerate() {
-            for other in firsts.iter().skip(at + 1) {
-                for path in differing(one, other) {
-                    let own: Vec<&str> = path.segments().collect();
-                    for factor in &recorded {
-                        let prefix: Vec<&str> = factor.segments().collect();
-                        if prefix.len() < own.len() && covers(prefix.as_slice(), own.as_slice()) {
-                            return Err(ReportError::FactorBroaderThanVariation {
-                                experiment: class.clone(), // BORROW: the error owns the text
-                                factor: factor.to_string(),
-                                path: path.to_string(),
-                            });
-                        }
-                    }
-                }
-            }
+        let stored: Vec<&RunView> = cells.values().flatten().copied().collect();
+        let Some((first, rest)) = stored.split_first() else {
+            continue;
+        };
+        let record = first.manifest.treatment();
+        if let Some(other) = rest
+            .iter()
+            .find(|view| !same_declaration(record, view.manifest.treatment()))
+        {
+            return Err(ReportError::TreatmentRecordsDisagree {
+                experiment: class.clone(), // BORROW: the error owns the text
+                first: first.facts.run.to_string(),
+                run: other.facts.run.to_string(),
+            });
         }
-        if let Some(file) = experiment {
-            let wanted: BTreeSet<&FieldPath> = file.iter().collect();
-            let held: BTreeSet<&FieldPath> = recorded.iter().collect();
-            if wanted != held {
-                return Err(ReportError::ExperimentDisagrees {
-                    experiment: class.clone(), // BORROW: the error owns the text
-                    file: wanted.iter().map(ToString::to_string).collect(),
-                    manifests: held.iter().map(ToString::to_string).collect(),
-                });
-            }
+        let Some(file) = experiment else {
+            continue;
+        };
+        let disagree = |detail: String| ReportError::ExperimentDisagrees {
+            experiment: class.clone(), // BORROW: the error owns the text
+            file: file
+                .first()
+                .map(|cell| factor_names(cell))
+                .unwrap_or_default(),
+            manifests: factor_names(record),
+            detail,
+        };
+        if file.iter().any(|cell| !same_declaration(cell, record)) {
+            return Err(disagree(String::new()));
+        }
+        if let Some(view) = stored.iter().find(|view| {
+            !file
+                .iter()
+                .any(|cell| written_by(cell, view.manifest.treatment()))
+        }) {
+            return Err(disagree(format!(
+                "; run {} holds levels no cell of the file writes",
+                view.facts.run
+            )));
         }
     }
     Ok(())
 }
 
 /// The kind of a level, which orders levels of different kinds: null, boolean, number, text, a
-/// treatment, then any other value.
+/// reference pin, then any other value.
 fn level_rank(level: &Value) -> u8 {
     match level {
         Value::Null => 0,
         Value::Bool(_) => 1,
         Value::Number(_) => 2,
         Value::String(_) => 3,
-        Value::Object(_) if treatment_key(level).is_some() => 4,
+        Value::Object(_) if pin_key(level).is_some() => 4,
         Value::Array(_) | Value::Object(_) => 5,
     }
 }
 
-/// The `(name, tag, commit)` text of a treatment level, or `None` when the level is no treatment.
-fn treatment_key(level: &Value) -> Option<(&str, &str, &str)> {
-    let name = level.get("name")?.as_str()?;
+/// The `(tag, commit, digest)` text of a reference level, or `None` when the level is no
+/// reference: an object whose keys are those of a pin and that names a tag, a commit or a digest.
+/// An imported run's reference may hold its tag alone.
+fn pin_key(level: &Value) -> Option<(&str, &str, &str)> {
+    let fields = level.as_object()?;
+    let named = ["tag", "commit", "digest"]
+        .iter()
+        .any(|key| fields.get(*key).is_some());
+    let only_pin = fields
+        .keys()
+        .all(|key| ["path", "tag", "commit", "digest"].contains(&key.as_str()));
     let text = |key: &str| level.get(key).and_then(Value::as_str).unwrap_or_default();
-    Some((name, text("tag"), text("commit")))
+    (named && only_pin).then(|| (text("tag"), text("commit"), text("digest")))
 }
 
-/// The natural order of two levels of one factor: a scalar by its value, a treatment by the text
-/// of its name and tag and then its commit, any other value by its JSON text. Levels of different
+/// The natural order of two levels of one factor: a scalar by its value, a reference by the text
+/// of its tag, then its commit, then its digest, any other value by its JSON text. Levels of different
 /// kinds are ordered by kind, and levels that tie by value by their JSON text. It reads the
 /// levels and nothing else, so which arm is A does not depend on the cells' digests.
 fn level_order(a: &Value, b: &Value) -> Ordering {
@@ -999,7 +1038,7 @@ fn level_order(a: &Value, b: &Value) -> Ordering {
                 _ => x.to_string().cmp(&y.to_string()),
             },
             (Value::String(x), Value::String(y)) => x.cmp(y),
-            _ => match (treatment_key(a), treatment_key(b)) {
+            _ => match (pin_key(a), pin_key(b)) {
                 (Some(x), Some(y)) => x.cmp(&y),
                 _ => a.to_string().cmp(&b.to_string()),
             },
@@ -1072,7 +1111,6 @@ pub fn compare_pairs(runs: &[RunView], arms: &[ArmReport]) -> Result<Pairs, Stat
                     let verdict = verdict_of(
                         views_of(side_a.as_slice()).as_slice(),
                         views_of(side_b.as_slice()).as_slice(),
-                        declared.as_slice(),
                     );
                     let arms_of = |side: &[&Placed<'_>]| -> Vec<&ArmReport> {
                         side.iter()
@@ -1158,4 +1196,67 @@ fn adjust(comparisons: &mut [Comparison]) -> Result<Vec<Family>, StatsError> {
         }
     }
     Ok(families)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::same_level;
+
+    /// Guards: `--experiment` finds a stored level the file does not write: a leaf only one side
+    /// holds, a reference with a tag on one side only or a different one, and a commit the file
+    /// states that the store does not hold.
+    /// Oracle: the levels written here, one case each.
+    /// Bite: treat a missing value or a missing tag as agreement, and these turn red.
+    #[test]
+    fn a_level_the_file_does_not_write_differs() {
+        let pin = |tag: Option<&str>, commit: Option<&str>| {
+            let mut table = json!({"digest": "sha256:x"});
+            if let Some(tag) = tag {
+                table["tag"] = json!(tag);
+            }
+            if let Some(commit) = commit {
+                table["commit"] = json!(commit);
+            }
+            table
+        };
+        assert!(same_level(Some(&json!("a")), Some(&json!("a"))));
+        assert!(
+            !same_level(Some(&json!("a")), None),
+            "a value only the file holds"
+        );
+        assert!(
+            !same_level(None, Some(&json!("a"))),
+            "a value only the store holds"
+        );
+        assert!(same_level(
+            Some(&pin(Some("v1"), None)),
+            Some(&pin(Some("v1"), Some("c")))
+        ));
+        assert!(
+            !same_level(Some(&pin(Some("v1"), None)), Some(&pin(None, None))),
+            "a tag on one side"
+        );
+        assert!(
+            !same_level(Some(&pin(None, None)), Some(&pin(Some("v1"), None))),
+            "a tag on the other"
+        );
+        assert!(!same_level(
+            Some(&pin(Some("v1"), None)),
+            Some(&pin(Some("v2"), None))
+        ));
+        assert!(same_level(
+            Some(&pin(None, Some("c"))),
+            Some(&pin(None, Some("c")))
+        ));
+        assert!(!same_level(
+            Some(&pin(None, Some("c"))),
+            Some(&pin(None, Some("d")))
+        ));
+        assert!(
+            !same_level(Some(&pin(None, Some("c"))), Some(&pin(None, None))),
+            "a commit the store lacks"
+        );
+    }
 }

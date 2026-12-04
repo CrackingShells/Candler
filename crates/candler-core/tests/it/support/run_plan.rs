@@ -24,8 +24,6 @@ pub struct Facts {
     pub image: String,
     /// The Claude Code version.
     pub version: String,
-    /// The commit the treatment's tag names.
-    pub commit: String,
     /// The secrets present, by name.
     pub secrets: Vec<String>,
     /// A per-run turn cap a project configuration gives, when there is one.
@@ -44,7 +42,6 @@ impl Facts {
         Self {
             image: digest_text('a'),
             version: "2.1.0".to_owned(), // BORROW: the facts own their version text
-            commit: "1".repeat(40),
             secrets: vec!["API_KEY".to_owned()], // BORROW: the facts own their secret names
             turns: None,
             experiment: 'e',
@@ -77,14 +74,9 @@ pub fn experiment(models: &[&str], replicates: u32) -> ExperimentFile {
         .collect::<Vec<_>>()
         .join(", ");
     let text = format!(
-        "schema = \"experiment/1\"\nreplicates = {replicates}\n\n[[factors]]\npath = \"model.id\"\nlevels = [{levels}]\n\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"htn\"\n"
+        "schema = \"experiment/1\"\nreplicates = {replicates}\n\n[[factors]]\npath = \"model.id\"\nlevels = [{levels}]\n\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n"
     );
     ExperimentFile::from_toml_str(&text).expect("an experiment file")
-}
-
-/// The treatment record `facts` names.
-fn treatment(facts: &Facts) -> Value {
-    json!({"name": "htn", "tag": "v1", "commit": facts.commit})
 }
 
 /// A fresh resolution that observes `facts`.
@@ -92,7 +84,6 @@ pub fn resolution(facts: &Facts) -> Resolution {
     let mut values = vec![
         json!({"path": "harness", "value": {"name": "claude-code", "version": facts.version}}),
         json!({"path": "isolation.image", "value": facts.image}),
-        json!({"path": "treatment", "value": treatment(facts)}),
     ];
     if let Some(turns) = facts.turns {
         values.push(json!({"path": "budget.per_run.turns", "value": turns}));
@@ -138,14 +129,17 @@ fn manifest_json(run: &Run<'_>, cell: &str) -> Value {
         values.insert(0, json!({"path": "budget.per_run.turns", "value": turns}));
     }
     let mut manifest = json!({
-        "schema": "run-manifest/1",
+        "schema": "run-manifest/2",
         "run": {"cell": cell, "replicate": run.replicate, "attempt": run.attempt},
         "experiment": digest_text(run.facts.experiment),
-        "factors": ["model.id"],
+        "treatment": [{
+            "factor": "model.id",
+            "owns": ["model.id"],
+            "level": [{"path": "model.id", "value": run.model}],
+        }],
         "comparable": {
             "values": values,
             "harness": {"name": "claude-code", "version": run.facts.version},
-            "treatment": treatment(run.facts),
             "inputs": inputs_json(run.facts),
             "environments": [],
         },
@@ -154,7 +148,6 @@ fn manifest_json(run: &Run<'_>, cell: &str) -> Value {
             {"path": "harness", "source": {"kind": "experiment_file"}},
             {"path": "isolation.image", "source": {"kind": "experiment_file"}},
             {"path": "model.id", "source": {"kind": "experiment_file"}},
-            {"path": "treatment", "source": {"kind": "experiment_file"}},
         ],
         "secrets": run.facts.secrets.iter()
             .map(|name| json!({"name": name, "present": true}))

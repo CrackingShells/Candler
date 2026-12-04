@@ -47,7 +47,6 @@ fn orchestrate_error_path(error: &OrchestrateError) -> Option<String> {
         OrchestrateError::Plan(inner) => Refusal::path(inner),
         OrchestrateError::TokenSource { .. }
         | OrchestrateError::Gateway { .. }
-        | OrchestrateError::Treatment
         | OrchestrateError::TokenSetting
         | OrchestrateError::Docker { .. }
         | OrchestrateError::Controls { .. }
@@ -230,12 +229,6 @@ wrapper_table! {
         "jobs.gateway_not_serving",
         Side::Environment,
         "The gateway of the job does not serve, for example because it did not start or refused the token.",
-        "-",
-    ),
-    Treatment { .. } => row(
-        "jobs.treatment_unset",
-        Side::Config,
-        "The setting `request.treatment` is not set to a treatment.",
         "-",
     ),
     TokenSetting { .. } => row(
@@ -431,7 +424,6 @@ fn orchestrate_answer(error: &OrchestrateError) -> &dyn Refusal {
         OrchestrateError::Plan(inner) => crate::refusal::through(inner, error),
         OrchestrateError::TokenSource { .. }
         | OrchestrateError::Gateway { .. }
-        | OrchestrateError::Treatment
         | OrchestrateError::TokenSetting
         | OrchestrateError::Docker { .. }
         | OrchestrateError::Controls { .. }

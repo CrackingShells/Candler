@@ -5,7 +5,7 @@
 
 use std::str::FromStr as _;
 
-use candler_harness::agent_config::{hooks, instructions};
+use candler_harness::agent_config::{hooks, inline, instructions};
 use candler_harness::driver::DriverError;
 use candler_harness::spec::{CLAUDE_CODE, Cell, PreparedFile};
 use candler_schemas::agent_config::ClaudeCodeHooks;
@@ -95,7 +95,7 @@ pub fn render_settings(cell: &Cell<'_>) -> Result<PreparedFile, DriverError> {
 }
 
 /// The directory the hook files of a cell go under, relative to the workspace.
-const HOOK_DIR: &str = ".claude/hooks";
+pub(crate) const HOOK_DIR: &str = ".claude/hooks";
 
 /// The hook files of a cell, each under `.claude/hooks/` and executable.
 ///
@@ -133,11 +133,11 @@ pub fn render_instructions(
         |path: &str| RelPath::from_str(path).map_err(|error| invalid(path, error.to_string())); // BORROW: .to_string() gives owned text
     let global_path = file(GLOBAL_FILE)?;
     let workspace_path = file(WORKSPACE_FILE)?;
-    let global = found.global.get(CLAUDE_CODE).map(|text| {
+    let global = found.global.get(CLAUDE_CODE).and_then(inline).map(|text| {
         // BORROW: .to_vec() copies the text into the file
         PreparedFile::in_home(global_path, text.as_bytes().to_vec(), false)
     });
-    let workspace = found.workspace.as_ref().map(|text| {
+    let workspace = found.workspace.as_ref().and_then(inline).map(|text| {
         // BORROW: .to_vec() copies the text into the file
         PreparedFile::new(workspace_path, text.as_bytes().to_vec(), false)
     });
@@ -156,7 +156,7 @@ pub fn has_global(cell: &Cell<'_>) -> Result<bool, DriverError> {
 }
 
 /// The global instruction file, relative to the agent's home.
-const GLOBAL_FILE: &str = ".claude/CLAUDE.md";
+pub(crate) const GLOBAL_FILE: &str = ".claude/CLAUDE.md";
 /// The workspace instruction file, at the workspace root.
 pub(crate) const WORKSPACE_FILE: &str = "CLAUDE.md";
 

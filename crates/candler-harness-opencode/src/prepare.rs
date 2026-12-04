@@ -9,7 +9,7 @@
 
 use std::str::FromStr as _;
 
-use candler_harness::agent_config::{hooks, instructions};
+use candler_harness::agent_config::{hooks, inline, instructions};
 use candler_harness::driver::DriverError;
 use candler_harness::spec::{
     AgentSetting, Answer, Cell, EffortLevel, InstructionScope, OPENCODE, PermissionMode,
@@ -549,6 +549,11 @@ pub(crate) fn render_config(
     config_file(config_dir, "opencode.json", text.into_bytes(), MCP)
 }
 
+/// The home-relative path of the file `name` of `OpenCode`'s config directory `config_dir`.
+pub(crate) fn config_path(config_dir: &str, name: &str) -> String {
+    format!("{config_dir}/opencode/{name}")
+}
+
 /// The file `name` of `OpenCode`'s config directory, written into the agent's home. `config_dir`
 /// is the home-relative directory that `XDG_CONFIG_HOME` names, and `field` is the cell field the
 /// file comes from, which a refusal names.
@@ -558,7 +563,7 @@ fn config_file(
     contents: Vec<u8>,
     field: &str,
 ) -> Result<PreparedFile, DriverError> {
-    let path = RelPath::from_str(&format!("{config_dir}/opencode/{name}"))
+    let path = RelPath::from_str(&config_path(config_dir, name))
         .map_err(|error| invalid(field, error.to_string()))?; // BORROW: .to_string() gives owned text
     Ok(PreparedFile::in_home(path, contents, false))
 }
@@ -580,6 +585,7 @@ pub(crate) fn render_instructions(
     let global = found
         .global
         .get(OPENCODE)
+        .and_then(inline)
         .map(|text| {
             // BORROW: .to_vec() copies the text into the file
             config_file(
@@ -593,6 +599,7 @@ pub(crate) fn render_instructions(
     let workspace = found
         .workspace
         .as_ref()
+        .and_then(inline)
         .map(|text| {
             RelPath::from_str(INSTRUCTION_FILE)
                 // BORROW: .to_vec() copies the text into the file
@@ -602,6 +609,9 @@ pub(crate) fn render_instructions(
         .transpose()?;
     Ok((global, workspace))
 }
+
+/// The directory of `OpenCode`'s config directory the plugin files of a cell go under.
+pub(crate) const PLUGIN_DIR: &str = "plugins";
 
 /// The plugin files of a cell, each under `plugins/` in the config directory of the agent's home.
 ///
@@ -621,7 +631,7 @@ pub(crate) fn render_plugins(
             // BORROW: .to_vec() copies the text into the file
             config_file(
                 config_dir,
-                &format!("plugins/{name}"),
+                &format!("{PLUGIN_DIR}/{name}"),
                 text.as_bytes().to_vec(),
                 "hooks",
             )

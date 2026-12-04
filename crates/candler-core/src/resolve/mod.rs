@@ -1,9 +1,11 @@
 //! Resolution of an experiment: project and user configuration, layered values with their sources, and preflight steps.
 
+mod archive;
 pub mod config;
 pub mod layers;
 pub mod paths;
 pub mod preflight;
+pub mod reference;
 pub(crate) mod refusal;
 #[cfg(unix)]
 pub mod steps;

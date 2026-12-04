@@ -17,10 +17,10 @@ with statistics that say what they can and cannot support.
 
 ## What it is, and what it is not
 
-You describe an experiment in one file: the models, the agent harness, the treatment under test
-(for example a skill), the budget and the factors that vary. Candler runs every cell of that
-matrix in an isolated container, stores each run, grades the runs with evaluators you plug in,
-and reports rates, intervals and comparisons.
+You describe an experiment in one file: the models, the agent harness, the agent's configuration
+(skills, instructions, hooks, MCP servers), the budget and the factors that vary. Candler runs
+every cell of that matrix in an isolated container, stores each run, grades the runs with
+evaluators you plug in, and reports rates, intervals and comparisons.
 
 It is a tool for people and agents who need a result they can defend, not a benchmark suite, a
 leaderboard or a hosted service. It names no domain: the science you evaluate arrives as
@@ -28,8 +28,8 @@ evaluator plug-ins, suites and fixtures.
 
 ## Main features
 
-- **One experiment file.** Factors, replicates, budget, harness and treatment are declared in
-  TOML; every value Candler uses is shown with the source it came from.
+- **One experiment file.** Factors, replicates, budget, harness and the agent's configuration are
+  declared in TOML; every value Candler uses is shown with the source it came from.
 - **Isolated runs.** Each run executes in its own Docker container, with the tools and network
   the experiment declares and a per-run budget.
 - **Provenance.** Each run records what produced it, so two runs are compared only when their
@@ -62,8 +62,8 @@ List the experiment files of a fixture directory, which starts nothing and spend
 
 Each experiment file is listed, and a file that is not an experiment is listed as skipped with
 the reason. Running needs Docker, and so does `candler resolve <experiment>`,
-which prints every value an experiment comes to and checks that its treatment, harness and model
-gateway are usable; a real experiment names a treatment repository and a model endpoint.
+which prints every value an experiment comes to and checks that its references, harness and model
+gateway are usable; a real experiment names the source of each reference and a model endpoint.
 
 ## Learn more
 

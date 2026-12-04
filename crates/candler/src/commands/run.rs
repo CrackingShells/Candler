@@ -30,12 +30,12 @@ use candler_core::jobs::orchestrate::session::EnvSecrets;
 use candler_core::jobs::runtime::detach::{DetachArgs, detach};
 use candler_core::jobs::runtime::launch::{mint_job_id, own_identity, spec_digest};
 use candler_core::resolve::config::{Config, ConfigEnv};
-use candler_core::resolve::layers::{FileValues, Layered, Resolution, ResolveInput};
+use candler_core::resolve::layers::{FileValues, Layered, ResolveInput};
+use candler_core::resolve::reference::PinStore;
 use candler_core::resolve::steps::ground_truth::GroundTruth;
 use candler_core::resolve::steps::plugin_environment::Fragment;
-use candler_core::runner::plan::{
-    Force, PlanCtx, PlanMode, experiment_of, plan_runs, treatment_levels,
-};
+use candler_core::runner::plan::{Force, Levels, PlanCtx, PlanMode, experiment_of, plan_runs};
+use candler_core::runner::references::{Resolved, resolve_each};
 use candler_core::store::Store;
 use candler_harness::driver::HarnessDriver;
 use candler_schemas::execution::paths;
@@ -43,8 +43,8 @@ use candler_schemas::execution::{ExperimentFile, JobRecord, JobState};
 use candler_schemas::primitives::FieldPath;
 
 use super::preflight::{
-    check_factors, failed, foreground, input_for_level, json_of, path_of, refuse_plan, refused,
-    request_settings, requested_harness,
+    check_factors, failed, foreground, json_of, path_of, refuse_plan, refused, request_settings,
+    requested_harness,
 };
 use super::refusal::CliRefusal;
 use super::{CliError, Exit, common};
@@ -175,31 +175,20 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
     let driver = Registry::builtin().driver(&requested_harness(&input)?)?;
     let own_kinds: Vec<String> = file.inputs().iter().map(|i| i.kind().to_string()).collect();
     let truth = GroundTruth::from_inputs(declared.files.as_slice(), own_kinds.as_slice()); // BORROW: explicit .as_slice()
-    let services = foreground(Arc::clone(&config), &root, &driver, truth)?;
+    let services = foreground(Arc::clone(&config), &root, &driver, truth.clone())?; // BORROW: the scan of the cells' references reads it too
     ensure_sidecar(&services.cli, services.gateway_context).await?;
-    let declared_levels = treatment_levels(&file);
-    let mut resolutions = Vec::new();
-    if declared_levels.is_empty() {
-        resolutions.push(
-            services
-                .resolver
-                .resolve(input)
-                .await
-                .map_err(CliError::refused_by)?,
-        );
-    } else {
-        for level in declared_levels {
-            let given = input_for_level(&input, &level, experiment_dir.as_path())?;
-            resolutions.push(
-                services
-                    .resolver
-                    .resolve(given)
-                    .await
-                    .map_err(CliError::refused_by)?,
-            );
-        }
-    }
-    let spec = plan_job(&store, &file, resolutions, force, declared, &driver)?;
+    let resolved = resolve_each(&file, experiment_dir.as_path(), &services.resolver, &input)
+        .await
+        .map_err(CliError::refused_by)?;
+    let spec = plan_job(
+        &store,
+        &file,
+        resolved,
+        &services.pins,
+        force,
+        declared,
+        &driver,
+    )?;
     start(&store, &file, &spec, &root).await
 }
 
@@ -255,18 +244,15 @@ fn with_declared_inputs(
 fn plan_job(
     store: &Store,
     file: &ExperimentFile,
-    resolutions: Vec<Resolution>,
+    resolved: Vec<Resolved>,
+    pins: &PinStore,
     force: bool,
     declared: ResolvedInputs,
     // TRAIT_OBJECT: the registry selects the driver at runtime
     driver: &Arc<dyn HarnessDriver>,
 ) -> Result<JobSpec, CliError> {
-    let mut levels = resolutions;
-    let resolution = levels
-        .first()
-        .cloned() // BORROW: the spec owns its primary level
-        .ok_or_else(|| refused(String::from("the experiment has no resolution")))?;
-    let experiment = experiment_of(file, levels.as_slice()).map_err(|e| refuse_plan(e, file))?; // BORROW: explicit .as_slice()
+    let pinned = || Levels::from(resolved.as_slice()).with_store(pins);
+    let experiment = experiment_of(file, pinned()).map_err(|e| refuse_plan(e, file))?;
     let ctx = PlanCtx {
         store: store.clone(), // BORROW: the context owns its handle on the store
         experiment_lock: store.layout().experiment_lock(&experiment),
@@ -275,15 +261,11 @@ fn plan_job(
         input_targets: declared.targets.clone(), // BORROW: the context owns the paths the inputs mount
     };
     let mode = if force { Force::Yes } else { Force::No };
-    let outcome = plan_runs(&ctx, file, levels.as_slice(), mode, PlanMode::Check) // BORROW: explicit .as_slice()
-        .map_err(|e| refuse_plan(e, file))?;
-    if levels.len() < 2 {
-        levels.clear();
-    }
+    let outcome =
+        plan_runs(&ctx, file, pinned(), mode, PlanMode::Check).map_err(|e| refuse_plan(e, file))?;
     Ok(JobSpec {
         experiment: file.clone(), // BORROW: the spec owns its file
-        resolution,
-        levels,
+        resolutions: resolved,
         plans: outcome.plans,
         budget: file.budget().clone(), // BORROW: the spec owns its budget
         force,

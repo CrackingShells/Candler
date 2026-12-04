@@ -18,6 +18,7 @@ use candler_core::jobs::model::{JobCause, JobControl};
 use candler_core::jobs::runtime::session::reap_lost_jobs;
 use candler_core::jobs::runtime::{JobEntry, supervise_entry};
 use candler_core::jobs::slots::Slots;
+use candler_core::resolve::reference::PinStore;
 use candler_core::runner::Runtime;
 use candler_core::runner::evidence::provenance::EvalInfra;
 use candler_core::store::Store;
@@ -365,6 +366,7 @@ fn reap_child() {
     fs::create_dir_all(&slots_dir).expect("a directory");
     let docker = DockerCli::new(Arc::clone(&supervisor), ClientEnv::from_process(), records)
         .expect("the fake client on PATH");
+    let pins = Arc::new(PinStore::new(Arc::clone(&supervisor)));
     let runtime = Runtime {
         supervisor,
         store,
@@ -375,6 +377,7 @@ fn reap_child() {
         gateway: None,
         job: own.clone(), // BORROW: the runtime owns its job id
         driver: Arc::new(QuietDriver),
+        pins,
         cells: BTreeMap::new(),
         eval_infra: EvalInfra::default(),
     };

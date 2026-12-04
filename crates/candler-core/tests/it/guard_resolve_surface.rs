@@ -24,7 +24,7 @@ fn js(value: Value) -> JsonValue {
     JsonValue::new(value).expect("a JSON value")
 }
 
-/// Derives the five typed roots, as the preflight steps do; `flip` names the one root whose value
+/// Derives the four typed roots, as the preflight steps do; `flip` names the one root whose value
 /// differs from the base.
 struct Roots {
     name: NameToken,
@@ -47,10 +47,6 @@ impl PreflightStep for Roots {
             (
                 "harness",
                 json!({"name": "claude-code", "version": if flip == Some("harness") {"2.0.1"} else {"2.0.0"}}),
-            ),
-            (
-                "treatment",
-                json!({"name": if flip == Some("treatment") {"t-b"} else {"t-a"}}),
             ),
             (
                 "inputs",

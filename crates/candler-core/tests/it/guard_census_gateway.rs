@@ -337,7 +337,7 @@ fn census_gateway_verdict_never_takes_a_gateway_list_for_another_source() {
         ),
     ];
     for (case, one, two, want) in rows {
-        let verdict = class_verdict(&[arm(one), arm(two)], &[]);
+        let verdict = class_verdict(&[arm(one), arm(two)]);
         assert_eq!(verdict, want, "{case}");
     }
 }

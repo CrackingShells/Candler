@@ -86,7 +86,6 @@ fn manifest(spec: &Spec) -> RunManifest {
         })
         .collect();
     sources.push(json!({"path": "harness", "source": {"kind": "experiment_file"}}));
-    sources.push(json!({"path": "treatment", "source": {"kind": "experiment_file"}}));
     let mut block: Vec<(String, Value)> = vec![
         ("eval_infra.commit".to_owned(), json!("abc1234")),
         ("eval_infra.dirty".to_owned(), json!(false)),
@@ -107,16 +106,39 @@ fn manifest(spec: &Spec) -> RunManifest {
     for (path, value) in &spec.measured {
         measured.push(json!({"path": path, "value": value, "source": {"kind": "experiment_file"}}));
     }
+    // A factor owns the recorded paths at or under it, and its level is their values.
+    let treatment: Vec<Value> = spec
+        .factors
+        .iter()
+        .filter_map(|factor| {
+            let owned: Vec<&Value> = values
+                .iter()
+                .filter(|v| {
+                    v.get("value").is_some()
+                        && v["path"].as_str().is_some_and(|path| {
+                            path == *factor
+                                || path.strip_prefix(*factor).is_some_and(|r| r.starts_with('.'))
+                        })
+                })
+                .collect();
+            (!owned.is_empty()).then(|| {
+                json!({
+                    "factor": factor,
+                    "owns": owned.iter().map(|v| v["path"].clone()).collect::<Vec<_>>(),
+                    "level": owned.iter().map(|v| json!({"path": v["path"], "value": v["value"]})).collect::<Vec<_>>(),
+                })
+            })
+        })
+        .collect();
     let body = |cell: &str| {
         json!({
-            "schema": "run-manifest/1",
+            "schema": "run-manifest/2",
             "run": {"cell": cell, "replicate": spec.replicate, "attempt": 1},
             "experiment": digest_text(spec.experiment),
-            "factors": spec.factors,
+            "treatment": treatment,
             "comparable": {
                 "values": values,
                 "harness": {"name": "h", "version": "1.0.0"},
-                "treatment": {"name": "t"},
                 "snapshots": [],
                 "inputs": [],
                 "environments": []
@@ -331,7 +353,7 @@ fn experiment_of(dir: &Path, factors: &[(&str, &[&str])]) -> PathBuf {
         .expect("a string writes");
     }
     text.push_str(
-        "[budget.per_run]\nturns = 30\nwall_s = 600\nmax_cost_usd = 1.0\n\n[harness]\nname = \"h\"\n\n[treatment]\nname = \"t\"\n",
+        "[budget.per_run]\nturns = 30\nwall_s = 600\nmax_cost_usd = 1.0\n\n[harness]\nname = \"h\"\n",
     );
     fs::write(&path, text).expect("the experiment file writes");
     path
@@ -1027,12 +1049,10 @@ fn two_by_two(factors: &[&'static str]) -> Vec<Seeded> {
 /// by the other, and counts the two cell pairs that differ in two, from the factors its manifests
 /// record; a file
 /// that declares the parent path `plan` or an unrelated path is refused with the record of
-/// `analysis.experiment_disagrees` (side `experiment`); the file with the recorded factors is
-/// accepted; and manifests that record the parent `plan` are refused with the record of
-/// `analysis.factor_broader_than_variation`.
+/// `analysis.experiment_disagrees` (side `experiment`); and the file with the recorded factors is
+/// accepted.
 /// Oracle: the factors written into the manifests and the files by the test.
-/// Bite: skip the cross-check, and the wrong files run; skip the prefix check, and the broad
-/// record runs.
+/// Bite: skip the cross-check, and the wrong files run.
 #[test]
 fn a2_a_wrong_experiment_is_refused_through_the_binary() {
     let (dir, store) = fixture(&two_by_two(&["plan.model", "plan.other"]));
@@ -1067,13 +1087,6 @@ fn a2_a_wrong_experiment_is_refused_through_the_binary() {
         );
         assert_eq!(record["side"], "experiment", "{label}: {record}");
     }
-    let (dir, store) = fixture(&two_by_two(&["plan"]));
-    let out = analyze(dir.path(), &store, &[]);
-    let record = record_of(&out);
-    assert_eq!(
-        record["code"], "analysis.factor_broader_than_variation",
-        "{record}"
-    );
 }
 
 /// Guards: A1 — a cell in two comparability classes is two arms through the binary: each arm names its
@@ -1301,4 +1314,333 @@ fn c6_json_and_csv_name_the_test_and_blocks() {
         assert!(matches!(row[21].as_str(), "cmh" | "exact_strata"));
         assert_eq!(row[23], "2");
     }
+}
+
+/// The factor shapes of the treatment record, over stores that `candler run` made on the fake
+/// world and then analysed with and without the experiment file.
+#[cfg(unix)]
+mod factor_shapes {
+    use std::fs;
+    use std::time::Duration;
+
+    use candler_core::store::Store;
+    use candler_core::store::outcome::OutcomeWriter;
+    use candler_schemas::primitives::NameVersion;
+    use serde_json::{Value, json};
+
+    use super::{EVALUATOR, analyze, record, request};
+    use crate::support::cli_run::{World, wait_for, world};
+
+    /// The world's file with its `model.id` factor replaced by `blocks`, and `fixed` added to
+    /// its `[fixed]` table.
+    fn factors(text: &str, blocks: &str, fixed: &str) -> String {
+        let own = "[[factors]]\npath = \"model.id\"\nlevels = [\"fixture-model\"]\n";
+        assert!(text.contains(own), "the world's file holds its factor");
+        text.replace(own, blocks)
+            .replacen("[fixed]\n", &format!("[fixed]\n{fixed}"), 1)
+    }
+
+    /// Runs `candler run` on the world's file as `edit` rewrites it, waits for `runs` sealed
+    /// runs, then sets each run's `integrity` to valid and writes one passing `E1` outcome for
+    /// it. The fake agent leaves no harness stream, so the runner seals each run `invalid`; the
+    /// harness reader is not under test, and `integrity` is outside the cell digest, so that one
+    /// field is the only thing set by hand.
+    fn ran(world: &World, runs: usize, edit: impl FnOnce(&str) -> String) {
+        let text = fs::read_to_string(&world.experiment).expect("the world's file reads");
+        fs::write(&world.experiment, edit(&text)).expect("the file writes");
+        let out = world.launch();
+        assert!(
+            out.status.success(),
+            "the run was refused: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        wait_for(Duration::from_secs(90), || world.sealed_runs() >= runs);
+        world.assert_sealed(runs);
+        let store = Store::open(&world.store()).expect("the store opens");
+        let evaluator: NameVersion = EVALUATOR.parse().expect("name@version");
+        for (at, entry) in store.runs().expect("the runs list").iter().enumerate() {
+            let path = store.layout().manifest(&entry.key);
+            let mut manifest: Value =
+                serde_json::from_str(&fs::read_to_string(&path).expect("the manifest reads"))
+                    .expect("the manifest is JSON");
+            manifest["integrity"] = json!({"kind": "valid"});
+            fs::write(
+                &path,
+                serde_json::to_string(&manifest).expect("JSON writes"),
+            )
+            .expect("the manifest writes");
+            let id = request(at + 1);
+            let status = if at % 3 == 0 { "fail" } else { "pass" };
+            let mut writer =
+                OutcomeWriter::create(&store, &entry.key, &evaluator, &id).expect("a writer");
+            writer
+                .append(&record(
+                    EVALUATOR,
+                    &entry.key,
+                    &id,
+                    "E1",
+                    "gate",
+                    (status, None, None),
+                ))
+                .expect("a record appends");
+            writer.commit().expect("the outcomes commit");
+        }
+    }
+
+    /// What both verbs must show for `expected`, the factors the file declares with the levels
+    /// it writes: one comparison of each, between exactly those levels, and no pair left
+    /// uncompared but the `diagonal` ones, the cell pairs that differ in two factors at once. Panics with every disagreement. A level holds what the run recorded beyond
+    /// what the file writes (the treatment's commit), so only the keys the file writes are read.
+    fn analysed_as_declared(world: &World, expected: &[(&str, Vec<Value>)], diagonal: u64) {
+        let file = world.experiment.display().to_string();
+        let mut failures = Vec::new();
+        for (verb, args) in [
+            ("analyze", vec![]),
+            ("analyze --experiment", vec!["--experiment", file.as_str()]),
+        ] {
+            let out = analyze(&world.work, &world.store(), &args);
+            if out.status.code() != Some(0) {
+                let text = String::from_utf8_lossy(&out.stderr).into_owned();
+                let code = serde_json::from_str::<Value>(text.trim_end())
+                    .ok()
+                    .and_then(|held| held["code"].as_str().map(str::to_owned));
+                failures.push(format!("{verb} was refused with {}", code.unwrap_or(text)));
+                continue;
+            }
+            let report: Value = serde_json::from_slice(&out.stdout).expect("the output is JSON");
+            let pairs = report["comparisons"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            if pairs.len() != expected.len() || report["pairs_not_one_factor"] != json!(diagonal) {
+                failures.push(format!(
+                    "{verb} gave {} comparisons (pairs_not_one_factor {}), {} expected",
+                    pairs.len(),
+                    report["pairs_not_one_factor"],
+                    expected.len()
+                ));
+            }
+            for (path, written) in expected {
+                let Some(pair) = pairs.iter().find(|pair| pair["factor"] == json!(path)) else {
+                    failures.push(format!("{verb} compared no factor {path}"));
+                    continue;
+                };
+                let mut held: Vec<String> = pair["levels"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|level| match (level, &written[0]) {
+                        (Value::Object(have), Value::Object(want)) => Value::Object(
+                            have.iter()
+                                .filter(|(key, _)| want.contains_key(*key))
+                                .map(|(key, value)| (key.clone(), value.clone()))
+                                .collect(),
+                        )
+                        .to_string(),
+                        _ => level.to_string(),
+                    })
+                    .collect();
+                held.sort();
+                let mut wanted: Vec<String> = written.iter().map(Value::to_string).collect();
+                wanted.sort();
+                if held != wanted {
+                    failures.push(format!(
+                        "{verb} compared levels {held:?} of {path}, the file writes {wanted:?}"
+                    ));
+                }
+            }
+        }
+        assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+    }
+
+    /// Guards: G1 — a skill factor, two tags of one skill, is one factor of the declared path
+    /// `skills.demo` through both verbs: one comparison between the two levels as the file writes
+    /// them.
+    /// Oracle: the file written here, one pair for its two tags.
+    /// Bite: read the levels of the file by their pins instead of their tags in the cross-check,
+    /// and `--experiment` is refused `analysis.experiment_disagrees`.
+    #[test]
+    fn g1_a_skill_factor_is_analysed_by_its_tags() {
+        let world = world();
+        world.tag_new_commit("v2");
+        let source = world.skills.display().to_string();
+        let level = |tag: &str| {
+            format!("{{source = \"{source}\", path = \".claude/skills/demo\", tag = \"{tag}\"}}")
+        };
+        world.declare_skill_levels(&format!("[{}, {}]", level("v1"), level("v2")));
+        ran(&world, 4, |text| {
+            factors(text, "", "\"model.id\" = \"fixture-model\"\n")
+                .replace("replicates = 1", "replicates = 2")
+        });
+        analysed_as_declared(
+            &world,
+            &[(
+                "skills.demo",
+                vec![json!({"tag": "v1"}), json!({"tag": "v2"})],
+            )],
+            0,
+        );
+    }
+
+    /// Guards: G2 — a factor whose levels are tables over `{id, effort}` is one factor of the
+    /// path `model`, through both verbs.
+    /// Oracle: the file written here, one pair for its two levels.
+    /// Bite: keep the prefix refusal for a factor broader than the path that varies, and both
+    /// verbs are refused `analysis.factor_broader_than_variation`.
+    #[test]
+    fn g2_a_table_level_is_one_factor_in_both_verbs() {
+        let world = world();
+        ran(&world, 4, |text| {
+            factors(
+                text,
+                "[[factors]]\npath = \"model\"\nlevels = [{id = \"a\", effort = \"low\"}, {id = \"b\", effort = \"high\"}]\n",
+                "",
+            )
+            .replace("replicates = 1", "replicates = 2")
+        });
+        analysed_as_declared(
+            &world,
+            &[(
+                "model",
+                vec![
+                    json!({"id": "a", "effort": "low"}),
+                    json!({"id": "b", "effort": "high"}),
+                ],
+            )],
+            0,
+        );
+    }
+
+    /// Guards: G3 — a factor below a held table, `prompt.values.a`, is compared at its own path
+    /// through both verbs, and no pair is dropped.
+    /// Oracle: the file written here, one pair for its two scalar levels.
+    /// Bite: take the factor as the folded root `prompt.values`, and plain `analyze` gives no
+    /// comparison with `pairs_not_one_factor` 1 while `--experiment` is refused.
+    #[test]
+    fn g3_a_factor_below_a_held_table_is_compared() {
+        let world = world();
+        ran(&world, 4, |text| {
+            factors(
+                text,
+                "[[factors]]\npath = \"prompt.values.a\"\nlevels = [\"x\", \"y\"]\n",
+                "\"model.id\" = \"fixture-model\"\n",
+            )
+            .replace("replicates = 1", "replicates = 2")
+        });
+        analysed_as_declared(
+            &world,
+            &[("prompt.values.a", vec![json!("x"), json!("y")])],
+            0,
+        );
+    }
+
+    /// Guards: G4 — a fixed `model.effort` beside a factor `model` whose levels write only `id`
+    /// is held equal and owned by no factor: the run is accepted and `model` is one comparison.
+    /// Oracle: the file written here; the factor's footprint is `model.id`.
+    /// Bite: refuse any fixed leaf under the factor's path, and the run is refused.
+    #[test]
+    fn g4_a_fixed_leaf_beside_a_factor_key_is_held() {
+        let world = world();
+        ran(&world, 4, |text| {
+            factors(
+                text,
+                "[[factors]]\npath = \"model\"\nlevels = [{id = \"a\"}, {id = \"b\"}]\n",
+                "\"model.effort\" = \"low\"\n",
+            )
+            .replace("replicates = 1", "replicates = 2")
+        });
+        analysed_as_declared(
+            &world,
+            &[("model", vec![json!({"id": "a"}), json!({"id": "b"})])],
+            0,
+        );
+    }
+
+    /// Guards: G5 — two factors, `model` over `{id}` and `model.effort`, are each compared with
+    /// the other as block: two comparisons, none left uncompared.
+    /// Oracle: the file written here, a 2 by 2 of one replicate each.
+    /// Bite: let a factor's path exclude the other from its blocks, and the comparisons are
+    /// dropped. The two diagonal pairs of the 2 by 2 differ in both factors and are counted, not
+    /// compared.
+    #[test]
+    fn g5_two_factors_block_each_other() {
+        let world = world();
+        ran(&world, 4, |text| {
+            factors(
+                text,
+                "[[factors]]\npath = \"model\"\nlevels = [{id = \"a\"}, {id = \"b\"}]\n\n[[factors]]\npath = \"model.effort\"\nlevels = [\"low\", \"high\"]\n",
+                "",
+            )
+        });
+        analysed_as_declared(
+            &world,
+            &[
+                ("model", vec![json!({"id": "a"}), json!({"id": "b"})]),
+                ("model.effort", vec![json!("low"), json!("high")]),
+            ],
+            2,
+        );
+    }
+
+    /// The `instructions.global` factor of G7 and C1: two texts for the one harness.
+    const INSTRUCTIONS: &str = "[[factors]]\npath = \"instructions.global\"\nlevels = [{claude-code = \"be brief\"}, {claude-code = \"be thorough\"}]\n";
+
+    /// Guards: G7 — a study with no skill, only two global instruction texts, is written, run and
+    /// compared: one comparison of `instructions.global`.
+    /// Oracle: the file written here, one pair for its two texts.
+    /// Bite: require a reference at `skills.<name>` in every experiment, and the file is refused.
+    #[test]
+    fn g7_a_study_without_a_skill_is_compared() {
+        let world = world();
+        world.drop_skill();
+        ran(&world, 4, |text| {
+            factors(text, INSTRUCTIONS, "\"model.id\" = \"fixture-model\"\n")
+                .replace("replicates = 1", "replicates = 2")
+        });
+        analysed_as_declared(
+            &world,
+            &[(
+                "instructions.global",
+                vec![
+                    json!({"claude-code": "be brief"}),
+                    json!({"claude-code": "be thorough"}),
+                ],
+            )],
+            0,
+        );
+    }
+}
+
+/// Guards: G10 — a store that holds a `run-manifest/1` manifest, the form before the treatment
+/// record, is refused with `format.schema_tag_mismatch`, naming its manifest, its schema tag and the
+/// way out, and gives no report: the old `factors` list is never read as a record.
+/// Oracle: decision D7, which refuses a version-1 store and names no migration.
+/// Bite: accept the tag `run-manifest/1` in the manifest reader, and the store is analysed (or
+/// refused for another code) instead.
+#[test]
+fn g10_a_run_manifest_1_store_is_refused() {
+    let (dir, store) = fixture(&layout(&[EVALUATOR], false));
+    let opened = Store::open(&store).expect("the store opens");
+    let entry = opened.runs().expect("the runs list").remove(0);
+    let path = opened.layout().manifest(&entry.key);
+    let mut manifest: Value =
+        serde_json::from_str(&fs::read_to_string(&path).expect("the manifest reads"))
+            .expect("the manifest is JSON");
+    manifest["schema"] = json!("run-manifest/1");
+    fs::write(
+        &path,
+        serde_json::to_string(&manifest).expect("JSON writes"),
+    )
+    .expect("the manifest writes");
+    let out = analyze(dir.path(), &store, &[]);
+    let text = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_ne!(out.status.code(), Some(0), "{text}");
+    assert!(
+        text.contains("format.schema_tag_mismatch")
+            && text.contains("schema tag differs from `run-manifest/2`")
+            && text.contains("re-import")
+            && text.contains(&path.display().to_string()),
+        "the store is refused for its schema tag, with its code, naming the manifest and the way out: {text}"
+    );
 }

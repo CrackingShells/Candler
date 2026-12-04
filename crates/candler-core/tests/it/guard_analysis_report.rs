@@ -15,7 +15,7 @@ use candler_core::analysis::report::{
 };
 use candler_core::analysis::tally::{Omitted, RunFacts};
 use candler_core::evaluation::selection::select::{Selection, select};
-use candler_schemas::execution::RunManifest;
+use candler_schemas::execution::{RunManifest, TreatmentEntry};
 use candler_schemas::outcome::{OutcomeRecord, Role};
 use candler_schemas::primitives::{FieldPath, NameVersion};
 use candler_schemas::refusal::Refusal as _;
@@ -47,8 +47,6 @@ pub(super) struct Spec {
     pub(super) factors: Vec<&'static str>,
     /// The character the experiment digest is made of.
     pub(super) experiment: char,
-    /// The typed treatment of the cell.
-    pub(super) treatment: Value,
     /// The build inputs of the cell.
     pub(super) inputs: Value,
     /// The plug-in environment locks of the cell.
@@ -67,7 +65,6 @@ impl Spec {
             unrecorded: Vec::new(),
             factors: vec!["plan.model"],
             experiment: '0',
-            treatment: json!({"name": "t"}),
             inputs: json!([]),
             environments: json!([]),
         }
@@ -97,7 +94,6 @@ fn manifest(spec: &Spec) -> RunManifest {
         })
         .collect();
     sources.push(json!({"path": "harness", "source": {"kind": "experiment_file"}}));
-    sources.push(json!({"path": "treatment", "source": {"kind": "experiment_file"}}));
     for (path, held) in [
         ("inputs", &spec.inputs),
         ("environments", &spec.environments),
@@ -126,16 +122,25 @@ fn manifest(spec: &Spec) -> RunManifest {
     for (path, value) in &spec.measured {
         measured.push(json!({"path": path, "value": value, "source": {"kind": "experiment_file"}}));
     }
+    // One entry for each factor the manifest records, owning that path alone, with the value the
+    // cell holds there.
+    let record: Vec<Value> = spec
+        .factors
+        .iter()
+        .map(|factor| {
+            let level: Vec<&Value> = values.iter().filter(|v| v["path"] == *factor).collect();
+            json!({"factor": factor, "owns": [factor], "level": level})
+        })
+        .collect();
     let body = |cell: &str| {
         json!({
-            "schema": "run-manifest/1",
+            "schema": "run-manifest/2",
             "run": {"cell": cell, "replicate": spec.replicate, "attempt": 1},
             "experiment": digest_text(spec.experiment),
-            "factors": spec.factors,
+            "treatment": record,
             "comparable": {
                 "values": values,
                 "harness": {"name": "h", "version": "1.0.0"},
-                "treatment": spec.treatment,
                 "snapshots": [],
                 "inputs": spec.inputs,
                 "environments": spec.environments
@@ -313,6 +318,15 @@ fn cell_of(runs: &[RunView], model: &str) -> String {
 fn paths(list: &[&str]) -> Vec<FieldPath> {
     list.iter()
         .map(|p| p.parse().expect("a field path"))
+        .collect()
+}
+
+/// What a cell of an experiment file records for factors that each own their own path, with no
+/// level written.
+fn file_cell(factors: &[&str]) -> Vec<TreatmentEntry> {
+    paths(factors)
+        .into_iter()
+        .map(|factor| TreatmentEntry::new(factor.clone(), vec![factor], Vec::new()))
         .collect()
 }
 
@@ -967,18 +981,17 @@ fn two_by_two(factors: &[&'static str]) -> (Selection, Vec<RunView>) {
     (select(records), runs)
 }
 
-/// Guards: A2 — the factors of a comparability class come from its manifests, and an experiment file is a
-/// cross-check: on a 2 by 2 store whose manifests record `plan.model` and `plan.other`, two
-/// comparisons are made, one per factor, and the two cell pairs that differ in both are counted
-/// and not compared; a file that
-/// declares the parent path `plan` or an unrelated path is refused as
-/// `analysis.experiment_disagrees`, naming both sets; a file with the recorded factors is
-/// accepted; and manifests that record the parent `plan` are refused as
-/// `analysis.factor_broader_than_variation`.
+/// Guards: A2 — the factors of a comparability class come from its manifests' treatment records,
+/// and an experiment file is a cross-check: on a 2 by 2 store whose manifests record `plan.model`
+/// and `plan.other`, two comparisons are made, one per factor, and the two cell pairs that differ
+/// in both are counted and not compared; a file that declares the parent path `plan` or an
+/// unrelated path is refused as `analysis.experiment_disagrees`, naming both sets; a file with the
+/// recorded factors is accepted; and a class whose runs record different factors is refused as
+/// `analysis.treatment_records_disagree`.
 /// Oracle: the factors written into the manifests and the files by the test, and the codes of
 /// `codes.toml`.
-/// Bite: skip the cross-check, and the parent-path and unrelated-path files are accepted; skip
-/// the prefix check, and the broad record is accepted.
+/// Bite: skip the cross-check, and the parent-path and unrelated-path files are accepted; skip the
+/// agreement check, and the mixed class is accepted.
 #[test]
 fn a2_a_wrong_experiment_is_refused() {
     let (selection, runs) = two_by_two(&["plan.model", "plan.other"]);
@@ -987,11 +1000,11 @@ fn a2_a_wrong_experiment_is_refused() {
     assert_eq!(report.pairs_not_one_factor, 2);
     assert_eq!(check_factors(&runs, None), Ok(()));
     assert_eq!(
-        check_factors(&runs, Some(&paths(&["plan.model", "plan.other"]))),
+        check_factors(&runs, Some(&[file_cell(&["plan.model", "plan.other"])])),
         Ok(())
     );
     for wrong in [&["plan"][..], &["plan.zzz"], &["plan.model"]] {
-        let refusal = check_factors(&runs, Some(&paths(wrong))).expect_err("a wrong file");
+        let refusal = check_factors(&runs, Some(&[file_cell(wrong)])).expect_err("a wrong file");
         assert_eq!(
             refusal.code().as_str(),
             "analysis.experiment_disagrees",
@@ -1007,11 +1020,13 @@ fn a2_a_wrong_experiment_is_refused() {
             "the file's factors: {text}"
         );
     }
-    let (_, broad) = two_by_two(&["plan"]);
-    let refusal = check_factors(&broad, None).expect_err("a record broader than the variation");
+    let (_, narrow) = two_by_two(&["plan.model"]);
+    let mut mixed = runs;
+    mixed[0] = narrow[0].clone();
+    let refusal = check_factors(&mixed, None).expect_err("a class with two records");
     assert_eq!(
         refusal.code().as_str(),
-        "analysis.factor_broader_than_variation"
+        "analysis.treatment_records_disagree"
     );
 }
 
@@ -1526,20 +1541,19 @@ fn c6_holm_per_comparison_and_role() {
     }
 }
 
-/// Guards: C6 — a treatment level is read as the typed reference `{name, tag, commit}` from the
-/// cell's comparable, never as `null` and never from `values`: a treatment by model store gives a
-/// treatment comparison that names its two levels by their references and blocks by model, and a
-/// model comparison whose two blocks are keyed by the two references. The factor is declared as
-/// `request.treatment`, the setting that resolves into the typed root.
-/// Oracle: the references written into the manifests by the test.
-/// Bite: read the level from `comparable().values()` (null for every run: one level, no
+/// Guards: C6 — a reference level is read as the pin `{digest, tag, commit}` the cell holds at the
+/// factor's path: a reference by model store gives a comparison of the reference that names its two
+/// levels by their pins and blocks by model, and a model comparison whose two blocks are keyed by
+/// the two pins. The factor is declared as `skills.t`, the path of the reference.
+/// Oracle: the pins written into the manifests by the test.
+/// Bite: read the level from the typed root that is gone (null for every run: one level, no
 /// comparison) and this turns red.
 #[test]
-fn c6_a_treatment_level_is_its_typed_reference() {
-    let one = json!({"name": "t", "tag": "v1", "commit": "a".repeat(40)});
-    let two = json!({"name": "t", "tag": "v2", "commit": "b".repeat(40)});
+fn c6_a_reference_level_is_its_pin() {
+    let one = json!({"digest": digest_text('1'), "tag": "v1", "commit": "a".repeat(40)});
+    let two = json!({"digest": digest_text('2'), "tag": "v2", "commit": "b".repeat(40)});
     let both = BTreeSet::from([one.to_string(), two.to_string()]);
-    for name in ["request.treatment"] {
+    for name in ["skills.t"] {
         let mut cells = Vec::new();
         for (treatment, model, passes) in [
             (&one, "alpha", 1_u64),
@@ -1548,7 +1562,7 @@ fn c6_a_treatment_level_is_its_typed_reference() {
             (&two, "beta", 5),
         ] {
             let mut spec = Spec::new(model, 1);
-            spec.treatment = treatment.clone();
+            spec.extra = vec![("skills.t", treatment.clone())];
             spec.factors = vec![name, "plan.model"];
             cells.push((spec, passes, 5));
         }
@@ -1580,22 +1594,31 @@ fn c6_a_treatment_level_is_its_typed_reference() {
     }
 }
 
-/// Guards: C6 — a two-treatment store whose arms differ in the treatment, an environment lock, the
-/// image and a build input is comparable, not refused, when the manifests declare
-/// `request.treatment`; it is tested and keeps its levels.
+/// Guards: C6 — a two-reference store whose arms differ in the reference, an environment lock, the
+/// image and a build input is comparable, not refused, when the manifests declare `skills.t`; it is
+/// tested and keeps its levels.
 /// Oracle: the paths the manifests differ in, written by the test, and the `t5_` rows of
 /// `verdicts.json`.
-/// Bite: key the verdict on the bare `treatment` spelling and every such store is refused.
+/// Bite: refuse every such store for its lock, image and input.
 #[test]
-fn c6_a_treatment_store_with_new_locks_and_image_is_comparable() {
+fn c6_a_reference_store_with_new_locks_and_image_is_comparable() {
     let mut cells = Vec::new();
     for (tag, image, lock, input, passes) in
         [("v1", '1', 'a', '3', 1_u64), ("v2", '4', 'b', '5', 4)]
     {
         let mut spec = Spec::new("alpha", 1);
-        spec.treatment = json!({"name": "t", "tag": tag, "commit": "a".repeat(40)});
-        spec.factors = vec!["request.treatment"];
-        spec.extra = vec![("isolation.image", json!(digest_text(image)))];
+        spec.factors = vec!["skills.t"];
+        spec.extra = vec![
+            ("isolation.image", json!(digest_text(image))),
+            (
+                "isolation.build.requirements",
+                json!(["ref:skills.t/requirements.txt"]),
+            ),
+            (
+                "skills.t",
+                json!({"digest": digest_text(image), "tag": tag, "commit": "a".repeat(40)}),
+            ),
+        ];
         spec.inputs = json!([{"kind": "dockerfile", "digest": digest_text(input)}]);
         spec.environments = json!([{"plugin": "p@1.0.0", "lock_digest": digest_text(lock)}]);
         cells.push((spec, passes, 5));
@@ -1648,7 +1671,7 @@ fn c6_weighted_degenerate_and_short_arms() {
 
 /// Guards: C6 — a weighted expectation in a treatment by model store gives two comparisons, each
 /// tested by the stratified permutation test over two blocks whose keys name the other factor
-/// (the treatment by its typed reference), and each block's sums are the per-run units of its
+/// (the reference by its pin), and each block's sums are the per-run units of its
 /// cells: they reach the test, not a pooled count.
 /// Oracle: the weights written by the test (four cells of three runs of weight `num/4`), summed by
 /// hand, and the rates' difference B minus A from those sums.
@@ -1657,8 +1680,8 @@ fn c6_weighted_degenerate_and_short_arms() {
 #[test]
 fn c6_weighted_two_by_two_gives_keyed_permutation_blocks() {
     let refs = [
-        json!({"name": "t", "tag": "v1", "commit": "a".repeat(40)}),
-        json!({"name": "t", "tag": "v2", "commit": "b".repeat(40)}),
+        json!({"digest": digest_text('1'), "tag": "v1", "commit": "a".repeat(40)}),
+        json!({"digest": digest_text('2'), "tag": "v2", "commit": "b".repeat(40)}),
     ];
     let table: [(usize, &str, [u32; 3]); 4] = [
         (0, "alpha", [1, 1, 2]),
@@ -1671,8 +1694,8 @@ fn c6_weighted_two_by_two_gives_keyed_permutation_blocks() {
     for (treatment, model, nums) in &table {
         for (at, num) in nums.iter().enumerate() {
             let mut spec = Spec::new(model, u32::try_from(at + 1).expect("small"));
-            spec.treatment = refs[*treatment].clone();
-            spec.factors = vec!["request.treatment", "plan.model"];
+            spec.extra = vec![("skills.t", refs[*treatment].clone())];
+            spec.factors = vec!["skills.t", "plan.model"];
             let run = view(&spec);
             let status = if *num == 4 { "pass" } else { "fail" };
             records.push(record(
@@ -1705,7 +1728,7 @@ fn c6_weighted_two_by_two_gives_keyed_permutation_blocks() {
         assert_eq!(tested.battery, Some(Battery::Permutation));
         assert_eq!(tested.blocks, 2);
         let (level_a, level_b) = comparison.levels.clone().expect("the levels");
-        let by_treatment = comparison.factor.to_string() == "request.treatment";
+        let by_treatment = comparison.factor.to_string() == "skills.t";
         for effect in &tested.per_block {
             let [(path, level)] = effect.key.as_slice() else {
                 panic!("a keyed block: {:?}", effect.key);
@@ -1713,7 +1736,7 @@ fn c6_weighted_two_by_two_gives_keyed_permutation_blocks() {
             let other = if by_treatment {
                 "plan.model"
             } else {
-                "request.treatment"
+                "skills.t"
             };
             assert_eq!(path.to_string(), other);
             let side = |compared: &Value| -> (u64, u64) {

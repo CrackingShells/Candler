@@ -10,16 +10,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
+use candler_schemas::execution::takes_reference;
+use candler_schemas::execution::{ExecutionError, RetiredForm};
 use candler_schemas::primitives::{FieldPath, NameToken};
 use candler_schemas::values::{JsonValue, ResolvedValue, SourceEntry, ValueSource};
 use serde_json::Value;
 
 use super::config::Config;
 use super::preflight::{ResolveError, StepReport};
+use super::reference::{is_url, replace_in};
 use candler_schemas::execution::paths::{
-    ISOLATION_BUILD_CONTEXT, ISOLATION_BUILD_DOCKERFILE, ISOLATION_BUILD_LOCK,
-    ISOLATION_BUILD_REQUIREMENTS, PLUGINS_DIRS, REQUEST_TREATMENT, SLOTS_COUNT, SLOTS_EVALUATORS,
-    STORE_ROOT, TREATMENT_SOURCE_PREFIX,
+    INSTRUCTIONS_GLOBAL, ISOLATION_BUILD_CONTEXT, ISOLATION_BUILD_DOCKERFILE, ISOLATION_BUILD_LOCK,
+    ISOLATION_BUILD_REQUIREMENTS, PLUGINS_DIRS, REFERENCE_SOURCE_PREFIX, SLOTS_COUNT,
+    SLOTS_EVALUATORS, STORE_ROOT,
 };
 
 /// Reports whether `path` is an operational setting, by its path alone: the row of
@@ -59,28 +62,36 @@ impl FileValues {
 
     /// Makes every path the file writes absolute against `dir`, the file's own directory: a
     /// location setting that holds a string, or a list of strings (a requirement source that
-    /// starts with `treatment:` is not a path and stays as written), and the `source` of the
-    /// treatment `request.treatment` holds. A path that is already
-    /// absolute stays as it is, and a value of another shape is left for the step that reads it
+    /// starts with `ref:` is not a path and stays as written), and the `source` of a
+    /// reference. A path that is already absolute stays as it is, and a value of another shape is left for the step that reads it
     /// to refuse.
     ///
     /// # Errors
-    /// Returns [`ResolveError::NonUtf8Path`] if a resulting path is not UTF-8.
+    /// Returns [`ResolveError::NonUtf8Path`] if a resulting path is not UTF-8, and
+    /// [`ResolveError::RetiredForm`] if a location holds a retired `treatment` build entry.
     pub fn relative_to(mut self, dir: &Path) -> Result<Self, ResolveError> {
         // EXPLICIT: the loop rewrites each location value of `self.values` in place; .map() would hide the update
         for (path, value) in &mut self.values {
-            if path.as_str() == REQUEST_TREATMENT {
-                *value = JsonValue::new(treatment_source_under(dir, value.as_value())?)?;
+            if takes_reference(path) {
+                *value = JsonValue::new(source_under(dir, value.as_value())?)?;
+                continue;
+            }
+            if path.as_str() == INSTRUCTIONS_GLOBAL {
+                // the members of the whole table are references: each source is read against `dir`
+                let swapped = replace_in(path, value.as_value(), &|_, member| {
+                    source_under(dir, member).ok()
+                });
+                *value = JsonValue::new(swapped)?;
                 continue;
             }
             if !is_location(path) {
                 continue;
             }
+            refuse_retired_entries(value.as_value())?;
             let joined = match value.as_value() {
-                // A build context that starts with `treatment:` is read from the treatment's tree.
+                // A build context that starts with `ref:` is read from a reference's tree.
                 Value::String(text)
-                    if path.as_str() == ISOLATION_BUILD_CONTEXT
-                        && text.starts_with(TREATMENT_SOURCE_PREFIX) =>
+                    if path.as_str() == ISOLATION_BUILD_CONTEXT && is_entry(text) =>
                 {
                     Value::String(text.clone()) // BORROW: the text stays as written
                 }
@@ -89,7 +100,7 @@ impl FileValues {
                     items
                         .iter()
                         .map(|item| match item {
-                            Value::String(text) if !text.starts_with(TREATMENT_SOURCE_PREFIX) => {
+                            Value::String(text) if !is_entry(text) => {
                                 join_text(dir, text).map(Value::String)
                             }
                             // BORROW: `.clone()` keeps an entry that is not a path as written
@@ -346,19 +357,28 @@ impl Layered {
                 // BORROW: `.clone()` makes the owned source each entry holds
                 .map(move |(path, value)| (path, value, source.clone()))
         };
-        let candidates = layer(&self.explicit, ValueSource::ExplicitArgument)
+        let derived = |pins: bool| {
+            self.derived
+                .iter()
+                .rev()
+                .filter(move |(_, path, _)| takes_reference(path) == pins)
+                .map(|(step, path, value)| {
+                    let source = self.origins.get(path).map_or_else(
+                        // BORROW: `.clone()` makes the owned step the source holds
+                        || ValueSource::derived(step.clone()),
+                        // BORROW: `.clone()` makes the text the source holds
+                        |from| ValueSource::derived_from(step.clone(), from.clone()),
+                    );
+                    (path, value, source)
+                })
+        };
+        // A pin outranks the reference it replaces, whichever layer wrote the reference.
+        let candidates = derived(true)
+            .chain(layer(&self.explicit, ValueSource::ExplicitArgument))
             .chain(layer(&self.file, ValueSource::ExperimentFile))
             .chain(layer(&self.project, ValueSource::ProjectConfig))
             .chain(layer(&self.user, ValueSource::UserConfig))
-            .chain(self.derived.iter().rev().map(|(step, path, value)| {
-                let source = self.origins.get(path).map_or_else(
-                    // BORROW: `.clone()` makes the owned step the source holds
-                    || ValueSource::derived(step.clone()),
-                    // BORROW: `.clone()` makes the text the source holds
-                    |from| ValueSource::derived_from(step.clone(), from.clone()),
-                );
-                (path, value, source)
-            }))
+            .chain(derived(false))
             .chain(layer(&self.core_defaults, ValueSource::CoreDefault));
         let mut winners: BTreeMap<&FieldPath, (&JsonValue, ValueSource)> = BTreeMap::new();
         for (path, value, source) in candidates {
@@ -427,11 +447,36 @@ fn is_location(path: &FieldPath) -> bool {
     )
 }
 
-/// The treatment `request` with its `source`, when it holds a string, made a path under `dir`;
-/// anything else stays as written.
-fn treatment_source_under(dir: &Path, request: &Value) -> Result<Value, ResolveError> {
+/// Whether a build entry names a file or a tree of a reference (`ref:`) rather than a path.
+pub(crate) fn is_entry(text: &str) -> bool {
+    text.starts_with(REFERENCE_SOURCE_PREFIX)
+}
+
+/// Refuses a location value that is, or lists, a retired `treatment` build entry.
+fn refuse_retired_entries(value: &Value) -> Result<(), ResolveError> {
+    let texts: Vec<&str> = match value {
+        Value::String(text) => vec![text.as_str()],
+        Value::Array(items) => items.iter().filter_map(Value::as_str).collect(),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Object(_) => Vec::new(),
+    };
+    for text in texts {
+        if let Some((form, inside)) = RetiredForm::of_entry(text) {
+            return Err(ResolveError::RetiredForm(
+                ExecutionError::treatment_form_retired(form, Some(&Value::from(inside))),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The table of a reference, with its `source`, when it holds a
+/// string that is not a URL, made a path under `dir`; anything else stays as written (a URL is
+/// refused later by the pin).
+fn source_under(dir: &Path, request: &Value) -> Result<Value, ResolveError> {
     let mut request = request.clone(); // BORROW: the rewritten request is a copy
-    if let Some(Value::String(text)) = request.get_mut("source") {
+    if let Some(Value::String(text)) = request.get_mut("source")
+        && !is_url(text)
+    {
         let joined = dir.join(text.as_str()); // BORROW: .as_str() views the text as a `&str`
         path_text(lexical(joined.as_path()).as_path())?.clone_into(text); // BORROW: the request owns its text
     }
@@ -440,7 +485,7 @@ fn treatment_source_under(dir: &Path, request: &Value) -> Result<Value, ResolveE
 
 /// `path` without its `.` segments and with each `..` applied to the segment before it, as text
 /// would read; no symbolic link is followed and no file is read.
-fn lexical(path: &Path) -> PathBuf {
+pub(crate) fn lexical(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for part in path.components() {
         match part {

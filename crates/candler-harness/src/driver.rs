@@ -4,16 +4,15 @@
 //! the core runs every command and HTTP call a driver describes. No method is `async`, so drivers
 //! are usable as `dyn` trait objects.
 
-use candler_schemas::primitives::FieldPath;
+use candler_schemas::primitives::{FieldPath, RelPath};
 use candler_schemas::raw::StreamName;
 use candler_schemas::refusal::pointer_of;
 use candler_schemas::trace::{EndedBy, Session};
 
 use crate::reader::TraceReader;
-use crate::skills::SkillTree;
 use crate::spec::{
     AgentSetting, Answer, BaseImage, Cell, CheckVerdict, CollectSpec, CommandSpec,
-    CommandSpecError, DriverFact, GatewayEnv, HarnessId, LoadedFile, Observed, Prepared,
+    CommandSpecError, DriverFact, FileRoot, GatewayEnv, HarnessId, LoadedFile, Observed, Prepared,
     PreparedFile, ProcessExit, SessionSpec, SessionTracker, StatePath, StopSpec, Workspace,
 };
 
@@ -154,6 +153,26 @@ impl Plan {
     }
 }
 
+/// Where a harness lays out a reference: a tree it reads as a directory, or a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Target {
+    /// A directory that receives the extracted tree: a skill.
+    Dir {
+        /// The root the directory is under.
+        root: FileRoot,
+        /// The directory, relative to the root.
+        dir: RelPath,
+    },
+    /// A file that receives the extracted file: an instruction file.
+    File {
+        /// The root the file is under.
+        root: FileRoot,
+        /// The file, relative to the root.
+        path: RelPath,
+    },
+}
+
 /// What the runner needs from one harness, returned as data for the core to act on.
 pub trait HarnessDriver: Send + Sync {
     /// The harness's name and version token.
@@ -261,8 +280,12 @@ pub trait HarnessDriver: Send + Sync {
         Vec::new()
     }
 
-    /// Where a treatment's skill tree comes from and where the harness reads it.
-    fn skills(&self) -> SkillTree;
+    /// Where this harness lays out the reference the cell holds at `path`, or `None` when it lays
+    /// nothing out there: hooks, MCP server trees and agent plug-ins take no reference, and
+    /// `instructions.global.<another harness>` is another driver's. The runner calls this when it
+    /// stages a cell (the planner, depth 4 of the treatment-record campaign), places the
+    /// resolver's extraction at the answer, and `collect()` leaves it out of the run's output.
+    fn layout(&self, path: &FieldPath) -> Option<Target>;
 
     /// The build context of the harness's base image and the build arguments that pin its
     /// version.

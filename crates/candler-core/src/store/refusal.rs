@@ -24,6 +24,7 @@ fn store_error_path(error: &StoreError) -> Option<String> {
         | StoreError::OutcomeExists { .. }
         | StoreError::RecordMismatch { .. }
         | StoreError::Parse { .. }
+        | StoreError::SchemaTag { .. }
         | StoreError::Format(..) => None,
     }
 }
@@ -90,6 +91,7 @@ wrapper_table! {
         "A stored file is not a valid record.",
         "-",
     ),
+    SchemaTag { tag, .. } => delegate(tag, Side::Config),
     Format (inner) => value(inner, "store.value_invalid", Side::Environment, "A value read from or written to the store has the wrong form for what it names, such as a run key that is not one."),
 }
 
@@ -103,7 +105,7 @@ pub(crate) fn catalog() -> Vec<CatalogRow> {
         .collect()
 }
 
-/// The refusal that answers for a [`StoreError`]: a format error it wraps answers with its own
+/// The refusal that answers for a [`StoreError`]: a schema tag error it wraps answers with its own
 /// code, side and path, and every other variant with its own.
 fn store_answer(error: &StoreError) -> &dyn Refusal {
     match error {
@@ -118,6 +120,7 @@ fn store_answer(error: &StoreError) -> &dyn Refusal {
         | StoreError::RecordMismatch { .. }
         | StoreError::Parse { .. }
         | StoreError::Format(..) => error,
+        StoreError::SchemaTag { tag, .. } => tag,
     }
 }
 

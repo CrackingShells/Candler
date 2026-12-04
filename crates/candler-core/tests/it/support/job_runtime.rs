@@ -79,8 +79,10 @@ pub fn job_spec() -> JobSpec {
     JobSpec {
         budget: file.budget().clone(), // BORROW: the spec owns its budget
         experiment: file,
-        resolution: resolution(&Facts::base()),
-        levels: Vec::new(),
+        resolutions: vec![candler_core::runner::references::Resolved {
+            tuple: Vec::new(),
+            resolution: resolution(&Facts::base()),
+        }],
         plans: Vec::new(),
         force: false,
         inputs: Vec::new(),

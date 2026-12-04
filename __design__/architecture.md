@@ -134,7 +134,7 @@ graph TD
 
 One named exception to (1): an example a test imports may repeat a signature (the helper's author page).
 
-**The box border.** The experiment file declares what the box must hold: its servers, the treatment's skill, its read-only mounts. Candler builds the box from those declarations and the author's build context. Software the agent uses at run time, MCP servers included, belongs in the image build; read-only mounts are for the files the agent works on (data, or code it analyses, even when that code is an MCP server). Candler is responsible that each declared stdio server starts in the box it built: once per job, before the first run, in a container set up as a run's, each server's start command must start and stay up, or the job is refused. Whether a server answers MCP correctly once started is recorded by the harness's census at each run; what the author's build context adds beyond the declarations is the author's.
+**The box border.** The experiment file declares what the box must hold: its servers, the configuration it references (skills, instructions), its read-only mounts. Candler builds the box from those declarations and the author's build context. Software the agent uses at run time, MCP servers included, belongs in the image build; read-only mounts are for the files the agent works on (data, or code it analyses, even when that code is an MCP server). Candler is responsible that each declared stdio server starts in the box it built: once per job, before the first run, in a container set up as a run's, each server's start command must start and stay up, or the job is refused. Whether a server answers MCP correctly once started is recorded by the harness's census at each run; what the author's build context adds beyond the declarations is the author's.
 
 ### Workspace
 
@@ -147,8 +147,8 @@ All names below were free on 2026-10-28.
 |---|---|---|
 | `candler-schemas` | Every wire type as a serde struct; generated JSON Schema files committed beside them | `schemas@x.y.z` |
 | `candler-core` | API, resolution, job and process supervisors, orchestrator, store, evaluation engine, outcome algebra, analysis (`statrs`) | core `vx.y.z` |
-| `candler-harness` | The public `HarnessDriver`, `TraceReader`, `SessionTracker` and `SkillTree` traits, the settings table types, and the shared driver fixture suite (feature `conformance`) | core |
-| `candler-harness-claude-code`, `candler-harness-opencode` | Shipped drivers, readers and skill trees, one crate per harness | core |
+| `candler-harness` | The public `HarnessDriver` (with its reference layout), `TraceReader` and `SessionTracker` traits, the settings table types, and the shared driver fixture suite (feature `conformance`) | core |
+| `candler-harness-claude-code`, `candler-harness-opencode` | Shipped drivers, readers and reference layouts, one crate per harness | core |
 | `candler` | The binary: CLI, and later the MCP server as a subcommand | core |
 
 **Python helper for plug-in authors** (`python/candler-evaluator` in this repo, outside the cargo
@@ -186,6 +186,19 @@ extends the list deliberately. The counterparts:
 | Detached supervisor | `setsid`, re-exec | `DETACHED_PROCESS` |
 | Agent isolation | Docker CLI | the same CLI, with host path forms for mounts |
 | The helper's isolation of each expectation | `os.fork` | a spawn mode |
+
+## Terms
+
+Each word is defined here once. Later sections use it and point back.
+
+- **Factor.** A field path declared in `factors`, with its ordered levels.
+- **Level.** One value of a factor: a scalar, a table that fills the values under the factor's path, or a reference taken whole.
+- **Footprint.** The leaf paths a factor's levels fill, as `leaves_of` unfolds them. `ExperimentFile::build` computes one per factor and refuses two that overlap (`check_overlaps`). The run manifest records it as the factor's `owns`. A reference is one leaf, and so is a table kept whole at a table-valued path.
+- **Cell.** One level of each factor together with the fixed values: the resolved values a run holds. Its digest is the cell digest (§Run manifest). An arm is a cell.
+- **Treatment.** What a run receives under the design: its level of each declared factor. The run manifest records it as `treatment` (§Run manifest). The word names no kind of configuration: a skill is a treatment only when a factor varies it, and a value held fixed is a condition.
+- **Reference.** A value that names agent configuration kept outside the experiment file, by source and path, instead of holding its content (§Configuration by reference).
+- **Pin.** What a cell holds in place of a reference: the extracted content's path, digest and git identity, resolved once (§Configuration by reference).
+- **Block.** The level combinations of the declared factors other than the compared one (§Analysis statistics).
 
 ## Operation API
 
@@ -241,7 +254,7 @@ Keys with a unit carry it: `deadline_ms`, `grace_ms`, `wall_s`, `max_cost_usd`.
 
 | Field | Meaning | On reaching it |
 |---|---|---|
-| `per_run.wall`, `per_run.turns?`, `per_run.cost?` | Caps on one agent run; a treatment condition, the same for every arm | The run ends, `ended_by = cap`; the run is valid |
+| `per_run.wall`, `per_run.turns?`, `per_run.cost?` | Caps on one agent run; a condition, the same for every arm | The run ends, `ended_by = cap`; the run is valid |
 | `max_runs?`, `max_tokens?`, `max_cost?`, `wall?` | Caps on the job | Runs in flight end `invalid(budget_stop)`; no new run starts |
 | `max_parallel` | Concurrent agent runs or evaluator processes in this job; default 1 | — |
 
@@ -259,16 +272,17 @@ down, and at least 1. The default of `slots.count` is *provisional*.
 A TOML document: `schema`; `fixed` (field path → value, the same in every cell); `factors` (field
 path → its levels, in order); `replicates`; `budget` (the fields above, with units in the keys:
 `per_run.wall_s`, `per_run.turns`, `per_run.max_cost_usd`, `max_runs`, `max_tokens`,
-`max_cost_usd`, `wall_s`, `max_parallel`); `harness`; `treatment`; `secrets[]` (variable names
+`max_cost_usd`, `wall_s`, `max_parallel`); `harness`; `secrets[]` (variable names
 only); `inputs[]`. A level is a value, or a table that fills the values under its path (a model
 level sets the model id and its provider settings together). The cells are the cartesian product
 of the factor levels, in the order the factors and levels are written; listing them is a pure
 function of the file (`ExperimentFile::cells`), and running them belongs to the orchestrator. A
-field path is dotted: `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`.
+field path is dotted: `^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$`, so a skill or harness name such as `htn-creator` is a segment.
 
 - **Table-valued paths.** Any other table in `fixed` or in a level flattens into one value per
   leaf. A path whose value is a table kept whole does not: `candler_schemas::execution::
-  TABLE_VALUED_PATHS` lists them, and holds `prompt.values`. Every value written at or below such a
+  HELD_WHOLE_PATHS` lists them (`prompt.values`, the free-key `hooks` and `instructions.global`, and
+  the paths that take a reference), and `takes_reference` answers for the last. Every value written at or below such a
   path, in `fixed` or in a factor's levels, nested (`[fixed.prompt.values]`) or quoted
   (`"prompt.values.x"`), folds into one object value at that path, placed where the first of them
   stood, so a cell holds one `prompt.values`. Two values that give one leaf, or one leaf below
@@ -276,25 +290,7 @@ field path is dotted: `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`.
   (`EmptyTable`), written in TOML or in a hand-built JSON document. The rule changes the cells of
   no file that has no table under a table-valued path, and no TOML file that was valid becomes
   invalid. `cells()` stays in `candler-schemas`, where the list lives.
-- **Treatment.** `[treatment] {name, tag?, commit?, source?}`. `source` is the path of a local
-  checkout of the treatment. Written in the experiment file it resolves against that file's
-  directory; given by `--set request.treatment` it resolves against the current directory (I14).
-  A treatment with no source is refused, naming `treatment.source`. A tag or a commit is resolved
-  in that checkout before the cell is hashed, so a treatment that names one carries the commit it
-  resolves to; a tag and a commit that disagree are refused, and a tag that no longer names the
-  recorded commit is refused at resume, naming `treatment` with both commits. The source is
-  recorded in `sources[]` as an absolute path, normalised lexically (no `.` segment, each `..`
-  applied to the text, no trailing slash, no symlink followed), and never enters the digest: two
-  checkouts of one commit give one cell. The retired `request` setting for the source is
-  refused by `--set`, by name. Candler fetches nothing from a remote.
-- **Treatment as a factor.** `request.treatment` is the one setting a factor may name. Each level
-  is a table that is that level's whole treatment: `{name, tag?, commit?, source?}`, validated by
-  `treatment_identity@1`. Any other leaf is refused, naming its path. `source` resolves per level
-  against the experiment file's directory and never enters the digest. Each level must carry its own
-  `source`, since a level replaces the whole setting. Two levels whose resolved treatments are equal
-  are refused at plan time (`ExecutionError::Document` at `/factors`); levels that differ in commit
-  alone are two cells. Each distinct level is resolved once, in declared order, and a level that
-  fails fails the plan. Every difference between levels reads B − A (§Analysis statistics).
+- **References.** A configuration path that takes a reference holds a table `{source, path?, tag?, commit?}` in `fixed` or as a level (§Configuration by reference).
 - **Inputs.** `[[inputs]] {kind, path, at?, audience}` declares a file or a directory a run reads.
   `kind` is a name, unique in the file; `build_inputs` is reserved for the files an environment
   build reads. `path` is relative to the experiment file (I14). `at` is the workspace directory
@@ -318,15 +314,11 @@ field path is dotted: `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`.
     a NUL byte and each distinct name, sorted. The env image's tag joins that key and the base
     image's content tag (`<key>-src-<12 hex>`), so each base has its own env image for one lock.
     The image's own id enters the cell as `isolation.image`.
-  - `isolation.build.context` is a path relative to the experiment file, or `treatment:<path>`: the
-    directory `<path>` of the treatment's checkout (`treatment.source`, the root of its
-    repository) as `treatment.commit` holds it. The image step archives it from the pinned commit,
-    never the working tree, writes it to a scratch directory and gives that directory to the
+  - `isolation.build.context` is a path relative to the experiment file, or a `ref:` path
+    (§Configuration by reference): a tree of the extraction of a reference the cell holds. The image
+    step writes it to a scratch directory and gives that directory to the
     experiment's own layer, so `inputs[build_inputs]` digests the extracted bytes: equal trees at
-    two commits give one digest and one image. A link in the tree is refused, and the ground-truth
-    refusal reads the extracted tree, before any image is built (a failed ground-truth step ends
-    the resolution). Only the context takes the prefix; `dockerfile` and `lock` stay the
-    experiment's files. A package in the tree installs offline from the experiment's Dockerfile
+    two commits give one digest and one image. A link in the tree is refused. A package in the tree installs offline from the experiment's Dockerfile
     with `uv pip install --python /opt/env/bin/python --no-deps --no-build-isolation /tmp/pkg`
     after `COPY . /tmp/pkg`, non-editable; the env venv carries setuptools, so a package with
     another build backend (hatchling, poetry-core) lists the backend in
@@ -334,6 +326,26 @@ field path is dotted: `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`.
   - `isolation.record_packages` lists import package names, each `^[a-z_][a-z0-9_]*$`. Each run
     reads the distribution and version of each from its env image and records them under
     `provenance.packages` (§Run manifest).
+
+### Configuration by reference
+
+The agent's configuration under test (a skill, an instruction file) enters an experiment by naming it, not by copying it. One form serves every configuration path that takes a reference. There is no section, setting, typed root or factor exception per kind of configuration, and a study with no reference at all is valid.
+
+```toml
+skills.htn-creator              = { source = "../..", path = ".claude/skills/htn-creator", tag = "v0.4.2" }
+instructions.global.claude-code = { source = ".", path = "variants/AGENTS-b.md" }
+```
+
+- **The form.** A table `{source, path?, tag?, commit?}`, written in `fixed` or as a factor's level. `source` is a local directory. `path` is a file or a directory inside it, the root by default. `tag` and `commit` name a git identity. A local directory that is not a git checkout has neither and is pinned by its content digest alone.
+- **Local sources only.** A `source` with a URL scheme is refused as `config.reference_source_not_local`. Candler fetches nothing from a remote. A relative `source` written in the experiment file resolves against that file's directory, and given by `--set` against the current directory (I14).
+- **One leaf.** A reference is one leaf for `leaves_of` and for the footprint, as `prompt.values` is, so a factor's level is the whole reference. Two levels whose pins are equal are refused at plan time (`ExecutionError::Document` at `/factors`); levels that differ in commit alone are two cells.
+- **The pin.** The step `reference_pin@1` replaces each reference in the cell by its pin `{path, digest, commit?, tag?}`, and the pin is what the cell hashes. A tag or a commit is resolved in the source's git directory first, so a reference that names a tag carries the commit it resolves to; a tag and a commit that disagree are refused, and a tag that no longer names the recorded commit is refused at resume, naming the path with both commits. `digest` is the content digest of the extracted `path`. `source` is recorded in `sources[]` as an absolute, lexically normalised path (no `.` segment, each `..` applied to the text, no symlink followed) and never enters the digest, so two checkouts of one commit give one cell.
+- **Extracted once.** The planner pins and extracts each distinct reference once per plan, at its pinned commit and never from the working tree. The image build context, the ground-truth refusal and the staging read that one extraction.
+- **The layout contract.** The harness driver says where a reference lands in the agent's home or workspace: `HarnessDriver::layout(path) -> Option<Target>`. The layouts are `skills.<name>` (a tree: `.claude/skills/<name>/` for Claude Code, `.opencode/skills/<name>/` for OpenCode), and `instructions.global.<harness>` and `instructions.workspace` (a file, laid out as that harness's instruction file). The core extracts the tree and the driver only places it. Which paths take a reference is said once, by the experiment file's path catalogue, and a value there is a reference when it is a table (at `instructions.*` a string stays inline text); a reference is never recognised by its keys, since `source` is a legal hook event or file name. A path that takes a reference but has no layout in the cell's driver is refused at `resolve` as `config.reference_not_laid_out`. Hooks, MCP server trees and agent plug-ins take no reference: a reference-shaped table there is read as that path's own value and refused by its reader, so no reference is ignored either way; those paths take a reference when a design says where their script lands and how its command names it. The staging collision refusal covers every laid-out reference, so none displaces Candler's observation hooks or a rendered file, and the driver's `collect()` takes its exclusions from the same layout, so a laid-out tree never returns as agent output.
+- **The `ref:` grammar.** `isolation.build.context` and `isolation.build.requirements` take `ref:<config path>/<subpath>`: `<config path>` is a dotted field path (it holds no `/`), `<subpath>` a path inside the extraction of the reference the cell holds there. The prefix is valid in an experiment file and in a plug-in fragment alike. A cell that holds no reference at `<config path>` is refused as `config.reference_absent`. `dockerfile` and `lock` stay the experiment's files.
+- **References and inputs.** An input (`[[inputs]]`) is task material, mounted for the agent or kept for the evaluators. A reference is agent configuration, laid out by the driver. Both enter the cell by content digest: an input as `comparable.inputs[]`, a reference as its pin in `comparable.values`. Ground truth never reaches the agent through a reference either: the ground-truth refusal scans every extracted tree and file (I8).
+- **The seam.** One function gives each reader the local git directory of a reference's source: the resolver. The image build, the ground-truth refusal and the staging receive that directory and the pin, never the source as written. A remote-source feature extends that function, lifts `config.reference_source_not_local` and puts the URL where `sources[]` holds a path today; no reader changes.
+- **Retired forms.** The `[treatment]` section, the setting `request.treatment` and the prefix `treatment:<path>` are refused, each naming the reference form that replaces it.
 
 ### CLI surface over the jobs
 
@@ -420,6 +432,15 @@ names.
   differs (a harness that auto-updated, a missing secret, a moved tag), resume refuses unless forced,
   and a forced deviation is recorded on every run it affects. Before reusing a run, resume reaps the
   recorded children of any lost job.
+- **Which stored cell is replayed:** a stored cell answers a fresh cell when they have the same
+  harness name and the same value on every path the experiment file or an argument sets, each pin
+  compared by its identity: its path and tag, plus its commit when no tag names one. The digest,
+  and the commit a tag names, are re-checked facts, so a moved tag, or edited content in a source
+  that is no git checkout, is a changed fact and not another cell. A stored cell that answers a
+  fresh cell holding its own pins is the stored cell of that cell alone, and no other stored cell
+  answers it. A past experiment none of whose cells answers is ignored. One with a cell that
+  answers nothing is refused (`runner.stored_cell_unknown`), and so is a stored cell left
+  answering several fresh cells (`runner.stored_cell_answers_many`).
 - An attempt without `run.done` is sealed `invalid(interrupted)` and stays in the ledger; the next
   attempt gets the next number. Nothing is ever deleted. A forced deviation is listed in the
   manifest's `deviations[] {path, stored?, observed?}`, outside the hash.
@@ -622,8 +643,9 @@ the gateway, the reader, the trace's gateway signals, collection, input leak, th
   | `isolation.build.{dockerfile, context}` (its content enters `inputs[]`); `isolation.build.{requirements, lock}` (the lock they give enters the cell as `isolation.env_lock`); `isolation.build.prune` (part of the env image's key, so it reaches the cell through `isolation.image`) | setting |
   | `isolation.record_packages` (read from the env image, recorded in `measured[]`, never in the cell) | setting |
   | `isolation.build.plugin` (`<plugin>/<env>`: the plug-in agent environment the experiment selects; §Plug-ins) | setting |
-  | `request.harness`, `request.treatment`, `request.inputs`, `model.token_secret` | setting |
-  | `harness`, `treatment`, `inputs[]`, `snapshots` (an imported run's cell only), `environments` (reserved) | typed root |
+  | `skills.<name>`, `instructions.global.<harness>`, `instructions.workspace` (a reference; the cell holds its pin, §Configuration by reference; any other path refuses one) | cell value |
+  | `request.harness`, `request.inputs`, `model.token_secret` | setting |
+  | `harness`, `inputs[]`, `snapshots` (an imported run's cell only), `environments` (reserved) | typed root |
 
   A CLI path resolves against the caller's cwd, a path in the experiment file against that
   file's directory (I14).
@@ -755,9 +777,10 @@ implements only what its harness has.
   `state() -> PendingState { turns, turn_ended, known, pending[] }`. It holds no clock; the core
   decides when to close. `known` is false until the harness's pending work has been read, and
   again after anything unreadable: unread pending work is never "nothing"
-- `SkillTree` (one implementation per driver crate): `archive_command(treatment, source)` and
-  `files(treatment, archive)`. Claude Code lays a treatment's skills out under
-  `.claude/skills/<name>`, OpenCode under `.opencode/skills/<name>`
+- `HarnessDriver::layout(path) -> Option<Target>`: where a reference at a configuration path lands
+  in the agent's home or workspace, or `None` when the driver has no place for it (§Configuration
+  by reference). The core extracts the tree; the driver only places it, and `collect()` takes its
+  exclusions from the same layout
 
 Drivers return data and never act on processes; the core runs every command and HTTP call they
 describe. The reader is synchronous, so the core owns all async I/O and drivers stay usable as
@@ -766,13 +789,13 @@ describe. The reader is synchronous, so the core owns all async I/O and drivers 
 
 **What the core owns and what a driver supplies.** The core names no harness. A driver supplies
 the version probe and its parse, the gateway variable names, the state paths, the census source,
-the skill layout, the session surface, the stop and collect actions and the exit classification.
+the reference layout, the session surface, the stop and collect actions and the exit classification.
 The core supplies the values of the gateway and state variables, the hardening, the stop
 escalation, the raw archive, the census read at the gateway, the session close rule and every
 process.
 
 **The registry.** The binary holds the drivers in one table (`crates/candler/src/drivers.rs`),
-keyed by the name a driver gives. Each entry holds the driver, its skill tree, the directory
+keyed by the name a driver gives. Each entry holds the driver, the directory
 under `assets/docker` that builds its base image, the streams it collects for offline reading, its
 reader and the recogniser of its raw streams. `request.harness` selects the entry before any
 image or resolver is built, and an unknown name is refused (`experiment.unknown_harness`), never
@@ -784,7 +807,7 @@ Candler installs for a cell (`config_check(plan)`) and a reader of what it print
 (`read_config_check(output) -> Clean | Rejected { output }`). Before the first run, the core groups
 the planned cells by everything that command reads (the harness, the image, the home and
 workspace files, the declared inputs, the command with its cwd and overlay, the container
-environment and the treatment), runs it once per group in a container without network, and passes the reader standard
+environment and the pins of its references), runs it once per group in a container without network, and passes the reader standard
 output followed by standard error, whatever the exit status. A check that cannot run (the container
 does not start, the command is missing, times out or is ended by a signal, or it prints nothing or
 too much) is refused as `jobs.config_check_failed`, an environment fault; a rejection is refused as
@@ -833,7 +856,7 @@ version and by the sha256 of the release archive of each architecture.
   token never enters a file. Each MCP server is written in the V2 shape `mcp.servers.<name>` with
   `codemode` always explicit: MCP code mode is on by default in OpenCode and bundles a server's
   tools into one `execute` tool, so the resolved cell holds `codemode = false` for a server that
-  leaves it out, and `codemode` is a cell value under `mcp.*`, a treatment factor (I7). Claude Code
+  leaves it out, and `codemode` is a cell value under `mcp.*`, a leaf a factor may own (I7). Claude Code
   has no code mode and refuses `codemode = true`. A server shape the driver cannot translate is
   refused.
 - **State.** `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_STATE_HOME` are
@@ -956,8 +979,8 @@ through stdin and stdin stays open, so a notification starts a further turn.
   control. Every session run records `session.control` (the record's path and digest) in
   `measured[]`, outside the cell digest. A model's behaviour never refuses a run.
 - **Tool inventory.** The census (`census.tools`, `census.init_tools`) is captured per run; when
-  `census.init_tools` differs between arms of one comparability class that no declared `tools.*` or `mcp.*`
-  factor explains, that comparability class is refused (I7). Claude Code reports the list at each turn's start
+  `census.init_tools` differs between arms of one comparability class that no declared factor owning a differing `tools.*` or `mcp.*`
+  leaf explains, that comparability class is refused (I7). Claude Code reports the list at each turn's start
   (`init` is emitted again every turn), so the core takes the first init that lists tools.
 
 ## Plug-ins
@@ -983,7 +1006,7 @@ by the experiment, and by the plug-in environment it selects: its requirements, 
 prunes and the import packages it records (§Experiment file). The core records a domain's facts only under names the experiment gives, as
 `provenance.packages.<import>.*` (§Run manifest), and no plug-in adds a domain field to the core.
 Every field of the experiment file and the run manifest that these rules add is optional and
-absent when unset, so `experiment/1` and `run-manifest/1` keep their tags and the cell-digest
+absent when unset, so `experiment/1` and `run-manifest/2` keep their tags and the cell-digest
 function is unchanged.
 
 **Plug-in agent environments.** An environment is a fragment of ordinary layered values, so the
@@ -1053,6 +1076,10 @@ meet, such as a kind the run holds in neither list, is refused for that run, by 
 The core builds one context per request, from the union of the needs of the kinds the request
 sends. A request holds the kinds of one evaluator and stage whose entries, with those they depend
 on, have the same needs; a part the run does not store refuses only the requests that need it.
+
+A pin is a cell value, so `needs.metadata` reaches it by path (for example
+`skills.htn-creator.tag`), and an evaluator that needs the treatment record sets `needs.manifest`. The
+protocol does not change.
 
 **Run context:** `run` (key); `root` (a read-only, workspace-shaped view of the run: content-
 addressed blobs materialised under their workspace paths as private copies, so `domain.py`
@@ -1154,19 +1181,19 @@ Every reader lists these directories; the store keeps no index. Stored paths are
 - **Runs.** `raw/` holds finished `raw-frames/1` files (`<stream>.jsonl.gz`); the store does no
   framing itself. `run.done` is written last.
 
-### Run manifest (`run-manifest/1`, on the `schemas@` line)
+### Run manifest (`run-manifest/2`, on the `schemas@` line)
 
-`{run, experiment, factors[], comparable, sources[], secrets[], measured[], started_at?, ended_at?,
+`{run, experiment, treatment[], comparable, sources[], secrets[], measured[], started_at?, ended_at?,
 host?, job?, integrity, import?, evaluation_inputs[]?}`.
 
-- **`comparable`** `{values[] {path, value?}, harness {name, version, driver?}, treatment,
-  snapshots[], inputs[], environments[]}`: every resolved value by field path (isolation under
-  `isolation.*`), the harness, the treatment reference (name, tag and commit), the input digests, the
+- **`comparable`** `{values[] {path, value?}, harness {name, version, driver?}, snapshots[],
+  inputs[], environments[]}`: every resolved value by field path (isolation under
+  `isolation.*`), the harness, the input digests, the
   plug-in environment lock digests and, for an imported run, the catalog digests it recorded. A value without `value` was
   `unrecorded`. Every list rises strictly by its key, so it is sorted and holds no duplicate:
   `values` by path, `snapshots` and `inputs` by kind then digest, `environments` by plug-in then
   lock digest. A reader refuses a list that does not.
-  `Comparable::from_resolved` builds it from the resolved values: the roots `harness`, `treatment`,
+  `Comparable::from_resolved` builds it from the resolved values: the roots `harness`,
   `snapshots`, `inputs` and `environments` fill the typed fields, every other path goes to
   `values`. Operational settings (config keys, explicit paths) are resolved apart and never enter
   it, and a string value that is an absolute path is refused: a file enters a cell as an `inputs[]`
@@ -1176,9 +1203,7 @@ host?, job?, integrity, import?, evaluation_inputs[]?}`.
   provenance recorded, and the cell hashes it with the list, empty or not. A cell Candler makes
   carries no `snapshots` key and hashes without it. A run's MCP servers are its resolved `mcp.*`
   values.
-- **The treatment reference** `{name, tag?, commit?}` holds no source. A live run's carries the
-  commit its source resolved to whenever the treatment names a tag or a commit; an imported run's
-  carries none, since the legacy folder records none.
+- **A reference** is a cell value at its configuration path: its pin `{path, digest, commit?, tag?}`, never its `source` (§Configuration by reference). A live run's pin carries the commit its source resolved to whenever the reference names a tag or a commit; an imported run's carries a tag alone.
 - **Inputs.** Every file of an input is a store blob under its sha256. The input's list
   `[{path, sha256}]`, sorted by `path` and relative to the input's root (a file is a list of one
   entry, named by its file name), is a blob whose bytes are its RFC 8785 form, and the input's
@@ -1193,17 +1218,24 @@ host?, job?, integrity, import?, evaluation_inputs[]?}`.
 - **Cell digest** = `sha256` of the RFC 8785 form of `comparable`, computed by one function
   (`RunManifest::cell_digest`). Changing the digest an existing manifest yields requires a new
   schema tag.
-- **Outside the hash:** `sources[] {path, source}` (where each value came from, I12: one entry for
+- **Outside the hash:** `treatment[] {factor, owns, level}`, `sources[] {path, source}` (where each value came from, I12: one entry for
   every path in `values` and for every typed root present, or a path under it such as
   `harness.version`; settings have no entry, since they never enter the manifest; moving a value
   from the command line to the experiment file keeps its cell; a value a preflight step derived
-  carries the step and, in `from`, the location it read, such as a treatment's `source`, as an
-  absolute, lexically normalised path), `evaluation_inputs[] {kind, digest}`, `secrets[] {name, present}` (I19),
+  carries the step and, in `from`, the location it read, such as a reference's `source`, as an
+  absolute, lexically normalised path or, once remote sources exist, a URL), `evaluation_inputs[] {kind, digest}`, `secrets[] {name, present}` (I19),
   `measured[] {path, value, source}` (values observed during the run, the run's end under
   `run.ended_by` and `run.exit`), `deviations[]`, timestamps, host, job id and the attempt. This nuisance set is part of the schema, not an implementer's choice. Stored paths are
   run-relative (I17).
-- **`factors[]`** names the field paths that vary across the experiment's cells; **`experiment`** is
-  the digest of the sorted cell digests. One function computes each.
+- **`treatment[]`** is the run's treatment (§Terms): one `{factor, owns, level}` for each declared
+  factor. `factor` is the path as the file declares it. `owns` is its footprint, sorted. `level`
+  maps each owned leaf to the value the run holds, as resolved, so a reference's level is its pin.
+  A forced resume keeps the stored record. One function produces it, `ExperimentFile::treatment_of`,
+  for the native writer, the planner and `--experiment`; every reader reads the record and none
+  derives ownership or levels from field paths. **`experiment`** is the digest of the sorted cell
+  digests. One function computes it.
+- **Format.** `run-manifest/1` is refused with `format.schema_tag_mismatch`, whose message gives the
+  way out: import the folder again, or run the experiment again. Stores are not migrated.
 - **`integrity`** `{kind: valid}` or `{kind: invalid, reason}`. **`import`** records how an imported
   run was read: format label, base commit, the legacy integrity block, `sources[] {path,
   sha256}`, each stored as a blob, and `requests[] {evaluator, request}`, the outcome files it
@@ -1249,10 +1281,9 @@ rules is refused), and every arm records `provenance.eval_infra.commit` (a non-e
 `provenance.eval_infra.dirty` and `provenance.sandbox_contract` in `comparable.values` with equal
 values. The verdict compares these three itself, so no declared factor pools arms of two legacy
 builds. A dirty legacy build does not refuse: arms that agree on commit, flag, contract and rules
-pool, on the assumption that one legacy launch is one checkout. Live classes keep the gate above. Among
-imported arms only, an undeclared value path that differs is also dropped when `request.treatment`
-is declared, the arms' treatments differ and the path's levels map one to one onto the treatment
-levels over every arm of the class; a live class gets no such exemption.
+pool, on the assumption that one legacy launch is one checkout. Live classes keep the gate above. An imported class has
+no other exemption: the importer writes the value leaves that map one to one onto a reference
+factor into that factor's `owns` (§Golden corpus, Importing the corpus), so I7 covers them.
 
 **Session and census measures.** A session run records the `session.*` values of §Session runner
 and `session.control`. A census whose source is not the harness's own init event also records
@@ -1386,15 +1417,17 @@ with its interval.
 
 There is one comparison per (declared factor, pair of its levels), with the remaining declared
 factors as blocks. Each block's own risk difference is shown, and not tested. A comparison needs a
-block with cells at both levels; `Comparison.a` and `.b` are the first cell of each level. A and B are the two levels in their recorded key order, not the declared order; `Comparison.levels` holds the two levels, A first.
+block with cells at both levels; `Comparison.a` and `.b` are the first cell of each level. A and B are the two levels in their recorded key order, not the declared order; `Comparison.levels` holds the two levels as the record's level maps, A first.
 
-- The treatment is a declared factor like any other (`request.treatment`, §Experiment file), and the
-  model is another. A store that declares both gives one comparison per pair of skill versions,
+- **Read from the record.** A comparison's levels, its blocks and the leaves a factor owns come from `treatment[]` (`level` and `owns`), never from field paths. A level orders by value; a reference orders by tag, then commit, then digest.
+
+- A reference is a declared factor like any other (`skills.htn-creator`, §Configuration by reference),
+  and the model is another. A store that declares both gives one comparison per pair of skill versions,
   blocked by model, and one per pair of models, blocked by version. The HTN golden design, 3 models
   by 4 versions, gives 6 version comparisons over 3 blocks and 3 model comparisons over 4 blocks.
 - A store that declares one factor gives one comparison in one block: today's output, with the
   mid-p p-value and the B − A sign.
-- An experiment that declares no treatment factor keeps its comparisons under the same battery and
+- An experiment that declares no reference factor keeps its comparisons under the same battery and
   the same Holm families.
 
 ### Rates and intervals
@@ -1459,14 +1492,20 @@ The analysis record names an interval's reading `interval_reading`; its values a
 - **Constants.** α is 0.05, recorded with the source `core_default`; there is no option.
 - **I5.** Only gate and quality outcomes are tested, and no model call is made.
 
-### The treatment as a factor, and the importer
+### The verdict over the treatment record, and the importer
 
-The factor path is `request.treatment`. Its levels are tables (§Experiment file), each resolved
-once at plan time, and each cell runs with its own level. The comparability verdict explains a difference
-in env lock, image or build inputs only when `request.treatment` is declared and the levels differ.
-An import declares `request.treatment` when the imported cells' typed treatments differ, and drops
-a value path whose levels map one to one onto the treatment's levels, so an imported store and its
-native rerun declare the same factors. Values stay in the cell untouched.
+I7 reads the record. The leaves that differ between two arms come from `leaves_of` over both arms'
+resolved values, and each must lie in the `owns` of a declared factor whose levels differ. Two rules
+are stated over `owns`: a difference in `isolation.image`, `inputs` or `environments` is explained
+when an owned reference differs and a `ref:` build entry reads it, and a difference in
+`census.init_tools` is explained when an owned `tools.*` or `mcp.*` leaf differs. Arms whose records
+name different factors or footprints are refused (`analysis.treatment_records_disagree`).
+
+The importer writes one factor for each leaf that varies across the imported cells, and one factor
+for each reference its rules name (`[[reference]] {path, pointer}`, §Golden corpus, Importing the corpus). A reference factor also
+owns the value leaves that map one to one onto it, such as `resolved_skill_version`, so an imported
+store and its native rerun declare the same factors and own the same leaves. Values stay in the cell
+untouched.
 
 ### Known truth
 
@@ -1478,15 +1517,11 @@ experiment file that plans 12 cells, and its version and model pairs are analyse
 ### Residuals
 
 The plug-in environment holds the domain dependencies, shared across arms, and the experiment
-appends `treatment:<path>` sources read at each arm's pinned commit (N3). What stays open:
+appends `ref:` sources read at each arm's pinned commit (N3). What stays open:
 
 - The env lock differs between arms by the declared factor. Equal lock bytes give one image.
-- The treatment commit is in the cell digest, so two levels that differ only in commit are two
-  cells; two levels with equal resolved treatments are refused at plan time.
 - Job-wide settings (model endpoint, token secret, harness choice) are read from the primary level.
 - The per-level `provenance.packages` reading is not guarded by a test.
-- `--set request.treatment=X` replaces every level, so all levels resolve to X and the plan is
-  refused.
 - `lock_split` reads the plug-in's requirements from the fragment and the experiment's from the
   resolved value (Future features).
 
@@ -1588,9 +1623,9 @@ request files under the new evaluator version; `diff` compares versions.
 | I3 | The normalised trace is a pure function of `(framed raw, reader@version)`; the raw is kept. |
 | I4 | A deterministic evaluator is a pure function of `(context, params, evaluator@version, instruments)`. A regrade of unchanged inputs reproduces `(status, value, weight, cause)` exactly; evidence text is not compared. |
 | I5 | Only deterministic evaluators may hold the `gate` or `quality` role. |
-| I6 | **Instrument pinning.** A checker shared by the treatment and the evaluator is a library with its own version. The evaluator depends on a pinned version and reports it in `describe` with a content digest and a dirty flag; every outcome records them. Dirty instruments cannot grade `gate` or `quality` expectations. One experiment grades all its arms with one instrument version unless it says otherwise. |
-| I7 | Arms differ only in declared treatment factors. The diff of comparability fields proves it. |
-| I8 | Ground truth never exists inside the isolation boundary, and no surface exposes it while its run is live. The refusal `isolation.ground_truth_exposed` enforces it at `resolve`; the guards are `guard_ground_truth_refusal::refuses_*` and `i8_canary_never_reaches_the_agent`. |
+| I6 | **Instrument pinning.** A checker shared by the configuration under test and the evaluator is a library with its own version. The evaluator depends on a pinned version and reports it in `describe` with a content digest and a dirty flag; every outcome records them. Dirty instruments cannot grade `gate` or `quality` expectations. One experiment grades all its arms with one instrument version unless it says otherwise. |
+| I7 | Arms differ only in their treatment: every differing leaf is owned by a declared factor whose levels differ. The diff of comparability fields against the record proves it. |
+| I8 | Ground truth never exists inside the isolation boundary, and no surface exposes it while its run is live. The refusal `isolation.ground_truth_exposed` enforces it at `resolve`, and scans every referenced tree and file; the guards are `guard_ground_truth_refusal::refuses_*` and `i8_canary_never_reaches_the_agent`. |
 | I9 | Observation never alters behaviour. |
 | I10 | An invalid run is never a failure. Invalid runs are reported per arm, with a reason. |
 | I11 | Outcomes, events and run attempts are append-only. A sealed record (a run with `run.done`, a committed outcome file, a written event) is never replaced or deleted; what never sealed, such as a `.partial` or an unfinished import, is not a record. |
@@ -1623,6 +1658,16 @@ request files under the new evaluator version; `diff` compares versions.
 | Arms differ outside declared factors | The comparability class is invalid; comparisons are refused |
 | Dirty instrument asked to grade a gate or quality expectation | `resolve` fails |
 | An input that would put ground truth inside the isolation boundary | `resolve` refuses with `isolation.ground_truth_exposed` (side `experiment`); no run starts |
+| A reference at a path the driver has no layout for | `resolve` refuses with `config.reference_not_laid_out`; no run starts |
+| A reference whose `source` is a URL | `config.reference_source_not_local` |
+| A `ref:` build entry at a path where the cell holds no reference | `config.reference_absent` |
+| `[treatment]`, `request.treatment` or `treatment:<path>` in a file | Refused by name, with the reference form that replaces it |
+| A run manifest tagged `run-manifest/1` | `format.schema_tag_mismatch`; the message gives the way out |
+| Arms whose treatment records name different factors or footprints | The comparison is refused with `analysis.treatment_records_disagree` |
+
+The record and the reference form lift two codes: `analysis.factor_broader_than_variation` and
+`jobs.treatment_unset` are no longer raised, and the registry keeps their rows, marked lifted. The
+names above are proposals, and the code leaves align them to `docs/contract/codes.toml`.
 
 ### Refusals
 
@@ -1721,14 +1766,14 @@ input the legacy importer reconstructed (importer defect) → anything left is a
 
 | Field | From | Rule |
 |---|---|---|
-| `comparable.values` | `experiment.json` `plan.*`, `provenance.*`, and the top-level key the import rules name for the version the treatment resolved to (`resolved_skill_version` here) | Each JSON leaf becomes a dotted field path with source `imported{experiment.json}`; a `null` leaf has no value and is `unrecorded`. `plan.out_dir` goes to `import`. |
+| `comparable.values` | `experiment.json` `plan.*`, `provenance.*`, and the top-level key the import rules name for the version a reference resolved to (`resolved_skill_version` here) | Each JSON leaf becomes a dotted field path with source `imported{experiment.json}`; a `null` leaf has no value and is `unrecorded`. `plan.out_dir` goes to `import`. |
 | `comparable.harness` | the harness name the import rules give, and the version at their JSON pointer into the stream's first line (`claude_code_version` here) | Must agree across a cell, else the import is refused |
-| `comparable.treatment` | `experiment.json`, at the JSON pointer the import rules name | A string written `<name>@<tag>`, else the import is refused; it gives the name and tag, and no commit, which the legacy folder does not record |
+| `comparable.values` at a reference's path | `experiment.json`, at the JSON pointer the import rules name in `[[reference]] {path, pointer}` | A string written `<name>@<tag>`, else the import is refused; the value at `path` holds the tag and no commit or digest, which the legacy folder does not record |
 | `comparable.snapshots[]` | `PROVENANCE.json`, at the JSON pointers the import rules name | The imported old shape, and only an import writes it: one entry per snapshot rule, with the rule's kind and the bare sha256 the legacy provenance recorded at its pointer |
 | `comparable.inputs[]` | each run's `timing.json` `copied_inputs[] {role, sha256}` | `role` is the kind; the lists must agree across a cell, else the import is refused |
 | `comparable.environments[]` | — | Empty: the legacy folder records no plug-in environment |
 | `measured` | each run's `eval_metadata.json` `provenance.*`, where the cell-level value is `null` | Source `imported{<run-relative path>}`; the copies within one run must agree, else the import is refused |
-| `factors` | — | The field paths whose values differ across the imported cells |
+| `treatment` | — | One record for each leaf whose values differ across the imported cells, and for each reference; a reference owns the value leaves that map one to one onto it |
 | `experiment` | — | The digest of the sorted cell digests |
 | `run` | — | `(cell digest, N, 1)`, N from the run folder |
 | `started_at`, `ended_at` | `progress.jsonl` `run_start` + `elapsed_seconds`, `run_complete.completed_at` | |
@@ -1737,7 +1782,7 @@ input the legacy importer reconstructed (importer defect) → anything left is a
 
 - **Evaluator identity** comes from `PROVENANCE.json` `pinned` (`describe`, `commit`, `dirty`). The
   instrument name, the marker patterns, the format label, the harness name, the pointers to the
-  harness version, the treatment and the snapshots, and the key of the resolved treatment version
+  harness version, the references and the snapshots, and the key of the version a reference resolved to
   come from import rules the caller supplies, so the core names no domain (I1).
 - **Outcome identity.** One request per run per evaluator. `request_id` is a UUIDv7 whose 48-bit
   time is the regrade's finish time in milliseconds (`PROVENANCE.json` `regraded_at.finished`) and
@@ -1857,7 +1902,6 @@ turns a plan into a spawn request, then collects and destroys.
 | Check a plug-in and a suite without a job | Expose `check_suite` and `describe` as one operation | Fewer wasted job starts for plug-in authors | A plug-in author (or the HTN lane) loses a job start to a fault `check_suite` would have reported, shown in a report |
 | Glossary page | One page of the terms the contract pages use, each entry quoting its owner's doc comment | A consumer reads cell, arm, stratum or block in the wrong sense, or the MCP server needs an undefined term | A recorded misreading by a consumer agent, or the MCP planning names the term. "Stratum" means a block; the comparability sense is "comparability class" |
 | Token sums in reports | `analyze` and `inspect <job>` sum tokens beside cost | `run.usage` is the harness's own shape, so sums differ by harness | A second harness whose usage shape the first sum cannot read, or a report that needs tokens |
-| Treatment layer in a plug-in's build context | Accept `treatment:` in a plug-in fragment's `isolation.build.context`, so a plug-in ships one "install the skill's own package" layer | Each experiment declares the dockerfile and `treatment:` context pair itself today | A second plug-in needs the same layer, or two experiments of one plug-in diverge in that pair; first read why `plugin_environment.rs:310-322` takes the value as a path |
 | Merge of the dependency-code twins | Retire `suite.dependency_*` or `evaluation.dependency_*` into one | One fault at two stages | An MCP client matches on one and not the other |
 
 ### Tests, CI and the harness trait

@@ -19,6 +19,7 @@ use candler_core::isolation::model::ImageRef;
 use candler_core::jobs::model::JobControl;
 use candler_core::jobs::orchestrate::controls::{ControlContexts, DockerControlRunner, ensure};
 use candler_core::jobs::slots::Slots;
+use candler_core::resolve::reference::PinStore;
 use candler_core::runner::Runtime;
 use candler_core::runner::evidence::provenance::EvalInfra;
 use candler_core::supervise::{EventSink, Supervisor};
@@ -150,6 +151,7 @@ impl ControlWorld {
             .expect("a docker client");
         let slots = rig.dir.path().join("slots");
         std::fs::create_dir_all(&slots).expect("a directory");
+        let pins = Arc::new(PinStore::new(Arc::clone(&supervisor)));
         let rt = Runtime {
             supervisor,
             store: rig.store.clone(),
@@ -160,6 +162,7 @@ impl ControlWorld {
             gateway: None,
             job: rig.job.clone(),
             driver: Arc::clone(&driver),
+            pins,
             cells: std::collections::BTreeMap::new(),
             eval_infra: EvalInfra::default(),
         };
@@ -169,13 +172,14 @@ impl ControlWorld {
         };
         let mut job = spec(&["m"], &facts, 600, 1);
         let harness = json!({"name": driver.id().to_string(), "version": version});
-        let mut resolved = serde_json::to_value(&job.resolution).expect("a resolution");
+        let mut resolved =
+            serde_json::to_value(&job.resolutions[0].resolution).expect("a resolution");
         for value in resolved["values"].as_array_mut().expect("values") {
             if value["path"] == "harness" {
                 value["value"] = harness.clone();
             }
         }
-        job.resolution = serde_json::from_value(resolved).expect("a resolution");
+        job.resolutions[0].resolution = serde_json::from_value(resolved).expect("a resolution");
         let runner = DockerControlRunner::new(ControlContexts {
             base: base_context.into(),
             base_build_args: base_args,
@@ -197,7 +201,7 @@ impl ControlWorld {
 
     /// The harness value of the job's resolution.
     pub(crate) fn harness(&self) -> Value {
-        self.job
+        self.job.resolutions[0]
             .resolution
             .values
             .iter()

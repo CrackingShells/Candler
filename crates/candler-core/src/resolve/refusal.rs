@@ -14,6 +14,7 @@ use crate::resolve::steps::egress::EgressRefusal;
 use crate::resolve::steps::env::EnvRefusal;
 use crate::resolve::steps::ground_truth::GroundTruthRefusal;
 use crate::resolve::steps::plugin_environment::PluginEnvironmentRefusal;
+use crate::resolve::steps::reference_pin::ReferenceRefusal;
 use crate::resolve::steps::session::SessionRefusal;
 use candler_schemas::refusal::{CatalogRow, Catalogued, Refusal, Side, pointer_of};
 use candler_schemas::refusal_table;
@@ -44,7 +45,9 @@ fn resolve_error_path(error: &ResolveError) -> Option<String> {
         ResolveError::Egress(inner) => Refusal::path(inner),
         ResolveError::PluginEnvironment(inner) => Refusal::path(inner),
         ResolveError::GroundTruth(inner) => Refusal::path(inner),
+        ResolveError::Reference(inner) => Refusal::path(inner),
         ResolveError::Env(inner) => Refusal::path(inner),
+        ResolveError::RetiredForm(inner) => Refusal::path(inner),
         ResolveError::ReplicatesPath { path } => Some(pointer_of(path.split('.'))),
         ResolveError::NonUtf8Path { .. }
         | ResolveError::DuplicateStep { .. }
@@ -205,6 +208,22 @@ refusal_table! {
     ),
 }
 
+refusal_table! {
+    ReferenceRefusal, path = no_path;
+    Absent { .. } => row(
+        "config.reference_absent",
+        Side::Experiment,
+        "A `ref:<config path>/<subpath>` entry of `isolation.build.context` or `isolation.build.requirements` names a configuration path at which the cell holds no reference.",
+        "-",
+    ),
+    NotLocal { .. } => row(
+        "config.reference_source_not_local",
+        Side::Experiment,
+        "A reference names a `source` with a URL scheme. A source is a local directory: Candler fetches nothing from a remote.",
+        "-",
+    ),
+}
+
 wrapper_table! {
     ResolveError, path = resolve_error_path;
     NonUtf8Path { .. } => row(
@@ -231,7 +250,9 @@ wrapper_table! {
     Egress (inner) => delegate(inner, Side::Experiment),
     PluginEnvironment (inner) => delegate(inner, Side::Experiment),
     GroundTruth (inner) => delegate(inner, Side::Experiment),
+    Reference (inner) => delegate(inner, Side::Experiment),
     Env (inner) => delegate(inner, Side::Experiment),
+    RetiredForm (inner) => delegate(inner, Side::Config),
     ReplicatesPath { .. } => row(
         "experiment.replicates_path",
         Side::Experiment,
@@ -249,13 +270,14 @@ wrapper_table! {
 /// The rows of every coded error of this module, in the order of the types.
 #[must_use]
 pub(crate) fn catalog() -> Vec<CatalogRow> {
-    let tables: [&'static [CatalogRow]; 8] = [
+    let tables: [&'static [CatalogRow]; 9] = [
         <ConfigError as Catalogued>::rows(),
         <PreflightError as Catalogued>::rows(),
         <SessionRefusal as Catalogued>::rows(),
         <EgressRefusal as Catalogued>::rows(),
         <PluginEnvironmentRefusal as Catalogued>::rows(),
         <GroundTruthRefusal as Catalogued>::rows(),
+        <ReferenceRefusal as Catalogued>::rows(),
         <EnvRefusal as Catalogued>::rows(),
         <ResolveError as Catalogued>::rows(),
     ];
@@ -283,7 +305,9 @@ fn resolve_answer(error: &ResolveError) -> &dyn Refusal {
         | ResolveError::Egress(..)
         | ResolveError::PluginEnvironment(..)
         | ResolveError::GroundTruth(..)
+        | ResolveError::Reference(..)
         | ResolveError::Env(..)
+        | ResolveError::RetiredForm(..)
         | ResolveError::ReplicatesPath { .. }
         | ResolveError::Format(..) => error,
     }

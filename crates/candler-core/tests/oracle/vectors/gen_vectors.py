@@ -16,8 +16,9 @@ ASSUMED (also listed under Findings in the leaf report)
     `experiment.json` under `plan.*` (without `plan.out_dir`), `provenance.*` and
     `resolved_skill_version`, as a dotted path, a `null` leaf without `value`; the root
     `schema_version` is left out. `harness` is `{name: "claude-code", version: <init line
-    claude_code_version>}` without `driver`. `treatment` is `{name, tag}` split from
-    `/plan/skill_version` (`htn-creator@v0.2.3`). `snapshots` is one `{kind: "catalog", digest:
+    claude_code_version>}` without `driver`. The skill is the value
+    `{tag}` at `skills.<name>`, `<name>@<tag>` split from `/plan/skill_version`
+    (`htn-creator@v0.2.3`): the import's `[[reference]]` rule stores the tag alone. `snapshots` is one `{kind: "catalog", digest:
     "sha256:" + PROVENANCE.json /catalog/sha256}`. `inputs` is `timing.json` `copied_inputs[]`
     as `{kind: <role>, digest: "sha256:" + <sha256>}` (`relpath` is dropped; the copies of a
     cell must agree). `environments` is empty.
@@ -166,11 +167,14 @@ def sort_comparable(c):
     return c
 
 
-def comparable(values, harness, treatment, snapshots, inputs, environments):
+def comparable(values, harness, snapshots, inputs, environments):
+    """The hashed body of a cell. The typed root `treatment` left it with `run-manifest/2`: a skill
+    is a value at `skills.<name>`, hashed as every value is. Nothing else in the body moved, so
+    each body is the former body with its `treatment` key deleted and, where a skill was held, that
+    skill's reference added among the values at `skills.<name>`."""
     unsorted = {
         "values": values,
         "harness": harness,
-        "treatment": treatment,
         "snapshots": snapshots,
         "inputs": inputs,
         "environments": environments,
@@ -231,10 +235,11 @@ def mini_cell(cell):
             continue
         values.append({"path": path} if value is None else {"path": path, "value": value})
     name, tag = experiment["plan"]["skill_version"].rsplit("@", 1)
+    # the import rule `[[reference]]` stores the tag alone: no source, commit or digest is known
+    values.append({"path": f"skills.{name}", "value": {"tag": tag}})
     return comparable(
         values,
         {"name": "claude-code", "version": stream_version(cell)},
-        {"name": name, "tag": tag},
         [{"kind": "catalog", "digest": "sha256:" + catalog_sha}],
         cell_inputs(cell),
         [],
@@ -245,7 +250,6 @@ def invented_cells():
     one = comparable(
         [],
         {"name": "scripted", "version": "0.1.0", "driver": "pty-driver@1.0.0"},
-        {"name": "bare-skill"},
         [],
         [],
         [],
@@ -260,9 +264,12 @@ def invented_cells():
             {"path": "plan.max_int", "value": 9007199254740991},
             {"path": "plan.min_int", "value": -9007199254740991},
             {"path": "plan.negative_zero", "value": -0.0},
+            {
+                "path": "skills.skill-b",
+                "value": {"tag": "v1.2.0", "commit": "0123456789abcdef0123456789abcdef01234567"},
+            },
         ],
         {"name": "claude-code", "version": "2.1.220", "driver": "headless@0.3.0"},
-        {"name": "skill-b", "tag": "v1.2.0", "commit": "0123456789abcdef0123456789abcdef01234567"},
         [
             {"kind": "tool-catalog", "digest": hexd("catalog-b")},
             {"kind": "tool-catalog", "digest": hexd("catalog-a")},
@@ -287,9 +294,9 @@ def invented_cells():
             {"path": "plan.whole_float", "value": 100.0},
             {"path": "plan.list", "value": [True, None, 1.5, "x", {"k": []}]},
             {"path": "plan.empty_text", "value": ""},
+            {"path": "skills.skill-c", "value": {"commit": "fedcba9876543210fedcba9876543210fedcba98"}},
         ],
         {"name": "claude-code", "version": "2.2.0-rc.1+build.5"},
-        {"name": "skill-c", "commit": "fedcba9876543210fedcba9876543210fedcba98"},
         [{"kind": "tool-catalog", "digest": hexd("catalog-c")}],
         [],
         [{"plugin": "htn-creator-eval@0.4.2", "lock_digest": hexd("lock-c")}],
@@ -297,7 +304,6 @@ def invented_cells():
     four = comparable(
         two["values"],
         two["harness"],
-        two["treatment"],
         None,
         two["inputs"],
         two["environments"],

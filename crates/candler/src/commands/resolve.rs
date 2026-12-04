@@ -25,15 +25,14 @@ use candler_core::resolve::layers::Resolution;
 use candler_core::resolve::preflight::{ResolveError, StepError, StepReport};
 use candler_core::resolve::steps::gateway::register_gateway_step;
 use candler_core::resolve::steps::secrets::register_secret_step;
-use candler_core::runner::plan::{check_cells, treatment_levels};
+use candler_core::runner::plan::{Levels, check_cells};
+use candler_core::runner::references::resolve_each;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::{EventPayload, ExperimentFile};
 use candler_schemas::primitives::{FieldPath, RunKey};
 use candler_schemas::values::{SourceEntry, ValueSource};
 
-use super::preflight::{
-    check_factors, foreground, input_for_level, request_settings, requested_harness,
-};
+use super::preflight::{check_factors, foreground, request_settings, requested_harness};
 use super::refusal::CliRefusal;
 use super::term::Paint;
 use super::{CliError, Exit, OutputArgs, common};
@@ -266,32 +265,21 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
         Arc::new(Supervisor::new(sink))
     };
     let present = EnvSecrets::new(file.secrets()).present();
+    let pins = Arc::clone(&services.pins);
     let resolver = register_secret_step(services.resolver, file.secrets().to_vec(), present)
         .and_then(|resolver| register_gateway_step(resolver, supervisor))
         .map_err(failed_here)?;
 
     let mut failures = plugin_dir_failures(&config);
     let mut summary = None;
-    let declared_levels = treatment_levels(&file);
-    let given = if declared_levels.is_empty() {
-        vec![input.clone()] // BORROW: the single resolution starts from the same input
-    } else {
-        declared_levels
-            .iter()
-            .map(|level| input_for_level(&input, level, experiment_dir.as_path()))
-            .collect::<Result<Vec<_>, _>>()?
-    };
-    let mut levels = Vec::with_capacity(given.len());
-    for level in given {
-        match resolver.resolve(level).await {
-            Ok(found) => levels.push(found),
-            Err(ResolveError::Preflight { reports, errors }) => {
-                failures.extend(render_failures(&reports, &errors));
-                summary = Some(ResolveError::Preflight { reports, errors });
-                break;
-            }
-            Err(other) => return Err(CliError::refused_by(other)),
+    let mut found = None;
+    match resolve_each(&file, experiment_dir.as_path(), &resolver, &input).await {
+        Ok(each) => found = Some(each),
+        Err(ResolveError::Preflight { reports, errors }) => {
+            failures.extend(render_failures(&reports, &errors));
+            summary = Some(ResolveError::Preflight { reports, errors });
         }
+        Err(other) => return Err(CliError::refused_by(other)),
     }
 
     let mut stdout = std::io::stdout().lock();
@@ -305,17 +293,22 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
             )),
         });
     }
-    // BORROW: the levels own their resolutions
-    let Some(resolution) = levels.first().cloned() else {
+    let Some(each) = found else {
         return Ok(Exit::Success);
     };
-    check_cells(&file, levels.as_slice(), driver.as_ref()).map_err(CliError::refused_by)?; // BORROW: explicit .as_slice()
+    let planned = Levels::from(each.as_slice()).with_store(&pins);
+    check_cells(&file, planned, driver.as_ref()).map_err(CliError::refused_by)?;
+    // the settings are the same under every tuple; the values shown are the first tuple's
+    let Some(first) = each.first() else {
+        return Ok(Exit::Success);
+    };
+    let resolution = &first.resolution;
     if text {
-        for line in render_values(&resolution, Paint::detect()) {
+        for line in render_values(resolution, Paint::detect()) {
             writeln!(stdout, "{line}").map_err(failed_here)?;
         }
     } else {
-        let document = serde_json::to_string_pretty(&resolution).map_err(failed_here)?;
+        let document = serde_json::to_string_pretty(resolution).map_err(failed_here)?;
         writeln!(stdout, "{document}").map_err(failed_here)?;
     }
     Ok(Exit::Success)
@@ -347,7 +340,7 @@ mod tests {
             ValueSource::ProjectConfig,
             ValueSource::UserConfig,
             ValueSource::derived(step.clone()), // BORROW: the next entry needs the step too
-            ValueSource::derived_from(step, "treatment:lock".to_owned()), // BORROW: the entry owns its text
+            ValueSource::derived_from(step, "reference_pin@1".to_owned()), // BORROW: the entry owns its text
             ValueSource::CoreDefault,
             ValueSource::imported(file),
             ValueSource::Unrecorded,
@@ -363,9 +356,9 @@ mod tests {
         assert!(derived.contains("image_id@1"), "{derived}");
         let from = texts.get(5).expect("the derived-from text");
         assert!(
-            from.contains("image_id@1") && from.contains("treatment:lock"),
+            from.contains("image_id@1") && from.contains("reference_pin@1"),
             "{from}"
         );
-        assert!(!derived.contains("treatment:lock"), "{derived}");
+        assert!(!derived.contains("reference_pin@1"), "{derived}");
     }
 }

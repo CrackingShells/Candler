@@ -265,7 +265,8 @@ fn sealed_with(record: Option<&[&str]>) -> (Value, Vec<Vec<String>>) {
     };
     let mut job = spec(&["m1"], &facts, 3600, 1);
     if let Some(names) = record {
-        let mut resolved = serde_json::to_value(&job.resolution).expect("resolution JSON");
+        let mut resolved =
+            serde_json::to_value(&job.resolutions[0].resolution).expect("resolution JSON");
         resolved["settings"]
             .as_array_mut()
             .expect("settings")
@@ -277,7 +278,7 @@ fn sealed_with(record: Option<&[&str]>) -> (Value, Vec<Vec<String>>) {
                 "path": "isolation.record_packages",
                 "source": {"kind": "experiment_file"}
             }));
-        job.resolution = serde_json::from_value(resolved).expect("a resolution");
+        job.resolutions[0].resolution = serde_json::from_value(resolved).expect("a resolution");
     }
     let (cancel, _keep) = watch::channel::<Option<JobCause>>(None);
     let ctl = JobControl {

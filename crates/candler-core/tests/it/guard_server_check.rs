@@ -10,9 +10,12 @@ use crate::support;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
+use crate::support::pins::resolve_references;
 use candler_core::isolation::StartProbe;
 use candler_core::jobs::model::{JobOutcome, JobSpec};
 use candler_core::jobs::orchestrate::session::JobHost;
+use candler_core::resolve::reference::PinStore;
+use candler_core::supervise::Supervisor;
 use candler_schemas::execution::ExperimentFile;
 use candler_schemas::refusal::Side;
 use serde_json::{Value, json};
@@ -23,17 +26,30 @@ use support::run_plan::Facts;
 fn facts() -> Facts {
     Facts {
         secrets: Vec::new(),
-        commit: support::job_orchestrate::skill_repo().1.clone(), // BORROW: the facts own the commit text
         ..Facts::base()
     }
 }
 
 /// A one-run job whose experiment declares `servers` under `mcp.servers`, as `(key, value)`.
 fn job_with(servers: &[(&str, Value)]) -> JobSpec {
+    job_of(servers, false)
+}
+
+/// The job of `job_with`, and, when `skill` is set, the skill `htn` as a reference at
+/// `skills.htn`, pinned as `candler run` pins it, so the cell stages the files of the skill's tree.
+fn job_of(servers: &[(&str, Value)], skill: bool) -> JobSpec {
     let mut job = spec(&["m1"], &facts(), 3600, 1);
     let mut text = String::from(
-        "schema = \"experiment/1\"\nreplicates = 1\n\n[[factors]]\npath = \"model.id\"\nlevels = [\"m1\"]\n\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n\n[treatment]\nname = \"htn\"\n",
+        "schema = \"experiment/1\"\nreplicates = 1\n\n[[factors]]\npath = \"model.id\"\nlevels = [\"m1\"]\n\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n",
     );
+    let (repo, commit) = support::job_orchestrate::skill_repo();
+    if skill {
+        let _ = write!(
+            text,
+            "\n[fixed]\n\"skills.htn\" = {{source = \"{}\", path = \".claude/skills/htn\", commit = \"{commit}\"}}\n",
+            repo.display()
+        );
+    }
     for (key, value) in servers {
         let _ = write!(text, "\n[fixed.mcp.servers.{key}]\n");
         for (field, leaf) in value.as_object().expect("a server object") {
@@ -41,6 +57,22 @@ fn job_with(servers: &[(&str, Value)]) -> JobSpec {
         }
     }
     job.experiment = ExperimentFile::from_toml_str(&text).expect("an experiment file");
+    if skill {
+        let supervisor = Arc::new(Supervisor::new(Arc::new(support::job_orchestrate::Silent)));
+        let base = job.resolutions[0].resolution.clone(); // BORROW: the job keeps its facts
+        job.resolutions = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime")
+            .block_on(resolve_references(
+                &job.experiment,
+                repo,
+                &Arc::new(PinStore::new(supervisor)),
+                &base,
+                None,
+            ))
+            .expect("the skill is pinned");
+    }
     job
 }
 
@@ -139,13 +171,13 @@ fn job_without_stdio_servers_starts_no_check() {
 }
 
 /// Guards: the container a server is probed in holds the files a run's would: a server whose
-/// command is a file of the treatment's skill tree passes the check.
+/// command is a file of a referenced skill's tree passes the check.
 /// Oracle: the skill file `.claude/skills/htn/SKILL.md` the skill repository fixture commits.
 /// Bite: stage the cell's files outside the probe's mounts.
 #[test]
 fn server_in_the_skill_tree_passes_the_check() {
     let file = ".claude/skills/htn/SKILL.md";
-    let job = job_with(&[("alpha", json!({"command": file}))]);
+    let job = job_of(&[("alpha", json!({"command": file}))], true);
     let (_, probed, runs) = run(job, Vec::new(), Vec::new(), vec![String::from(file)]);
     assert_eq!(probed, vec![vec![file.to_owned()]]);
     assert_eq!(runs, 1, "the file is there, so the run starts");

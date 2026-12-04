@@ -105,6 +105,11 @@ side = "experiment"
 enum = "ExecutionError"
 variant = "Duplicate"
 
+[schemas."config.treatment_form_retired"]
+side = "config"
+enum = "ExecutionError"
+variant = "TreatmentFormRetired"
+
 [schemas."experiment.reserved_root_misused"]
 side = "experiment"
 enum = "ExecutionError"
@@ -516,6 +521,11 @@ side = "experiment"
 enum = "PlanError"
 variant = "StoredCellUnknown"
 
+[runner."runner.stored_cell_answers_many"]
+side = "experiment"
+enum = "PlanError"
+variant = "StoredCellAnswersMany"
+
 [runner."experiment.replicates_conflict"]
 side = "experiment"
 enum = "PlanError"
@@ -535,6 +545,11 @@ variant = "NoInit"
 side = "environment"
 enum = "CensusError"
 variant = "Malformed"
+
+[runner."config.reference_not_laid_out"]
+side = "experiment"
+enum = "PlanError"
+variant = "ReferenceNotLaidOut"
 
 [isolation]
 
@@ -951,6 +966,7 @@ variant = "Gateway"
 side = "config"
 enum = "OrchestrateError"
 variant = "Treatment"
+lifted = "The setting `request.treatment` no longer exists: a skill is a reference at `skills.<name>`, and a file with no skill is valid."
 
 [jobs."jobs.token_secret_unset"]
 side = "config"
@@ -1356,6 +1372,7 @@ variant = "ExperimentDisagrees"
 side = "environment"
 enum = "ReportError"
 variant = "FactorBroaderThanVariation"
+lifted = "A factor owns leaves, never a path prefix, so a recorded factor cannot be broader than the variation it names."
 
 [analysis."analysis.no_outcomes"]
 side = "environment"
@@ -1366,6 +1383,11 @@ variant = "NoOutcomes"
 side = "config"
 enum = "ReportError"
 variant = "NoStoredTrace"
+
+[analysis."analysis.treatment_records_disagree"]
+side = "environment"
+enum = "ReportError"
+variant = "TreatmentRecordsDisagree"
 
 [internal]
 
@@ -1954,3 +1976,13 @@ variant = "TokenSecret"
 side = "experiment"
 enum = "ResolveError"
 variant = "ReplicatesPath"
+
+[resolve."config.reference_absent"]
+side = "experiment"
+enum = "ReferenceRefusal"
+variant = "Absent"
+
+[resolve."config.reference_source_not_local"]
+side = "experiment"
+enum = "ReferenceRefusal"
+variant = "NotLocal"
