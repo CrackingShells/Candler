@@ -92,7 +92,7 @@ graph TD
     design_amendment[Design amendment]:::done
     inventory[Inventory]:::done
     guards[Guards]:::done
-    schema[Schema]:::inprogress
+    schema[Schema]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -106,7 +106,7 @@ graph TD
 | `design_amendment.md` | 📄 Leaf Task | ✅ Done |
 | `inventory.md` | 📄 Leaf Task | ✅ Done |
 | `guards.md` | 📄 Leaf Task | ✅ Done |
-| `schema/` | 📁 Directory | 🔄 In Progress |
+| `schema/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

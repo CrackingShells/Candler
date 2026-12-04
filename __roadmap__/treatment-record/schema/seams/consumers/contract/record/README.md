@@ -17,7 +17,7 @@ Every writer and reader of the record uses it, and no reader derives ownership f
 graph TD
     writers[Writers]:::done
     readers[Readers]:::done
-    close[Close]:::planned
+    close[Close]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -30,7 +30,7 @@ graph TD
 |:-----|:-----|:-------|
 | `writers.md` | 📄 Leaf Task | ✅ Done |
 | `readers.md` | 📄 Leaf Task | ✅ Done |
-| `close/` | 📁 Directory | ⬜ Planned |
+| `close/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

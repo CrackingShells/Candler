@@ -17,7 +17,7 @@ Every reference is pinned once and has a layout, or is refused
 graph TD
     reference_resolver[Reference resolver]:::done
     driver_layouts[Driver layouts]:::done
-    consumers[Consumers]:::planned
+    consumers[Consumers]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -30,7 +30,7 @@ graph TD
 |:-----|:-----|:-------|
 | `reference_resolver.md` | 📄 Leaf Task | ✅ Done |
 | `driver_layouts.md` | 📄 Leaf Task | ✅ Done |
-| `consumers/` | 📁 Directory | ⬜ Planned |
+| `consumers/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

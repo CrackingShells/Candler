@@ -17,7 +17,7 @@ Native runs and imports carry references end to end, beside the old form
 graph TD
     planner_cli[Planner and CLI]:::done
     import_rules[Import rules]:::done
-    contract[Contract]:::planned
+    contract[Contract]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -30,7 +30,7 @@ graph TD
 |:-----|:-----|:-------|
 | `planner_cli.md` | 📄 Leaf Task | ✅ Done |
 | `import_rules.md` | 📄 Leaf Task | ✅ Done |
-| `contract/` | 📁 Directory | ⬜ Planned |
+| `contract/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
