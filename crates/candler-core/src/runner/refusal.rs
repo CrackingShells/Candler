@@ -36,6 +36,7 @@ fn plan_error_path(error: &PlanError) -> Option<String> {
         | PlanError::ExperimentLocked
         | PlanError::Changed(..)
         | PlanError::StoredCellUnknown { .. }
+        | PlanError::StoredCellAnswersMany { .. }
         | PlanError::StoredCellAmbiguous { .. }
         | PlanError::AttemptOverflow { .. }
         | PlanError::Store { .. }
@@ -78,7 +79,13 @@ wrapper_table! {
     StoredCellUnknown { .. } => row(
         "runner.stored_cell_unknown",
         Side::Experiment,
-        "A past experiment has stored cells that no cell of this experiment answers, so it cannot be replayed.",
+        "A past experiment has stored cells that no cell of this experiment answers, so it cannot be replayed; declare every cell of the past experiment, or run this experiment in a store of its own.",
+        "-",
+    ),
+    StoredCellAnswersMany { .. } => row(
+        "runner.stored_cell_answers_many",
+        Side::Experiment,
+        "One stored cell answers several cells of this experiment and none of them holds its pins; give each level its own path or tag, or run this experiment in a store of its own.",
         "-",
     ),
     StoredCellAmbiguous { .. } => row(
@@ -224,6 +231,7 @@ fn plan_answer(error: &PlanError) -> &dyn Refusal {
         | PlanError::ExperimentLocked
         | PlanError::Changed(..)
         | PlanError::StoredCellUnknown { .. }
+        | PlanError::StoredCellAnswersMany { .. }
         | PlanError::StoredCellAmbiguous { .. }
         | PlanError::AttemptOverflow { .. }
         | PlanError::SettingAsFactor { .. }

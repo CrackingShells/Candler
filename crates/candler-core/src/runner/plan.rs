@@ -26,7 +26,7 @@ use candler_schemas::refusal::pointer_of;
 use candler_schemas::values::{JsonValue, ResolvedValue, SourceEntry, ValueSource};
 use rustix::fs::{FlockOperation, flock};
 use rustix::io::Errno;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::jobs::dir::JobDir;
 use crate::jobs::lock::{JobLock, LockState};
@@ -262,14 +262,26 @@ pub enum PlanError {
         cells: Vec<String>,
     },
     /// Two stored cells both answer one cell of the experiment, or two past experiments both
-    /// match it, so none can be replayed; one stored cell that answers two cells names itself
-    /// twice.
+    /// match it, so none can be replayed.
     #[error("the stored cells {first} and {second} both answer one cell of the experiment")]
     StoredCellAmbiguous {
         /// The digest of the first stored cell.
         first: String,
         /// The digest of the second stored cell.
         second: String,
+    },
+    /// One stored cell answers several cells of the experiment that no stored cell holds by its
+    /// own pins: those levels share its references' paths and tags and resolve to other commits
+    /// or content. `--force` accepts a moved pin but does not choose among the cells.
+    #[error(
+        "the stored cell {cell} answers several cells of the experiment: {}; give each level its own path or tag, or run this experiment in a store of its own",
+        answered.join(", ")
+    )]
+    StoredCellAnswersMany {
+        /// The digest of the stored cell.
+        cell: String,
+        /// The digests of the cells of the experiment it answers.
+        answered: Vec<String>,
     },
     /// The highest attempt of a cell and replicate is `u32::MAX`, so no next attempt exists.
     #[error("replicate {replicate} of the cell {cell} has no attempt number left")]
@@ -1011,15 +1023,18 @@ fn read_ledger(store: &Store) -> Result<Ledger, PlanError> {
     })
 }
 
-/// The value with each reference pin it holds replaced by a placeholder, so two values that differ
-/// only by a pin compare equal: a moved pin is a fact `check_facts` re-checks, and the cell stays
-/// the cell.
+/// The value with each reference pin it holds reduced to its identity: its path and tag, and its
+/// commit when no tag names one. The digest, and the commit a tag names, are facts `check_facts`
+/// re-checks, so a moved tag or edited content leaves the cell the cell.
 fn masked(value: &ResolvedValue) -> Option<Value> {
     value.value().map(|json| {
         replace_in(value.path(), json.as_value(), &|_, held| {
             serde_json::from_value::<ReferencePin>(held.clone()) // BORROW: .clone() hands the JSON to the deserializer
                 .ok()
-                .map(|_| Value::String(String::from("pin")))
+                .map(|pin| {
+                    let commit = pin.commit.filter(|_| pin.tag.is_none());
+                    json!({"path": pin.path, "tag": pin.tag, "commit": commit})
+                })
         })
     })
 }
@@ -1044,7 +1059,7 @@ fn answers(stored: &Comparable, cell: &FreshCell<'_>) -> bool {
     let fresh = cell.comparable.values();
     let counterpart = |path: &FieldPath| fresh.iter().find(|value| value.path() == path);
     let is_fact = |path: &FieldPath| path.as_str() == ISOLATION_IMAGE; // BORROW: explicit .as_str()
-    // a moved pin is a re-checked fact (see `check_facts`), not another cell
+    // a pin is compared by its identity (see `masked`); the rest of it is a re-checked fact
     let same = |one: &ResolvedValue, other: &ResolvedValue| masked(one) == masked(other);
     if stored.harness().name != cell.comparable.harness().name {
         return false;
@@ -1073,14 +1088,18 @@ fn answers(stored: &Comparable, cell: &FreshCell<'_>) -> bool {
 /// The stored cell that answers each cell of the experiment, taken from the one past experiment
 /// whose cells map one to one onto the cells of this one.
 ///
-/// A past experiment none of whose cells answers is another experiment and is ignored.
+/// A past experiment none of whose cells answers is another experiment and is ignored. A stored
+/// cell that answers a cell holding its own pins keeps only such cells, and no other stored cell
+/// of its experiment answers them.
 fn match_stored<'a>(
     cells: &[FreshCell<'_>],
     groups: &'a [Vec<Stored>],
 ) -> Result<Vec<Option<&'a Stored>>, PlanError> {
+    let fresh_pins: Vec<BTreeMap<FieldPath, Value>> =
+        cells.iter().map(|cell| pins_of(&cell.comparable)).collect();
     let mut chosen: Option<(&'a Stored, Vec<Option<&'a Stored>>)> = None;
     for group in groups {
-        let hits: Vec<Vec<usize>> = group
+        let found: Vec<Vec<usize>> = group
             .iter()
             .map(|candidate| {
                 (0..cells.len())
@@ -1090,6 +1109,34 @@ fn match_stored<'a>(
                             .is_some_and(|cell| answers(&candidate.comparable, cell))
                     })
                     .collect()
+            })
+            .collect();
+        // the cells each stored cell answers that hold its own pins
+        let own: Vec<Vec<usize>> = group
+            .iter()
+            .zip(&found)
+            .map(|(candidate, found)| {
+                let pins = pins_of(&candidate.comparable);
+                found
+                    .iter()
+                    .copied()
+                    .filter(|index| fresh_pins.get(*index) == Some(&pins))
+                    .collect()
+            })
+            .collect();
+        let held: BTreeSet<usize> = own.iter().flatten().copied().collect();
+        let hits: Vec<Vec<usize>> = found
+            .into_iter()
+            .zip(own)
+            .map(|(found, own)| {
+                if own.is_empty() {
+                    found
+                        .into_iter()
+                        .filter(|index| !held.contains(index))
+                        .collect()
+                } else {
+                    own
+                }
             })
             .collect();
         if hits.iter().all(Vec::is_empty) {
@@ -1112,10 +1159,13 @@ fn match_stored<'a>(
             let digest = candidate.comparable.digest().to_string();
             // BORROW: explicit .as_slice() instead of Deref coercion
             let [index] = found.as_slice() else {
-                return Err(PlanError::StoredCellAmbiguous {
-                    // BORROW: the error owns the digest text
-                    first: digest.clone(),
-                    second: digest,
+                return Err(PlanError::StoredCellAnswersMany {
+                    cell: digest,
+                    answered: found
+                        .iter()
+                        .filter_map(|index| cells.get(*index))
+                        .map(|cell| cell.comparable.digest().to_string())
+                        .collect(),
                 });
             };
             let Some(slot) = slots.get_mut(*index) else {

@@ -521,6 +521,11 @@ side = "experiment"
 enum = "PlanError"
 variant = "StoredCellUnknown"
 
+[runner."runner.stored_cell_answers_many"]
+side = "experiment"
+enum = "PlanError"
+variant = "StoredCellAnswersMany"
+
 [runner."experiment.replicates_conflict"]
 side = "experiment"
 enum = "PlanError"

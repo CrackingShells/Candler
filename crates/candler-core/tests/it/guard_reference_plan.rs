@@ -2,7 +2,8 @@
 //! Guards for planning with references: a reference at a path no harness lays out is refused, and
 //! another harness's instruction text stays unused.
 
-use std::path::Path;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use candler_core::resolve::layers::Resolution;
@@ -11,12 +12,15 @@ use candler_core::resolve::steps::ground_truth::{GroundTruth, TruthFile};
 use candler_core::runner::evidence::Inputs;
 use candler_core::runner::exec::{CellRun, stage_cell};
 use candler_core::runner::plan::{
-    Force, Levels, PlanError, PlanMode, PlanOutcome, check_cells, plan_runs,
+    Force, Levels, PlanCtx, PlanError, PlanMode, PlanOutcome, check_cells, plan_runs,
 };
+use candler_core::runner::references::Resolved;
+use candler_core::store::Store;
+use candler_core::store::run::{Existing, RunWriter};
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_harness::spec::Cell;
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
-use candler_schemas::execution::{Comparable, ExperimentFile, ReferencePin};
+use candler_schemas::execution::{Comparable, ExperimentFile, ReferencePin, RunManifest};
 use candler_schemas::primitives::Digest;
 use candler_schemas::refusal::Refusal;
 use candler_schemas::values::{JsonValue, ResolvedValue};
@@ -361,4 +365,394 @@ async fn each_cell_is_staged_with_its_own_instruction_file() {
     }
     staged.sort();
     assert_eq!(staged, ["be brief\n", "be thorough\n"]);
+}
+
+/// A directory of three sources, `s1`, `s2` and `s3`, each holding its own `a.md`.
+fn sources_dir() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for (source, text) in [("s1", "one\n"), ("s2", "two\n"), ("s3", "three\n")] {
+        std::fs::create_dir_all(dir.path().join(source)).expect("a directory");
+        std::fs::write(dir.path().join(source).join("a.md"), text).expect("a file");
+    }
+    dir
+}
+
+/// The pin of `a.md` read at the commit `commit` (repeated to 40 digits) under `tag`, as a git
+/// source gives it; its digest follows the commit.
+fn git_pin(tag: Option<&str>, commit: char) -> serde_json::Value {
+    let mut pin = json!({
+        "path": "a.md",
+        "digest": format!("sha256:{}", commit.to_string().repeat(64)),
+        "commit": commit.to_string().repeat(40),
+    });
+    if let Some(tag) = tag {
+        pin["tag"] = json!(tag); // INDEX: a JSON object member, set in place
+    }
+    pin
+}
+
+/// The pin of `a.md` with the digest `digest` (repeated to 64 digits) and no git identity, as a
+/// source that is no git checkout gives it.
+fn plain_pin(digest: char) -> serde_json::Value {
+    json!({"path": "a.md", "digest": format!("sha256:{}", digest.to_string().repeat(64))})
+}
+
+/// The file that holds `a.md` of each of `sources` at claude-code's instruction path (one source
+/// in `[fixed]`, several as a factor's levels), and its resolutions with `pins` in place of the
+/// pins the sources resolve to, level by level.
+async fn pinned_levels(
+    dir: &Path,
+    sources: &[&str],
+    pins: &[serde_json::Value],
+) -> (ExperimentFile, Vec<Resolved>) {
+    let tables: Vec<String> = sources
+        .iter()
+        .map(|source| format!("{{source = \"{source}\", path = \"a.md\"}}"))
+        .collect();
+    let file = match tables.as_slice() {
+        [one] => file_of(
+            &format!("\"instructions.global.claude-code\" = {one}\n"),
+            "",
+        ),
+        _ => file_of(
+            "",
+            &format!(
+                "[[factors]]\npath = \"instructions.global.claude-code\"\nlevels = [{}]\n",
+                tables.join(", ")
+            ),
+        ),
+    };
+    let mut held = resolve_references(&file, dir, &pin_store(), &resolution(&Facts::base()), None)
+        .await
+        .expect("the references resolve");
+    assert_eq!(held.len(), pins.len(), "one resolution for each level");
+    for (level, pin) in held.iter_mut().zip(pins) {
+        level.resolution.values = std::mem::take(&mut level.resolution.values)
+            .into_iter()
+            .map(|value| {
+                let is_pin = value.value().is_some_and(|json| {
+                    serde_json::from_value::<ReferencePin>(json.as_value().clone()).is_ok() // BORROW: .clone() hands the JSON to the deserializer
+                });
+                if is_pin {
+                    ResolvedValue::recorded(value.path().clone(), js(pin.clone())) // BORROW: the resolution owns its path and pin
+                } else {
+                    value
+                }
+            })
+            .collect();
+    }
+    (file, held)
+}
+
+/// The planning context of `state` and `lock`, with claude-code's driver, as `candler run` plans.
+fn reference_ctx(state: &Store, lock: &Path) -> PlanCtx {
+    let mut ctx = plan_ctx(state, lock, &Facts::base());
+    // TRAIT_OBJECT: the planner reads the registry's driver
+    ctx.driver = Some(Arc::new(ClaudeCodeDriver::new()));
+    ctx
+}
+
+/// Plans `file` over `held` in the store of `ctx`.
+fn plan_held(
+    ctx: &PlanCtx,
+    file: &ExperimentFile,
+    held: &[Resolved],
+    force: Force,
+) -> Result<PlanOutcome, PlanError> {
+    plan_runs(ctx, file, Levels::from(held), force, PlanMode::Check)
+}
+
+/// The pin a cell holds at claude-code's instruction path.
+fn instruction_pin(cell: &Comparable) -> Option<&serde_json::Value> {
+    cell.values()
+        .iter()
+        .find(|value| value.path().as_str() == "instructions.global")
+        .and_then(ResolvedValue::value)
+        .and_then(|json| json.as_value().get("claude-code"))
+}
+
+/// The cell of each of `pins`, as a plan of `file` over `held` in an empty store builds it.
+fn cells_of(file: &ExperimentFile, held: &[Resolved], pins: &[serde_json::Value]) -> Vec<String> {
+    let (_root, state, lock) = fresh_store();
+    let out = plan_held(&reference_ctx(&state, &lock), file, held, Force::No).expect("a plan");
+    pins.iter()
+        .map(|pin| {
+            out.fresh
+                .iter()
+                .find(|(_, cell)| instruction_pin(cell) == Some(pin))
+                .map(|(digest, _)| digest.to_string())
+                .expect("a cell holds the pin")
+        })
+        .collect()
+}
+
+/// Writes replicate 1 of every cell `out` plans into `state`, sealed, as a run of its experiment
+/// leaves it.
+fn store_all(state: &Store, out: &PlanOutcome) {
+    for (digest, cell) in &out.fresh {
+        let mut paths: Vec<String> = vec![String::from("harness")];
+        if !cell.inputs().is_empty() {
+            paths.push(String::from("inputs"));
+        }
+        if !cell.environments().is_empty() {
+            paths.push(String::from("environments"));
+        }
+        paths.extend(cell.values().iter().map(|value| value.path().to_string()));
+        paths.sort();
+        let sources: Vec<serde_json::Value> = paths
+            .iter()
+            .map(|path| json!({"path": path, "source": {"kind": "experiment_file"}}))
+            .collect();
+        let manifest: RunManifest = serde_json::from_value(json!({
+            "schema": "run-manifest/2",
+            "run": {"cell": digest.to_string(), "replicate": 1, "attempt": 1},
+            "experiment": out.experiment.to_string(),
+            "treatment": out.treatments.get(digest).expect("a record"),
+            "comparable": cell,
+            "sources": sources,
+            "secrets": [{"name": "API_KEY", "present": true}],
+            "measured": [],
+            "deviations": [],
+            "integrity": {"kind": "valid"},
+        }))
+        .expect("a manifest");
+        RunWriter::create(state, &manifest, Existing::Refuse)
+            .expect("create a run")
+            .done()
+            .expect("seal a run");
+    }
+}
+
+/// A store holding replicate 1 of every cell of `a.md` of `sources` under `pins`, and the
+/// digest of the experiment they were planned as.
+async fn stored(
+    dir: &Path,
+    sources: &[&str],
+    pins: &[serde_json::Value],
+) -> (tempfile::TempDir, Store, PathBuf, String) {
+    let (root, state, lock) = fresh_store();
+    let (file, held) = pinned_levels(dir, sources, pins).await;
+    let out = plan_held(&reference_ctx(&state, &lock), &file, &held, Force::No)
+        .expect("the stored experiment plans");
+    store_all(&state, &out);
+    (root, state, lock, out.experiment.to_string())
+}
+
+/// What a plan that replays every stored cell gives: no run left, and the cells it sealed.
+fn replayed(out: &PlanOutcome) -> (usize, BTreeSet<String>) {
+    (
+        out.plans.len(),
+        out.sealed
+            .iter()
+            .map(|key| key.cell().to_string())
+            .collect(),
+    )
+}
+
+/// Guards: a resume of an experiment whose cells differ only by a reference replays each stored
+/// cell, which answers the cell of its own reference only. The resolved texts `a.md` and `b.md`
+/// are the htn-creator-eval report's reproduction.
+/// Oracle: the cells of the first plan, sealed again with nothing left to run.
+/// Bite: replace the whole pin by one placeholder in `masked`, and the resume is refused as
+/// `candler.internal`, naming one stored cell twice.
+#[tokio::test]
+async fn a_resume_of_reference_levels_replays_each_cell() {
+    let dir = references_dir();
+    let file = file_of("", TEXTS);
+    let held = resolve_references(
+        &file,
+        dir.path(),
+        &pin_store(),
+        &resolution(&Facts::base()),
+        None,
+    )
+    .await
+    .expect("the references resolve");
+    let (_root, state, lock) = fresh_store();
+    let ctx = reference_ctx(&state, &lock);
+    let first = plan_held(&ctx, &file, &held, Force::No).expect("a first plan");
+    store_all(&state, &first);
+    let again = plan_held(&ctx, &file, &held, Force::No)
+        .map_err(|error| error.to_string())
+        .expect("the resume plans");
+    assert_eq!(
+        (replayed(&again), again.experiment),
+        (
+            (0, first.fresh.keys().map(ToString::to_string).collect()),
+            first.experiment
+        ),
+        "each stored cell is replayed by the level of its own reference"
+    );
+}
+
+/// Guards: a stored cell answers a fresh cell only when their references agree on path and tag,
+/// and on commit when no tag names one; the digest, and the commit a tag names, are re-checked
+/// facts. A stored cell that answers a level of its own pin holds that level alone across its
+/// experiment. A store another experiment filled is refused by a documented code.
+/// Rows: the htn-creator-eval probe (store tags `a` and `b` on one commit, plan `a` and `c`) is
+/// refused as `StoredCellUnknown` naming the cell of `b`; a resume of `a` and `b` replays both;
+/// one tag on two commits, each level finding its own cell; a stored tag that two fresh levels on
+/// two other commits share is `StoredCellAnswersMany`, naming both; the second of two stored
+/// levels planned alone leaves the first unanswered; the first commit and a third give the
+/// second stored cell the third as a changed fact, which `--force` accepts; untagged levels,
+/// where the commit is the identity; and edited content in a source that is no git checkout, a
+/// changed fact.
+/// Oracle: the rule above, applied by hand to the pins written below; the digests come from plans
+/// of the same files in an empty store.
+/// Bite: mask the whole pin in `masked`, mask an untagged commit, keep every hit of a stored cell
+/// in `match_stored`, or prefer a stored cell's own pin only among its own hits.
+#[tokio::test]
+async fn a_stored_cell_answers_the_level_of_its_own_reference() {
+    let dir = sources_dir();
+    let dir = dir.path();
+    let (a, b, c) = (
+        git_pin(Some("a"), '1'),
+        git_pin(Some("b"), '1'),
+        git_pin(Some("c"), '2'),
+    );
+
+    // The probe: store {a, b}, then plan {a, c}.
+    let ab = [a.clone(), b.clone()]; // BORROW: each row owns its pins
+    let (_root, state, lock, experiment) = stored(dir, &["s1", "s2"], &ab).await;
+    let ctx = reference_ctx(&state, &lock);
+    let (file, held) = pinned_levels(dir, &["s1", "s2"], &ab).await;
+    let ab_cells = cells_of(&file, &held, &ab);
+    let (other, other_held) = pinned_levels(dir, &["s1", "s3"], &[a, c]).await;
+    assert_eq!(
+        plan_held(&ctx, &other, &other_held, Force::No).map(|_| ()),
+        Err(PlanError::StoredCellUnknown {
+            experiment: experiment.clone(), // BORROW: the next row reads the digest too
+            cells: vec![ab_cells[1].clone()], // INDEX: two pins give two cells
+        }),
+        "the probe: the cell of `b` is the one no level of the plan answers"
+    );
+
+    // The resume: plan {a, b} again in its own store.
+    let out = plan_held(&ctx, &file, &held, Force::No)
+        .map_err(|error| error.to_string())
+        .expect("a resume of the stored experiment plans");
+    assert_eq!(
+        (replayed(&out), out.experiment.to_string()),
+        ((0, ab_cells.into_iter().collect()), experiment),
+        "the resume: both stored cells are replayed"
+    );
+
+    // One tag on two commits: each stored level is found by its own level.
+    let split = [git_pin(Some("v1"), '1'), git_pin(Some("v1"), '2')];
+    let (_root, state, lock, experiment) = stored(dir, &["s1", "s2"], &split).await;
+    let ctx = reference_ctx(&state, &lock);
+    let (file, held) = pinned_levels(dir, &["s1", "s2"], &split).await;
+    let out = plan_held(&ctx, &file, &held, Force::No)
+        .map_err(|error| error.to_string())
+        .expect("two levels of one tag each find their own cell");
+    assert_eq!(
+        (replayed(&out), out.experiment.to_string()),
+        (
+            (0, cells_of(&file, &held, &split).into_iter().collect()),
+            experiment.clone() // BORROW: a later row reads the digest too
+        ),
+        "one tag on two commits: each stored cell answers the level of its own commit"
+    );
+
+    // The second of the two stored levels alone: the first answers it, but the second holds it
+    // by its own pin, so the first answers nothing.
+    let (second, second_held) = pinned_levels(dir, &["s2"], &split[1..]).await;
+    assert_eq!(
+        plan_held(&ctx, &second, &second_held, Force::No).map(|_| ()),
+        Err(PlanError::StoredCellUnknown {
+            experiment: experiment.clone(), // BORROW: the next row reads the digest too
+            cells: vec![cells_of(&file, &held, &split)[0].clone()], // INDEX: two pins give two cells
+        }),
+        "a held level: the stored cell of the other commit is left unanswered"
+    );
+
+    // The first commit and a third: the second stored cell takes the level no pin holds, and
+    // the commit its tag names is a re-checked fact.
+    let third = [git_pin(Some("v1"), '1'), git_pin(Some("v1"), '3')];
+    let (moved, moved_held) = pinned_levels(dir, &["s1", "s2"], &third).await;
+    let refusal = plan_held(&ctx, &moved, &moved_held, Force::No);
+    let Err(PlanError::Changed(deviations)) = refusal else {
+        panic!("a moved commit of a shared tag is a changed fact, not {refusal:?}");
+    };
+    let paths: BTreeSet<&str> = deviations.iter().map(|d| d.path.as_str()).collect(); // BORROW: the set holds the deviation paths as text
+    assert_eq!(
+        paths,
+        BTreeSet::from(["instructions.global.claude-code"]),
+        "a moved commit: the deviation is the reference's pin"
+    );
+    assert_eq!(
+        plan_held(&ctx, &moved, &moved_held, Force::Yes)
+            .map(|out| out.experiment.to_string())
+            .map_err(|error| error.to_string()),
+        Ok(experiment),
+        "a moved commit: `--force` replays the stored experiment"
+    );
+
+    // A moved tag that two fresh levels share: the stored cell answers both, and neither is its
+    // own.
+    let held_pin = [git_pin(Some("v1"), '1')];
+    let (_root, state, lock, _) = stored(dir, &["s1"], &held_pin).await;
+    let (one, one_held) = pinned_levels(dir, &["s1"], &held_pin).await;
+    let both = [git_pin(Some("v1"), '2'), git_pin(Some("v1"), '3')];
+    let (shared, shared_held) = pinned_levels(dir, &["s1", "s2"], &both).await;
+    let refusal = plan_held(
+        &reference_ctx(&state, &lock),
+        &shared,
+        &shared_held,
+        Force::No,
+    );
+    let Err(PlanError::StoredCellAnswersMany { cell, mut answered }) = refusal else {
+        panic!("a stored cell two fresh levels share answers both, not {refusal:?}");
+    };
+    answered.sort();
+    let mut expected = cells_of(&shared, &shared_held, &both);
+    expected.sort();
+    assert_eq!(
+        (cell, answered),
+        (cells_of(&one, &one_held, &held_pin).remove(0), expected),
+        "a moved tag: the stored cell names both fresh levels"
+    );
+
+    // Levels without a tag: the commit is the identity, so a level on another commit answers no
+    // stored cell.
+    let untagged = [git_pin(None, '1'), git_pin(None, '2')];
+    let (_root, state, lock, experiment) = stored(dir, &["s1", "s2"], &untagged).await;
+    let (file, held) = pinned_levels(dir, &["s1", "s2"], &untagged).await;
+    let (edited, edited_held) = pinned_levels(
+        dir,
+        &["s1", "s2"],
+        &[git_pin(None, '1'), git_pin(None, '3')],
+    )
+    .await;
+    assert_eq!(
+        plan_held(
+            &reference_ctx(&state, &lock),
+            &edited,
+            &edited_held,
+            Force::No
+        )
+        .map(|_| ()),
+        Err(PlanError::StoredCellUnknown {
+            experiment,
+            cells: vec![cells_of(&file, &held, &untagged)[1].clone()], // INDEX: two pins give two cells
+        }),
+        "no tag: the stored cell of the second commit answers no level"
+    );
+
+    // A source that is no git checkout: its content is a fact, so edited content is a changed
+    // fact of the stored cell, not another cell.
+    let plain = [plain_pin('d'), plain_pin('e')];
+    let (_root, state, lock, _) = stored(dir, &["s1", "s2"], &plain).await;
+    let (edited, edited_held) =
+        pinned_levels(dir, &["s1", "s2"], &[plain_pin('d'), plain_pin('f')]).await;
+    let refusal = plan_held(
+        &reference_ctx(&state, &lock),
+        &edited,
+        &edited_held,
+        Force::No,
+    );
+    assert!(
+        matches!(refusal, Err(PlanError::Changed(_))),
+        "no git: edited content is a changed fact, not {refusal:?}"
+    );
 }

@@ -204,7 +204,8 @@ Surfaces that name no page of their own: configuration, resolving, running, isol
 | `runner.census_no_init` | The harness reported no tool inventory, so it did not run usably. | - | environment |
 | `runner.experiment_locked` | Another supervisor holds the experiment, or a job that owns an unfinished attempt is alive. | - | environment |
 | `runner.fact_changed` | A fact re-checked now differs from the stored cell and the plan was not forced; `--force` accepts the difference. | - | environment |
-| `runner.stored_cell_unknown` | A past experiment has stored cells that no cell of this experiment answers, so it cannot be replayed. | - | experiment |
+| `runner.stored_cell_answers_many` | One stored cell answers several cells of this experiment and none of them holds its pins; give each level its own path or tag, or run this experiment in a store of its own. | - | experiment |
+| `runner.stored_cell_unknown` | A past experiment has stored cells that no cell of this experiment answers, so it cannot be replayed; declare every cell of the past experiment, or run this experiment in a store of its own. | - | experiment |
 | `store.digest_mismatch` | Bytes read from or written to the store do not have the digest that was expected of them. | - | environment |
 | `store.io_failed` | A file system call of the store failed, such as a read, a write or a rename. | - | environment |
 | `store.not_a_store` | The directory named as the store has no valid `store.json` marker. | - | environment |

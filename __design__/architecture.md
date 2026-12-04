@@ -432,6 +432,15 @@ names.
   differs (a harness that auto-updated, a missing secret, a moved tag), resume refuses unless forced,
   and a forced deviation is recorded on every run it affects. Before reusing a run, resume reaps the
   recorded children of any lost job.
+- **Which stored cell is replayed:** a stored cell answers a fresh cell when they have the same
+  harness name and the same value on every path the experiment file or an argument sets, each pin
+  compared by its identity: its path and tag, plus its commit when no tag names one. The digest,
+  and the commit a tag names, are re-checked facts, so a moved tag, or edited content in a source
+  that is no git checkout, is a changed fact and not another cell. A stored cell that answers a
+  fresh cell holding its own pins is the stored cell of that cell alone, and no other stored cell
+  answers it. A past experiment none of whose cells answers is ignored. One with a cell that
+  answers nothing is refused (`runner.stored_cell_unknown`), and so is a stored cell left
+  answering several fresh cells (`runner.stored_cell_answers_many`).
 - An attempt without `run.done` is sealed `invalid(interrupted)` and stays in the ledger; the next
   attempt gets the next number. Nothing is ever deleted. A forced deviation is listed in the
   manifest's `deviations[] {path, stored?, observed?}`, outside the hash.
