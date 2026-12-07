@@ -1,0 +1,28 @@
+schema = "experiment/1"
+replicates = 1
+
+[fixed]
+"model.id" = "claude-haiku-4-5"
+"permission_mode" = "bypassPermissions"
+"prompt.template" = "go"
+"isolation.build.dockerfile" = "docker/Dockerfile"
+"isolation.build.context" = "docker/context"
+"mcp.servers.tools.command" = "python"
+"mcp.servers.tools.args" = ["env/server.py"]
+
+[budget.per_run]
+wall_s = 120
+turns = 4
+
+[harness]
+name = "claude-code"
+
+[[inputs]]
+kind = "mcp_server"
+path = "agent"
+at = "env"
+
+[[inputs]]
+kind = "evaluator_only"
+path = "evaluator"
+audience = "evaluators"
