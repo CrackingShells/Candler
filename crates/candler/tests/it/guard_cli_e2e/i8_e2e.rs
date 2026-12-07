@@ -246,8 +246,8 @@ fn candler(env: &[(&str, PathBuf)], work: &Path, args: &[&str]) -> String {
 ///
 /// Bite: flip the audience filter in `mount_inputs` (the canary file is in the seeker's report), or
 /// add the input to the agent's environment (`/proc/1/environ`), or disable the D9 step with the
-/// canary copied into the experiment's agent input `servers`; the same canary in the build context is refused at
-/// resolve, before any container exists.
+/// canary copied into the experiment's agent input `servers`; the same canary in the build
+/// context is refused at resolve, before any container exists.
 #[test]
 #[ignore = "needs Docker; run with --run-ignored only"]
 fn i8_canary_never_reaches_the_agent() {
@@ -417,7 +417,12 @@ fn i8_canary_never_reaches_the_agent() {
     assert_absent("the agent image's history", &history);
 
     // the seeker's positive control: a pattern that is there, so a silent seeker is a blind one
-    let known = ere_escape(servers_tree()["nested/deep/b.txt"].trim());
+    let known = ere_escape(
+        servers_tree()
+            .get("nested/deep/b.txt")
+            .expect("the servers tree holds the control file")
+            .trim(),
+    );
     let control = seek(&real, &agent, "control", &known);
     let found: Vec<&str> = control
         .lines()

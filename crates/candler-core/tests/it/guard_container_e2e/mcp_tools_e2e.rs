@@ -1,7 +1,7 @@
-//! The real-Docker guard of a plug-in's agent environment: the image chain the environment names
-//! (harness base, env layer, the environment's own extension) is built through the core, its
-//! inputs are mounted the way a run mounts them, and the agent's process lists the tools of the
-//! environment's MCP server from inside the container.
+//! The real-Docker guard of an experiment's own box: the image chain its resolved values name
+//! (harness base, env layer, the extension its `isolation.build.dockerfile` and
+//! `isolation.build.context` give), its inputs are mounted the way a run mounts them, and the
+//! agent's process lists the tools of the experiment's MCP server from inside the container.
 //!
 //! The test builds with [`DockerImageService`] and runs through `DockerIsolation::run_request`.
 //! Every image it built is removed by exact id, and the container and the network by theirs, by
@@ -15,7 +15,7 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
-use candler_core::experiment::inputs::resolve_input_groups;
+use candler_core::experiment::inputs::resolve_inputs;
 use candler_core::frames::FrameReader;
 use candler_core::isolation::container::DockerIsolation;
 use candler_core::isolation::container::guard::ContainerGuard;
@@ -34,15 +34,17 @@ use candler_core::isolation::testing::AllowlistDriver;
 use candler_core::isolation::{Isolation as _, RunOutputs};
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::view::JobView;
-use candler_core::resolve::steps::plugin_environment::Fragment;
+use candler_core::resolve::config::{Config, UserConfig};
+use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput};
+use candler_core::resolve::preflight::Resolver;
 use candler_core::store::Store;
 use candler_core::supervise::spawn::OutputSpec;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_harness::driver::HarnessDriver as _;
 use candler_harness::spec::{Cell, CommandSpec, Framing, Workspace};
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
-use candler_schemas::execution::{EventPayload, ExperimentInput, InputAudience};
-use candler_schemas::primitives::{Digest, JobId, Name, RunKey};
+use candler_schemas::execution::{EventPayload, ExperimentFile};
+use candler_schemas::primitives::{Digest, JobId, RunKey};
 use candler_schemas::process::ExitStatus;
 use candler_schemas::raw::FrameData;
 use serde_json::{Value, json};
@@ -51,11 +53,14 @@ use sha2::Digest as _;
 use crate::support::container_stop::{cid, container_ref, inspect, labels};
 use crate::support::job_orchestrate::quiet_gateway;
 use crate::support::job_store::job_record;
-use crate::support::plugin_env::{SELECTOR, agent_env_dir, resolve_experiment};
 use crate::support::run_plan::fresh_store;
 
 /// The label every container and network of this test carries.
-const TEST_LABEL: &str = "candler.test=plugin_environment";
+const TEST_LABEL: &str = "candler.test=mcp_tools";
+
+/// The fixture directory below this crate: the experiment file, the files its inputs name and
+/// the extension's Dockerfile and context.
+const FIXTURE: &str = "tests/fixtures/plugins/agent-env";
 
 /// The evaluator-only file of the fixture, by name and by a line of its bytes.
 const CANARY_NAME: &str = "canary.txt";
@@ -193,49 +198,42 @@ fn frames_text(path: &Path) -> String {
         .collect::<String>()
 }
 
-/// The fixture plug-in's environment, read through the core's reader.
-fn fragment() -> Fragment {
-    let dirs = [agent_env_dir()];
-    Fragment::load(&dirs, SELECTOR).expect("the fixture environment loads")
-}
-
-/// The text of the fragment's value at `path`.
-fn value_of(fragment: &Fragment, path: &str) -> Value {
-    fragment
+/// The path the resolution holds at `path`, among its values and its settings.
+fn resolved_path(resolution: &Resolution, path: &str) -> PathBuf {
+    let value = resolution
         .values
         .iter()
-        .find(|(own, _)| own.as_str() == path)
-        .map_or_else(
-            || panic!("the environment sets no {path}"),
-            |(_, value)| value.as_value().clone(), // BORROW: the caller owns the value
-        )
+        .chain(&resolution.settings)
+        .find(|value| value.path().as_str() == path) // BORROW: explicit .as_str()
+        .and_then(|value| value.value())
+        .unwrap_or_else(|| panic!("the experiment resolves no {path}"));
+    PathBuf::from(value.as_value().as_str().expect("a path")) // BORROW: explicit .as_str()
 }
 
-/// Guards: R06 D4, R01 §Agent environment — a real container built from a plug-in environment
-/// (the harness base, the env layer, the environment's own Dockerfile and context) runs the
-/// environment's MCP server from the `.mcp.json` the production driver prepares for the cell the
-/// core resolves for that environment, and the agent's process lists
-/// exactly the server's tools from inside the container, while an evaluator-only file of the
-/// same plug-in, declared as an evaluator-only input of the experiment, is in the container
-/// neither by name nor by bytes. Everything the test built is
-/// removed by id.
-/// Oracle: the tools the fixture's `agent/server.py` declares, written by hand below (names,
-/// the `add` schema, and the dependency's tag that only the wheel built into the extension
-/// can supply); the fixture's `evaluator/canary.txt`, read on the host to prove it exists;
-/// `docker inspect` of every id after the removal; the `.mcp.json` the client reads, which the
-/// test takes from the driver and renders nowhere itself, from the `plugin.toml` values the
-/// resolver hands the driver.
-/// Bite: the extension left out of the build (the server fails on its import), the plug-in's
-/// inputs not mounted (the client is not there), or the driver's `mcp_servers` reading the
-/// exact path `mcp` instead of `mcp.servers` (the resolved values never reach `.mcp.json`: no
-/// server to launch), or the evaluator-only input declared for the agent
-/// (`InputAudience::Agent`: it is mounted, and the client finds the canary by name and bytes).
+/// Guards: a real container built from an experiment's own values (the harness base, the env
+/// layer, the extension named by `isolation.build.dockerfile` and `isolation.build.context`)
+/// runs the experiment's MCP server from the `.mcp.json` the production driver prepares for the
+/// cell the core resolves from that experiment file, and the agent's process lists exactly the
+/// server's tools from inside the container, while an evaluator-only input of the same
+/// experiment is in the container neither by name nor by bytes. The extension is built in this
+/// run: the image the container runs was not in docker before the test. Everything the test
+/// built is removed by id.
+/// Oracle: the tools the fixture's `agent/server.py` declares, written by hand below (names, the
+/// `add` schema, and the dependency's tag that only the wheel built into the extension can
+/// supply); the fixture's `evaluator/canary.txt`, read on the host to prove it exists; `docker
+/// inspect` of every id after the removal; the `.mcp.json` the client reads, which the test takes
+/// from the driver and renders nowhere itself, from the values the resolver hands the driver.
+/// Bite: the extension left out of the build (docker then holds the image already, and the server
+/// would fail on its import), the experiment's inputs not mounted (the client is not there), the driver's `mcp_servers` reading the exact
+/// path `mcp` instead of `mcp.servers` (the resolved values never reach `.mcp.json`: no server
+/// to launch), or the evaluator-only input declared for the agent (`audience = "agent"`: it is
+/// mounted, and the client finds the canary by name and bytes).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "needs a Docker daemon, the harness base image and PyPI for the env venv"]
-async fn plugin_environment_serves_live_mcp_tools() {
+async fn experiment_environment_serves_live_mcp_tools() {
     let mut cleanup = Cleanup::new();
-    let fragment = fragment();
-    let canary_file = fragment.dir.join("evaluator").join(CANARY_NAME);
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join(FIXTURE);
+    let canary_file = fixture.join("evaluator").join(CANARY_NAME);
     let canary_text = std::fs::read_to_string(&canary_file).expect("the fixture canary");
     assert!(
         canary_text.contains(CANARY_BYTES),
@@ -267,6 +265,27 @@ async fn plugin_environment_serves_live_mcp_tools() {
         },
         Arc::new(ClaudeCodeDriver::new()),
     );
+    let file = ExperimentFile::from_toml_str(
+        &std::fs::read_to_string(fixture.join("experiment.toml")).expect("the fixture experiment"),
+    )
+    .expect("the fixture experiment parses");
+    let layer = FileValues::new(
+        file.fixed()
+            .iter()
+            .map(|(path, value)| (path.clone(), value.clone())) // BORROW: the layer owns its paths and values
+            .collect(),
+    )
+    .relative_to(&fixture)
+    .expect("absolute paths");
+    let resolution = Resolver::new(Arc::new(Config::new(
+        fixture.clone(), // BORROW: the config owns its directory
+        None,
+        UserConfig::default(),
+        Some(root.join("state")),
+    )))
+    .resolve(ResolveInput::new(Vec::new()).file(layer))
+    .await
+    .expect("the experiment resolves");
     let lock = service
         .lock(&LockRequest {
             sources: Vec::new(),
@@ -276,16 +295,8 @@ async fn plugin_environment_serves_live_mcp_tools() {
     let hex = hex_sha256(&lock);
     cleanup.lock_hex = Some(hex.clone()); // BORROW: .clone() keeps the hex for the label filter
     let extension = Extension {
-        dockerfile: PathBuf::from(
-            value_of(&fragment, "isolation.build.dockerfile")
-                .as_str()
-                .expect("a path"),
-        ),
-        context: PathBuf::from(
-            value_of(&fragment, "isolation.build.context")
-                .as_str()
-                .expect("a path"),
-        ),
+        dockerfile: resolved_path(&resolution, "isolation.build.dockerfile"),
+        context: resolved_path(&resolution, "isolation.build.context"),
     };
     let built = service
         .ensure(
@@ -299,6 +310,11 @@ async fn plugin_environment_serves_live_mcp_tools() {
         .await;
     cleanup.adopt(built.as_ref().ok().map(|image| image.id.0.as_str())); // BORROW: explicit .as_str()
     let image = built.expect("the image chain builds");
+    assert!(
+        docker_lines(&["images", "-aq", "--no-trunc"]).contains(&image.id.0)
+            && !cleanup.before.contains(&image.id.0),
+        "the image the container runs was built by this test, not found in docker before it"
+    );
 
     // The world of the run.
     let bits = unique();
@@ -367,26 +383,10 @@ async fn plugin_environment_serves_live_mcp_tools() {
         .with_recorder(recorder)
         .with_sweeper(Arc::new(sweeper));
 
-    // The environment's inputs, resolved against the plug-in directory into a store under HOME
+    // The experiment's inputs, resolved against the fixture directory into a store under HOME
     // and mounted read-only at their workspace paths, the way a run mounts them.
     let store = Store::init(&root.join("store")).expect("a store");
-    // The experiment's own evaluator-only input is the plug-in's `evaluator` directory: a plug-in
-    // fragment declares agent inputs only, so the audience is the experiment's to set.
-    let evaluator_only = [ExperimentInput::new(
-        "evaluator_only".parse::<Name>().expect("a name"),
-        String::from("evaluator"),
-        None,
-        InputAudience::Evaluators,
-    )
-    .expect("an evaluator input")];
-    let resolved = resolve_input_groups(
-        &store,
-        &[
-            (fragment.inputs.as_slice(), fragment.dir.as_path()), // BORROW: explicit .as_slice()
-            (evaluator_only.as_slice(), fragment.dir.as_path()),  // BORROW: explicit .as_slice()
-        ],
-    )
-    .expect("the environment's inputs resolve");
+    let resolved = resolve_inputs(&store, file.inputs(), &fixture).expect("the inputs resolve");
     assert_eq!(
         resolved.evaluators.len(),
         1,
@@ -411,9 +411,7 @@ async fn plugin_environment_serves_live_mcp_tools() {
         });
     }
     // The file the client reads is the one the Claude Code driver prepares for the cell the core
-    // resolves from an experiment that selects the plug-in's environment.
-    let project = root.join("project");
-    let resolution = resolve_experiment(&project, Some(SELECTOR)).await;
+    // resolves from the experiment.
     let driven = ClaudeCodeDriver::new()
         .plan(&Cell::new(&resolution.values), &Workspace::new(&work))
         .expect("the driver plans the cell");
@@ -422,7 +420,7 @@ async fn plugin_environment_serves_live_mcp_tools() {
         .files
         .iter()
         .find(|file| file.path.as_str() == ".mcp.json")
-        .expect("the driver prepares no .mcp.json for a cell with a plug-in's MCP server");
+        .expect("the driver prepares no .mcp.json for a cell with an MCP server");
     std::fs::write(work.join(".mcp.json"), &mcp_file.contents).expect("the config file");
 
     let experiment: Digest = format!("sha256:{}", "c".repeat(64))
@@ -438,7 +436,7 @@ async fn plugin_environment_serves_live_mcp_tools() {
             .with("candler.job", &job.to_string())
             .with("candler.role", "agent")
             .with("candler.experiment", &experiment.to_string())
-            .with("candler.test", "plugin_environment"),
+            .with("candler.test", "mcp_tools"),
         mounts,
         env: Vec::new(),
         gateway: Some(quiet_gateway()),
@@ -483,7 +481,7 @@ async fn plugin_environment_serves_live_mcp_tools() {
         .run_request(
             &plan,
             command,
-            "plugin-env".parse().expect("a marker"),
+            "mcp-tools".parse().expect("a marker"),
             key.clone(), // BORROW: the request owns its key
             RunOutputs::new(framed("stdout"), framed("stderr")),
         )
