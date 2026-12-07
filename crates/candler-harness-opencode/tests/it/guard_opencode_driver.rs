@@ -58,7 +58,7 @@ fn values(extra: &[(&str, Value)]) -> Res<Vec<ResolvedValue>> {
     all.retain(|(path, _)| !extra.iter().any(|(over, _)| *over == path.as_str()));
     // The resolver gives a table one value per leaf, so a test's `mcp` table of servers is spelled
     // as the `mcp.servers.<key>.<field>` leaves a real cell holds (the production resolution is
-    // exercised in `guard_plugin_environment`).
+    // exercised by `experiment_environment_serves_live_mcp_tools`).
     for (path, value) in extra {
         if *path == "mcp" {
             flatten("mcp.servers", value, &mut all_leaves);

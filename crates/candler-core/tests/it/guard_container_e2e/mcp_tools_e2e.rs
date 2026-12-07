@@ -60,7 +60,7 @@ const TEST_LABEL: &str = "candler.test=mcp_tools";
 
 /// The fixture directory below this crate: the experiment file, the files its inputs name and
 /// the extension's Dockerfile and context.
-const FIXTURE: &str = "tests/fixtures/plugins/agent-env";
+const FIXTURE: &str = "tests/fixtures/mcp-tools";
 
 /// The evaluator-only file of the fixture, by name and by a line of its bytes.
 const CANARY_NAME: &str = "canary.txt";
