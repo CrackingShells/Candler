@@ -76,8 +76,8 @@ Other traps:
 ## Status
 ```mermaid
 graph TD
-    design_amendment[Design amendment]:::planned
-    container_guards[Container guards]:::planned
+    design_amendment[Design amendment]:::done
+    container_guards[Container guards]:::inprogress
     layer[Layer]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -89,8 +89,8 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `design_amendment.md` | 📄 Leaf Task | ⬜ Planned |
-| `container_guards.md` | 📄 Leaf Task | ⬜ Planned |
+| `design_amendment.md` | 📄 Leaf Task | ✅ Done |
+| `container_guards.md` | 📄 Leaf Task | 🔄 In Progress |
 | `layer/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
