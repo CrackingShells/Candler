@@ -17,7 +17,7 @@ No code outside `candler-schemas` reads a plug-in agent environment, and the man
 ## Status
 ```mermaid
 graph TD
-    derived_layer[Derived layer]:::inprogress
+    derived_layer[Derived layer]:::done
     manifest[Manifest]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -29,7 +29,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `derived_layer.md` | 📄 Leaf Task | 🔄 In Progress |
+| `derived_layer.md` | 📄 Leaf Task | ✅ Done |
 | `manifest/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
