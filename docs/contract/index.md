@@ -155,7 +155,7 @@ Surfaces that name no page of their own: configuration, resolving, running, isol
 | `isolation.gateway_unauthorized` | The upstream refused the credential with status 401. | - | environment |
 | `isolation.gateway_unavailable` | The gateway the run needs is not available. | - | environment |
 | `isolation.gateway_upstream_error` | The upstream answered with an error status other than 401 and 429. | - | environment |
-| `isolation.ground_truth_exposed` | The bytes of an evaluator-only input are also in what the agent receives: the Dockerfile or the build context of the experiment or of a plug-in environment, an agent input of the experiment or of a plug-in environment, or the treatment's skill tree. A renamed copy is found; an empty file, and a compressed or transformed copy, are not. | - | experiment |
+| `isolation.ground_truth_exposed` | The bytes of an evaluator-only input are also in what the agent receives: the Dockerfile or the build context of the experiment, an agent input of the experiment, or the treatment's skill tree. A renamed copy is found; an empty file, and a compressed or transformed copy, are not. | - | experiment |
 | `isolation.guard_docker_failed` | Docker failed under the container guard; nothing was destroyed after that call. | - | environment |
 | `isolation.guard_job_unreadable` | The job directory could not be read, so the guard could not tell what is recorded. | - | environment |
 | `isolation.harness_version_unreadable` | The version output of the harness in the image names no version. | - | environment |
@@ -168,7 +168,7 @@ Surfaces that name no page of their own: configuration, resolving, running, isol
 | `isolation.mount_path_unsupported` | A mount path holds a comma, a newline or text that is not UTF-8, which cannot be written as a `--mount` option; a project directory with a comma in its name does it. | - | config |
 | `isolation.mount_symlink_escape` | A mount source is a symlink that leaves the project root and the store. | - | config |
 | `isolation.mount_unresolvable` | A mount source cannot be resolved on the host. | - | config |
-| `isolation.plugin_environment_missing` | `isolation.build.plugin` selects an agent environment that the plug-in does not offer. | - | experiment |
+| `isolation.plugin_environment_missing` | Lifted, no refusal emits it: an experiment's box comes from its own file; `isolation.build.plugin` is not a setting. | - | experiment |
 | `isolation.secret_missing` | A secret the experiment declares is not set in the environment. | - | environment |
 | `isolation.secret_unsupported_character` | A secret holds a character that the gateway's configuration cannot carry. | - | environment |
 | `isolation.step_unavailable` | The container runtime has no isolation for the step, so the run cannot be placed. | - | environment |

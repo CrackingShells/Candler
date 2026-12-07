@@ -43,8 +43,6 @@ Core line: `v0.21.0`.
 | `isolation.limits.cpus` | the path | experiment value | The CPU limit of the container. | Candler only | Candler only |
 | `isolation.egress` | the path | experiment value | The hosts the container may reach. | Candler only | Candler only |
 | `isolation.record_packages` | the path | setting | Whether a run records the packages of its image. | Candler only | Candler only |
-| `isolation.build` | every path below it | setting | Every path below it is a request to build an image. | Candler only | Candler only |
-| `isolation.build.plugin` | the path | setting | The image build plug-in. | Candler only | Candler only |
 | `isolation.build.dockerfile` | the path | setting | The Dockerfile of an image build. | Candler only | Candler only |
 | `isolation.build.context` | the path | setting | The build context directory of an image build. | Candler only | Candler only |
 | `isolation.build.requirements` | the path | setting | The requirements file of an image build. | Candler only | Candler only |

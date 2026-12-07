@@ -1927,6 +1927,7 @@ variant = "WithBridge"
 side = "experiment"
 enum = "PluginEnvironmentRefusal"
 variant = "Missing"
+lifted = "an experiment's box comes from its own file; `isolation.build.plugin` is not a setting."
 
 [resolve."isolation.ground_truth_exposed"]
 side = "experiment"

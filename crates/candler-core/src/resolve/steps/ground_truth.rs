@@ -3,9 +3,8 @@
 //! The step holds the digest of every file of every evaluator-only input ([`GroundTruth`]). When
 //! the set is empty it does nothing, and reads no file. Otherwise it digests the files that go
 //! to the agent and refuses on the first byte-identical copy:
-//! - the Dockerfile and the context of the image layer, whether the experiment or a plug-in
-//!   environment wrote them;
-//! - the agent inputs of the selected plug-in environment;
+//! - the Dockerfile and the files of the experiment's build context;
+//! - the agent inputs the experiment declares;
 //! - the files of every reference the cell holds, as the pin step extracted them.
 //!
 //! A file with no byte never matches. Digests catch identical bytes only. A renamed file is found; a compressed, re-encoded or
@@ -14,23 +13,22 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::str::FromStr as _;
 use std::sync::Arc;
 
-use candler_schemas::execution::{ExperimentInput, ReferencePin, paths, takes_reference};
+use candler_schemas::execution::{ReferencePin, paths, takes_reference};
 use candler_schemas::primitives::{Digest, FieldPath, FormatError, NameToken};
 use futures::future::BoxFuture;
 
 use super::image::context_dir;
-use super::plugin_environment::{Fragment, STEP_BASE};
 use crate::experiment::inputs::InputFiles;
 use crate::resolve::preflight::{
     CheckResult, PreflightError, PreflightStep, ResolveContext, StepReport,
 };
 use crate::resolve::reference::{PinStore, Pinned, skip_git};
 use crate::tree::{BuildContext, Links, Names, Walk};
-use candler_schemas::values::{JsonValue, ValueSource};
+use candler_schemas::values::JsonValue;
 
 /// The name of the step.
 pub const STEP_NAME: &str = "ground_truth@1";
@@ -101,10 +99,9 @@ impl GroundTruth {
     }
 
     /// The ground truth that holds the evaluator-only files of `inputs`, checked against the
-    /// files of the agent inputs whose kind is in `own_kinds`: the experiment's own, since a
-    /// plug-in environment's agent inputs are walked by the step.
+    /// files of the agent inputs among them.
     #[must_use]
-    pub fn from_inputs(inputs: &[InputFiles], own_kinds: &[String]) -> Self {
+    pub fn from_inputs(inputs: &[InputFiles]) -> Self {
         let files_of = |wanted: &dyn Fn(&InputFiles) -> bool| -> Vec<TruthFile> {
             inputs
                 .iter()
@@ -120,7 +117,7 @@ impl GroundTruth {
         };
         Self {
             files: files_of(&|input| input.evaluator),
-            agent: files_of(&|input| !input.evaluator && own_kinds.contains(&input.kind)),
+            agent: files_of(&|input| !input.evaluator),
         }
     }
 
@@ -142,7 +139,7 @@ impl GroundTruth {
         pinned: &Pinned,
     ) -> Result<Vec<String>, PreflightError> {
         let root = pinned.root().to_path_buf(); // BORROW: the blocking walk owns its path
-        let files = tokio::task::spawn_blocking(move || walk_files(&root, true))
+        let files = tokio::task::spawn_blocking(move || walk_files(&root))
             .await
             .map_err(|e| failed(format!("a reference was not read: {e}")))?
             .map_err(|e| failed(format!("a reference cannot be read: {e}")))?;
@@ -217,26 +214,12 @@ fn text_at(ctx: &ResolveContext, text: &str) -> Result<Option<String>, Preflight
         .map(str::to_owned)) // BORROW: the step owns the text
 }
 
-/// Whether the plug-in environment derived the value at `text`.
-fn from_plugin(ctx: &ResolveContext, text: &str) -> bool {
-    FieldPath::from_str(text).is_ok_and(|path| {
-        ctx.sources.iter().any(|entry| {
-            *entry.path() == path
-                && matches!(
-                    entry.source(),
-                    ValueSource::Derived { step, .. } if step.name() == STEP_BASE
-                )
-        })
-    })
-}
-
 /// The digest of every file below `path`, keyed by its path relative to `path`; a file gives its
 /// own name. A symbolic link is skipped.
-fn walk_files(path: &Path, screen: bool) -> Result<BTreeMap<String, Digest>, io::Error> {
+fn walk_files(path: &Path) -> Result<BTreeMap<String, Digest>, io::Error> {
     let mut out = BTreeMap::new();
     if fs::metadata(path)?.is_dir() {
-        let walk = Walk::new(Links::Skip, Names::Lossy);
-        let walk = if screen { walk.screen(skip_git) } else { walk };
+        let walk = Walk::new(Links::Skip, Names::Lossy).screen(skip_git);
         for entry in walk.list(path)?.entries() {
             out.insert(
                 entry.rel.clone(), // BORROW: the map owns its keys
@@ -252,7 +235,7 @@ fn walk_files(path: &Path, screen: bool) -> Result<BTreeMap<String, Digest>, io:
     Ok(out)
 }
 
-/// What the agent gets from the image layer: where the files are, and who wrote them.
+/// What the agent gets from the experiment's build context: where the files are.
 async fn context_exposures(
     ctx: &ResolveContext,
     truth: &GroundTruth,
@@ -263,11 +246,6 @@ async fn context_exposures(
     let (Some(dockerfile), Some(context)) = (dockerfile, context) else {
         return Ok(Vec::new());
     };
-    let who = if from_plugin(ctx, paths::ISOLATION_BUILD_CONTEXT) {
-        "the plug-in environment's build context"
-    } else {
-        "the experiment's build context"
-    };
     // A `ref:` context is read from the extraction the pin step made.
     let context = context_dir(ctx, pins, &context)?;
     let dockerfile = ctx.config.cwd.join(dockerfile);
@@ -277,52 +255,14 @@ async fn context_exposures(
         .map_err(|e| failed(format!("the build inputs cannot be read: {e}")))?;
     let mut found = Vec::new();
     if let Some(file) = truth.named(&inputs.dockerfile) {
-        found.push(describe(file, &format!("the Dockerfile of {who}")));
+        found.push(describe(file, "the Dockerfile of the experiment's build context"));
     }
     for (path, digest) in &inputs.context {
         if let Some(file) = truth.named(digest) {
-            found.push(describe(file, &format!("`{path}` in {who}")));
+            found.push(describe(file, &format!("`{path}` in the experiment's build context")));
         }
     }
     Ok(found)
-}
-
-/// The agent inputs of the selected plug-in environment.
-async fn input_exposures(
-    ctx: &ResolveContext,
-    truth: &GroundTruth,
-) -> Result<Vec<String>, PreflightError> {
-    // BORROW: explicit .as_slice()
-    let Some(fragment) = Fragment::from_values(ctx.values.as_slice(), ctx.settings.as_slice())
-        .ok() // EXPLICIT: an unreadable environment is refused by the plug-in environment step
-        .flatten()
-    else {
-        return Ok(Vec::new());
-    };
-    let mut found = Vec::new();
-    for input in &fragment.inputs {
-        let root: PathBuf = fragment.dir.join(input.path());
-        let files = tokio::task::spawn_blocking(move || walk_files(&root, false))
-            .await
-            .map_err(|e| failed(format!("an input was not read: {e}")))?
-            .map_err(|e| failed(format!("the agent input cannot be read: {e}")))?;
-        for (path, digest) in &files {
-            if let Some(file) = truth.named(digest) {
-                found.push(describe(
-                    file,
-                    &place_of_input(&fragment.selector, input, path),
-                ));
-            }
-        }
-    }
-    Ok(found)
-}
-
-fn place_of_input(selector: &str, input: &ExperimentInput, path: &str) -> String {
-    format!(
-        "`{path}` in agent input `{}` of the plug-in environment `{selector}`",
-        input.kind()
-    )
 }
 
 fn describe(file: &TruthFile, place: &str) -> String {
@@ -389,7 +329,6 @@ impl PreflightStep for GroundTruthStep {
                 return Ok(report);
             }
             let mut found = context_exposures(&ctx, &truth, &pins).await?;
-            found.extend(input_exposures(&ctx, &truth).await?);
             found.extend(truth.agent.iter().filter_map(|copy| {
                 truth.named(&copy.digest).map(|file| {
                     describe(

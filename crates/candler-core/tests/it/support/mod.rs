@@ -15,7 +15,6 @@ pub mod job_store;
 pub mod legacy_import;
 pub mod legacy_rules;
 pub mod pins;
-pub mod plugin_env;
 pub mod run_evidence;
 pub mod run_exec;
 pub mod run_plan;

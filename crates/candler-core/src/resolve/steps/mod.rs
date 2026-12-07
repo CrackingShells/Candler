@@ -6,7 +6,6 @@ pub mod gateway;
 pub mod ground_truth;
 pub mod identity;
 pub mod image;
-pub mod plugin_environment;
 pub mod reference_pin;
 pub mod secrets;
 pub mod session;
@@ -16,7 +15,6 @@ use std::sync::Arc;
 use self::egress::EgressStep;
 use self::identity::HarnessIdentityStep;
 use self::image::ImageIdStep;
-use self::plugin_environment::PluginEnvironmentStep;
 use self::reference_pin::ReferencePinStep;
 use self::session::SessionModeStep;
 use super::preflight::{ResolveError, Resolver};
@@ -41,8 +39,7 @@ pub struct M2bServices {
 }
 
 /// Registers the preflight steps on `resolver`, in the order their values depend on one another:
-/// the plug-in environment first (it supplies the image step's values, among them `ref:` entries),
-/// then the reference pins, then the ground truth (a gate: an image that would hold evaluator-only bytes is never
+/// the reference pins, then the ground truth (a gate: an image that would hold evaluator-only bytes is never
 /// built), then the image, then the harness (it reads the image), then the session mode, then the
 /// egress allowlist.
 ///
@@ -66,10 +63,8 @@ pub fn register_m2b_steps(
         services.harness_supported.clone(), // BORROW: the step owns its requirement
     )?;
     let session = SessionModeStep::new(services.session_capable)?;
-    let plugin_environment = PluginEnvironmentStep::new()?;
     let egress = EgressStep::new()?;
     resolver
-        .register(Box::new(plugin_environment))? // TRAIT_OBJECT: steps of different types are registered side by side
         .register(Box::new(reference_pin))? // TRAIT_OBJECT: steps of different types are registered side by side
         .register(Box::new(ground_truth))? // TRAIT_OBJECT: steps of different types are registered side by side
         .register(Box::new(image))? // TRAIT_OBJECT: steps of different types are registered side by side

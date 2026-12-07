@@ -150,11 +150,6 @@ class = "setting"
 source = "experiment file; names the files deleted from the env, and keys the env image with the lock"
 
 [[path]]
-path = "isolation.build.plugin"
-class = "setting"
-source = "experiment file; names the plug-in environment `<plugin>/<env>` whose values enter below the file (M5 D4)"
-
-[[path]]
 path = "isolation.record_packages"
 class = "setting"
 source = "experiment file; names the import packages whose distribution and version a run measures"

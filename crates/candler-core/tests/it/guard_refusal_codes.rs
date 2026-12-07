@@ -723,16 +723,6 @@ fn wrapped_cases() -> Vec<Wrapped> {
         ),
         case(
             "ResolveError",
-            "PluginEnvironment",
-            Box::new(ResolveError::PluginEnvironment(
-                candler_core::resolve::steps::plugin_environment::PluginEnvironmentRefusal::Missing {
-                    detail: "plug-in `p` has no agent environment `e`".to_owned(),
-                },
-            )),
-            "isolation.plugin_environment_missing",
-        ),
-        case(
-            "ResolveError",
             "GroundTruth",
             Box::new(ResolveError::GroundTruth(
                 candler_core::resolve::steps::ground_truth::GroundTruthRefusal::Exposed {
