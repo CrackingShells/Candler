@@ -371,7 +371,7 @@ async fn lock_bytes(
     let mut sources: Vec<LockSource> = Vec::new();
     for entry in requirement_entries(ctx, fragment)? {
         let source = source_of(ctx, pins, &entry).await?;
-        if fragment.is_some() && sources.iter().any(|held| held.name == source.name) {
+        if sources.iter().any(|held| held.name == source.name) {
             return Err(failed(format!(
                 "two requirement sources are named `{}`: the compiler reads each under its file name",
                 source.name
