@@ -1075,13 +1075,15 @@ fn wrapped_cases() -> Vec<Wrapped> {
         case(
             "ConfigCheckError",
             "Driver",
-            Box::new(ConfigCheckError::Driver(DriverError::HarnessRejectedInput {
-                path: "/fixed/hooks".to_owned(),
-                installed: "the files `a`".to_owned(),
-                at: "the workspace".to_owned(),
-                harness: "claude-code".to_owned(),
-                output: "bad".to_owned(),
-            })),
+            Box::new(ConfigCheckError::Driver(
+                DriverError::HarnessRejectedInput {
+                    path: "/fixed/hooks".to_owned(),
+                    installed: "the files `a`".to_owned(),
+                    at: "the workspace".to_owned(),
+                    harness: "claude-code".to_owned(),
+                    output: "bad".to_owned(),
+                },
+            )),
             "experiment.harness_rejected_input",
         ),
         case(

@@ -391,8 +391,8 @@ impl Resolver {
     }
 }
 
-/// The refusal of `reports` when the session, egress, ground-truth or reference-pin step is the only step that failed
-/// and one of its checks says why.
+/// The refusal of `reports` when the session, egress, ground-truth or reference-pin step is the
+/// only step that failed and one of its checks says why.
 fn step_refusal(reports: &[StepReport]) -> Option<ResolveError> {
     let [report] = reports else {
         return None;

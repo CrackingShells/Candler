@@ -114,8 +114,8 @@ async fn resolve(tree: &Tree, truth: GroundTruth, own_layer: bool) -> Result<(),
 }
 
 /// Guards: R01 §Contracts I8 — an evaluator-only input whose bytes sit in the experiment's build
-/// context or in the referenced skill tree is refused with `isolation.ground_truth_exposed`, and the message names
-/// the input and the place, even when the copy has another file name.
+/// context or in the referenced skill tree is refused with `isolation.ground_truth_exposed`, and
+/// the message names the input and the place, even when the copy has another file name.
 /// Oracle: the canary's and the skill's sha-256, worked by hand with `shasum -a 256`.
 /// Bite: skip the experiment's build context, and the `experiment context` row passes.
 #[tokio::test]

@@ -255,11 +255,17 @@ async fn context_exposures(
         .map_err(|e| failed(format!("the build inputs cannot be read: {e}")))?;
     let mut found = Vec::new();
     if let Some(file) = truth.named(&inputs.dockerfile) {
-        found.push(describe(file, "the Dockerfile of the experiment's build context"));
+        found.push(describe(
+            file,
+            "the Dockerfile of the experiment's build context",
+        ));
     }
     for (path, digest) in &inputs.context {
         if let Some(file) = truth.named(digest) {
-            found.push(describe(file, &format!("`{path}` in the experiment's build context")));
+            found.push(describe(
+                file,
+                &format!("`{path}` in the experiment's build context"),
+            ));
         }
     }
     Ok(found)

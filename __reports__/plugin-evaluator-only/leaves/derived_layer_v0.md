@@ -82,6 +82,51 @@ the compiler's rule (each source is read under its file name), the refusal text 
 PATH-fake docker log is empty (nothing compiled). Positive control: two sources of distinct names reach docker.
 Bite: put `fragment.is_some() &&` back (it is red on the base because the step compiles the lock instead).
 
-## Coordinator's go
+## Rerun on the finished branch (tip 643fdd73 plus the review fixes)
 
-(pending)
+- Gate grep (`plugin_environment|PluginEnvironmentStep|...|ISOLATION_BUILD_PLUGIN`) over `crates/candler-core`,
+  `crates/candler`, `crates/candler-harness-opencode`: no hit. `isolation.build.plugin` outside `candler-schemas` is
+  named only by `guard_cli_refusal` (the refusal guard). `CONFIGURATION_PATHS` is `[PathRow; 47]` (see below).
+- Stays, still present and untouched by the diff: `Layered::derive` and `layers.rs`, `ValueSource::Derived`,
+  `StepReport::derive_from`, `DerivedTwice` and its row, `render_source` and its test, `impl Eq for JsonValue`,
+  `resolve_inputs` with its `..`/absolute refusal, `CHECK_ABSENT` and `a_url_source_and_an_absent_reference_are_refused`,
+  `GroundTruth` over inputs and build context, the three driver guards, the evaluator's `PluginEnvironment`,
+  `EnvironmentKey`, `RegistryError` and `plan.rs` l.1237-1271.
+
+## Evidence
+
+- `lock_bytes` guard `two_requirement_sources_of_one_file_name_are_refused`: red on the base (03b67b0b, before the
+  fix): `two sources of one file name were accepted`; green at 319d88ce. An entry listed twice is still accepted:
+  `requirement_entries` dedups (`deduped`) before `lock_bytes` compares source names, and the guard asserts it.
+- Unknown-path guard `r3_an_experiment_cannot_set_a_path_no_class_knows` (`guard_cli_refusal.rs`, the `snapshots`
+  guard with a second row): red with the `isolation.build` row still in the table (`--set isolation.build.plugin=x/y`
+  exit 0, accepted and ignored), green once the row was removed.
+- Tests run (all pass): the Step 3 filter (`guard_refusal_codes|guard_settings_out_of_cell|guard_ground_truth|
+  guard_ref_context|guard_reference_pin|image|inputs|plan|egress|contract_pages|field_paths|guard_golden_design|digest`
+  plus `r3_|guard_cli_refusal|guard_resolve`) 146/146; DIGEST and GOLDEN unchanged, no regeneration.
+  `experiment_environment_serves_live_mcp_tools` passes under Docker from `tests/fixtures/mcp-tools` (PASS listed);
+  the Docker daemon holds no container, network or image of this run, so nothing to remove.
+- Contract pages regenerated with `CANDLER_BLESS_CONTRACT=1` and rerun without it (7/7). `codes.toml`: one `lifted`
+  key on `isolation.plugin_environment_missing`. `configuration-paths.md`: two rows removed.
+- `cargo check --workspace --all-targets`, `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`: clean.
+- Reviewer (`rust-conventions-reviewer`, sonnet): no annotation or leftover-layer findings; three doc findings fixed
+  (stale Bite/`fragment` wording of the new guard, two doc lines over 100 columns, fmt of the import list).
+
+## Behaviour changes and deviations
+
+- Newly refused (ruled `lock_bytes` check): two different requirement entries whose sources share a file name, for
+  every experiment.
+- Newly refused (coordinator ruling 2026-12-07): any key below `isolation.build` that no configuration-path row names,
+  `isolation.build.plugin` among them. The base accepted and ignored these silently. Mechanism: the row
+  `isolation.build` (`Kind::Below`, setting) is removed, so the rows are the list. It was the only `Kind::Below` row of
+  a setting class (the other, `skills`, is a value), so no other root is affected. Consequence: the table has 47 rows,
+  not the 48 the leaf names (the leaf's gate and `docs/contract/configuration-paths.md` follow the 47).
+- The refusal guard sits in `crates/candler/tests/it/guard_cli_refusal.rs`, not `guard_settings_out_of_cell`: the
+  unknown-path refusal lives in the CLI, and the core guard cannot show it. The `build_plugin` row of the core guard is
+  deleted.
+- Deleted beyond the table: `declare_inputs`, `ground_truth::walk_files`' `screen` parameter, `appended` (now `deduped`).
+- Also removed with the layer: the `lock_split` and `pair_split` refusals (generic `failed(...)`, no code).
+
+## Coordinator go
+
+Coordinator go (2026-12-07): shapes as listed; `walk_files`' `screen` parameter and `check_targets`' `&[&ExperimentInput]` collapse as found; `declare_inputs` deleted; dedup of the requirements and prune lists kept.

@@ -479,14 +479,14 @@ async fn image_step_refusal(rig: &Rig, values: &[(&str, serde_json::Value)]) -> 
         .map(|error| error.to_string())
 }
 
-/// Guards: R01 §Rulings 4 — an experiment with no plug-in whose `isolation.build.requirements` names
+/// Guards: R01 §Rulings 4 — an experiment whose `isolation.build.requirements` names
 /// two different sources of one file name (`req.txt` and `sub/req.txt`) is refused by the image
 /// step with a message that names the file, before any docker call, because the compiler reads each
 /// source under its file name; the same entry listed twice is one source and passes, and sources of
 /// distinct names pass and reach docker.
 /// Oracle: written by hand from the compiler's rule; the PATH-fake docker log shows no argv on the
 /// refusal.
-/// Bite: make the duplicate-name check of `lock_bytes` conditional again (`fragment.is_some() &&`).
+/// Bite: remove the duplicate-name check of `lock_bytes`, and the two `req.txt` sources reach docker.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_requirement_sources_of_one_file_name_are_refused() {
     const REQUIREMENTS: &str = "isolation.build.requirements";
@@ -509,7 +509,9 @@ async fn two_requirement_sources_of_one_file_name_are_refused() {
     let accepted = image_step_refusal(&rig, &[(REQUIREMENTS, json!(["req.txt", "req.txt"]))]).await;
     assert_eq!(accepted, None, "an entry listed twice is one source");
     assert!(
-        !std::fs::read_to_string(&rig.log).unwrap_or_default().is_empty(),
+        !std::fs::read_to_string(&rig.log)
+            .unwrap_or_default()
+            .is_empty(),
         "an accepted resolution reaches docker"
     );
 }
