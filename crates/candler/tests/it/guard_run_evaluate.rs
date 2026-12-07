@@ -67,7 +67,7 @@ fn plugin(world: &World) -> (PathBuf, PathBuf) {
     fs::write(
         &manifest,
         format!(
-            r#"schema = "plugin-manifest/1"
+            r#"schema = "plugin-manifest/2"
 name = "graded"
 version = "0.1.0"
 command = ["env", "PYTHONPATH={}", "uv", "run", "--frozen", "python", "-m", "candler_evaluator", "graded_output"]

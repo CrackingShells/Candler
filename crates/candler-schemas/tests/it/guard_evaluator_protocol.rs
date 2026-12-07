@@ -167,7 +167,7 @@ fn a_suite_graph_is_checked() {
     ));
 
     let entry_json = r#"{"id":"a","role":"gate","evaluator":{"name":"e","range":"^1"},"kind":"k","params":{},"depends_on":[]}"#;
-    let manifest_json = r#"{"schema":"plugin-manifest/1","name":"p","version":"1.0.0","protocol":{"major":1,"minor":0},"command":["run"],"environment":{"kind":"none"}}"#;
+    let manifest_json = r#"{"schema":"plugin-manifest/2","name":"p","version":"1.0.0","protocol":{"major":1,"minor":0},"command":["run"],"environment":{"kind":"none"}}"#;
     let base_suite = format!(r#"{{"schema":"suite/1","expectations":[{entry_json}]}}"#);
     serde_json::from_str::<SuiteFile>(&base_suite).expect("the object form is accepted");
     serde_json::from_str::<PluginManifest>(manifest_json).expect("the object form is accepted");
@@ -179,7 +179,7 @@ fn a_suite_graph_is_checked() {
         (
             "a manifest",
             // BORROW: .to_owned() makes the owned text the row keeps
-            r#"["plugin-manifest/1","p","1.0.0"]"#.to_owned(),
+            r#"["plugin-manifest/2","p","1.0.0"]"#.to_owned(),
         ),
     ];
     // INDEX: `lists` holds two rows, so indices 0 and 1 exist

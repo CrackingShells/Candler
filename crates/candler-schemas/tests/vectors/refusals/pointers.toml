@@ -329,7 +329,7 @@ file = "manifest"
 format = "toml"
 pointer = "/command"
 text = '''
-schema = "plugin-manifest/1"
+schema = "plugin-manifest/2"
 name = "rubric"
 version = "0.4.2"
 protocol = { major = 1, minor = 0 }
@@ -343,7 +343,7 @@ file = "manifest"
 format = "toml"
 pointer = "/protocol/major"
 text = '''
-schema = "plugin-manifest/1"
+schema = "plugin-manifest/2"
 name = "rubric"
 version = "0.4.2"
 protocol = { major = "one", minor = 0 }
@@ -358,7 +358,7 @@ format = "toml"
 pointer = "/environment"
 missing = "project"
 text = '''
-schema = "plugin-manifest/1"
+schema = "plugin-manifest/2"
 name = "rubric"
 version = "0.4.2"
 protocol = { major = 1, minor = 0 }
@@ -372,7 +372,7 @@ file = "manifest"
 format = "toml"
 missing = "name"
 text = '''
-schema = "plugin-manifest/1"
+schema = "plugin-manifest/2"
 version = "0.4.2"
 protocol = { major = 1, minor = 0 }
 command = ["python", "run.py"]
@@ -385,7 +385,7 @@ file = "manifest"
 format = "toml"
 pointer = "/schema"
 text = '''
-schema = "plugin-manifest/2"
+schema = "plugin-manifest/3"
 name = "rubric"
 version = "0.4.2"
 protocol = { major = 1, minor = 0 }
@@ -399,7 +399,7 @@ file = "manifest"
 format = "toml"
 pointer = "/name"
 text = '''
-schema = "plugin-manifest/1"
+schema = "plugin-manifest/2"
 name = "Not A Name"
 version = "0.4.2"
 protocol = { major = 1, minor = 0 }
@@ -548,7 +548,7 @@ format = "toml"
 pointer = "/bogus"
 unknown = true
 text = '''
-schema = "plugin-manifest/1"
+schema = "plugin-manifest/2"
 name = "rubric"
 version = "0.4.2"
 protocol = { major = 1, minor = 0 }
@@ -564,7 +564,7 @@ format = "toml"
 pointer = "/environment/bogus"
 unknown = true
 text = '''
-schema = "plugin-manifest/1"
+schema = "plugin-manifest/2"
 name = "rubric"
 version = "0.4.2"
 protocol = { major = 1, minor = 0 }
@@ -579,7 +579,7 @@ format = "toml"
 pointer = "/protocol/patch"
 unknown = true
 text = '''
-schema = "plugin-manifest/1"
+schema = "plugin-manifest/2"
 name = "rubric"
 version = "0.4.2"
 protocol = { major = 1, minor = 0, patch = 1 }
@@ -616,7 +616,7 @@ format = "toml"
 pointer = "/environment/bogus"
 unknown = true
 text = '''
-schema = "plugin-manifest/1"
+schema = "plugin-manifest/2"
 name = "rubric"
 version = "0.4.2"
 protocol = { major = 1, minor = 0 }
@@ -631,7 +631,7 @@ format = "toml"
 pointer = "/environment/environment"
 unknown = true
 text = '''
-schema = "plugin-manifest/1"
+schema = "plugin-manifest/2"
 name = "rubric"
 version = "0.4.2"
 protocol = { major = 1, minor = 0 }
