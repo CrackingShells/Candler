@@ -183,7 +183,7 @@ const INTERNAL_CODES: [&str; 21] = [
 /// variant has a row, and the wrapping ones are marked as delegating.
 const VARIANT_COUNTS: [(&str, usize); 8] = [
     ("ExecutionError", 27),
-    ("EvaluationError", 14),
+    ("EvaluationError", 13),
     ("OutcomeError", 16),
     ("FormatError", 19),
     ("CanonicalError", 5),
@@ -239,10 +239,16 @@ fn c2_codes_stay_stable_and_equal_their_registry_rows() {
         );
         assert!(!row.when.is_empty() && !row.at.is_empty(), "{}", row.code);
     }
-    for code in rows.keys() {
+    for (code, row) in rows {
+        let lifted = row.get("lifted").is_some();
         assert!(
-            seen.contains(code.as_str()),
-            "registry row `{code}` is no variant of the catalogue"
+            seen.contains(code.as_str()) != lifted,
+            "registry row `{code}` is {}",
+            if lifted {
+                "lifted, so no variant of the catalogue may emit it"
+            } else {
+                "no variant of the catalogue"
+            }
         );
     }
     let internal: BTreeSet<&str> = rows
@@ -306,7 +312,7 @@ fn c2_errors_raised_through_the_public_api_report_their_registered_code() {
     );
     check(
         &PluginManifest::from_toml_str(
-            "schema = \"plugin-manifest/1\"\nname = \"p\"\nversion = \"1.0.0\"\nprotocol = { major = 1, minor = 0 }\ncommand = []\nenvironment = { kind = \"none\" }\n",
+            "schema = \"plugin-manifest/2\"\nname = \"p\"\nversion = \"1.0.0\"\nprotocol = { major = 1, minor = 0 }\ncommand = []\nenvironment = { kind = \"none\" }\n",
         )
         .expect_err("no command"),
         "plugin.command_empty",
@@ -746,7 +752,7 @@ range = "^0.4"
 script = "check.py"
 "#;
 
-const FULL_MANIFEST_UV: &str = r#"schema = "plugin-manifest/1"
+const FULL_MANIFEST_UV: &str = r#"schema = "plugin-manifest/2"
 name = "rubric"
 version = "0.4.2"
 command = ["python", "run.py"]
@@ -761,7 +767,7 @@ project = "py"
 lock = "py/uv.lock"
 "#;
 
-const FULL_MANIFEST_NONE: &str = r#"schema = "plugin-manifest/1"
+const FULL_MANIFEST_NONE: &str = r#"schema = "plugin-manifest/2"
 name = "rubric"
 version = "0.4.2"
 command = ["python", "run.py"]

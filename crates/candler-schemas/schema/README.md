@@ -34,7 +34,7 @@ or file, or a message of the evaluator protocol.
 | `job-record.schema.json` | `JobRecord` | `job-record/1` | Job (`job.json`) |
 | `normalised-trace.schema.json` | `TraceRecord` | `normalised-trace/1`, in the `header` record | Normalised trace model |
 | `outcome-record.schema.json` | `OutcomeRecord` | none | Wire schema: outcome record |
-| `plugin-manifest.schema.json` | `PluginManifest` | `plugin-manifest/1` | Plug-in manifest |
+| `plugin-manifest.schema.json` | `PluginManifest` | `plugin-manifest/2` | Plug-in manifest |
 | `raw-frames.schema.json` | `RawRecord` | `raw-frames/1`, in the `header` record | Raw traces |
 | `refusal-record.schema.json` | `RefusalRecord` | `refusal/1` | Refusals (stderr, `--format text` for text) |
 | `run-manifest.schema.json` | `RunManifest` | `run-manifest/2` | Run manifest |

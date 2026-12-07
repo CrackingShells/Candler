@@ -6,7 +6,7 @@ One page per surface an author writes or a plug-in speaks. Each page holds the s
 
 | Page | Surface | Written by | Wire tag |
 |---|---|---|---|
-| [plugin-manifest.md](plugin-manifest.md) | Plug-in manifest | plug-in author | `plugin-manifest/1` |
+| [plugin-manifest.md](plugin-manifest.md) | Plug-in manifest | plug-in author | `plugin-manifest/2` |
 | [suite-file.md](suite-file.md) | Suite file | suite author | `suite/1` |
 | [evaluator-protocol.md](evaluator-protocol.md) | Evaluator protocol | Candler and the evaluator plug-in | none |
 | [outcome-record.md](outcome-record.md) | Outcome record | evaluator plug-in; Candler fills the rest | none |
