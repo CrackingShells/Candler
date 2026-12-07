@@ -44,17 +44,17 @@ A plug-in manifest (`plugin-manifest/2`) declares an evaluator only, the experim
 - [ ] `[cmd]` `docker info` answers before `container_guards` is dispatched
 
 ## Success Gates
-- ⬜ Every leaf is `done`, and each leaf report carries its Step 1 boundary table and the same searches rerun on its finished branch
+- ✅ Every leaf is `done`, and each leaf report carries its Step 1 boundary table and the same searches rerun on its finished branch
 - ⬜ `i8_canary_never_reaches_the_agent` and `experiment_environment_serves_live_mcp_tools` pass locally under Docker and in CI's `container-e2e` on the pull request, each seen red under its Bite; the CI expected list names the new test and no longer names `plugin_environment_serves_live_mcp_tools`
 - ⬜ The no-trace sweep prints nothing on the tip: `git grep -n -w -E 'agent_environments|isolation\.build\.plugin|plugin_environment|ISOLATION_BUILD_PLUGIN|AgentEnvironment|AgentInput|RawAgentInput|with_agent_environments|EnvironmentPathUnsupported|PluginEnvironmentStep|PluginEnvironmentRefusal|unite_egress|plugin_egress|resolve_input_groups|selected_fragment|fragment_of|from_plugin|pair_split|lock_split|own_kinds|input_exposures|i8-env|agent-env|plugin_env' -- crates docs/contract python ':!docs/contract/codes.toml' ':!docs/contract/index.md' ':!**/CHANGELOG.md'`, and in `docs/contract/index.md` the two freed codes appear on their lifted rows only
-- ⬜ `git grep -n 'plugin-manifest/1' -- crates docs examples/colgrep-md-sections/kit ':!docs/contract/codes.toml' ':!**/CHANGELOG.md'` prints nothing, a `/1` manifest is refused for its version, and a `/2` manifest with `[agent_environments]` is refused as `plugin.unknown_field`
+- ✅ `git grep -n 'plugin-manifest/1' -- crates docs examples/colgrep-md-sections/kit ':!docs/contract/codes.toml' ':!**/CHANGELOG.md'` prints nothing, a `/1` manifest is refused for its version, and a `/2` manifest with `[agent_environments]` is refused as `plugin.unknown_field`
 - ⬜ `docs/contract/index.md` lists `plugin.environment_path_unsupported` and `isolation.plugin_environment_missing` as lifted, each with the sentence that says what holds now, and `guard_refusal_codes` passes
-- ⬜ Every "stays" row of R01 §Boundaries is still there on the tip, checked by the review leaf with colgrep
-- ⬜ A copy of HTN P4 spec C, declared experiment-side with a `/2` manifest, passes `candler resolve` and a scripted-agent `candler run` built from the tip
-- ⬜ DIGEST and GOLDEN are unchanged on the tip: `guard_golden_design` and the digest oracle vectors pass without regeneration
+- ✅ Every "stays" row of R01 §Boundaries is still there on the tip, checked by the review leaf with colgrep
+- ✅ A copy of HTN P4 spec C, declared experiment-side with a `/2` manifest, passes `candler resolve` and a scripted-agent `candler run` built from the tip
+- ✅ DIGEST and GOLDEN are unchanged on the tip: `guard_golden_design` and the digest oracle vectors pass without regeneration
 - ⬜ `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` pass on the tip; `cargo nextest run --workspace` passes once, in CI on the pull request
 - ⬜ Exactly one release-triggering schemas commit, `feat(schemas)!`, touches `crates/candler-schemas/` only
-- ⬜ `dirtree-rdm validate` is clean on this campaign, and no done roadmap outside it is touched on the branch
+- ✅ `dirtree-rdm validate` is clean on this campaign, and no done roadmap outside it is touched on the branch
 - ⬜ The pull request is opened only after Eliott's go
 
 ## Gotchas
@@ -78,7 +78,7 @@ Other traps:
 graph TD
     design_amendment[Design amendment]:::done
     container_guards[Container guards]:::done
-    layer[Layer]:::inprogress
+    layer[Layer]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -91,7 +91,7 @@ graph TD
 |:-----|:-----|:-------|
 | `design_amendment.md` | 📄 Leaf Task | ✅ Done |
 | `container_guards.md` | 📄 Leaf Task | ✅ Done |
-| `layer/` | 📁 Directory | 🔄 In Progress |
+| `layer/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

@@ -16,7 +16,7 @@ The integrated branch carries no under-removal, over-removal, accretion or lefto
 ## Status
 ```mermaid
 graph TD
-    adversarial_review[Adversarial review]:::inprogress
+    adversarial_review[Adversarial review]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -27,7 +27,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `adversarial_review.md` | 📄 Leaf Task | 🔄 In Progress |
+| `adversarial_review.md` | 📄 Leaf Task | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
