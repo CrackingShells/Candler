@@ -10,13 +10,13 @@ use candler_harness::spec::{
 use candler_schemas::execution::paths::{
     BUDGET_PER_RUN_MAX_COST_USD, BUDGET_PER_RUN_TURNS, BUDGET_PER_RUN_WALL_S, ENV, ENVIRONMENTS,
     HARNESS, HOOKS, INPUTS, INSTRUCTIONS_GLOBAL, INSTRUCTIONS_WORKSPACE, ISOLATION_BUILD_CONTEXT,
-    ISOLATION_BUILD_DOCKERFILE, ISOLATION_BUILD_LOCK, ISOLATION_BUILD_PLUGIN,
-    ISOLATION_BUILD_PRUNE, ISOLATION_BUILD_REQUIREMENTS, ISOLATION_EGRESS, ISOLATION_ENV_LOCK,
-    ISOLATION_IMAGE, ISOLATION_LIMITS, ISOLATION_LIMITS_CPUS, ISOLATION_LIMITS_MEMORY,
-    ISOLATION_LIMITS_PIDS, ISOLATION_NETWORK, ISOLATION_RECORD_PACKAGES, MCP, MODEL_EFFORT,
-    MODEL_ENDPOINT, MODEL_ID, MODEL_TOKEN_SECRET, PERMISSION_MODE, PLUGINS_DIRS, PROMPT_TEMPLATE,
-    PROMPT_VALUES, REQUEST_HARNESS, REQUEST_INPUTS, RUNNER_IDLE_S, RUNNER_MODE, SKILLS,
-    SLOTS_COUNT, SLOTS_EVALUATORS, STORE_ROOT, TOOLS_ALLOWED, TOOLS_DISALLOWED,
+    ISOLATION_BUILD_DOCKERFILE, ISOLATION_BUILD_LOCK, ISOLATION_BUILD_PRUNE,
+    ISOLATION_BUILD_REQUIREMENTS, ISOLATION_EGRESS, ISOLATION_ENV_LOCK, ISOLATION_IMAGE,
+    ISOLATION_LIMITS, ISOLATION_LIMITS_CPUS, ISOLATION_LIMITS_MEMORY, ISOLATION_LIMITS_PIDS,
+    ISOLATION_NETWORK, ISOLATION_RECORD_PACKAGES, MCP, MODEL_EFFORT, MODEL_ENDPOINT, MODEL_ID,
+    MODEL_TOKEN_SECRET, PERMISSION_MODE, PLUGINS_DIRS, PROMPT_TEMPLATE, PROMPT_VALUES,
+    REQUEST_HARNESS, REQUEST_INPUTS, RUNNER_IDLE_S, RUNNER_MODE, SKILLS, SLOTS_COUNT,
+    SLOTS_EVALUATORS, STORE_ROOT, TOOLS_ALLOWED, TOOLS_DISALLOWED,
 };
 use candler_schemas::primitives::FieldPath;
 use candler_schemas::servers::McpServerKind;
@@ -24,7 +24,6 @@ use candler_schemas::servers::McpServerKind;
 const BUDGET: &str = "budget";
 const BUDGET_PER_RUN: &str = "budget.per_run";
 const REPLICATES: &str = "replicates";
-const ISOLATION_BUILD: &str = "isolation.build";
 const GATEWAY_UPSTREAM_CA: &str = "gateway.upstream_ca";
 
 /// How a row names paths.
@@ -152,7 +151,7 @@ const fn key(path: &'static str, kind: Kind, file: ConfigFile, meaning: &'static
 }
 
 /// Every path the configuration surface names.
-pub const CONFIGURATION_PATHS: [PathRow; 49] = [
+pub const CONFIGURATION_PATHS: [PathRow; 47] = [
     row(
         MODEL_ID,
         Kind::Leaf,
@@ -338,20 +337,6 @@ pub const CONFIGURATION_PATHS: [PathRow; 49] = [
         Class::Setting,
         Reach::CandlerOnly,
         "Whether a run records the packages of its image.",
-    ),
-    row(
-        ISOLATION_BUILD,
-        Kind::Below,
-        Class::Setting,
-        Reach::CandlerOnly,
-        "Every path below it is a request to build an image.",
-    ),
-    row(
-        ISOLATION_BUILD_PLUGIN,
-        Kind::Leaf,
-        Class::Setting,
-        Reach::CandlerOnly,
-        "The image build plug-in.",
     ),
     row(
         ISOLATION_BUILD_DOCKERFILE,

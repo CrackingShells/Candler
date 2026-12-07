@@ -723,16 +723,6 @@ fn wrapped_cases() -> Vec<Wrapped> {
         ),
         case(
             "ResolveError",
-            "PluginEnvironment",
-            Box::new(ResolveError::PluginEnvironment(
-                candler_core::resolve::steps::plugin_environment::PluginEnvironmentRefusal::Missing {
-                    detail: "plug-in `p` has no agent environment `e`".to_owned(),
-                },
-            )),
-            "isolation.plugin_environment_missing",
-        ),
-        case(
-            "ResolveError",
             "GroundTruth",
             Box::new(ResolveError::GroundTruth(
                 candler_core::resolve::steps::ground_truth::GroundTruthRefusal::Exposed {
@@ -1085,13 +1075,15 @@ fn wrapped_cases() -> Vec<Wrapped> {
         case(
             "ConfigCheckError",
             "Driver",
-            Box::new(ConfigCheckError::Driver(DriverError::HarnessRejectedInput {
-                path: "/fixed/hooks".to_owned(),
-                installed: "the files `a`".to_owned(),
-                at: "the workspace".to_owned(),
-                harness: "claude-code".to_owned(),
-                output: "bad".to_owned(),
-            })),
+            Box::new(ConfigCheckError::Driver(
+                DriverError::HarnessRejectedInput {
+                    path: "/fixed/hooks".to_owned(),
+                    installed: "the files `a`".to_owned(),
+                    at: "the workspace".to_owned(),
+                    harness: "claude-code".to_owned(),
+                    output: "bad".to_owned(),
+                },
+            )),
             "experiment.harness_rejected_input",
         ),
         case(

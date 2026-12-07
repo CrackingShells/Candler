@@ -6,8 +6,7 @@
 //! source is in `sources[]` and never in the hashed values. It also checks that every `ref:` entry
 //! of the build settings names a reference the cell holds.
 //!
-//! `reference_pin@1` runs after the plug-in environment step (a fragment's `ref:` entries are in
-//! the values by then), and before every step that reads a reference. No step before it reads a
+//! `reference_pin@1` runs before every step that reads a reference. No step before it reads a
 //! value at a path that takes a reference; after it, the cell holds the pin and never the raw
 //! reference.
 
@@ -21,7 +20,7 @@ use candler_schemas::values::JsonValue;
 use futures::future::BoxFuture;
 use serde_json::Value;
 
-use super::image::{fragment_of, requirement_entries};
+use super::image::requirement_entries;
 use crate::resolve::preflight::{
     CheckResult, PreflightError, PreflightStep, ResolveContext, StepReport,
 };
@@ -103,14 +102,14 @@ impl ReferencePinStep {
     }
 }
 
-/// The `ref:` entries of the build settings: the context, and each requirement, the plug-in
-/// environment's included, read as the image step reads them.
+/// The `ref:` entries of the build settings: the context, and each requirement, read as the image
+/// step reads them.
 fn entries(ctx: &ResolveContext) -> Result<Vec<RefEntry>, PreflightError> {
     let mut texts: Vec<String> = Vec::new();
     if let Some(Value::String(context)) = ctx.value_at(paths::ISOLATION_BUILD_CONTEXT)? {
         texts.push(context.clone()); // BORROW: the list owns its entries
     }
-    texts.extend(requirement_entries(ctx, fragment_of(ctx).as_ref())?);
+    texts.extend(requirement_entries(ctx)?);
     texts
         .iter()
         .filter(|entry| entry.starts_with(paths::REFERENCE_SOURCE_PREFIX))
