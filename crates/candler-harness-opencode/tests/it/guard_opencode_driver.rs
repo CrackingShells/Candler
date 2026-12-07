@@ -57,8 +57,9 @@ fn values(extra: &[(&str, Value)]) -> Res<Vec<ResolvedValue>> {
     // An extra value replaces the default at the same path.
     all.retain(|(path, _)| !extra.iter().any(|(over, _)| *over == path.as_str()));
     // The resolver gives a table one value per leaf, so a test's `mcp` table of servers is spelled
-    // as the `mcp.servers.<key>.<field>` leaves a real cell holds (the production resolution is
-    // exercised by `experiment_environment_serves_live_mcp_tools`).
+    // as the `mcp.servers.<key>.<field>` leaves a real cell holds (an experiment file's
+    // `mcp.servers` resolve to those leaves, as `experiment_environment_serves_live_mcp_tools`
+    // shows for the Claude Code driver).
     for (path, value) in extra {
         if *path == "mcp" {
             flatten("mcp.servers", value, &mut all_leaves);

@@ -944,10 +944,9 @@ fn r2_a_bad_equivalence_file_is_refused_with_its_code() {
     );
 }
 
-/// Guards: an experiment that sets `snapshots` or `isolation.build.plugin` (a plug-in is no
-/// execution-side environment: the agent's box comes from the experiment file) is refused at
-/// resolve as an unknown path, as `--set` and as a `[fixed]` value, so no run Candler makes can
-/// carry them.
+/// Guards: an experiment that sets `snapshots` or `isolation.build.plugin` is refused at resolve
+/// as an unknown path, as `--set` and as a `[fixed]` value, so no run Candler makes can carry
+/// them.
 ///
 /// Oracle: the code `experiment.unknown_path` and the path text, written by hand.
 ///

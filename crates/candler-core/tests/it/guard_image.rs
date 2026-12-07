@@ -479,7 +479,7 @@ async fn image_step_refusal(rig: &Rig, values: &[(&str, serde_json::Value)]) -> 
         .map(|error| error.to_string())
 }
 
-/// Guards: R01 §Rulings 4 — an experiment whose `isolation.build.requirements` names
+/// Guards: an experiment whose `isolation.build.requirements` names
 /// two different sources of one file name (`req.txt` and `sub/req.txt`) is refused by the image
 /// step with a message that names the file, before any docker call, because the compiler reads each
 /// source under its file name; the same entry listed twice is one source and passes, and sources of
