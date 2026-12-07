@@ -17,7 +17,7 @@ The plug-in manifest is `plugin-manifest/2`, evaluator-only, written so by every
 ## Status
 ```mermaid
 graph TD
-    manifest_contract[Manifest contract]:::inprogress
+    manifest_contract[Manifest contract]:::done
     review[Review]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -29,7 +29,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `manifest_contract.md` | 📄 Leaf Task | 🔄 In Progress |
+| `manifest_contract.md` | 📄 Leaf Task | ✅ Done |
 | `review/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
