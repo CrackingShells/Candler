@@ -223,11 +223,12 @@ fn resolved_path(resolution: &Resolution, path: &str) -> PathBuf {
 /// supply); the fixture's `evaluator/canary.txt`, read on the host to prove it exists; `docker
 /// inspect` of every id after the removal; the `.mcp.json` the client reads, which the test takes
 /// from the driver and renders nowhere itself, from the values the resolver hands the driver.
-/// Bite: the extension left out of the build (docker then holds the image already, and the server
-/// would fail on its import), the experiment's inputs not mounted (the client is not there), the driver's `mcp_servers` reading the exact
-/// path `mcp` instead of `mcp.servers` (the resolved values never reach `.mcp.json`: no server
-/// to launch), or the evaluator-only input declared for the agent (`audience = "agent"`: it is
-/// mounted, and the client finds the canary by name and bytes).
+/// Bite: the extension left out of the build (the image the container runs is one docker already
+/// held, so the fresh-build assertion fails; without that assertion the server would fail on its
+/// import), the experiment's inputs not mounted (the client is not there), the driver's
+/// `mcp_servers` reading the exact path `mcp` instead of `mcp.servers` (the resolved values never
+/// reach `.mcp.json`: no server to launch), or the evaluator-only input declared for the agent
+/// (`audience = "agent"`: it is mounted, and the client finds the canary by name and bytes).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "needs a Docker daemon, the harness base image and PyPI for the env venv"]
 async fn experiment_environment_serves_live_mcp_tools() {
