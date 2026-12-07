@@ -60,3 +60,33 @@ Substitutes (what HTN's evidence does not hold, kept minimal):
 `candler run experiment.toml`: printed the job id `01a24e8a-af33-709f-b6f8-c54130d9df18`; `candler ps`: `state "ended (completed)"`, `progress "1/1"`, `failed false`; the job's events hold `run.started`, `run.ended`, `job.ended`, `completed`, 3 containers created and destroyed, no start-check failure. `candler inspect <run>`: `integrity` valid, and an `mcp` block showing the four servers (`mcp.servers.<k>.args = ["-m", "p4_servers.<k>"]`, `name`, `command`, `codemode`).
 
 Cleanup: the fake-model container removed by id; images `sha256:5d1f87d08124` (`candler-ext`), `sha256:116bf4f51f3c` (`candler-env`, tag `…b2154f95…`) and `candler-fakemodel:pe-manifest` (`ee12bbb434b1`) removed. One `candler-ext:51bc08ae…` (`c609a0e52efe`) was already on the machine and is not mine to delete.
+
+## Step 5: the finished branch
+
+Rerun of the Step 1 searches on the tip:
+
+| Search | Result |
+|:--|:--|
+| `git grep -n 'plugin-manifest/1' -- crates docs examples/colgrep-md-sections/kit ':!docs/contract/codes.toml' ':!**/CHANGELOG.md'` | nothing |
+| goes-names over `crates` | only the two new guards of `guard_wire_shapes.rs` (the `/2` manifest with the removed table must name it) and the const they use; no type, field, variant, const or row remains. The campaign README's no-trace sweep must exclude `guard_wire_shapes.rs` for this reason (note for the depth-4 review) |
+| `examples/colgrep-md-sections/leaves/probe_candler_v0.md` | unchanged |
+| `git show --stat 8681390b` | only `crates/candler-schemas/` and `docs/` |
+| `docs/contract/codes.toml` | one added line, the `lifted` key of `plugin.environment_path_unsupported` |
+
+Commits: dc7ea99e (report), 8681390b (`feat(schemas)!`), 97b1e108 (fixtures), c874d8e5 (kit and consumer path), and the closing report commit.
+
+Guards seen red on the base (before any source edit): `a_manifest_of_another_version_is_refused_for_its_version_first` (the base accepted a `/1` manifest, with or without the table) and `a_manifest_declares_no_agent_environment` (the base answered `plugin.manifest_invalid` for the tag, not `plugin.unknown_field`). Both green on the tip.
+
+Tests run: `cargo nextest run -p candler-schemas` (193 passed); the schemas `drift` run with and without `CANDLER_BLESS_SCHEMAS=1`; the contract pages run with and without `CANDLER_BLESS_CONTRACT=1` (7 passed); Step 3's filter on `candler-core` and `candler` (70 passed). `cargo check --workspace --all-targets`, `cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings` pass.
+
+Changed refusals (already refused inputs): none. The `pointers.toml` "wrong schema tag" manifest vector held `plugin-manifest/2` as its wrong tag; it now holds `plugin-manifest/3`, with the same code and pointer (`/schema`).
+
+Other changes worth a reader's eye:
+- `guard_refusal.rs::c2` treated every `codes.toml` row as a live variant; it now requires a `lifted` row to have no variant and any other row to have one.
+- `schema/README.md` is a hand-kept table (no generator writes it, as its history shows); its one cell was edited by hand to `/2`.
+- A manifest with no `schema` and an unknown key now reports the missing `schema` first (accepted by the coordinator).
+- The three removed wire-shape tests also read the five core fixtures; the core's own registry and engine tests read those fixtures.
+
+Reviewer pass (`rust-conventions-reviewer`, Sonnet): no blocking finding; two nits (a doc line on `AGENT_ENVIRONMENT` and on `manifest_text`), both fixed.
+
+Coordinator go (2026-12-07): boundary table as found; version read first through a private `ManifestHead { schema: ManifestSchemaTag }` read by the existing `read_toml`/`manifest_error`, no `deny_unknown_fields`, no `JsonSchema`; `__reports__/diet/audit/plugins/*` left as recorded fixtures; `guard_ground_truth_refusal.rs` holds no `/1` writer.

@@ -100,8 +100,10 @@ environment = { kind = "none" }
 /// The version of the manifest that declared agent environments.
 const PREVIOUS_VERSION: u32 = 1;
 
+/// The table the previous manifest version declared and this one no longer knows.
 const AGENT_ENVIRONMENT: &str = "\n[agent_environments.web]\nvalues = {}\ninputs = []\n";
 
+/// A manifest of the given `schema` version, with `tail` appended.
 fn manifest_text(schema: &str, tail: &str) -> String {
     format!("schema = \"{schema}\"\n{MANIFEST_BODY}{tail}")
 }
