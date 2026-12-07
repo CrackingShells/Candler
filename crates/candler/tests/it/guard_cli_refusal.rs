@@ -130,7 +130,7 @@ fn bad_manifest() -> TempDir {
     fs::create_dir_all(dir.path().join("home")).expect("a home");
     fs::write(
         dir.path().join("plugin.toml"),
-        "schema = \"plugin-manifest/1\"\nname = \"seam\"\nversion = \"0.1.0\"\ncommand = [\"true\"]\n\
+        "schema = \"plugin-manifest/2\"\nname = \"seam\"\nversion = \"0.1.0\"\ncommand = [\"true\"]\n\
          zzz = 1\n\n[protocol]\nmajor = 1\nminor = 0\n\n[environment]\nkind = \"uv\"\n\
          project = \"env\"\nlock = \"env/uv.lock\"\n",
     )
@@ -332,7 +332,7 @@ fn r2_no_state_home_prints_as_an_environment_record() {
     assert_refusal(&out, "plugin.unknown_field", "plugin", Some("/zzz"));
     fs::write(
         dir.path().join("plugin.toml"),
-        "schema = \"plugin-manifest/1\"\nname = \"seam\"\nversion = \"0.1.0\"\n\
+        "schema = \"plugin-manifest/2\"\nname = \"seam\"\nversion = \"0.1.0\"\n\
          command = [\"true\"]\n\n[protocol]\nmajor = 1\nminor = 0\n\n[environment]\n\
          kind = \"uv\"\nproject = \"env\"\nlock = \"env/uv.lock\"\n",
     )
@@ -372,7 +372,7 @@ fn params_plugin(world: &cli_run::World) -> (std::path::PathBuf, std::path::Path
     fs::write(
         &manifest,
         format!(
-            "schema = \"plugin-manifest/1\"\nname = \"seam\"\nversion = \"0.1.0\"\n\
+            "schema = \"plugin-manifest/2\"\nname = \"seam\"\nversion = \"0.1.0\"\n\
              command = [\"env\", \"PYTHONPATH={}\", \"uv\", \"run\", \"--frozen\", \"python\", \
              \"-m\", \"candler_evaluator\", \"params_kind\"]\n\n[protocol]\nmajor = 1\nminor = 0\n\n\
              [environment]\nkind = \"uv\"\nproject = \"env\"\nlock = \"env/uv.lock\"\n",
