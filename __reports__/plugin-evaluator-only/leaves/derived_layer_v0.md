@@ -82,6 +82,15 @@ the compiler's rule (each source is read under its file name), the refusal text 
 PATH-fake docker log is empty (nothing compiled). Positive control: two sources of distinct names reach docker.
 Bite: put `fragment.is_some() &&` back (it is red on the base because the step compiles the lock instead).
 
+## Commits
+
+- ea820789 reports: Step 1.
+- 03b67b0b, 319d88ce fix: the `lock_bytes` guard, then the unconditional name check.
+- 520c9e0b refactor(isolation)!: the layer removal.
+- 643fdd73 test: the live MCP fixture moves to `mcp-tools`.
+- f0c51605 reports: this report.
+- the commit after it, test: the `isolation.egress` oracle row no longer names a plug-in environment.
+
 ## Rerun on the finished branch (tip 643fdd73 plus the review fixes)
 
 - Gate grep (`plugin_environment|PluginEnvironmentStep|...|ISOLATION_BUILD_PLUGIN`) over `crates/candler-core`,

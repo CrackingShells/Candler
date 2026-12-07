@@ -107,7 +107,7 @@ source = "experiment file (--pids-limit, --memory, --cpus)"
 [[path]]
 path = "isolation.egress"
 class = "cell_value"
-source = "experiment file or a plug-in environment; the hosts and ports the agent may reach, absent unless set (M5 D3)"
+source = "experiment file; the hosts and ports the agent may reach, absent unless set (M5 D3)"
 
 [[path]]
 path = "budget.per_run.wall_s"
