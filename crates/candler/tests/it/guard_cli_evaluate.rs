@@ -605,7 +605,7 @@ fn env_plugin(world: &World) -> (PathBuf, PathBuf) {
     fs::write(
         dir.join("plugin.toml"),
         format!(
-            "schema = \"plugin-manifest/1\"\nname = \"seam\"\nversion = \"0.1.0\"\n\
+            "schema = \"plugin-manifest/2\"\nname = \"seam\"\nversion = \"0.1.0\"\n\
              command = [\"env\", \"PYTHONPATH={}\", \"uv\", \"run\", \"--frozen\", \"python\", \
              \"-m\", \"candler_evaluator\", \"env_kind\"]\n\n[protocol]\nmajor = 1\nminor = 0\n\n\
              [environment]\nkind = \"uv\"\nproject = \"env\"\nlock = \"env/uv.lock\"\n",

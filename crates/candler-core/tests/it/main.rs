@@ -35,7 +35,6 @@ mod guard_job_orchestrate;
 mod guard_job_runtime;
 mod guard_job_store;
 mod guard_known_truth;
-mod guard_plugin_environment;
 mod guard_protocol_client;
 mod guard_ref_context;
 mod guard_reference_pin;

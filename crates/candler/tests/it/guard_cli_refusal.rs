@@ -130,7 +130,7 @@ fn bad_manifest() -> TempDir {
     fs::create_dir_all(dir.path().join("home")).expect("a home");
     fs::write(
         dir.path().join("plugin.toml"),
-        "schema = \"plugin-manifest/1\"\nname = \"seam\"\nversion = \"0.1.0\"\ncommand = [\"true\"]\n\
+        "schema = \"plugin-manifest/2\"\nname = \"seam\"\nversion = \"0.1.0\"\ncommand = [\"true\"]\n\
          zzz = 1\n\n[protocol]\nmajor = 1\nminor = 0\n\n[environment]\nkind = \"uv\"\n\
          project = \"env\"\nlock = \"env/uv.lock\"\n",
     )
@@ -332,7 +332,7 @@ fn r2_no_state_home_prints_as_an_environment_record() {
     assert_refusal(&out, "plugin.unknown_field", "plugin", Some("/zzz"));
     fs::write(
         dir.path().join("plugin.toml"),
-        "schema = \"plugin-manifest/1\"\nname = \"seam\"\nversion = \"0.1.0\"\n\
+        "schema = \"plugin-manifest/2\"\nname = \"seam\"\nversion = \"0.1.0\"\n\
          command = [\"true\"]\n\n[protocol]\nmajor = 1\nminor = 0\n\n[environment]\n\
          kind = \"uv\"\nproject = \"env\"\nlock = \"env/uv.lock\"\n",
     )
@@ -372,7 +372,7 @@ fn params_plugin(world: &cli_run::World) -> (std::path::PathBuf, std::path::Path
     fs::write(
         &manifest,
         format!(
-            "schema = \"plugin-manifest/1\"\nname = \"seam\"\nversion = \"0.1.0\"\n\
+            "schema = \"plugin-manifest/2\"\nname = \"seam\"\nversion = \"0.1.0\"\n\
              command = [\"env\", \"PYTHONPATH={}\", \"uv\", \"run\", \"--frozen\", \"python\", \
              \"-m\", \"candler_evaluator\", \"params_kind\"]\n\n[protocol]\nmajor = 1\nminor = 0\n\n\
              [environment]\nkind = \"uv\"\nproject = \"env\"\nlock = \"env/uv.lock\"\n",
@@ -944,30 +944,41 @@ fn r2_a_bad_equivalence_file_is_refused_with_its_code() {
     );
 }
 
-/// Guards: an experiment that sets `snapshots` is refused at resolve as an unknown path, as `--set`
-/// and as a `[fixed]` value, so no run Candler makes can carry the list.
+/// Guards: an experiment that sets `snapshots` or `isolation.build.plugin` is refused at resolve
+/// as an unknown path, as `--set` and as a `[fixed]` value, so no run Candler makes can carry
+/// them.
 ///
-/// Oracle: the code `experiment.unknown_path` and the path text `snapshots`, written by hand.
+/// Oracle: the code `experiment.unknown_path` and the path text, written by hand.
 ///
-/// Bite: put the `snapshots` row back in `CONFIGURATION_PATHS` (the experiment is accepted).
+/// Bite: put the `snapshots` or the `isolation.build.plugin` row back in `CONFIGURATION_PATHS`
+/// (the experiment is accepted).
 #[test]
-fn r3_an_experiment_cannot_set_snapshots() {
-    let world = cli_run::world();
-    let out = world.launch_with(&["--set", "snapshots=[]"]);
-    let record = record_of(&out);
-    assert_eq!(record["code"], "experiment.unknown_path", "{record}");
-    let message = record["message"].as_str().expect("a message");
-    assert!(message.contains("`snapshots`"), "{message}");
+fn r3_an_experiment_cannot_set_a_path_no_class_knows() {
+    for (path, set, fixed) in [
+        ("snapshots", "snapshots=[]", "snapshots = []"),
+        (
+            "isolation.build.plugin",
+            "isolation.build.plugin=x/y",
+            "\"isolation.build.plugin\" = \"x/y\"",
+        ),
+    ] {
+        let world = cli_run::world();
+        let out = world.launch_with(&["--set", set]);
+        let record = record_of(&out);
+        assert_eq!(record["code"], "experiment.unknown_path", "{record}");
+        let message = record["message"].as_str().expect("a message");
+        assert!(message.contains(&format!("`{path}`")), "{message}");
 
-    let world = cli_run::world();
-    add_to_fixed(&world, "snapshots = []");
-    let record = record_of(&world.launch_with(&[]));
-    assert_eq!(record["code"], "experiment.unknown_path", "{record}");
-    assert!(
-        record["message"]
-            .as_str()
-            .expect("a message")
-            .contains("`snapshots`"),
-        "{record}"
-    );
+        let world = cli_run::world();
+        add_to_fixed(&world, fixed);
+        let record = record_of(&world.launch_with(&[]));
+        assert_eq!(record["code"], "experiment.unknown_path", "{record}");
+        assert!(
+            record["message"]
+                .as_str()
+                .expect("a message")
+                .contains(&format!("`{path}`")),
+            "{record}"
+        );
+    }
 }

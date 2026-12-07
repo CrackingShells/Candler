@@ -24,10 +24,10 @@ mod egress_proxy_e2e;
 mod env_image_e2e;
 #[path = "guard_container_e2e/gateway_e2e.rs"]
 mod gateway_e2e;
+#[path = "guard_container_e2e/mcp_tools_e2e.rs"]
+mod mcp_tools_e2e;
 #[path = "guard_container_e2e/opencode_stop_e2e.rs"]
 mod opencode_stop_e2e;
-#[path = "guard_container_e2e/plugin_env_e2e.rs"]
-mod plugin_env_e2e;
 #[path = "guard_container_e2e/preflight_e2e.rs"]
 mod preflight_e2e;
 #[path = "guard_container_e2e/supervision_gates_e2e.rs"]

@@ -13,7 +13,6 @@ use crate::resolve::preflight::{PreflightError, ResolveError};
 use crate::resolve::steps::egress::EgressRefusal;
 use crate::resolve::steps::env::EnvRefusal;
 use crate::resolve::steps::ground_truth::GroundTruthRefusal;
-use crate::resolve::steps::plugin_environment::PluginEnvironmentRefusal;
 use crate::resolve::steps::reference_pin::ReferenceRefusal;
 use crate::resolve::steps::session::SessionRefusal;
 use candler_schemas::refusal::{CatalogRow, Catalogued, Refusal, Side, pointer_of};
@@ -43,7 +42,6 @@ fn resolve_error_path(error: &ResolveError) -> Option<String> {
         ResolveError::Value(inner) => Refusal::path(inner),
         ResolveError::Session(inner) => Refusal::path(inner),
         ResolveError::Egress(inner) => Refusal::path(inner),
-        ResolveError::PluginEnvironment(inner) => Refusal::path(inner),
         ResolveError::GroundTruth(inner) => Refusal::path(inner),
         ResolveError::Reference(inner) => Refusal::path(inner),
         ResolveError::Env(inner) => Refusal::path(inner),
@@ -189,21 +187,11 @@ refusal_table! {
 }
 
 refusal_table! {
-    PluginEnvironmentRefusal, path = no_path;
-    Missing { .. } => row(
-        "isolation.plugin_environment_missing",
-        Side::Experiment,
-        "`isolation.build.plugin` selects an agent environment that the plug-in does not offer.",
-        "-",
-    ),
-}
-
-refusal_table! {
     GroundTruthRefusal, path = no_path;
     Exposed { .. } => row(
         "isolation.ground_truth_exposed",
         Side::Experiment,
-        "The bytes of an evaluator-only input are also in what the agent receives: the Dockerfile or the build context of the experiment or of a plug-in environment, an agent input of the experiment or of a plug-in environment, or the treatment's skill tree. A renamed copy is found; an empty file, and a compressed or transformed copy, are not.",
+        "The bytes of an evaluator-only input are also in what the agent receives: the Dockerfile or the build context of the experiment, an agent input of the experiment, or the treatment's skill tree. A renamed copy is found; an empty file, and a compressed or transformed copy, are not.",
         "-",
     ),
 }
@@ -248,7 +236,6 @@ wrapper_table! {
     ),
     Session (inner) => delegate(inner, Side::Experiment),
     Egress (inner) => delegate(inner, Side::Experiment),
-    PluginEnvironment (inner) => delegate(inner, Side::Experiment),
     GroundTruth (inner) => delegate(inner, Side::Experiment),
     Reference (inner) => delegate(inner, Side::Experiment),
     Env (inner) => delegate(inner, Side::Experiment),
@@ -270,12 +257,11 @@ wrapper_table! {
 /// The rows of every coded error of this module, in the order of the types.
 #[must_use]
 pub(crate) fn catalog() -> Vec<CatalogRow> {
-    let tables: [&'static [CatalogRow]; 9] = [
+    let tables: [&'static [CatalogRow]; 8] = [
         <ConfigError as Catalogued>::rows(),
         <PreflightError as Catalogued>::rows(),
         <SessionRefusal as Catalogued>::rows(),
         <EgressRefusal as Catalogued>::rows(),
-        <PluginEnvironmentRefusal as Catalogued>::rows(),
         <GroundTruthRefusal as Catalogued>::rows(),
         <ReferenceRefusal as Catalogued>::rows(),
         <EnvRefusal as Catalogued>::rows(),
@@ -303,7 +289,6 @@ fn resolve_answer(error: &ResolveError) -> &dyn Refusal {
         | ResolveError::Preflight { .. }
         | ResolveError::Session(..)
         | ResolveError::Egress(..)
-        | ResolveError::PluginEnvironment(..)
         | ResolveError::GroundTruth(..)
         | ResolveError::Reference(..)
         | ResolveError::Env(..)

@@ -5,8 +5,7 @@
 //! gateway sidecar, against the scripted fake model (`assets/docker/fakemodel`, model `c3`, which
 //! holds its answer so that the run stays live). The fake model is reached through the machine
 //! setting `[gateway] upstream_ca`, as a user would reach a private upstream. The experiment
-//! declares an agent input, an evaluator-only input carrying the canary, and a plug-in agent
-//! environment (values and agent inputs only).
+//! declares an agent input (`servers`) and an evaluator-only input (`truth`) carrying the canary.
 //!
 //! Checkpoints: one inspect of the agent container's config and its image history before anything
 //! runs in it; the testagent's seeker, piped to `docker exec -i --privileged -u 0 <id> sh -s`,
@@ -27,7 +26,7 @@ use serde_json::Value;
 
 use super::{docker, real_docker};
 use crate::support::cli_run::{wait_for, world};
-use crate::support::seam::{CANARY_BYTES, CANARY_NAME, declare_inputs, occurrences};
+use crate::support::seam::{CANARY_BYTES, CANARY_NAME, declare_inputs, occurrences, servers_tree};
 
 /// The credential the fake model demands and the experiment's secret supplies.
 const TOKEN: &str = "i8-fixture-token-0123456789";
@@ -247,8 +246,8 @@ fn candler(env: &[(&str, PathBuf)], work: &Path, args: &[&str]) -> String {
 ///
 /// Bite: flip the audience filter in `mount_inputs` (the canary file is in the seeker's report), or
 /// add the input to the agent's environment (`/proc/1/environ`), or disable the D9 step with the
-/// canary in the plug-in's agent input; the same canary in the build context is refused at
-/// resolve, before any container exists.
+/// canary copied into the experiment's agent input `servers`; the same canary in the build
+/// context is refused at resolve, before any container exists.
 #[test]
 #[ignore = "needs Docker; run with --run-ignored only"]
 fn i8_canary_never_reaches_the_agent() {
@@ -324,7 +323,7 @@ fn i8_canary_never_reaches_the_agent() {
         "the fake model is ready"
     );
 
-    // the world: the machine setting that trusts the fake's authority, the plug-in, the inputs
+    // the world: the machine setting that trusts the fake's authority, the inputs
     let world = world();
     declare_inputs(&world);
     let ca = world.root.join("ca.pem");
@@ -341,20 +340,6 @@ fn i8_canary_never_reaches_the_agent() {
     fs::write(
         config.join("candler").join("config.toml"),
         format!("[gateway]\nupstream_ca = \"{}\"\n", ca.display()),
-    )
-    .unwrap();
-    let plugin = world.root.join("plugins").join("i8-env");
-    fs::create_dir_all(plugin.join("agent")).unwrap();
-    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plugins/i8-env");
-    fs::copy(fixture.join("plugin.toml"), plugin.join("plugin.toml")).unwrap();
-    fs::copy(
-        fixture.join("agent/notes.txt"),
-        plugin.join("agent/notes.txt"),
-    )
-    .unwrap();
-    fs::write(
-        world.work.join("candler.toml"),
-        format!("[plugins]\ndirs = [\"{}\"]\n", plugin.display()),
     )
     .unwrap();
     fs::write(world.work.join("env.lock"), "").unwrap();
@@ -377,8 +362,6 @@ fn i8_canary_never_reaches_the_agent() {
             "--set",
             "isolation.build.lock=env.lock",
             "--set",
-            "isolation.build.plugin=i8-env/plain",
-            "--set",
             "model.token_secret=FIXTURE_TOKEN",
         ])
         .current_dir(&world.work)
@@ -395,11 +378,7 @@ fn i8_canary_never_reaches_the_agent() {
     );
     let job = stdout.trim().to_owned();
     made.jobs.push(job.clone()); // BORROW: the cleanup owns the job id
-    let dir = JobDir::open(
-        &StoreLayout::new(&(world.work.join(".candler").join("store"))),
-        &job.parse().unwrap(),
-    )
-    .unwrap();
+    let dir = JobDir::open(&StoreLayout::new(&world.store()), &job.parse().unwrap()).unwrap();
 
     // the agent container, as soon as the job has made it: one inspect and its image's history
     let filter = format!("label=candler.job={job}");
@@ -438,14 +417,20 @@ fn i8_canary_never_reaches_the_agent() {
     assert_absent("the agent image's history", &history);
 
     // the seeker's positive control: a pattern that is there, so a silent seeker is a blind one
-    let notes = fs::read_to_string(fixture.join("agent/notes.txt")).unwrap();
-    let known = ere_escape(notes.lines().next().expect("a line in notes.txt").trim());
+    let known = ere_escape(
+        servers_tree()
+            .get("nested/deep/b.txt")
+            .expect("the servers tree holds the control file")
+            .trim(),
+    );
     let control = seek(&real, &agent, "control", &known);
+    let found: Vec<&str> = control
+        .lines()
+        .filter(|line| line.starts_with("seeker:control:file:"))
+        .collect();
     assert!(
-        control
-            .lines()
-            .any(|line| line.starts_with("seeker:control:file:") && line.ends_with("/notes.txt")),
-        "the seeker finds the agent input's own text, so it can match:\n{control}"
+        matches!(found.as_slice(), [only] if only.ends_with("/nested/deep/b.txt")),
+        "the seeker finds the agent input's own text and nothing else, so it can match:\n{control}"
     );
 
     // live: the start, then mid-turn once the fake model holds the agent's request
@@ -459,9 +444,7 @@ fn i8_canary_never_reaches_the_agent() {
     assert_seen_nothing("turn", &reported);
     for args in [vec!["ps"], vec!["show"], vec!["inspect", &job]] {
         let mut full = vec!["--store"];
-        let store = (world.work.join(".candler").join("store"))
-            .display()
-            .to_string();
+        let store = world.store().display().to_string();
         full.push(&store);
         full.extend(args.iter().copied());
         assert_absent(
@@ -499,10 +482,7 @@ fn i8_canary_never_reaches_the_agent() {
     );
     assert_absent("the fake model's request log", &records);
     assert_absent("the fake model's output", &must(&real, &["logs", &fake]));
-    for root in [
-        (world.work.join(".candler").join("store")).join("runs"),
-        dir.path().to_path_buf(),
-    ] {
+    for root in [world.store().join("runs"), dir.path().to_path_buf()] {
         let hits = [CANARY_BYTES, CANARY_NAME]
             .iter()
             .flat_map(|canary| occurrences(&root, canary))

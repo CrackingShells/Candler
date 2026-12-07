@@ -424,6 +424,7 @@ variant = "ManifestUnknownField"
 side = "plugin"
 enum = "EvaluationError"
 variant = "EnvironmentPathUnsupported"
+lifted = "A plug-in manifest declares no agent environment: it is `plugin-manifest/2`, and `[agent_environments]` is an unknown field."
 
 [resolve]
 
@@ -1927,6 +1928,7 @@ variant = "WithBridge"
 side = "experiment"
 enum = "PluginEnvironmentRefusal"
 variant = "Missing"
+lifted = "an experiment's box comes from its own file; `isolation.build.plugin` is not a setting."
 
 [resolve."isolation.ground_truth_exposed"]
 side = "experiment"

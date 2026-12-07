@@ -23,7 +23,6 @@ use candler_core::resolve::preflight::{ResolveError, Resolver};
 use candler_core::resolve::reference::PinStore;
 use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep, TruthFile};
 use candler_core::resolve::steps::image::ImageIdStep;
-use candler_core::resolve::steps::plugin_environment::PluginEnvironmentStep;
 use candler_core::resolve::steps::reference_pin::ReferencePinStep;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_core::tree::BuildContext;
@@ -277,8 +276,6 @@ async fn resolve(
         .relative_to(&repo.exp)
         .expect("absolute paths");
     let outcome = Resolver::new(config)
-        .register(Box::new(PluginEnvironmentStep::new().expect("a step")))
-        .expect("registers")
         .register(Box::new(ReferencePinStep::new(pins).expect("a step")))
         .expect("registers")
         .register(Box::new(gate))

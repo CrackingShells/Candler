@@ -1,4 +1,4 @@
-schema = "plugin-manifest/1"
+schema = "plugin-manifest/2"
 name = "engine"
 version = "0.1.0"
 command = ["env", "PYTHONPATH=@EXAMPLES@/echo_plugin:@EXAMPLES@/synthetic_plugin:@KINDS@", "uv", "run", "--frozen", "python", "-m", "candler_evaluator", "engine_fixture"]

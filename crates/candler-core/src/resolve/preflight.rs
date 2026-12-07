@@ -220,9 +220,6 @@ pub enum ResolveError {
     /// A cell's egress allowlist is refused by the egress step, and no other step failed.
     #[error(transparent)]
     Egress(#[from] crate::resolve::steps::egress::EgressRefusal),
-    /// The plug-in environment an experiment selects does not exist, and no other step failed.
-    #[error(transparent)]
-    PluginEnvironment(#[from] crate::resolve::steps::plugin_environment::PluginEnvironmentRefusal),
     /// An entry of the experiment's `env` table names a variable Candler sets or a declared secret.
     #[error(transparent)]
     Env(#[from] crate::resolve::steps::env::EnvRefusal),
@@ -394,8 +391,8 @@ impl Resolver {
     }
 }
 
-/// The refusal of `reports` when the session, egress or plug-in environment step is the only step that failed
-/// and one of its checks says why.
+/// The refusal of `reports` when the session, egress, ground-truth or reference-pin step is the
+/// only step that failed and one of its checks says why.
 fn step_refusal(reports: &[StepReport]) -> Option<ResolveError> {
     let [report] = reports else {
         return None;
@@ -427,12 +424,6 @@ fn step_refusal(reports: &[StepReport]) -> Option<ResolveError> {
             failed.explanation.as_str(), // BORROW: explicit .as_str()
         )
         .map(ResolveError::Reference)
-    } else if step == crate::resolve::steps::plugin_environment::STEP_NAME {
-        crate::resolve::steps::plugin_environment::PluginEnvironmentRefusal::from_check(
-            failed.name.as_str(),        // BORROW: explicit .as_str()
-            failed.explanation.as_str(), // BORROW: explicit .as_str()
-        )
-        .map(ResolveError::PluginEnvironment)
     } else {
         None
     }

@@ -37,7 +37,6 @@ use crate::resolve::reference::PinStore;
 use crate::resolve::reference::{references_in, replace_in};
 use crate::resolve::steps::egress::{self, EgressRefusal};
 use crate::resolve::steps::ground_truth::GroundTruthRefusal;
-use crate::resolve::steps::plugin_environment::{plugin_egress, unite_egress};
 use crate::resolve::steps::reference_pin::ReferenceRefusal;
 use crate::resolve::steps::session::{self, SessionRefusal};
 use crate::runner::order::{run_order, seed_of};
@@ -830,11 +829,7 @@ fn fresh_cells<'r>(
                     .and_then(ResolvedValue::value)
                     .map(JsonValue::as_value)
             };
-            let united = unite_egress(
-                plugin_egress(resolution.preflight.as_slice()),
-                at(paths::ISOLATION_EGRESS),
-            ); // BORROW: explicit .as_slice()
-            egress::settle(united.as_ref(), at(paths::ISOLATION_NETWORK))?
+            egress::settle(at(paths::ISOLATION_EGRESS), at(paths::ISOLATION_NETWORK))?
         };
         values.retain(|held| *held.path() != egress_path);
         if let Some(entries) = canonical {

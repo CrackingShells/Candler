@@ -1,8 +1,6 @@
 #![cfg(test)]
 //! The tagged enums of the wire are read from objects and from nothing else.
 
-use std::fs;
-use std::path::Path;
 use std::str::FromStr;
 
 use candler_schemas::evaluation::PluginManifest;
@@ -11,7 +9,6 @@ use candler_schemas::process::{ExitStatus, ProcessStart};
 use candler_schemas::refusal::Refusal;
 use candler_schemas::values::ValueSource;
 use serde::de::DeserializeOwned;
-use serde_json::json;
 
 fn read<T: DeserializeOwned>(text: &str) -> Result<T, serde_json::Error> {
     serde_json::from_str(text)
@@ -92,148 +89,64 @@ fn derived_source_carries_an_optional_location() {
     );
 }
 
-const MANIFEST_HEAD: &str = r#"schema = "plugin-manifest/1"
-name = "rubric"
+/// The manifest fields after the `schema` line: a valid evaluator-only manifest.
+const MANIFEST_BODY: &str = r#"name = "rubric"
 version = "0.4.2"
 command = ["python", "run.py"]
 protocol = { major = 1, minor = 0 }
 environment = { kind = "none" }
 "#;
 
-fn manifest_with(
-    tail: &str,
-) -> Result<PluginManifest, candler_schemas::evaluation::EvaluationError> {
-    PluginManifest::from_toml_str(format!("{MANIFEST_HEAD}{tail}").as_str())
+/// A manifest version this reader refuses.
+const REFUSED_VERSION: u32 = 1;
+
+/// A table no manifest field names.
+const AGENT_ENVIRONMENT: &str = "\n[agent_environments.web]\nvalues = {}\ninputs = []\n";
+
+/// A manifest of the given `schema` version, with `tail` appended.
+fn manifest_text(schema: &str, tail: &str) -> String {
+    format!("schema = \"{schema}\"\n{MANIFEST_BODY}{tail}")
 }
 
-/// Guards: R01 §Plug-in manifest — a manifest written before agent environments existed still reads and writes no `agent_environments`; with the map set, each environment keeps its values and its agent-only inputs. Oracle: the manifest texts written by hand, and the manifests the core's committed fixtures hold.
-/// Bite: `agent_environments` made a required field, or written as `{}` when empty.
+/// Guards: a manifest of any version but `plugin-manifest/2` is refused for its version, at `/schema`, with a message that names `plugin-manifest/2`, before any field is read: an unknown field it also holds does not change the refusal. Oracle: the manifest texts written by hand.
+/// Bite: the version read after the fields (the unknown field wins), or `PLUGIN_MANIFEST_SCHEMA` left at `/1`.
 #[test]
-fn agent_environments_are_optional_and_read_when_set() {
-    let bare = manifest_with("").expect("a manifest without the map");
-    assert!(bare.agent_environments().is_empty());
-    let written = serde_json::to_value(&bare).expect("JSON");
-    assert!(
-        written.get("agent_environments").is_none(),
-        "an empty map is omitted: {written}"
-    );
-
-    for fixture in [
-        "engine/plugin.toml",
-        "engine/plugin_bare.toml",
-        "engine/plugin_pool.toml",
-        "engine/plugin_second.toml",
-        "registry/plugin/plugin.toml",
-    ] {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../candler-core/tests/fixtures")
-            .join(fixture);
-        let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        let manifest = PluginManifest::from_toml_str(text.as_str())
-            .unwrap_or_else(|e| panic!("{fixture} is refused: {e}"));
-        assert!(manifest.agent_environments().is_empty(), "{fixture}");
-    }
-
-    let set = manifest_with(
-        r#"
-[agent_environments.web.values]
-"isolation.egress" = ["pypi.org:443"]
-"isolation.build.dockerfile" = "docker/Dockerfile"
-"mcp.servers.tools.command" = "tools"
-
-[[agent_environments.web.inputs]]
-kind = "tool_source"
-path = "tools"
-at = "tools"
-"#,
-    )
-    .expect("a manifest with an environment");
-    let wire = serde_json::to_value(&set).expect("JSON");
-    assert_eq!(
-        wire["agent_environments"],
-        json!({"web": {
-            "values": {
-                "isolation.egress": ["pypi.org:443"],
-                "isolation.build.dockerfile": "docker/Dockerfile",
-                "mcp.servers.tools.command": "tools",
-            },
-            "inputs": [{"kind": "tool_source", "path": "tools", "at": "tools"}],
-        }})
-    );
-    let back: PluginManifest = serde_json::from_value(wire).expect("the written form reads");
-    assert_eq!(back, set);
-}
-
-/// Guards: R01 §Plug-in manifest — an environment is a closed table, an agent input carries no audience (it is agent-only by construction), and an input obeys the experiment's rules for `at` and the reserved kind. Oracle: the table written by hand.
-/// Bite: `deny_unknown_fields` removed from the environment or from the input.
-#[test]
-fn agent_environments_refuse_unknown_keys_and_audiences() {
-    for (name, tail) in [
+fn a_manifest_of_another_version_is_refused_for_its_version_first() {
+    let refused = format!("plugin-manifest/{REFUSED_VERSION}");
+    for (name, schema, tail) in [
+        ("a refused version", refused.as_str(), ""),
         (
-            "an unknown key in an environment",
-            "\n[agent_environments.web]\nvalues = {}\ninputs = []\nextra = 1\n",
+            "a refused version with an unknown table",
+            refused.as_str(),
+            AGENT_ENVIRONMENT,
         ),
         (
-            "an audience on an input",
-            "\n[agent_environments.web]\nvalues = {}\n[[agent_environments.web.inputs]]\nkind = \"k\"\npath = \"p\"\naudience = \"evaluators\"\n",
+            "another refused version with an unknown table",
+            "plugin-manifest/3",
+            AGENT_ENVIRONMENT,
         ),
-        (
-            "an input mounted outside the workspace",
-            "\n[agent_environments.web]\nvalues = {}\n[[agent_environments.web.inputs]]\nkind = \"k\"\npath = \"p\"\nat = \"../x\"\n",
-        ),
-        (
-            "an input of the reserved kind",
-            "\n[agent_environments.web]\nvalues = {}\n[[agent_environments.web.inputs]]\nkind = \"build_inputs\"\npath = \"p\"\n",
-        ),
-    ] {
-        assert!(manifest_with(tail).is_err(), "{name} is accepted");
-    }
-    let unknown =
-        manifest_with("\n[agent_environments.web]\nvalues = {}\ninputs = []\nextra = 1\n")
-            .expect_err("unknown key");
-    assert_eq!(unknown.code().as_str(), "plugin.unknown_field");
-}
-
-/// Guards: R01 §Plug-in manifest — an environment may set only `isolation.build.*`, `isolation.egress` and `mcp.*`; any other path is refused at read with `plugin.environment_path_unsupported`, naming the path. Oracle: the allowed set as R06 D4 writes it (prefixes `isolation.build.` and `mcp.`, path `isolation.egress`), worked as a table; segments, not text prefixes, decide (`mcp` alone, `mcpx.a` and `isolation.egressx` are outside).
-/// Bite: the allowed set widened to a text prefix (`mcp`), or the check removed.
-#[test]
-fn agent_environments_refuse_a_value_path_outside_the_allowed_set() {
-    let table = |path: &str| format!("\n[agent_environments.web.values]\n\"{path}\" = \"x\"\n");
-    for path in [
-        "isolation.build.dockerfile",
-        "isolation.build.requirements",
-        "isolation.build.plugin",
-        "isolation.egress",
-        "mcp.servers.a.command",
-        "mcp.servers",
-    ] {
-        manifest_with(table(path).as_str())
-            .unwrap_or_else(|error| panic!("`{path}` is refused: {error}"));
-    }
-    for path in [
-        "model.id",
-        "isolation.network",
-        "isolation.image",
-        "isolation.limits.pids",
-        "isolation.build",
-        "isolation.egressx",
-        "isolation.egress.extra",
-        "mcp",
-        "mcpx.a",
-        "tools.allowed",
-        "budget.per_run.turns",
-        "request.inputs",
     ] {
         let error =
-            manifest_with(table(path).as_str()).expect_err(&format!("`{path}` is accepted"));
-        assert_eq!(
-            error.code().as_str(),
-            "plugin.environment_path_unsupported",
-            "`{path}`"
-        );
+            PluginManifest::from_toml_str(manifest_text(schema, tail).as_str()).expect_err(name);
+        assert_eq!(error.code().as_str(), "plugin.manifest_invalid", "{name}");
+        assert_eq!(error.path().as_deref(), Some("/schema"), "{name}");
         assert!(
-            error.to_string().contains(path),
-            "the message names `{path}`: {error}"
+            error.to_string().contains("plugin-manifest/2"),
+            "{name}: the message names the version it reads: {error}"
         );
     }
+    PluginManifest::from_toml_str(manifest_text("plugin-manifest/2", "").as_str())
+        .expect("a /2 manifest reads");
+}
+
+/// Guards: a manifest declares an evaluator only: `[agent_environments]` is an unknown field of a `/2` manifest. Oracle: the table written by hand.
+/// Bite: the field restored on the manifest, or the unknown-field refusal widened to another code.
+#[test]
+fn a_manifest_declares_no_agent_environment() {
+    let error = PluginManifest::from_toml_str(
+        manifest_text("plugin-manifest/2", AGENT_ENVIRONMENT).as_str(),
+    )
+    .expect_err("agent_environments is an unknown field");
+    assert_eq!(error.code().as_str(), "plugin.unknown_field");
+    assert_eq!(error.path().as_deref(), Some("/agent_environments"));
 }

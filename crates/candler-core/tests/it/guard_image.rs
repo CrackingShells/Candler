@@ -435,6 +435,9 @@ async fn image_step_refusal(rig: &Rig, values: &[(&str, serde_json::Value)]) -> 
     let cwd = tempfile::tempdir().expect("a directory");
     // A requirement source, so that a step that got as far as the lock would run a compile.
     std::fs::write(cwd.path().join("req.txt"), "numpy\n").expect("a requirement source");
+    std::fs::create_dir(cwd.path().join("sub")).expect("a directory");
+    std::fs::write(cwd.path().join("sub").join("req.txt"), "scipy\n")
+        .expect("a second source of the same file name");
     let config = Arc::new(Config::new(
         cwd.path().to_owned(), // BORROW: .to_owned() makes the owned working directory
         None,
@@ -450,11 +453,15 @@ async fn image_step_refusal(rig: &Rig, values: &[(&str, serde_json::Value)]) -> 
         ))),
     )
     .expect("a step");
+    // The sources `values` does not name itself.
     let sources = ("isolation.build.requirements", json!(["req.txt"]));
+    let named = values
+        .iter()
+        .any(|(path, _)| *path == "isolation.build.requirements");
     let file = FileValues::new(
         values
             .iter()
-            .chain(std::iter::once(&sources))
+            .chain((!named).then_some(&sources))
             .map(|(path, value)| {
                 (
                     path.parse::<FieldPath>().expect("a field path"),
@@ -470,6 +477,43 @@ async fn image_step_refusal(rig: &Rig, values: &[(&str, serde_json::Value)]) -> 
         .await
         .err()
         .map(|error| error.to_string())
+}
+
+/// Guards: an experiment whose `isolation.build.requirements` names
+/// two different sources of one file name (`req.txt` and `sub/req.txt`) is refused by the image
+/// step with a message that names the file, before any docker call, because the compiler reads each
+/// source under its file name; the same entry listed twice is one source and passes, and sources of
+/// distinct names pass and reach docker.
+/// Oracle: written by hand from the compiler's rule; the PATH-fake docker log shows no argv on the
+/// refusal.
+/// Bite: remove the duplicate-name check of `lock_bytes`, and the two `req.txt` sources reach docker.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_requirement_sources_of_one_file_name_are_refused() {
+    const REQUIREMENTS: &str = "isolation.build.requirements";
+    let rig = Rig::new();
+    let refusal = image_step_refusal(&rig, &[(REQUIREMENTS, json!(["req.txt", "sub/req.txt"]))])
+        .await
+        .expect("two sources of one file name were accepted");
+    assert!(
+        refusal.contains("two requirement sources are named `req.txt`"),
+        "the refusal names the duplicate: {refusal}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&rig.log).unwrap_or_default(),
+        "",
+        "the duplicate reached docker before it was refused"
+    );
+
+    // One entry listed twice is one source: accepted, and the step reaches docker.
+    let rig = Rig::new();
+    let accepted = image_step_refusal(&rig, &[(REQUIREMENTS, json!(["req.txt", "req.txt"]))]).await;
+    assert_eq!(accepted, None, "an entry listed twice is one source");
+    assert!(
+        !std::fs::read_to_string(&rig.log)
+            .unwrap_or_default()
+            .is_empty(),
+        "an accepted resolution reaches docker"
+    );
 }
 
 /// Guards: R01 §Agent environment and secrets — the image preflight step refuses a malformed
