@@ -97,10 +97,10 @@ protocol = { major = 1, minor = 0 }
 environment = { kind = "none" }
 "#;
 
-/// The version of the manifest that declared agent environments.
-const PREVIOUS_VERSION: u32 = 1;
+/// A manifest version this reader refuses.
+const REFUSED_VERSION: u32 = 1;
 
-/// The table the previous manifest version declared and this one no longer knows.
+/// A table no manifest field names.
 const AGENT_ENVIRONMENT: &str = "\n[agent_environments.web]\nvalues = {}\ninputs = []\n";
 
 /// A manifest of the given `schema` version, with `tail` appended.
@@ -108,20 +108,20 @@ fn manifest_text(schema: &str, tail: &str) -> String {
     format!("schema = \"{schema}\"\n{MANIFEST_BODY}{tail}")
 }
 
-/// Guards: R01 §Rulings 1 — a manifest at any version but `plugin-manifest/2` is refused for its version, at `/schema`, with a message that names `plugin-manifest/2`; a `/1` manifest that still holds `[agent_environments]` meets the version first, not the unknown field. Oracle: the manifest texts written by hand.
+/// Guards: a manifest of any version but `plugin-manifest/2` is refused for its version, at `/schema`, with a message that names `plugin-manifest/2`, before any field is read: an unknown field it also holds does not change the refusal. Oracle: the manifest texts written by hand.
 /// Bite: the version read after the fields (the unknown field wins), or `PLUGIN_MANIFEST_SCHEMA` left at `/1`.
 #[test]
 fn a_manifest_of_another_version_is_refused_for_its_version_first() {
-    let previous = format!("plugin-manifest/{PREVIOUS_VERSION}");
+    let refused = format!("plugin-manifest/{REFUSED_VERSION}");
     for (name, schema, tail) in [
-        ("a previous manifest", previous.as_str(), ""),
+        ("a refused version", refused.as_str(), ""),
         (
-            "a previous manifest with the removed table",
-            previous.as_str(),
+            "a refused version with an unknown table",
+            refused.as_str(),
             AGENT_ENVIRONMENT,
         ),
         (
-            "a later manifest with the removed table",
+            "another refused version with an unknown table",
             "plugin-manifest/3",
             AGENT_ENVIRONMENT,
         ),
@@ -139,14 +139,14 @@ fn a_manifest_of_another_version_is_refused_for_its_version_first() {
         .expect("a /2 manifest reads");
 }
 
-/// Guards: R01 §Inventory — a manifest declares an evaluator only: `[agent_environments]` is an unknown field of a `/2` manifest. Oracle: the table written by hand.
+/// Guards: a manifest declares an evaluator only: `[agent_environments]` is an unknown field of a `/2` manifest. Oracle: the table written by hand.
 /// Bite: the field restored on the manifest, or the unknown-field refusal widened to another code.
 #[test]
 fn a_manifest_declares_no_agent_environment() {
     let error = PluginManifest::from_toml_str(
         manifest_text("plugin-manifest/2", AGENT_ENVIRONMENT).as_str(),
     )
-    .expect_err("agent_environments is removed");
+    .expect_err("agent_environments is an unknown field");
     assert_eq!(error.code().as_str(), "plugin.unknown_field");
     assert_eq!(error.path().as_deref(), Some("/agent_environments"));
 }
