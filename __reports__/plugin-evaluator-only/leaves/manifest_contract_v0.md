@@ -33,3 +33,30 @@ Probe on the base (a throwaway test, deleted): a manifest with `schema = "plugin
 Consequence once the field is gone and the tag is `/2`: a `/1` manifest that still holds `[agent_environments]` would be refused as `plugin.unknown_field` at `/agent_environments`, not for its version. A `/1` manifest without it is refused for its version at `/schema` (the tag's own message names the expected `plugin-manifest/2`).
 
 Design (R01 §Rulings 1 covers it): in `PluginManifest::from_toml_str`, read first a private head `struct ManifestHead { schema: ManifestSchemaTag }` (no `deny_unknown_fields`, no `JsonSchema`, so no published shape) through the existing `read_toml` and `manifest_error`; then read the full `RawPluginManifest` as today. No second tag, no second error path; the tag type does the check. Cost: the text is parsed twice, a few microseconds on a manifest. One side effect: a document that has no `schema` and also an unknown key now reports the missing `schema` first (still a refusal under `plugin.toml_invalid`'s family; no newly accepted or newly refused input).
+
+## Step 4: the consumer path (HTN P4 spec C, experiment-side)
+
+Spec C is `experiment-inputs-variant.toml` with `candler-plugin.toml`'s evaluator kept and its `[agent_environments]` moved out. Built from this branch's tip (`cargo build -p candler`, `target/debug/candler`). Copied to a scratch directory, never edited in place.
+
+Declared experiment-side, below the experiment's directory:
+
+| Was in the plug-in manifest | Now in `experiment.toml` |
+|:--|:--|
+| `inputs` (5 server files, `at = "p4_servers"`) | 5 `[[inputs]]`, kinds `p4_servers___init__`, `p4_servers_{movement,liquid,module,gripper}_server` |
+| `mcp.servers.<k>.{type,name,command,args}`, 4 servers | the same 16 keys in `[fixed]` |
+| `isolation.build.{dockerfile,context,requirements}` | the same keys in `[fixed]`, relative to the experiment: `servers.Dockerfile`, `ctx`, `["servers.in"]` (`mcp>=1.18.0,<2`) |
+| (`isolation.egress`) | `["pypi.org:443", "files.pythonhosted.org:443"]` |
+| `isolation.build.plugin` | removed (the key no longer exists) |
+| plug-in manifest | `schema = "plugin-manifest/2"`, `name`, `version`, `command`, `[protocol]`, `[environment]` only |
+
+Substitutes (what HTN's evidence does not hold, kept minimal):
+- The four server files are stdlib stand-ins that answer `initialize` and `tools/list`; HTN's `p4_servers` are not in the evidence.
+- The treatment layer (`htn-creator` source, `skill-scripts.Dockerfile`, its `pyproject.toml`) is replaced by a three-line `ARG BASE` / `FROM ${BASE}` / `COPY . /opt/box-context` Dockerfile over a one-file `ctx/`, and the treatment `pyproject.toml` requirement is dropped; `mcp>=1.18.0,<2` is kept and was compiled over the network.
+- `RiVault/Reasoning-Small` is replaced by the repository's scripted fake model (`assets/docker/fakemodel`, model `h1`, one shell call then `done`), started from a local container. On this macOS host the host-side gateway check could not trust the fake's CA and the fake wants an `x-api-key` header, so the scratch `PATH` held a `curl` shim adding `--cacert` and that header. The endpoint is the host's LAN address (redacted below as `<lan-ip>`).
+- The plug-in manifest was not loaded by a command here (no `evaluate` ran); `plugin-manifest/2` reading is covered by the schemas guards and the core registry fixtures.
+
+`candler resolve experiment.toml`: exit 0, 25 values: `harness`, `inputs`, `isolation.egress`, `isolation.env_lock`, `isolation.image`, the 16 `mcp.servers.*` keys, `model.endpoint` (`https://<lan-ip>:<port>`), `model.id`, `permission_mode`, `prompt.template`. No `isolation.build.plugin`, no refusal.
+
+`candler run experiment.toml`: printed the job id `01a24e8a-af33-709f-b6f8-c54130d9df18`; `candler ps`: `state "ended (completed)"`, `progress "1/1"`, `failed false`; the job's events hold `run.started`, `run.ended`, `job.ended`, `completed`, 3 containers created and destroyed, no start-check failure. `candler inspect <run>`: `integrity` valid, and an `mcp` block showing the four servers (`mcp.servers.<k>.args = ["-m", "p4_servers.<k>"]`, `name`, `command`, `codemode`).
+
+Cleanup: the fake-model container removed by id; images `sha256:5d1f87d08124` (`candler-ext`), `sha256:116bf4f51f3c` (`candler-env`, tag `…b2154f95…`) and `candler-fakemodel:pe-manifest` (`ee12bbb434b1`) removed. One `candler-ext:51bc08ae…` (`c609a0e52efe`) was already on the machine and is not mine to delete.
