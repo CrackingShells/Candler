@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0](https://github.com/CrackingShells/Candler/compare/schemas@0.16.0...schemas@0.17.0) - 2026-12-07
+
+### Features
+
+- *(schemas)* [**breaking**] make a plug-in manifest declare an evaluator only
+
 ## [0.16.0](https://github.com/CrackingShells/Candler/compare/schemas@0.15.0...schemas@0.16.0) - 2026-12-04
 
 ### Documentation

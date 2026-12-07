@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0](https://github.com/CrackingShells/Candler/compare/v0.21.0...v0.22.0) - 2026-12-07
+
+### Fixes
+
+- *(isolation)* check source names for every experiment
+- *(isolation)* refuse two requirement sources of one file name
+
+### Refactoring
+
+- *(isolation)* [**breaking**] read the agent's box from the experiment alone
+
 ## [0.21.0](https://github.com/CrackingShells/Candler/compare/v0.20.0...v0.21.0) - 2026-12-04
 
 ### Documentation
