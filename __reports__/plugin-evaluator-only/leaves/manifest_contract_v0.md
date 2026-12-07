@@ -26,6 +26,8 @@ Searches: colgrep over `crates/candler-schemas`, plus `git grep` of the "goes" n
 
 No hit lacks a row. No spec defect.
 
+Spec defect noted by the verifier: the gate says `index.md` lists `plugin.environment_path_unsupported` as lifted; the generator places it in `plugin-manifest.md` (l.46), which is correct.
+
 ## Step 1: where a `/1` manifest is refused today, and the version check
 
 Probe on the base (a throwaway test, deleted): a manifest with `schema = "plugin-manifest/0"` (a wrong tag) and a later unknown table `[bogus]`, and another with `bogus.x = 1` written before `schema`. Both were refused as `ManifestUnknownField` at `/bogus`, never for the version. The derive of a struct with `deny_unknown_fields` meets the unknown key before the tag's error is surfaced.
@@ -36,7 +38,7 @@ Design (R01 §Rulings 1 covers it): in `PluginManifest::from_toml_str`, read fir
 
 ## Step 4: the consumer path (HTN P4 spec C, experiment-side)
 
-Spec C is `experiment-inputs-variant.toml` with `candler-plugin.toml`'s evaluator kept and its `[agent_environments]` moved out. Built from this branch's tip (`cargo build -p candler`, `target/debug/candler`). Copied to a scratch directory, never edited in place.
+Spec C is `experiment-inputs-variant.toml` with `candler-plugin.toml`'s evaluator kept and its `[agent_environments]` moved out. Built from this branch's tip (`cargo build -p candler`, `target/debug/candler`), run from a project directory whose `candler.toml` holds `[plugins] dirs = ["../plugin/p4_box"]`. HTN's files were copied to a scratch directory, never edited in place. First attempt (rerun after the verifier's nit): the earlier run never loaded the plug-in; this one does, through `candler evaluate`.
 
 Declared experiment-side, below the experiment's directory:
 
@@ -47,19 +49,34 @@ Declared experiment-side, below the experiment's directory:
 | `isolation.build.{dockerfile,context,requirements}` | the same keys in `[fixed]`, relative to the experiment: `servers.Dockerfile`, `ctx`, `["servers.in"]` (`mcp>=1.18.0,<2`) |
 | (`isolation.egress`) | `["pypi.org:443", "files.pythonhosted.org:443"]` |
 | `isolation.build.plugin` | removed (the key no longer exists) |
-| plug-in manifest | `schema = "plugin-manifest/2"`, `name`, `version`, `command`, `[protocol]`, `[environment]` only |
+| plug-in manifest | `plugin-manifest/2` with `name = "p4-box"`, `version`, `command`, `[protocol]`, `[environment]` (uv project `probe`) only |
+
+The evaluator is selected the way a Candler suite selects one: `suite.toml` holds one gate expectation, `kind = "p4"`, `[expectations.evaluator] name = "p4-box", range = "^0.1"`.
 
 Substitutes (what HTN's evidence does not hold, kept minimal):
 - The four server files are stdlib stand-ins that answer `initialize` and `tools/list`; HTN's `p4_servers` are not in the evidence.
-- The treatment layer (`htn-creator` source, `skill-scripts.Dockerfile`, its `pyproject.toml`) is replaced by a three-line `ARG BASE` / `FROM ${BASE}` / `COPY . /opt/box-context` Dockerfile over a one-file `ctx/`, and the treatment `pyproject.toml` requirement is dropped; `mcp>=1.18.0,<2` is kept and was compiled over the network.
-- `RiVault/Reasoning-Small` is replaced by the repository's scripted fake model (`assets/docker/fakemodel`, model `h1`, one shell call then `done`), started from a local container. On this macOS host the host-side gateway check could not trust the fake's CA and the fake wants an `x-api-key` header, so the scratch `PATH` held a `curl` shim adding `--cacert` and that header. The endpoint is the host's LAN address (redacted below as `<lan-ip>`).
-- The plug-in manifest was not loaded by a command here (no `evaluate` ran); `plugin-manifest/2` reading is covered by the schemas guards and the core registry fixtures.
+- The treatment layer (`htn-creator` source, `skill-scripts.Dockerfile`, its `pyproject.toml`) is replaced by a three-line `ARG BASE` / `FROM ${BASE}` / `COPY . /opt/box-context` Dockerfile over a one-file `ctx/`; the treatment `pyproject.toml` requirement is dropped. `mcp>=1.18.0,<2` is kept and was compiled over the network.
+- HTN's `p4_probe.py` (its evaluator, which needs the `p4-servers` instrument and a lock not in the evidence) is replaced by a 12-line evaluator on the repository's own `candler-evaluator` helper: kind `p4`, returns `pass`. The manifest keeps HTN's name `p4-box`, its `probe` project and `probe/uv.lock`; the lock was made with `uv lock` against `python/candler-evaluator` as an editable path dependency.
+- `RiVault/Reasoning-Small` is replaced by the repository's scripted fake model (`assets/docker/fakemodel`, model `h1`, one shell call then `done`) in a local container. On this macOS host the host-side gateway check could not trust the fake's CA and the fake wants an `x-api-key` header, so the scratch `PATH` held a `curl` shim adding `--cacert` and that header. The endpoint is the host's LAN address (not recorded). The store lives under `$HOME` because Docker Desktop refused the control mounts below `/private/tmp`.
 
-`candler resolve experiment.toml`: exit 0, 25 values: `harness`, `inputs`, `isolation.egress`, `isolation.env_lock`, `isolation.image`, the 16 `mcp.servers.*` keys, `model.endpoint` (`https://<lan-ip>:<port>`), `model.id`, `permission_mode`, `prompt.template`. No `isolation.build.plugin`, no refusal.
+Outputs, from the tip:
 
-`candler run experiment.toml`: printed the job id `01a24e8a-af33-709f-b6f8-c54130d9df18`; `candler ps`: `state "ended (completed)"`, `progress "1/1"`, `failed false`; the job's events hold `run.started`, `run.ended`, `job.ended`, `completed`, 3 containers created and destroyed, no start-check failure. `candler inspect <run>`: `integrity` valid, and an `mcp` block showing the four servers (`mcp.servers.<k>.args = ["-m", "p4_servers.<k>"]`, `name`, `command`, `codemode`).
+| Command | Output |
+|:--|:--|
+| `candler resolve experiment.toml` | exit 0, the 25 values of the first rerun (no `isolation.build.plugin`, no refusal) |
+| `candler run experiment.toml` | job `01a24e92-a27d-7627-b995-e78f69efb37e`; `candler ps`: `"state":"ended (completed)"`, `"progress":"1/1"` |
+| `candler evaluate suite.toml` (plug-in loaded from `plugins.dirs`, `/2`) | exit 0, `{"counts":{"pass":1},"failed_requests":[],"outcome_files":[".../outcomes/<run>/p4-box@0.1.0/<request>.jsonl"],...}` |
+| `candler show` | `{"schema":"show-counts/1","counts":{"p4-box@0.1.0":{"pass":1}}}` |
+| `candler inspect <run>`, `outcomes` | `[{"evaluator": "p4-box@0.1.0", "expectation": "p4.ran", "role": "gate", "status": "pass", "evidence": [{"note": "p4 stand-in evaluator ran"}], "request": "01a24e92-fe61-731b-adc5-e4e4c7b209fa"}]` |
 
-Cleanup: the fake-model container removed by id; images `sha256:5d1f87d08124` (`candler-ext`), `sha256:116bf4f51f3c` (`candler-env`, tag `…b2154f95…`) and `candler-fakemodel:pe-manifest` (`ee12bbb434b1`) removed. One `candler-ext:51bc08ae…` (`c609a0e52efe`) was already on the machine and is not mine to delete.
+The same scratch setup with only the manifest changed, `candler evaluate suite.toml`, exit 2 each:
+
+| Manifest | Refusal (`refusal/1`) |
+|:--|:--|
+| `schema = "plugin-manifest/1"` | `"code":"plugin.manifest_invalid","side":"plugin","path":"/schema"`; message: `the plug-in manifest …/plugin.toml is not valid: document is not readable (TOML parse error at line 1, column 10 … schema tag differs from `plugin-manifest/2` (got "plugin-manifest/1"))` |
+| `/2` plus `[agent_environments.web]` (`values = {}`, `inputs = []`) | `"code":"plugin.unknown_field","side":"plugin","path":"/agent_environments"`; message: `plug-in manifest holds a field it does not know (TOML parse error at line 15, column 2 … unknown field `agent_environments`, expected one of `schema`, `name`, `version`, `protocol`, `command`, `environment`)` |
+
+Cleanup: the fake-model container removed by id; the images this run built, `sha256:f9f7b153f204` (`candler-ext`), `sha256:32062342b030` (`candler-env`, tag `…b2154f95…`) and `sha256:39be355959d2` (`candler-fakemodel:pe-manifest`), removed by id; the store under `$HOME` and the scratch directory deleted. The `candler-ext:51bc08ae…` image was already on the machine and is left.
 
 ## Step 5: the finished branch
 
