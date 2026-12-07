@@ -342,7 +342,7 @@ instructions.global.claude-code = { source = ".", path = "variants/AGENTS-b.md" 
 - **The pin.** The step `reference_pin@1` replaces each reference in the cell by its pin `{path, digest, commit?, tag?}`, and the pin is what the cell hashes. A tag or a commit is resolved in the source's git directory first, so a reference that names a tag carries the commit it resolves to; a tag and a commit that disagree are refused, and a tag that no longer names the recorded commit is refused at resume, naming the path with both commits. `digest` is the content digest of the extracted `path`. `source` is recorded in `sources[]` as an absolute, lexically normalised path (no `.` segment, each `..` applied to the text, no symlink followed) and never enters the digest, so two checkouts of one commit give one cell.
 - **Extracted once.** The planner pins and extracts each distinct reference once per plan, at its pinned commit and never from the working tree. The image build context, the ground-truth refusal and the staging read that one extraction.
 - **The layout contract.** The harness driver says where a reference lands in the agent's home or workspace: `HarnessDriver::layout(path) -> Option<Target>`. The layouts are `skills.<name>` (a tree: `.claude/skills/<name>/` for Claude Code, `.opencode/skills/<name>/` for OpenCode), and `instructions.global.<harness>` and `instructions.workspace` (a file, laid out as that harness's instruction file). The core extracts the tree and the driver only places it. Which paths take a reference is said once, by the experiment file's path catalogue, and a value there is a reference when it is a table (at `instructions.*` a string stays inline text); a reference is never recognised by its keys, since `source` is a legal hook event or file name. A path that takes a reference but has no layout in the cell's driver is refused at `resolve` as `config.reference_not_laid_out`. Hooks, MCP server trees and agent plug-ins take no reference: a reference-shaped table there is read as that path's own value and refused by its reader, so no reference is ignored either way; those paths take a reference when a design says where their script lands and how its command names it. The staging collision refusal covers every laid-out reference, so none displaces Candler's observation hooks or a rendered file, and the driver's `collect()` takes its exclusions from the same layout, so a laid-out tree never returns as agent output.
-- **The `ref:` grammar.** `isolation.build.context` and `isolation.build.requirements` take `ref:<config path>/<subpath>`: `<config path>` is a dotted field path (it holds no `/`), `<subpath>` a path inside the extraction of the reference the cell holds there. The prefix is valid in an experiment file and in a plug-in fragment alike. A cell that holds no reference at `<config path>` is refused as `config.reference_absent`. `dockerfile` and `lock` stay the experiment's files.
+- **The `ref:` grammar.** `isolation.build.context` and `isolation.build.requirements` take `ref:<config path>/<subpath>`: `<config path>` is a dotted field path (it holds no `/`), `<subpath>` a path inside the extraction of the reference the cell holds there. The prefix is valid in the experiment file. A cell that holds no reference at `<config path>` is refused as `config.reference_absent`. `dockerfile` and `lock` stay the experiment's files.
 - **References and inputs.** An input (`[[inputs]]`) is task material, mounted for the agent or kept for the evaluators. A reference is agent configuration, laid out by the driver. Both enter the cell by content digest: an input as `comparable.inputs[]`, a reference as its pin in `comparable.values`. Ground truth never reaches the agent through a reference either: the ground-truth refusal scans every extracted tree and file (I8).
 - **The seam.** One function gives each reader the local git directory of a reference's source: the resolver. The image build, the ground-truth refusal and the staging receive that directory and the pin, never the source as written. A remote-source feature extends that function, lifts `config.reference_source_not_local` and puts the URL where `sources[]` holds a path today; no reader changes.
 - **Retired forms.** The `[treatment]` section, the setting `request.treatment` and the prefix `treatment:<path>` are refused, each naming the reference form that replaces it.
@@ -642,7 +642,6 @@ the gateway, the reader, the trace's gateway signals, collection, input leak, th
   | `runner.mode` (`headless` or `session`; no core default, so an absent value is headless and every existing cell keeps its digest), `runner.idle_s` (whole seconds or `none`; session mode only) | cell value |
   | `isolation.build.{dockerfile, context}` (its content enters `inputs[]`); `isolation.build.{requirements, lock}` (the lock they give enters the cell as `isolation.env_lock`); `isolation.build.prune` (part of the env image's key, so it reaches the cell through `isolation.image`) | setting |
   | `isolation.record_packages` (read from the env image, recorded in `measured[]`, never in the cell) | setting |
-  | `isolation.build.plugin` (`<plugin>/<env>`: the plug-in agent environment the experiment selects; §Plug-ins) | setting |
   | `skills.<name>`, `instructions.global.<harness>`, `instructions.workspace` (a reference; the cell holds its pin, §Configuration by reference; any other path refuses one) | cell value |
   | `request.harness`, `request.inputs`, `model.token_secret` | setting |
   | `harness`, `inputs[]`, `snapshots` (an imported run's cell only), `environments` (reserved) | typed root |
@@ -651,8 +650,7 @@ the gateway, the reader, the trace's gateway signals, collection, input leak, th
   file's directory (I14).
 
 - **`isolation.egress`** is parsed and canonicalised (lowercase `host:port` entries, a sorted
-  set, `[]` the same as absent, so a cell without it keeps its digest), whether the experiment or a
-  plug-in environment wrote it. A malformed entry is `isolation.egress_invalid`, and an entry
+  set, `[]` the same as absent, so a cell without it keeps its digest). A malformed entry is `isolation.egress_invalid`, and an entry
   beside `isolation.network = bridge` is `isolation.egress_with_bridge`: a cell has the bridge or
   an allowlist, never both.
 - **The egress proxy** enforces the allowlist. There is one proxy per distinct allowlist in a job,
@@ -993,7 +991,6 @@ through stdin and stdin stays open, so a notification starts a further turn.
 | `protocol` | Protocol major.minor it speaks |
 | `command` | argv, relative to the plug-in directory |
 | `environment` | `{kind: uv \| none, project, lock}`; the core builds one environment per lock digest and reuses it, and runs `command` inside it (`VIRTUAL_ENV` set, its `bin/` first on `PATH`) |
-| `agent_environments` | Optional map `<name> → {values {<path>: value}, inputs [[…]]}`: a fragment of the agent's environment that an experiment can select |
 
 The core reads manifests without running anything. Plug-ins come from the directories of
 `plugins.dirs[]`, which `evaluate` reads; each plug-in directory holds one manifest, named
@@ -1002,42 +999,12 @@ only in a subdirectory is refused. A suite names an evaluator as `name@range`.
 
 **What the core knows of a domain.** Nothing (I1). An evaluator reports the packages of its own
 environment through `describe`, in `environment.packages{}`. The agent's environment is declared
-by the experiment, and by the plug-in environment it selects: its requirements, the files it
+by the experiment: its requirements, the files it
 prunes and the import packages it records (§Experiment file). The core records a domain's facts only under names the experiment gives, as
 `provenance.packages.<import>.*` (§Run manifest), and no plug-in adds a domain field to the core.
 Every field of the experiment file and the run manifest that these rules add is optional and
 absent when unset, so `experiment/1` and `run-manifest/2` keep their tags and the cell-digest
 function is unchanged.
-
-**Plug-in agent environments.** An environment is a fragment of ordinary layered values, so the
-core learns nothing about what it holds (MCP servers included; the drivers already turn `mcp.*`
-into their config). An experiment selects one with the setting `isolation.build.plugin =
-"<plugin>/<env>"`; the core reads the manifest from `plugins.dirs[]` and never runs it. A fragment
-may set only `isolation.build.*`, `isolation.egress` and `mcp.*`; the manifest reader refuses any
-other path. The rules:
-
-- **Layer.** The `plugin_environment` preflight step enters the fragment as a derived layer below
-  the experiment file, recorded as `Derived {step: plugin_environment@…, from: "<plugin>/<env>"}`.
-  A scalar the experiment writes wins, and both sources stay recorded; a scalar it leaves out is
-  the plug-in's. Paths in the fragment are relative to the plug-in directory and become absolute
-  in the step; one that is absolute, holds `..` or leaves the directory through a symlink is
-  refused.
-- **Lists append.** A derived value ranks below the experiment file, so the steps that read a list
-  take the fragment's entries first. The image step builds `isolation.build.requirements` and
-  `isolation.build.prune` from the plug-in's entries, then the experiment's, deduplicated keeping
-  the first, so the requirements compile into one lock. Per cell, `isolation.egress` is the
-  canonical union (a sorted set) of the plug-in's entries and the cell's.
-- **Pairs come from one layer.** `isolation.build.dockerfile` with `isolation.build.context`, and
-  `isolation.build.lock` with `isolation.build.requirements`, must each be set by one layer; a
-  pair split across the plug-in and the experiment is refused. Two requirement sources with the
-  same file name are refused too, but only when a plug-in contributes one; the check does not run
-  for an experiment alone, which is an inconsistency.
-- **Inputs.** The CLI resolves a fragment's `inputs` against the plug-in directory, under the same
-  declared-twice and mount-collision refusals as the experiment's own, and merges them into the
-  one set of resolved inputs. Inputs are agent-audience only. The step never derives
-  `request.inputs`, which the image step owns.
-- **Refusals.** An unknown plug-in is the generic `resolve.preflight_failed`; an unknown
-  environment of a known plug-in is `isolation.plugin_environment_missing`.
 
 ### Suite file (on the `schemas@` line)
 
@@ -1516,14 +1483,12 @@ experiment file that plans 12 cells, and its version and model pairs are analyse
 
 ### Residuals
 
-The plug-in environment holds the domain dependencies, shared across arms, and the experiment
-appends `ref:` sources read at each arm's pinned commit (N3). What stays open:
+The experiment declares the domain dependencies, shared across arms, and the `ref:` sources read at each
+arm's pinned commit (N3). What stays open:
 
 - The env lock differs between arms by the declared factor. Equal lock bytes give one image.
 - Job-wide settings (model endpoint, token secret, harness choice) are read from the primary level.
 - The per-level `provenance.packages` reading is not guarded by a test.
-- `lock_split` reads the plug-in's requirements from the fragment and the experiment's from the
-  resolved value (Future features).
 
 ### Sources
 
@@ -1870,7 +1835,6 @@ turns a plan into a spawn request, then collects and destroys.
 | Ground truth through a symlink; one context walk | Refusal of ground truth reached through a symlink, and one context walk shared by the refusal (D9) and the build | The refusal and the build walk the context separately | The triggers in `__reports__/m5b-egress-proxy/leaves/ground_truth_refusal_v0.md` |
 | Fixed `--ip` for the egress proxy | A proxy address set by Candler instead of read after start | The proxy cannot restart inside a job, because its IP is read once | A proxy that must restart inside a job |
 | Proxy readiness probe; server-first protocols | A probe after the proxy starts, and a way to pass a protocol where the server speaks first on a shared SNI port, which `ssl_preread` stalls | A first connect can race the proxy's start, and a server-first service stalls | An eval whose listed service speaks first, or whose first connect races the proxy's start |
-| Origin of a plug-in-derived value in a refusal | The refusal `experiment.absolute_path` names the plug-in that contributed the value | `Comparable::from_resolved` refuses without saying which plug-in supplied the path | A second plug-in-derived value needs its origin |
 | Proxy denial record | A job-level record of the connections the egress proxy refuses, written the way the model gateway logs: a stream `log_format` (`escape=json`, `key=value`, the agent-written SNI last and quoted) on a refusal-only `access_log`, with `egress.js` closing a refusal with `s.done(403)` instead of a bare `s.done()`; read at teardown by `GatewayLogs::read_since` on the proxy container with a parser beside `census_of`; one raw JSONL per proxy, keyed by allowlist digest; `inspect` shows one job-level line, zero included. Best-effort: a failed read never invalidates a run, and the record stays out of `measured[]`, the cell digest and `classify_end` (I5, I7). About 6 files, with no `codes.toml`, schema or wire change | Only a listed name misused reaches the proxy (a wrong or missing SNI on a listed port, or a name resolving to loopback or link-local); an unlisted name fails DNS in the agent, an unlisted port is reset, a literal IP has no route, so no record ever means "no attempt". One proxy serves every cell of an allowlist concurrently and the agent IP is not stored, so the record is per job, not per run. Untested: the `$status` njs sets, the nginx text of a wrong-SNI close (it may need `error_log`), Docker Desktop vs Linux. Study: 2026-11-17, deferred by Eliott | An eval that must count or explain denied hosts |
 | Gateway image tag as a content key | `SIDECAR_TAG` (`candler-gateway:latest`) replaced by a content key, with the product building the image | The tag is not a content key and the product never builds it | A product path that builds or pulls the gateway image |
 | Parallel container e2e (D4) | Run the container end-to-end tests in parallel | Shorter CI | A per-test analysis of sweep scope shows no overlap |
@@ -1890,7 +1854,6 @@ turns a plan into a spawn request, then collects and destroys.
 | One `Comparable` diff (B10) | One diff for the comparability verdict | Fewer copies | A change to the shape of recorded deviations |
 | fsync budget and streaming import (B6, B8) | A bounded fsync cost and an import that streams | Crash guards cost time, and a large import peaks in memory | A measured cost or memory peak that hurts |
 | `as_bytes`, refusal codes, shared outcome vectors (C5, C9, C10–C12) | Small consistency work | Fewer drifting copies | The next change that touches one of them |
-| `lock_split` | `lock_split` reads the plug-in's requirements from the fragment and the experiment's from the resolved value | The two sources can disagree | A plug-in whose fragment and resolved requirements differ |
 | Paired designs | McNemar for designs that pair runs | Runs are unpaired today (§Analysis statistics) | A design that pairs replicates |
 | Declared margin | A margin declared in the experiment, read with TOST | "No difference" is never stated today | An experimenter who needs equivalence |
 | Remaining digest copies | Jobs and isolation still hand-roll digests (`controls.rs`, `runtime/session.rs`, `runtime/launch.rs`, `image.rs`); with `Digest::of_bytes` in use, `import::digest_of` and its re-export go too | One digest constructor | The next change to one of them |
