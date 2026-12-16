@@ -128,7 +128,7 @@ pub fn sleep(seconds: f64) -> Value {
     json!({"sleep": seconds})
 }
 
-/// The stub waits for end of its stdin, for at most `timeout` seconds.
+/// The stub waits for end of its stdin, for at most `timeout` seconds (for good when `None`).
 pub fn wait_eof(timeout: Option<f64>) -> Value {
     json!({"wait_eof": true, "timeout": timeout})
 }
@@ -156,7 +156,6 @@ pub fn replay_of(session: &str, between: &BTreeMap<usize, Vec<Value>>) -> Vec<Va
         let is_result = line.contains("\"type\":\"result\"");
         if is_result && let Some(stop) = hooks.next() {
             steps.push(hook(&stop));
-            steps.push(sleep(0.01));
         }
         steps.push(out_of(line));
     }
@@ -379,24 +378,16 @@ impl Ran {
             .find(|(_, k, d)| k == kind && (detail.is_empty() || d == detail))
             .map(|(t, _, _)| *t)
     }
-
-    /// The time of the last trace entry of `kind` whose detail is `detail`.
-    pub fn last_at(&self, kind: &str, detail: &str) -> Option<f64> {
-        self.trace
-            .iter()
-            .rev()
-            .find(|(_, k, d)| k == kind && (detail.is_empty() || d == detail))
-            .map(|(t, _, _)| *t)
-    }
 }
 
 /// Runs one session cell over the stub script `steps`, with the cell's values `values` and the
-/// driver `driver`. `cancel` is sent to the run once the stub has opened, after `after` seconds.
+/// driver `driver`. `cancel` is sent to the run once the stub's trace holds the entry `marker`
+/// (its kind and detail, as in `out result`).
 pub async fn run(
     steps: &[Value],
     values: &[(String, Value)],
     driver: Graced<ClaudeCodeDriver>,
-    cancel: Option<(JobCause, f64)>,
+    cancel: Option<(JobCause, &str)>,
 ) -> Ran {
     run_controlled(steps, values, driver, cancel, None).await
 }
@@ -406,7 +397,7 @@ pub async fn run_controlled(
     steps: &[Value],
     values: &[(String, Value)],
     driver: Graced<ClaudeCodeDriver>,
-    cancel: Option<(JobCause, f64)>,
+    cancel: Option<(JobCause, &str)>,
     control: Option<ControlRef>,
 ) -> Ran {
     let rig = Rig::new(0);
@@ -424,7 +415,8 @@ pub async fn run_controlled(
         dir: dir.clone(),
         script,
     });
-    let cancel = cancel.map(|(cause, after)| (cause, after, trace_path.clone()));
+    // BORROW: the spawned task owns the marker
+    let cancel = cancel.map(|(cause, marker)| (cause, marker.to_owned(), trace_path.clone()));
     let (result, manifest, run_dir, rig) =
         execute_controlled(rig, isolation, values, driver, cancel, control).await;
     let trace = fs::read_to_string(&trace_path)
@@ -458,7 +450,7 @@ pub async fn execute_controlled(
     isolation: Arc<dyn Isolation>,
     values: &[(String, Value)],
     driver: Graced<ClaudeCodeDriver>,
-    cancel: Option<(JobCause, f64, PathBuf)>,
+    cancel: Option<(JobCause, String, PathBuf)>,
     control: Option<ControlRef>,
 ) -> Executed {
     let comparable = comparable_of(values);
@@ -510,17 +502,21 @@ pub async fn execute_controlled(
         cancel: rx,
         meter: Arc::new(JobMeter::new()),
     };
-    let canceller = cancel.map(|(cause, after, trace)| {
+    let canceller = cancel.map(|(cause, marker, trace)| {
         tokio::spawn(async move {
             let began = std::time::Instant::now();
-            while !fs::read_to_string(&trace).is_ok_and(|text| text.contains(" opened ")) {
+            while !fs::read_to_string(&trace).is_ok_and(|text| {
+                text.lines().any(|line| {
+                    line.split_once(' ')
+                        .is_some_and(|(_, entry)| entry == marker)
+                })
+            }) {
                 assert!(
                     began.elapsed() < Duration::from_secs(20),
-                    "the stub never opened"
+                    "the stub never wrote `{marker}`"
                 );
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
-            tokio::time::sleep(Duration::from_secs_f64(after)).await;
             tx.send_replace(Some(cause));
             tx
         })

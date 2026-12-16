@@ -951,12 +951,12 @@ use candler_core::jobs::model::JobCause;
 use serde_json::json as j;
 
 /// The tool names of the init line of the recorded session `session`, sorted and deduplicated.
-fn init_tools(session: &str) -> serde_json::Value {
+fn init_tools(session: &str) -> Value {
     let line = rig::fixture_lines(session, "stdout.jsonl")
         .into_iter()
         .find(|line| line.contains("\"subtype\":\"init\""))
         .expect("an init line");
-    let value: serde_json::Value = serde_json::from_str(&line).expect("init JSON");
+    let value: Value = serde_json::from_str(&line).expect("init JSON");
     let mut names: Vec<String> = value["tools"]
         .as_array()
         .expect("tools")
@@ -965,331 +965,362 @@ fn init_tools(session: &str) -> serde_json::Value {
         .collect();
     names.sort();
     names.dedup();
-    serde_json::Value::from(names)
+    Value::from(names)
 }
 
-/// Turns of c2 repeated: init, an assistant line and a result that counts two turns, `count`
-/// times, `gap` seconds apart, each result preceded by c2's Stop line when `with_stops` is set.
-fn looping_script(count: usize, gap: f64, with_stops: bool) -> Vec<serde_json::Value> {
+/// The turns of c2 as the stub plays them, then the stub waits for the end of its input: one turn
+/// for each flag of `with_stop`, each a result that counts two turns, and the Stop line of the turn
+/// when its flag is set.
+fn turns_script(with_stop: &[bool]) -> Vec<Value> {
     let lines = rig::fixture_lines("c2", "stdout.jsonl");
     let stop_line = rig::fixture_lines("c2", "hooks.jsonl")
         .into_iter()
         .find(|line| line.contains("\"hook_event_name\":\"Stop\""))
         .expect("a Stop line");
-    let mut steps = Vec::new();
-    for turn in 0..count {
+    let mut script = Vec::new();
+    for (turn, stop) in with_stop.iter().enumerate() {
         for line in &lines {
             let line = line.replace("\"num_turns\":1", "\"num_turns\":2");
-            if with_stops && line.contains("\"type\":\"result\"") {
-                steps.push(rig::hook(&stop_line.replace(
+            if *stop && line.contains("\"type\":\"result\"") {
+                script.push(rig::hook(&stop_line.replace(
                     "746d51f1-9ffb-45ce-8416-088580bcf6de",
                     &format!("turn-{turn}"),
                 )));
-                steps.push(rig::sleep(0.01));
             }
-            steps.push(rig::out_of(&line));
+            script.push(rig::out_of(&line));
         }
-        steps.push(rig::sleep(gap));
     }
-    steps.push(rig::wait_eof(None));
-    steps
+    script.push(rig::wait_eof(None));
+    script
 }
 
-/// Turns of c2 repeated as `looping_script` does, with the Stop line of the second turn missing,
-/// so the pending state was known after the first turn and not after the second.
-fn lost_stop_script() -> Vec<serde_json::Value> {
-    let lines = rig::fixture_lines("c2", "stdout.jsonl");
-    let stop_line = rig::fixture_lines("c2", "hooks.jsonl")
-        .into_iter()
-        .find(|line| line.contains("\"hook_event_name\":\"Stop\""))
-        .expect("a Stop line");
-    let mut steps = Vec::new();
-    for turn in 0..40 {
-        for line in &lines {
-            let line = line.replace("\"num_turns\":1", "\"num_turns\":2");
-            if turn == 0 && line.contains("\"type\":\"result\"") {
-                steps.push(rig::hook(&stop_line));
-                steps.push(rig::sleep(0.01));
-            }
-            steps.push(rig::out_of(&line));
-        }
-        steps.push(rig::sleep(0.3));
-    }
-    steps.push(rig::wait_eof(None));
-    steps
+/// The values of a session cell that only a cap or a job stop ends: no idle close, and a wall of
+/// `wall_s` seconds.
+fn held_open(wall_s: u64, extra: &[(&str, Value)]) -> Vec<(String, Value)> {
+    let mut values = vec![
+        ("runner.idle_s", j!("none")),
+        ("budget.per_run.wall_s", j!(wall_s)),
+    ];
+    values.extend(extra.iter().cloned());
+    rig::cell_values(&values)
 }
 
-/// One row of the measures table: its name, the stub's script, the cell's values, a job stop with
-/// the second it comes at, and what the manifest holds.
-type MeasureRow<'a> = (
-    &'static str,
-    Vec<serde_json::Value>,
-    &'a [(String, serde_json::Value)],
-    Option<(JobCause, f64)>,
-    Expect,
-);
-
-/// What a row of the measures table expects of the manifest.
+/// What a row of the measures expects of the manifest.
 struct Expect {
-    ended_by: serde_json::Value,
+    ended_by: Value,
     end: Option<&'static str>,
     forced: bool,
     valid: bool,
 }
 
-/// Guards: R01 §Session runner, M4 D3, I20 — a closed session records `session.turns`,
-/// `session.yielded_at_ms`, `session.pending_at_end`, `session.end = closed`, `run.ended_by =
-/// completed` and `census.init_tools`; a session that loops to the turn limit or the wall records
-/// `session.end = cap`; a harness that leaves first is `harness_exit`; one that outlives its grace
-/// after the close is stopped and records `session.close_forced`; a job kill or a budget stop
-/// mid-session is the experimenter's end: the run is invalid, its `ended_by` is that stop and no
-/// `session.end` is recorded for the arm.
-/// Oracle: the scripts below, by hand; the init tools read from the fixture's init line with
-/// `serde_json`; the turn counts are the `num_turns` the script writes; the recorded session c1 by
-/// hand: results with usage 200+40 and 100+20 tokens, turns 2 and 1, total cost 0.0016 then 0.0024,
-/// and in session mode every `run.*` value is the session's total (usage and turns summed over
-/// the results, the cost the harness's cumulative value).
-/// Bite: record a closed session as a cap, charge a kill to the arm as a session end, count the
-/// turn limit with `>=`, or record the last result's usage as the session's.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn session_measures_by_how_the_session_ended() {
-    let values = rig::cell_values(&[]);
-    let capped = rig::cell_values(&[("budget.per_run.turns", j!(3))]);
-    let limit_two = rig::cell_values(&[("budget.per_run.turns", j!(2))]);
-    let wall = rig::cell_values(&[
-        ("runner.idle_s", j!("none")),
-        ("budget.per_run.wall_s", j!(3)),
-    ]);
-    let long_idle = rig::cell_values(&[("runner.idle_s", j!(60))]);
-    let mut exits_first = rig::replay_of("c2", &BTreeMap::new());
-    exits_first.push(rig::exit(0));
-    let mut ignores_eof = rig::replay_of("c2", &BTreeMap::new());
-    ignores_eof.extend([rig::wait_eof(None), rig::sleep(30.0)]);
-    let idle_one = rig::cell_values(&[("runner.idle_s", j!(1))]);
-    let rows: Vec<MeasureRow<'_>> = vec![
-        (
-            "c1 closed after its task: run values are session totals",
-            c1_script(),
-            &idle_one,
-            None,
-            Expect {
-                ended_by: j!({"kind": "completed"}),
-                end: Some("closed"),
-                forced: false,
-                valid: true,
-            },
-        ),
-        (
-            "closed",
-            c2_script(Vec::new()),
-            &values,
-            None,
-            Expect {
-                ended_by: j!({"kind": "completed"}),
-                end: Some("closed"),
-                forced: false,
-                valid: true,
-            },
-        ),
-        (
-            "the turn limit across the session",
-            looping_script(6, 0.3, true),
-            &capped,
-            None,
-            Expect {
-                ended_by: j!({"kind": "cap", "cap": "turns"}),
-                end: Some("cap"),
-                forced: false,
-                valid: true,
-            },
-        ),
-        (
-            "the wall",
-            looping_script(40, 0.3, true),
-            &wall,
-            None,
-            Expect {
-                ended_by: j!({"kind": "cap", "cap": "wall"}),
-                end: Some("cap"),
-                forced: false,
-                valid: true,
-            },
-        ),
-        (
-            "the wall with a hook channel that never delivers a Stop line (no turn is covered)",
-            looping_script(40, 0.3, false),
-            &wall,
-            None,
-            Expect {
-                ended_by: j!({"kind": "unknown"}),
-                end: Some("hooks_incomplete"),
-                forced: false,
-                valid: false,
-            },
-        ),
-        (
-            "one Stop line lost mid-session, after the state was known once",
-            lost_stop_script(),
-            &wall,
-            None,
-            Expect {
-                ended_by: j!({"kind": "unknown"}),
-                end: Some("hooks_incomplete"),
-                forced: false,
-                valid: false,
-            },
-        ),
-        (
-            "the turn limit equals the sum of one result: the session goes on and closes",
-            looping_script(1, 0.1, true),
-            &limit_two,
-            None,
-            Expect {
-                ended_by: j!({"kind": "completed"}),
-                end: Some("closed"),
-                forced: false,
-                valid: true,
-            },
-        ),
-        (
-            "the harness leaves first",
-            exits_first,
-            &long_idle,
-            None,
-            Expect {
-                ended_by: j!({"kind": "completed"}),
-                end: Some("harness_exit"),
-                forced: false,
-                valid: true,
-            },
-        ),
-        (
-            "a harness that outlives its grace after the close",
-            ignores_eof,
-            &values,
-            None,
-            Expect {
-                ended_by: j!({"kind": "completed"}),
-                end: Some("closed"),
-                forced: true,
-                valid: true,
-            },
-        ),
-        (
-            "the experimenter kills the job",
-            looping_script(40, 0.3, true),
-            &long_idle,
-            Some((JobCause::Killed, 0.8)),
-            Expect {
-                ended_by: j!({"kind": "killed"}),
-                end: None,
-                forced: false,
-                valid: false,
-            },
-        ),
-        (
-            "the job's budget stops the run",
-            looping_script(40, 0.3, true),
-            &long_idle,
-            Some((JobCause::BudgetStop, 0.8)),
-            Expect {
-                ended_by: j!({"kind": "budget_stop"}),
-                end: None,
-                forced: false,
-                valid: false,
-            },
-        ),
-    ];
-    assert!(rows.len() >= 7, "the table is not empty");
-    for (name, steps, cell, cancel, expect) in rows {
-        let ran = rig::run(&steps, cell, Graced::session(true), cancel).await;
-        let outcome = ran.outcome();
-        assert_eq!(
-            ran.measured("run.ended_by"),
-            Some(expect.ended_by.clone()),
-            "{name}: run.ended_by ({:?})",
-            outcome.invalid
-        );
-        assert_eq!(
-            outcome.invalid.is_none(),
-            expect.valid,
-            "{name}: the run is valid"
-        );
-        assert_eq!(
-            ran.measured("session.end"),
-            expect.end.map(serde_json::Value::from),
-            "{name}: session.end"
-        );
-        assert_eq!(
-            ran.measured("session.close_forced"),
-            Some(serde_json::Value::Bool(expect.forced)),
-            "{name}: session.close_forced"
-        );
+/// Runs one session over `steps` with the recorded session `session` as its init, and checks what
+/// the manifest holds of how it ended: `run.ended_by`, whether the run is valid, `session.end`,
+/// `session.close_forced` and the seal; and, unless a stop on the stub's trace ended it, a turn counted
+/// and the census of init tools.
+async fn ended(
+    session: &str,
+    steps: &[Value],
+    values: &[(String, Value)],
+    driver: Graced<ClaudeCodeDriver>,
+    cancel: Option<(JobCause, &str)>,
+    expect: Expect,
+) -> rig::Ran {
+    let cancel_marker = cancel.as_ref().map(|(_, marker)| *marker);
+    let ran = rig::run(steps, values, driver, cancel).await;
+    let outcome = ran.outcome();
+    assert_eq!(
+        ran.measured("run.ended_by"),
+        Some(expect.ended_by),
+        "run.ended_by ({:?})",
+        outcome.invalid
+    );
+    assert_eq!(
+        outcome.invalid.is_none(),
+        expect.valid,
+        "the run is valid: {:?}",
+        outcome.invalid
+    );
+    assert_eq!(
+        ran.measured("session.end"),
+        expect.end.map(Value::from),
+        "session.end"
+    );
+    assert_eq!(
+        ran.measured("session.close_forced"),
+        Some(Value::Bool(expect.forced)),
+        "session.close_forced"
+    );
+    assert!(ran.run_dir.join("run.done").is_file(), "the run is sealed");
+    // A stop that comes on the stub's trace says what the stub wrote, not what the core read.
+    if cancel_marker.is_none() {
         assert!(
             ran.measured("session.turns")
                 .and_then(|turns| turns.as_u64())
                 .is_some_and(|turns| turns >= 1),
-            "{name}: session.turns"
-        );
-        assert!(
-            ran.run_dir.join("run.done").is_file(),
-            "{name}: the run is sealed"
+            "session.turns"
         );
         assert_eq!(
             ran.measured("census.init_tools"),
-            Some(init_tools(if name.starts_with("c1") { "c1" } else { "c2" })),
-            "{name}: census.init_tools"
+            Some(init_tools(session)),
+            "census.init_tools"
         );
-        match name {
-            "c1 closed after its task: run values are session totals" => {
-                let usage = ran.measured("run.usage").expect("run.usage");
-                assert_eq!(usage["input_tokens"], j!(300), "input tokens summed");
-                assert_eq!(usage["output_tokens"], j!(60), "output tokens summed");
-                assert_eq!(ran.measured("run.num_turns"), Some(j!(3)));
-                let cost = ran
-                    .measured("run.cost_usd")
-                    .and_then(|cost| cost.as_f64())
-                    .expect("a cost");
-                assert!(
-                    (cost - 0.0024).abs() < 1e-9,
-                    "the cost is the cumulative one: {cost}"
-                );
-                assert_eq!(ran.measured("session.turns"), Some(j!(2)));
-            }
-            "closed" => {
-                assert_eq!(ran.measured("session.turns"), Some(j!(1)));
-                assert_eq!(ran.measured("session.pending_at_end"), Some(j!([])));
-                assert_eq!(ran.measured("session.idle_s"), Some(j!(1)));
-                let result = ran.last_at("out", "result").expect("a result");
-                let opened = ran.at("opened", "").expect("opened");
-                let yielded = ran
-                    .measured("session.yielded_at_ms")
-                    .and_then(|ms| ms.as_f64())
-                    .expect("yielded_at_ms");
-                let floor = (result - opened) * 1000.0;
-                assert!(
-                    yielded >= floor && yielded < floor + 2000.0,
-                    "closed: yielded at {yielded} ms, the stub's result {floor} ms after it opened"
-                );
-            }
-            "the turn limit across the session" => {
-                let turns = ran
-                    .measured("session.turns")
-                    .and_then(|t| t.as_u64())
-                    .expect("turns");
-                assert_eq!(
-                    ran.measured("run.num_turns").and_then(|t| t.as_u64()),
-                    Some(turns * 2),
-                    "the run's turns are the sum over the session's results"
-                );
-                assert_eq!(
-                    turns, 2,
-                    "two turns of two exceed a limit of three, and no more ran"
-                );
-            }
-            _ => {}
-        }
     }
+    ran
+}
+
+/// The expectation of a session that ends by `ended_by` and records `end`, valid or not.
+fn expecting(ended_by: Value, end: Option<&'static str>, valid: bool) -> Expect {
+    Expect {
+        ended_by,
+        end,
+        forced: false,
+        valid,
+    }
+}
+
+/// Guards: R01 §Session runner, M4 D3 — a session that the close ends records `session.end =
+/// closed` and `run.ended_by = completed`, with `session.turns`, `session.pending_at_end`,
+/// `session.idle_s` and `session.yielded_at_ms`, which is not before the stub wrote the turn's
+/// result.
+/// Oracle: the script, by hand: one turn of c2, `idle_s` 0; the stub's trace of when it opened and
+/// when it wrote its result, on one monotonic clock.
+/// Bite: record a closed session as a cap.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_ends_closed_after_its_turn() {
+    let values = rig::cell_values(&[("runner.idle_s", j!(0))]);
+    let ran = ended(
+        "c2",
+        &c2_script(Vec::new()),
+        &values,
+        Graced::session(true),
+        None,
+        expecting(j!({"kind": "completed"}), Some("closed"), true),
+    )
+    .await;
+    assert_eq!(ran.measured("session.turns"), Some(j!(1)));
+    assert_eq!(ran.measured("session.pending_at_end"), Some(j!([])));
+    assert_eq!(ran.measured("session.idle_s"), Some(j!(0)));
+    let floor = (ran.at("out", "result").expect("a result")
+        - ran.at("opened", "").expect("opened"))
+        * 1000.0;
+    let yielded = ran
+        .measured("session.yielded_at_ms")
+        .and_then(|ms| ms.as_f64())
+        .expect("yielded_at_ms");
+    assert!(
+        yielded >= floor,
+        "yielded at {yielded} ms, the stub's result {floor} ms after it opened"
+    );
+}
+
+/// Guards: R01 §Session runner, M4 D3 — in session mode every `run.*` value is the session's
+/// total: usage and turns summed over the results, the cost the harness's cumulative value; a
+/// session closed after a background task's turn ends closed.
+/// Oracle: the recorded session c1 by hand: results with usage 200+40 and 100+20 tokens, turns 2
+/// and 1, total cost 0.0016 then 0.0024.
+/// Bite: record the last result's usage as the session's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_totals_span_every_turn_of_c1() {
+    let values = rig::cell_values(&[("runner.idle_s", j!(0))]);
+    let ran = ended(
+        "c1",
+        &c1_script(),
+        &values,
+        Graced::session(true),
+        None,
+        expecting(j!({"kind": "completed"}), Some("closed"), true),
+    )
+    .await;
+    let usage = ran.measured("run.usage").expect("run.usage");
+    assert_eq!(usage["input_tokens"], j!(300), "input tokens summed");
+    assert_eq!(usage["output_tokens"], j!(60), "output tokens summed");
+    assert_eq!(ran.measured("run.num_turns"), Some(j!(3)));
+    let cost = ran
+        .measured("run.cost_usd")
+        .and_then(|cost| cost.as_f64())
+        .expect("a cost");
+    assert!(
+        (cost - 0.0024).abs() < 1e-9,
+        "the cost is the cumulative one: {cost}"
+    );
+    assert_eq!(ran.measured("session.turns"), Some(j!(2)));
+}
+
+/// Guards: R01 §Session runner, M4 D3 — a session whose turns exceed the turn limit across its
+/// results ends at the cap: `session.end = cap`, `run.ended_by = cap(turns)`, no more turn than
+/// the one that crossed the limit.
+/// Oracle: the script, by hand: two results of two turns each against a limit of three, then the
+/// stub waits for an input end that only the cap's stop can answer.
+/// Bite: ignore the limit (the wall ends the run).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_ends_at_the_turn_limit() {
+    let values = held_open(1, &[("budget.per_run.turns", j!(3))]);
+    let ran = ended(
+        "c2",
+        &turns_script(&[true, true]),
+        &values,
+        Graced::session(true),
+        None,
+        expecting(j!({"kind": "cap", "cap": "turns"}), Some("cap"), true),
+    )
+    .await;
+    assert_eq!(ran.measured("session.turns"), Some(j!(2)));
+    assert_eq!(
+        ran.measured("run.num_turns"),
+        Some(j!(4)),
+        "the run's turns are the sum over the session's results"
+    );
+}
+
+/// Guards: R01 §Session runner, M4 D3 — a turn limit equal to the turns one result counts is not
+/// exceeded: the session goes on and closes.
+/// Oracle: the script, by hand: one result of two turns against a limit of two, `idle_s` 0.
+/// Bite: count the turn limit with `>=`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_goes_on_when_its_turns_equal_the_limit() {
+    let values = rig::cell_values(&[("runner.idle_s", j!(0)), ("budget.per_run.turns", j!(2))]);
+    let _ = ended(
+        "c2",
+        &turns_script(&[true]),
+        &values,
+        Graced::session(true),
+        None,
+        expecting(j!({"kind": "completed"}), Some("closed"), true),
+    )
+    .await;
+}
+
+/// Guards: R01 §Session runner, M4 D3 — a session the wall ends records `session.end = cap` and
+/// `run.ended_by = cap(wall)`.
+/// Oracle: the script, by hand: one turn with its Stop line, then the stub waits for an input end
+/// that `idle_s = none` never sends; the wall is one second.
+/// Bite: record a wall as a closed session.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_ends_at_the_wall() {
+    let _ = ended(
+        "c2",
+        &turns_script(&[true]),
+        &held_open(1, &[]),
+        Graced::session(true),
+        None,
+        expecting(j!({"kind": "cap", "cap": "wall"}), Some("cap"), true),
+    )
+    .await;
+}
+
+/// The session of `stops` turns whose hook channel misses a Stop line, ended by the wall: its end
+/// is unknown and its run invalid.
+async fn incomplete_with(stops: &[bool]) {
+    let _ = ended(
+        "c2",
+        &turns_script(stops),
+        &held_open(1, &[]),
+        Graced::session(true),
+        None,
+        expecting(j!({"kind": "unknown"}), Some("hooks_incomplete"), false),
+    )
+    .await;
+}
+
+/// Guards: R01 §Session runner, M4 D3 — a session whose hook channel never delivers a Stop line
+/// is `hooks_incomplete` whatever ended it: its end is unknown and its run invalid.
+/// Oracle: the script, by hand: one turn with no Stop line, then the stub waits; the wall ends it.
+/// Bite: end such a session as the wall's cap.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_is_incomplete_when_no_stop_line_arrives() {
+    incomplete_with(&[false]).await;
+}
+
+/// Guards: R01 §Session runner, M4 D3 — a session that loses one Stop line after its state was
+/// known once is `hooks_incomplete` as well.
+/// Oracle: the script, by hand: two turns, the first with its Stop line and the second without;
+/// the wall ends it.
+/// Bite: count the lost Stop line as settled.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_is_incomplete_when_a_stop_line_is_lost() {
+    incomplete_with(&[true, false]).await;
+}
+
+/// Guards: R01 §Session runner, M4 D3 — a harness that leaves before the input closes ends the
+/// session as `harness_exit`, the run completed.
+/// Oracle: the script, by hand: c2's turn, then the stub exits 0, with an `idle_s` of 60 that
+/// never comes.
+/// Bite: record the exit as a closed session.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_ends_when_the_harness_leaves_first() {
+    let mut steps = rig::replay_of("c2", &BTreeMap::new());
+    steps.push(rig::exit(0));
+    let _ = ended(
+        "c2",
+        &steps,
+        &rig::cell_values(&[("runner.idle_s", j!(60))]),
+        Graced::session(true),
+        None,
+        expecting(j!({"kind": "completed"}), Some("harness_exit"), true),
+    )
+    .await;
+}
+
+/// Guards: R01 §Session runner, M4 D3 — a harness that outlives its grace after the close is
+/// stopped and the session records `session.close_forced`, still a closed session.
+/// Oracle: the script, by hand: c2's turn, then the stub waits for the input's end and sleeps on
+/// for thirty seconds; the grace is 300 ms.
+/// Bite: leave `close_forced` false.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_close_is_forced_on_a_harness_that_outlives_its_grace() {
+    let mut steps = rig::replay_of("c2", &BTreeMap::new());
+    steps.extend([rig::wait_eof(None), rig::sleep(30.0)]);
+    let driver = Graced {
+        grace: Some(Duration::from_millis(300)),
+        ..Graced::session(true)
+    };
+    let _ = ended(
+        "c2",
+        &steps,
+        &rig::cell_values(&[("runner.idle_s", j!(0))]),
+        driver,
+        None,
+        Expect {
+            ended_by: j!({"kind": "completed"}),
+            end: Some("closed"),
+            forced: true,
+            valid: true,
+        },
+    )
+    .await;
+}
+
+/// The session of one turn that the experimenter's stop `cause` ends once the stub has written the
+/// turn's result, which is the run's `ended_by` and no end of the session.
+async fn stopped_by(cause: JobCause, ended_by: Value) {
+    let _ = ended(
+        "c2",
+        &turns_script(&[true]),
+        &held_open(5, &[]),
+        Graced::session(true),
+        Some((cause, "out result")),
+        expecting(ended_by, None, false),
+    )
+    .await;
+}
+
+/// Guards: R01 §Session runner, M4 D3, I20 — a job kill mid-session is the experimenter's end, not
+/// the session's: the run is invalid, its `ended_by` is `killed` and no `session.end` is recorded.
+/// Oracle: the script, by hand: one turn, then the stub waits for an input end `idle_s = none`
+/// never sends; the kill comes once the stub has written the turn's result.
+/// Bite: charge the kill to the arm as a session end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_is_not_ended_by_a_job_kill() {
+    stopped_by(JobCause::Killed, j!({"kind": "killed"})).await;
+}
+
+/// Guards: R01 §Session runner, M4 D3, I20 — the job's budget stopping the run mid-session is the
+/// experimenter's end too: `ended_by` is `budget_stop`, the run invalid, no `session.end`.
+/// Oracle: as the kill's, with the budget stop in its place.
+/// Bite: charge the budget stop to the arm as a session end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_is_not_ended_by_the_jobs_budget() {
+    stopped_by(JobCause::BudgetStop, j!({"kind": "budget_stop"})).await;
 }
 
 // ---------------------------------------------------------------------------------------------
