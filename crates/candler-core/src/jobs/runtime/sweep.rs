@@ -122,7 +122,6 @@ fn decide_sweep(marker: &str, facts: &SweepFacts) -> Vec<(u32, ProcessStart)> {
         let Some(read) = read else {
             continue;
         };
-        // BORROW: the marker is compared exactly, never by prefix
         let carries = read.marker.as_deref() == Some(marker);
         if !carries
             || read.uid != uid

@@ -47,6 +47,7 @@ Today means the code at f8c5d499 (`signal.rs`, `sweep.rs`). Each row is one rule
 | 7 | `!alive`, leader gone, group has a member: send | `GroupVerdict::Send` | same |
 | 8 | `alive`: send | `GroupVerdict::Send` | same ("the leader is the last member") |
 | 9 | signaller `ESRCH` is `Gone`, any other error is `Failed` | unchanged act in `Guard::signal_group` | `a_group_that_is_gone_reads_gone_and_a_system_error_reads_failed` (`guard_signal`, real child) |
+| 10 | `process_exists` was called twice (in `alive` and in the refusal), so a leader that exited between the calls went on to the group check | the reader reads `leader_exists` once and `decide_group` uses it for both; in that race the new code refuses "names another process" where the old code went on to the group check. Safe direction: it sends less | not guarded (a race) |
 
 `alive(pid, start)` was `!Unavailable(start) && process_exists(pid) && process_start(pid) == start`;
 the decision compares `held.leader_start == held.recorded` itself, and the reader supplies
