@@ -111,9 +111,9 @@ Other traps:
 ## Status
 ```mermaid
 graph TD
-    suite_rules[Suite rules]:::planned
-    controls_verdict[Controls verdict]:::planned
-    support_foundation[Support foundation]:::planned
+    suite_rules[Suite rules]:::inprogress
+    controls_verdict[Controls verdict]:::inprogress
+    support_foundation[Support foundation]:::inprogress
     level1[Level 1]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -125,9 +125,9 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `suite_rules.md` | 📄 Leaf Task | ⬜ Planned |
-| `controls_verdict.md` | 📄 Leaf Task | ⬜ Planned |
-| `support_foundation.md` | 📄 Leaf Task | ⬜ Planned |
+| `suite_rules.md` | 📄 Leaf Task | 🔄 In Progress |
+| `controls_verdict.md` | 📄 Leaf Task | 🔄 In Progress |
+| `support_foundation.md` | 📄 Leaf Task | 🔄 In Progress |
 | `level1/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
