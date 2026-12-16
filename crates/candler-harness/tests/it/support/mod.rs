@@ -1,13 +1,5 @@
 //! The fake harnesses of the shared fixture suite and of the two-shapes guard.
 #![cfg(test)]
-#![cfg_attr(
-    not(feature = "conformance"),
-    allow(
-        dead_code,
-        reason = "the fake harnesses of the conformance suite are used only by `conformance_shapes`, \
-                  which is built with the `conformance` feature"
-    )
-)]
 
 use std::time::Duration;
 

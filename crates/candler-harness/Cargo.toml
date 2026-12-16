@@ -16,12 +16,9 @@ serde_json.workspace = true
 serde_path_to_error.workspace = true
 thiserror.workspace = true
 
-[features]
-# The shared fixture suite every driver crate runs on its recorded fixtures.
-conformance = []
-
 [dev-dependencies]
 candler-core.workspace = true
+candler-test-driver.workspace = true
 
 [lints]
 workspace = true

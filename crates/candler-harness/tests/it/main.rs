@@ -3,7 +3,6 @@
 
 mod support;
 
-#[cfg(feature = "conformance")]
 mod conformance_shapes;
 mod guard_agent_config;
 mod guard_mcp_names;

@@ -1,0 +1,16 @@
+[package]
+name = "candler-test-driver"
+description = "The shared driver conformance suite; a dev-dependency of the harness crates only"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+candler-harness.workspace = true
+candler-schemas.workspace = true
+
+[lints]
+workspace = true

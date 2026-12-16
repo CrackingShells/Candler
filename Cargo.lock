@@ -301,6 +301,7 @@ version = "0.23.0"
 dependencies = [
  "candler-core",
  "candler-schemas",
+ "candler-test-driver",
  "semver",
  "serde",
  "serde_json",
@@ -315,6 +316,7 @@ dependencies = [
  "candler-core",
  "candler-harness",
  "candler-schemas",
+ "candler-test-driver",
  "candler-testkit",
  "flate2",
  "semver",
@@ -333,6 +335,7 @@ dependencies = [
  "candler-harness",
  "candler-harness-claude-code",
  "candler-schemas",
+ "candler-test-driver",
  "jiff",
  "semver",
  "serde_json",
@@ -358,6 +361,14 @@ dependencies = [
  "thiserror",
  "toml",
  "uuid",
+]
+
+[[package]]
+name = "candler-test-driver"
+version = "0.0.0"
+dependencies = [
+ "candler-harness",
+ "candler-schemas",
 ]
 
 [[package]]
