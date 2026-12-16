@@ -53,13 +53,6 @@ const CONTROLS_DIR: &str = "controls";
 /// The schema line of a control record.
 const RECORD_SCHEMA: &str = "session-controls/1";
 
-/// The milliseconds past `idle_s` within which the session closes: the time for a late `Stop`
-/// line and the harness's exit.
-pub const CLOSE_TOLERANCE_MS: u64 = 1000;
-
-/// The length of the background job the C1 script starts, in milliseconds.
-pub const C1_JOB_MS: u64 = 20_000;
-
 /// The name the fake model's certificate is for.
 const FAKE_HOST: &str = "fake-model.test";
 
@@ -121,14 +114,6 @@ impl Control {
             Self::C2 => 1,
         }
     }
-
-    /// The least time the last turn ends after, in milliseconds.
-    const fn least_yield_ms(self) -> u64 {
-        match self {
-            Self::C1 => C1_JOB_MS,
-            Self::C2 => 0,
-        }
-    }
 }
 
 /// What a control's run measured, read from its sealed manifest.
@@ -148,10 +133,6 @@ pub struct Measures {
     pub end: Option<String>,
     /// `session.close_forced`.
     pub close_forced: Option<bool>,
-    /// `session.yielded_at_ms`.
-    pub yielded_at_ms: Option<u64>,
-    /// `run.duration_ms`.
-    pub duration_ms: Option<u64>,
 }
 
 impl Measures {
@@ -175,15 +156,15 @@ impl Measures {
                 .map(|value| value.as_array().is_some_and(Vec::is_empty)),
             end: at("session.end").and_then(|value| value.as_str().map(str::to_owned)), // BORROW: the measures own their text
             close_forced: at("session.close_forced").and_then(|value| value.as_bool()),
-            yielded_at_ms: at("session.yielded_at_ms").and_then(|value| value.as_u64()),
-            duration_ms: at("run.duration_ms").and_then(|value| value.as_u64()),
         }
     }
 }
 
 /// Whether `measures` are what `control` requires of a working instrument; the reason when not.
 ///
-/// The check reads the measures of the control's own run and nothing else.
+/// The check reads the events of the control's own run (its turns, what was pending, how the
+/// session ended and whether the close was forced) and no clock: the run's clocks start at
+/// different moments, and a recorded time is a measure, never a requirement.
 ///
 /// # Errors
 /// The first requirement the measures do not meet, in words.
@@ -218,22 +199,6 @@ pub fn verdict(control: Control, measures: &Measures) -> Result<(), String> {
             measures.end, measures.close_forced
         ));
     }
-    let (Some(yielded), Some(duration)) = (measures.yielded_at_ms, measures.duration_ms) else {
-        return Err(format!("{name} recorded no turn end or no duration"));
-    };
-    if yielded < control.least_yield_ms() {
-        return Err(format!(
-            "{name} yielded at {yielded} ms, before its background job ended"
-        ));
-    }
-    let idle_ms = control.idle_s().saturating_mul(1000);
-    let closing = duration.saturating_sub(yielded);
-    if closing < idle_ms || closing > idle_ms.saturating_add(CLOSE_TOLERANCE_MS) {
-        return Err(format!(
-            "{name} closed {closing} ms after its last turn, not within {idle_ms} to {} ms",
-            idle_ms.saturating_add(CLOSE_TOLERANCE_MS)
-        ));
-    }
     Ok(())
 }
 
@@ -262,7 +227,6 @@ pub fn control_digest(fake_files: &str) -> Result<Digest, OrchestrateError> {
                 "script": control.name(),
                 "idle_s": control.idle_s(),
                 "turns": control.turns(),
-                "least_yield_ms": control.least_yield_ms(),
             })
         })
         .collect();
@@ -270,7 +234,6 @@ pub fn control_digest(fake_files: &str) -> Result<Digest, OrchestrateError> {
         "fakemodel": fake_files,
         "candler_core": env!("CARGO_PKG_VERSION"),
         "controls": controls,
-        "close_tolerance_ms": CLOSE_TOLERANCE_MS,
         "wall_s": WALL_S,
     });
     let bytes = serde_json::to_vec(&parameters).map_err(|error| setup(&error))?;

@@ -965,10 +965,13 @@ through stdin and stdin stays open, so a notification starts a further turn.
   The check runs when a job opens, once and before any run, if any fresh cell is a session cell;
   each cell's mode is known only after planning, because `runner.mode` can be a factor level, and a
   job with no session cell never runs a control. Control runs go to a scratch store and never
-  reach `runs/`. The verdict is a pure function over the control run's own manifest: the turns,
-  `session.end`, `ended_by`, the recorded `idle_s`, C1 still waiting when its job ends, and the
-  harness exiting between `idle_s` and `idle_s + 1 s` after the turn end. The controls prove the close rule at the control's own short `idle_s` only; the
-  run-loop guards cover the other values. The record is keyed by the digest of the base image's
+  reach `runs/`. The verdict is a pure function over the control run's own manifest, and reads
+  events, never clocks: the run is valid and completed, the recorded `idle_s` is the control's,
+  `session.turns` is the script's (C1's second turn is the woken one, so C1 waited), nothing is
+  pending at the end, and the session ended `closed` with `session.close_forced` false, which is
+  the harness leaving on end of input without being forced. The controls prove the close rule at
+  the control's own short `idle_s` only; the run-loop guards cover the other values and the
+  timing of the close. The record is keyed by the digest of the base image's
   build sources and a control digest (the fake model's files, the control's parameters and
   Candler's version, which holds the verdict and the close rule), so a changed script, parameter
   or release re-runs the controls with no manual version. It is written once and never rewritten

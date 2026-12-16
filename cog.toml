@@ -22,7 +22,7 @@ scopes = [
     # Documents
     "design", "readme", "contributing",
     # Repository
-    "repo", "release", "deps",
+    "repo", "release", "deps", "test-suite",
 ]
 
 [commit_types]
