@@ -16,6 +16,8 @@
 
 mod decide;
 mod read;
+#[cfg(test)]
+mod tests;
 
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};

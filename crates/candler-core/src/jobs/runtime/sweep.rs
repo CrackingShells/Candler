@@ -3,6 +3,9 @@
 //! guard, one process id at a time. Which processes a marker sweep signals is a pure decision over
 //! the processes it was handed and what was read of them.
 
+#[cfg(test)]
+mod tests;
+
 use std::sync::Arc;
 
 use candler_schemas::execution::{EventPayload, StopStep, StrayProcess};

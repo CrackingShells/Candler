@@ -32,7 +32,7 @@ Today means the code at f8c5d499 (`signal.rs`, `sweep.rs`). Each row is one rule
 |---|---|---|---|
 | 1 | `pid_of(pid).is_none() \|\| pid <= 1` refuses "not a process group number a child can lead" | `decide_register`: `!names_a_process(pid)` | `the_guard_refuses_what_it_did_not_spawn_and_signals_nothing` (register rows) |
 | 2 | `pid == own_group \|\| pid == own_pid` refuses "the caller's own process group or process id" | `decide_register`: second `if` | same |
-| 3 | else insert | `Guard::register` inserts on `Ok` | `a_forgotten_group_is_refused_and_a_held_one_is_not` (`guard_signal`, real child) |
+| 3 | else insert | `Guard::register` inserts on `Ok` | `a_held_group_is_signalled_once_and_a_forgotten_or_unverified_one_is_refused` (`guard_signal`, real child) |
 
 ### `Guard::signal_group`
 
@@ -96,3 +96,62 @@ the decision compares `held.leader_start == held.recorded` itself, and the reade
 
 `zombies`, `reap_zombies`, `reap_confirmed` and `sweep_orphans` had no override and keep their
 rules in place; they now read through `signal::caller()` and `signal::read_facts`.
+
+## 3. Guards and the red each was seen under
+
+Run with `nextest run -p candler-core --lib --test it` over the three filters, one mutation at a
+time (the mutation applied to the source, the run, the source restored). "Red" lists the guards
+that failed.
+
+| Guard | Mutation | Red |
+|---|---|---|
+| `signal::tests::the_guard_refuses_what_it_did_not_spawn_and_signals_nothing` | delete the `pgid == facts.caller.group` refusal in `decide_group` | that guard |
+| same | drop `pid > 1` from `names_a_process` | that guard, `signal_marked_...`, `signal_adopted_...`, `guard_signal::the_table_never_holds_a_number_no_child_leads` |
+| same | drop the own group/pid refusal in `decide_register` | that guard, `guard_signal::the_table_never_holds_a_number_no_child_leads` |
+| same | stop comparing the leader's start with the recorded one | that guard, `a_leader_whose_pid_names...`, `guard_signal::a_held_group_is_signalled_once_...` |
+| `signal::tests::a_reaped_leader_reads_gone_when_its_group_is_empty_and_is_signalled_when_it_is_not` | drop the `group_populated` test in `decide_group` | that guard, `guard_signal::a_group_that_is_gone_reads_gone_...` |
+| `signal::tests::a_leader_whose_pid_names_another_live_process_is_refused_though_the_group_lives` | drop the `leader_exists` refusal in `decide_group` | that guard, `the_guard_refuses_...`, `guard_signal::a_held_group_is_signalled_once_...` |
+| `signal::tests::signal_marked_refuses_all_but_the_verified_process` | drop the marker comparison in `marked` | that guard |
+| same | drop the uid comparison in `marked` | that guard |
+| same | drop the start comparison in `same_process` | that guard, `signal_adopted_...` |
+| `signal::tests::signal_adopted_refuses_all_but_a_verified_orphan_and_its_verified_group` | drop the parent check in `adopted` | that guard |
+| same | darwin arm of `started_no_earlier` strict (`>`) | that guard |
+| same | drop the own-group exclusion; drop the own-pid exclusion; drop `*group > 1`; any readable leader passes; a marker text is not parsed | that guard, each alone |
+| `signal::tests::signal_adopted_orders_linux_starts_by_boot_and_ticks` | Linux arm strict (`>`) | that guard |
+| `sweep::tests::a_sweep_never_signals_a_live_child_of_the_caller` | drop the held-group skip in `decide_sweep` | that guard |
+| `sweep::tests::a_sweep_chooses_only_the_processes_of_its_marker_and_user` | marker by prefix; drop the uid comparison | that guard, each alone |
+| `guard_signal::a_held_group_is_signalled_once_and_a_forgotten_or_unverified_one_is_refused` | `forget` keeps the entry | that guard |
+| `guard_signal::a_group_that_is_gone_reads_gone_and_a_system_error_reads_failed` | `ESRCH` reads `Failed` in `Guard::signal_group` | that guard |
+| `guard_signal::no_two_control_calls_share_a_marker` | `control_marker` gives a fixed value | that guard |
+
+Unchanged, not re-run: `no_control_call_parses_a_shared_marker_literal`, `s4_proc_stat_...`,
+`s4_cross_check_...` (their code did not move).
+
+## 4. What stayed in `tests/it/guard_signal.rs`
+
+Seven tests, all through the public API: the table and the delivery over a real `sleep` leader
+that the test ends (`Leader`), with the recording fake as the only signaller, `control_marker`,
+the source scan for a shared control literal, and the two `/proc` reader guards. The file spawns
+`sleep`; its header says so. The old forgotten-group test and the
+three-case `a_group_that_is_gone_...` became real-process guards because without `with_identity`
+the caller's identity is the test process's own.
+
+## 5. Boundary searches (raw)
+
+- Gate 1: colgrep, pattern `rustix|libc|/proc|getpgid|getpid|process_start|std::fs`, path
+  `supervise/signal/decide.rs`: 0 hits. Second shape, `rg -i` of the same pattern over the file: 0
+  lines. Semantic query without a pattern ("function that reads /proc or calls the operating system
+  to decide whether a signal is allowed") over `supervise/signal/`: its OS-reading hit is
+  `read.rs:1-12`; the `decide.rs` hits are the rules.
+- B3 subset: colgrep, pattern `with_verifier|with_inspector|with_identity|seed_unchecked|with_listing|Inspector`
+  over `crates`, `*.rs`: 0 hits. Second shape, `rg` of the same pattern over `crates`: 0 lines.
+
+## 6. For depth 2 (left as they are)
+
+`Signaller`, `OsSignaller` and `Guard::signal_all` with its `#[cfg(feature = "test-support")]`
+gate (`signal/mod.rs`), and `supervise/mod.rs`'s `with_signaller`, `kill_all` and the
+`test-support` visibility of `pub mod signal`, belong to `supervisor_seams`.
+`ProcFacts` is still `pub` (its last test user, `Inspector`, is gone): narrowing it, `control_marker`
+and `SignalError` belongs to `narrow_core`. `zombies` and `sweep_orphans` select by the facts of
+`signal::read_facts` inline; their selection could take the same facts-then-decide shape, and no
+override or test needs it today.
