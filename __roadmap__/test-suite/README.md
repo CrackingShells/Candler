@@ -58,7 +58,7 @@ The coordinator owns the shared hunks: the `mod` lines of `tests/it/main.rs` and
 - The coordinator never verifies its own dispatches. The leaves marked **Verifier** get one `spec-verifier` pass (Sonnet) that shows what it attacked. Its findings go back to the implementer that holds the context (`SendMessage`), never to a new agent.
 - The other leaves merge on the implementer's report. After each depth, a seam review reads the depth's whole diff and asks one question first: did any leaf add a helper, fixture or fake that already existed, or leave dead code?
 - Each verified leaf branch is rebased onto `test/test-suite` and merged with `git merge --no-ff -F <msgfile>`, subject `merge(test-suite): land <leaf>`. The merge is confirmed by reading `git log`.
-- Each depth lands on `main` as one pull request titled `merge(test-suite): …`, at most 66 characters, after Eliott's go.
+- `controls_verdict` lands by its own pull request (#92). The rest of the campaign, depths 0 and 1 with the close report, lands on `main` as one pull request from `test/test-suite`, titled `merge(test-suite): …`, at most 66 characters, after Eliott's go (ruled 2026-12-16: depth 1 already builds on depth 0, so a pull request per depth would only add CI runs and a rebase).
 **Version effect.**
 - `candler-core` changes the public `Measures`, removes the public `CLOSE_TOLERANCE_MS`, and adds the `testing` items behind `test-support`. `controls_verdict` commits its change as `fix(orchestrator)!` with a `BREAKING CHANGE` footer that states the migration: nothing to do, stored control records re-run.
 - No commit touches `crates/candler-schemas/`.
@@ -87,7 +87,7 @@ The suite holds no assertion on elapsed time and no sleep used as synchronisatio
 - ⬜ `controls_e2e_pinned_harness_passes` passes in CI's container-e2e on the `controls_verdict` pull request, and `verdict` holds no arithmetic on `yielded_at_ms` or `duration_ms`
 - ⬜ A colgrep search over `crates/*/tests` and `python/candler-evaluator/tests` for `sleep(`, `elapsed()` and `Instant::now` finds no assertion on elapsed time and no sleep used as synchronisation; the close report lists every remaining hit with its kind (hang deadline, product input, stub script behaviour)
 - ⬜ No helper that `support_foundation` replaced has a second copy on the tip (its verifier's list of replaced names, searched again by the seam review of depth 1)
-- ⬜ The close report gives, from CI on the depth-1 pull request: the Gates Test step, the 10 slowest tests and the container-e2e step, each against the baseline in R01. These are evidence, never gates.
+- ⬜ The close report gives, from CI on the campaign pull request: the Gates Test step, the 10 slowest tests and the container-e2e step, each against the baseline in R01. These are evidence, never gates.
 - ⬜ `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` pass on the tip; `cargo nextest run --workspace` passes in CI on each pull request
 - ⬜ `dirtree-rdm validate` is clean on this campaign, and no done roadmap is touched
 - ⬜ Each pull request is opened only after Eliott's go

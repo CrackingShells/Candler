@@ -4,7 +4,7 @@
 **Estimate**: coordinator, with one Sonnet reader if the CI logs are long; $3, cap $6.
 **Branch**: `reports/test-suite-close`, worktree from `test/test-suite`
 **Pre-conditions**:
-- [ ] `[cmd]` the depth-1 pull request's Gates and container-e2e runs have finished
+- [ ] `[cmd]` the campaign pull request's Gates and container-e2e runs have finished
 **Success Gates**:
 - ⬜ `__reports__/test_suite_review/03-knowledge_transfer_campaign1_v0.md` gives, from CI: the Gates Test step, the 10 slowest tests and the container-e2e step against R01, as evidence and never as a gate
 - ⬜ It lists every remaining `sleep(`, `elapsed()` and `Instant::now` hit in `crates/*/tests` and `python/candler-evaluator/tests` with its kind (hang deadline, product input, stub script behaviour), found by colgrep, and none is an oracle
@@ -18,7 +18,7 @@ Scope boundary: `__reports__/test_suite_review/` only.
 ## Step 1: Measure and write the transfer
 **Goal**: The numbers and lessons are recorded, and campaign 2 is proposed.
 **Implementation Logic**:
-Read the depth-1 pull request's CI logs with `gh` (the job logs' nextest summary and PASS lines, as R01 did). Search the test trees for the timing names. Measure the spend from the agents' transcripts. Write the report, then remove the campaign's worktrees, branches and build directories.
+Read the campaign pull request's CI logs with `gh` (the job logs' nextest summary and PASS lines, as R01 did). Search the test trees for the timing names. Measure the spend from the agents' transcripts. Write the report, then remove the campaign's worktrees, branches and build directories.
 **Deliverables**: `__reports__/test_suite_review/03-knowledge_transfer_campaign1_v0.md`; `__reports__/test_suite_review/README.md` (the document list)
 **Consistency Checks**: `test -f __reports__/test_suite_review/03-knowledge_transfer_campaign1_v0.md` (expected: PASS)
 **Commit**: `reports(test-suite): measure campaign 1 and propose campaign 2`

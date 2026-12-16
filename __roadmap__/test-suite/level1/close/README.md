@@ -1,7 +1,7 @@
 # Close: measure, transfer, propose campaign 2
 
 ## Context
-The last depth. It runs after the depth-1 pull request's CI has finished, reads that CI, and writes the knowledge transfer; it changes no code.
+The last depth. It runs after the campaign pull request's CI has finished, reads that CI, and writes the knowledge transfer; it changes no code.
 
 ## Reference Documents
 - [R01 Findings](../../../../__reports__/test_suite_review/00-findings_suite_review_v0.md) — the baseline timings
@@ -11,7 +11,7 @@ The last depth. It runs after the depth-1 pull request's CI has finished, reads 
 The campaign's effect is measured against the baseline, its lessons are written down, and campaign 2 is proposed from them.
 
 ## Pre-conditions
-- [ ] `[cmd]` the depth-1 pull request's Gates and container-e2e runs have finished
+- [ ] `[cmd]` the campaign pull request's Gates and container-e2e runs have finished
 
 ## Success Gates
 - ⬜ `__reports__/test_suite_review/` holds a knowledge-transfer report with the measurements and the campaign-2 proposal

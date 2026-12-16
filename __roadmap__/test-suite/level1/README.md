@@ -19,7 +19,7 @@ No guard of the session runner, the stop ladder, the evaluator slots, the ingest
 ## Success Gates
 - ⬜ Each leaf's gates pass, and each leaf report quotes the failing assertion of every changed guard under its Bite
 - ⬜ The seam review of the depth's merged diff finds no helper, fixture or fake that duplicates the foundation, and no dead code
-- ⬜ The depth-1 pull request is green in Gates and in container-e2e
+- ⬜ The campaign pull request is green in Gates and in container-e2e
 
 ## Status
 ```mermaid
