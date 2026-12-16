@@ -477,9 +477,9 @@ impl JobView for FakeJobView {
     }
 }
 
-/// An [`Isolation`] that answers a start probe from a script and passes everything else to the
-/// isolation it wraps. It records each probed command, each command run for its output, and each
-/// run request with the mounts of its container.
+/// An [`Isolation`](candler_core::isolation::Isolation) that answers a start probe from a script
+/// and passes everything else to the isolation it wraps. It records each probed command, each
+/// command run for its output, and each run request with the mounts of its container.
 pub struct ProbingIsolation {
     // TRAIT_OBJECT: the wrapped isolation is the job's own, or a fake
     inner: Arc<dyn candler_core::isolation::Isolation>,
