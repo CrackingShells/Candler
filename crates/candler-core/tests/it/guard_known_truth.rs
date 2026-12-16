@@ -1,20 +1,22 @@
-//! The blocked tests on simulated experiments of known truth hold their nominal error rate.
+//! The blocked tests on simulated experiments of known truth hold their nominal error rate, each
+//! fact at the layer it lives in.
 //!
-//! Each experiment is drawn from a seeded `SplitMix64` in the shape `analyze` reads: two arms of
-//! `plan.model` (`alpha`, `beta`) over blocks of `plan.other`, a fixed number of runs per cell.
-//! The manifests of a design do not depend on the draw, so a design is built once and each
-//! simulation only chooses which outcome record every run carries.
+//! The statistic layer calls `blocking::test_blocked` on hand-built blocks, the call
+//! `report::tested_of` makes, so its trials are cheap and number in the tens of thousands: it holds
+//! the size and the power of the tests. The report layer runs `Report::build` over fabricated runs,
+//! where assembling the blocks costs most of a trial, so it keeps a few hundred trials and the
+//! facts that only assembly can break: the blocks are not pooled. Both draw from a seeded
+//! `SplitMix64`.
 
 use candler_core::analysis::blocking::{Design as BlockedDesign, Stratum, test_blocked};
 use candler_core::analysis::permutation::UnitBlock;
-use candler_core::analysis::report::PERMUTATION_SEED;
-use candler_core::analysis::report::{Comparison, Entry, Report, ReportInput, RunView, Tested};
+use candler_core::analysis::report::{
+    Comparison, Entry, PERMUTATION_SEED, Report, ReportInput, RunView, Tested,
+};
 use candler_core::analysis::splitmix::SplitMix64;
-use candler_core::analysis::tally::RunFacts;
 use candler_core::evaluation::selection::select::select;
-use candler_core::testing::ids::digest_text;
-use candler_core::testing::manifest::{CellSpec, RunSpec, clean_provenance, treatment};
-use candler_schemas::execution::RunManifest;
+use candler_core::testing::analysis::{self, EVALUATOR, Spec, view};
+use candler_core::testing::ids::request;
 use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{FieldPath, NameVersion};
 use serde_json::json;
@@ -23,136 +25,7 @@ const ALPHA: f64 = 0.05;
 /// The two-sided 99 % normal quantile.
 const Z99: f64 = 2.575_829_303_549;
 
-/// The manifest of one run of `model` in `block` (`None` for no block factor). The key carries the
-/// cell's real digest.
-fn manifest(model: &str, block: Option<&str>, replicate: u32) -> RunManifest {
-    let mut values = vec![("plan.model", json!(model))];
-    let mut run = vec![treatment("plan.model", &json!(model))];
-    if let Some(level) = block {
-        values.push(("plan.other", json!(level)));
-        run.push(treatment("plan.other", &json!(level)));
-    }
-    let mut cell = CellSpec::of(&values);
-    cell.snapshots = Some(Vec::new());
-    RunSpec {
-        replicate,
-        treatment: run,
-        measured: clean_provenance(),
-        ..RunSpec::new(cell)
-    }
-    .manifest()
-}
-
-fn record(
-    run: &RunView,
-    n: usize,
-    expectation: &str,
-    role: &str,
-    status: &str,
-    weight: Option<(u32, u32)>,
-) -> OutcomeRecord {
-    let key = run.manifest.run();
-    let mut doc = json!({
-        "run": {"cell": key.cell().to_string(), "replicate": key.replicate(), "attempt": key.attempt()},
-        "expectation_id": expectation,
-        "role": role,
-        "evaluator": "suite-eval@1.0.0",
-        "instruments": [],
-        "suite_entry_digest": digest_text('1'),
-        "context_digest": digest_text('2'),
-        "request_id": format!("01926b3a-7c3e-7a1b-8c4d-{n:012x}"),
-        "status": status,
-        "evidence": [],
-    });
-    if let Some((num, den)) = weight {
-        doc["weight"] = json!({"num": num, "den": den});
-    }
-    serde_json::from_value(doc).expect("an outcome record")
-}
-
-/// A cell of a design: its model, its block and its number of runs.
-#[derive(Clone, Copy)]
-struct Cell {
-    model: &'static str,
-    block: Option<&'static str>,
-    runs: u32,
-}
-
-/// A design: the manifests of its runs and, for each run, the records it may carry, indexed by
-/// the run's outcome.
-struct Design {
-    cells: Vec<Cell>,
-    views: Vec<RunView>,
-    records: Vec<Vec<OutcomeRecord>>,
-    /// The cell of each run, by position in `cells`.
-    cell_of: Vec<usize>,
-}
-
-impl Design {
-    /// `weighted` designs grade `E3` with weights over 4 (outcome 0 to 4, a pass at 4); the others
-    /// grade `E1` pass or fail (outcome 0 or 1).
-    fn new(cells: &[Cell], weighted: bool) -> Self {
-        Self::with_den(cells, weighted.then_some(4))
-    }
-
-    /// `den` of `Some(d)` grades `E3` with weights over `d` (outcome 0 to `d`, a pass at `d`).
-    fn with_den(cells: &[Cell], den: Option<u32>) -> Self {
-        let weighted = den.is_some();
-        let mut views = Vec::new();
-        let mut records = Vec::new();
-        let mut cell_of = Vec::new();
-        for (at, cell) in cells.iter().enumerate() {
-            for replicate in 1..=cell.runs {
-                let manifest = manifest(cell.model, cell.block, replicate);
-                let view = RunView {
-                    facts: RunFacts::new(manifest.run().clone(), manifest.integrity().clone()),
-                    manifest,
-                };
-                let n = views.len() + 1;
-                let held = if weighted {
-                    let den = den.unwrap_or(4);
-                    (0..=den)
-                        .map(|num| {
-                            let status = if num == den { "pass" } else { "fail" };
-                            record(&view, n, "E3", "quality", status, Some((num, den)))
-                        })
-                        .collect()
-                } else {
-                    ["fail", "pass"]
-                        .map(|status| record(&view, n, "E1", "gate", status, None))
-                        .to_vec()
-                };
-                records.push(held);
-                views.push(view);
-                cell_of.push(at);
-            }
-        }
-        Self {
-            cells: cells.to_vec(),
-            views,
-            records,
-            cell_of,
-        }
-    }
-
-    /// The report over the runs carrying the record `outcomes` names for each.
-    fn report(&self, outcomes: &[usize]) -> Report {
-        let chosen = self
-            .records
-            .iter()
-            .zip(outcomes)
-            .map(|(held, outcome)| held.get(*outcome).expect("an outcome").clone());
-        Report::build(ReportInput {
-            selection: select(chosen),
-            evaluator: "suite-eval@1.0.0"
-                .parse::<NameVersion>()
-                .expect("name@version"),
-            runs: self.views.clone(),
-            unsealed: Vec::new(),
-        })
-        .expect("the report builds")
-    }
-}
+// ---- the statistic ---------------------------------------------------------------
 
 /// A uniform draw on `[0, 1)`.
 fn uniform(rng: &mut SplitMix64) -> f64 {
@@ -163,45 +36,6 @@ fn uniform(rng: &mut SplitMix64) -> f64 {
 /// Binomial draws of `trials` at rate `p`.
 fn binomial(rng: &mut SplitMix64, trials: u32, p: f64) -> usize {
     (0..trials).filter(|_| uniform(rng) < p).count()
-}
-
-/// The comparison of `plan.model` and its one tested entry.
-fn model_test(report: &Report) -> &Tested {
-    let comparison: &Comparison = report
-        .comparisons
-        .iter()
-        .find(|c| c.factor.to_string() == "plan.model")
-        .expect("a comparison of plan.model");
-    let [Entry::Tested(tested)] = comparison.entries.as_slice() else {
-        panic!("one tested entry: {:?}", comparison.entries);
-    };
-    tested
-}
-
-/// Draws one experiment of a binary design whose cell `i` passes at rate `rates[i]` and returns
-/// the passes of each cell.
-fn draw_binary(design: &Design, rates: &[f64], rng: &mut SplitMix64) -> Vec<usize> {
-    design
-        .cells
-        .iter()
-        .zip(rates)
-        .map(|(cell, p)| binomial(rng, cell.runs, *p))
-        .collect()
-}
-
-/// The outcome of each run when the first `passes[i]` runs of cell `i` pass.
-fn outcomes_of(design: &Design, passes: &[usize]) -> Vec<usize> {
-    let mut seen = vec![0_usize; passes.len()];
-    design
-        .cell_of
-        .iter()
-        .map(|cell| {
-            let count = seen.get_mut(*cell).expect("a cell");
-            *count += 1;
-            let limit = *passes.get(*cell).expect("a cell");
-            usize::from(*count <= limit)
-        })
-        .collect()
 }
 
 /// The rejection rate and the half-width of its 99 % interval around the rate itself.
@@ -252,23 +86,6 @@ where
             .map(|w| w.join().expect("a worker"))
             .fold((0, 0), |held, (x, y)| (held.0 + x, held.1 + y))
     })
-}
-
-/// Two arms over two blocks, `runs` per cell in the order alpha x, alpha y, beta x, beta y.
-fn two_by_two(runs: [u32; 4]) -> Vec<Cell> {
-    let [ax, ay, bx, by] = runs;
-    [
-        ("alpha", "x", ax),
-        ("alpha", "y", ay),
-        ("beta", "x", bx),
-        ("beta", "y", by),
-    ]
-    .map(|(model, block, runs)| Cell {
-        model,
-        block: Some(block),
-        runs,
-    })
-    .to_vec()
 }
 
 /// One block of a binary experiment at the statistic: the runs and the pass rate of each arm.
@@ -374,7 +191,7 @@ where
 /// Both arms draw at 0.4 in block x and 0.7 in block y, 6 runs per cell, 300 experiments each.
 /// With the five weights of counts over 4 the statistic ties heavily and the test, which counts a
 /// tie as at least as extreme, is conservative: its rate stays at or below the upper limit of the
-/// 99 % interval of 0.05 (0.075 at 300 trials; measured 0.02 to 0.03). With weights on a grid of
+/// 99 % interval of 0.05 (0.082 at 300 trials; measured 0.02 to 0.03). With weights on a grid of
 /// 1 000 there are no ties and the rate lies inside the interval of 0.05 (half-width 0.032).
 /// Oracle: the planted truth (no difference within any block) and the binomial variance of a rate
 /// of 0.05 over 300 trials.
@@ -413,35 +230,161 @@ fn kt_h0_weighted_nominal() {
     );
 }
 
-/// Guards: Simpson's paradox. H0 holds within blocks (both arms pass at 0.8 in block x and 0.2 in
-/// block y) but alpha runs mostly in x (20 and 5 runs) and beta mostly in y (5 and 20), so the
-/// pooled arms differ (about 0.68 against 0.32). Over 2 000 experiments the blocked rate holds
-/// 0.05; the pooled test of the same counts rejects at a rate outside that interval.
+// ---- the report ------------------------------------------------------------------
+
+/// A cell of a report design: its model, its block and its number of runs.
+#[derive(Clone, Copy)]
+struct Cell {
+    model: &'static str,
+    block: Option<&'static str>,
+    runs: u32,
+}
+
+/// A report design: the runs of its cells and, for each run, the two records it may carry (a fail
+/// and a pass on `E1`), indexed by the run's outcome.
+struct Design {
+    cells: Vec<Cell>,
+    views: Vec<RunView>,
+    records: Vec<[OutcomeRecord; 2]>,
+    /// The cell of each run, by position in `cells`.
+    cell_of: Vec<usize>,
+}
+
+impl Design {
+    fn new(cells: &[Cell]) -> Self {
+        let mut views = Vec::new();
+        let mut records = Vec::new();
+        let mut cell_of = Vec::new();
+        for (at, cell) in cells.iter().enumerate() {
+            for replicate in 1..=cell.runs {
+                let mut spec = Spec::new(cell.model, replicate);
+                if let Some(level) = cell.block {
+                    spec.extra = vec![("plan.other", json!(level))];
+                    spec.factors.push("plan.other");
+                }
+                let run = view(&spec);
+                let n = views.len() + 1;
+                records.push(["fail", "pass"].map(|status| {
+                    analysis::record(
+                        EVALUATOR,
+                        run.manifest.run(),
+                        &request(n),
+                        "E1",
+                        "gate",
+                        (status, None, None),
+                    )
+                }));
+                views.push(run);
+                cell_of.push(at);
+            }
+        }
+        Self {
+            cells: cells.to_vec(),
+            views,
+            records,
+            cell_of,
+        }
+    }
+
+    /// The report over the runs carrying the record `outcomes` names for each.
+    fn report(&self, outcomes: &[usize]) -> Report {
+        let chosen = self
+            .records
+            .iter()
+            .zip(outcomes)
+            .map(|(held, outcome)| held.get(*outcome).expect("an outcome").clone());
+        Report::build(ReportInput {
+            selection: select(chosen),
+            evaluator: EVALUATOR.parse::<NameVersion>().expect("name@version"),
+            runs: self.views.clone(),
+            unsealed: Vec::new(),
+        })
+        .expect("the report builds")
+    }
+
+    /// The rejection of `plan.model` by the report of an experiment whose cell `i` passes at rate
+    /// `rates[i]`.
+    fn rejects(&self, rates: &[f64], rng: &mut SplitMix64) -> bool {
+        let passes = draw_binary(self, rates, rng);
+        model_test(&self.report(&outcomes_of(self, &passes))).p < ALPHA
+    }
+}
+
+/// The comparison of `plan.model` and its one tested entry.
+fn model_test(report: &Report) -> &Tested {
+    let comparison: &Comparison = report
+        .comparisons
+        .iter()
+        .find(|c| c.factor.to_string() == "plan.model")
+        .expect("a comparison of plan.model");
+    let [Entry::Tested(tested)] = comparison.entries.as_slice() else {
+        panic!("one tested entry: {:?}", comparison.entries);
+    };
+    tested
+}
+
+/// Draws one experiment of a design whose cell `i` passes at rate `rates[i]` and returns the
+/// passes of each cell.
+fn draw_binary(design: &Design, rates: &[f64], rng: &mut SplitMix64) -> Vec<usize> {
+    design
+        .cells
+        .iter()
+        .zip(rates)
+        .map(|(cell, p)| binomial(rng, cell.runs, *p))
+        .collect()
+}
+
+/// The outcome of each run when the first `passes[i]` runs of cell `i` pass.
+fn outcomes_of(design: &Design, passes: &[usize]) -> Vec<usize> {
+    let mut seen = vec![0_usize; passes.len()];
+    design
+        .cell_of
+        .iter()
+        .map(|cell| {
+            let count = seen.get_mut(*cell).expect("a cell");
+            *count += 1;
+            let limit = *passes.get(*cell).expect("a cell");
+            usize::from(*count <= limit)
+        })
+        .collect()
+}
+
+/// Two arms over blocks: the cells in the order alpha x, beta x, alpha y, beta y, ...; `runs` and
+/// the model are given for each.
+fn arms(blocks: &[(&'static str, u32, u32)]) -> Vec<Cell> {
+    blocks
+        .iter()
+        .flat_map(|(block, alpha, beta)| {
+            [("alpha", *alpha), ("beta", *beta)].map(|(model, runs)| Cell {
+                model,
+                block: Some(block),
+                runs,
+            })
+        })
+        .collect()
+}
+
+/// Guards: Simpson's paradox at the report. H0 holds within blocks (both arms pass at 0.8 in block
+/// x and 0.2 in block y) but alpha runs mostly in x (20 and 5 runs) and beta mostly in y (5 and
+/// 20), so the pooled arms differ (about 0.68 against 0.32). Over 200 experiments the blocked rate
+/// lies in the 99 % interval of 0.05 (half-width 0.04); the pooled test of the same counts rejects
+/// at a rate outside it.
 /// Oracle: the planted truth, and the pooled rates computed from the allocation by arithmetic.
-/// Bite: pool the blocks in `analyze` and the blocked rate leaves the interval.
+/// Bite: pool the blocks in `analyze` (an empty `declared` in the `Plan` of `analyze`) and the
+/// blocked rate leaves the interval.
 #[test]
 fn kt_simpson_blocked_holds() {
-    let blocked = Design::new(&two_by_two([20, 5, 5, 20]), false);
-    let pooled = Design::new(
-        &[
-            Cell {
-                model: "alpha",
-                block: None,
-                runs: 25,
-            },
-            Cell {
-                model: "beta",
-                block: None,
-                runs: 25,
-            },
-        ],
-        false,
-    );
-    let trials = 2_000;
-    let (by_block, by_pool) = simulate(trials, 0x0051_3350, |rng| {
-        let passes = draw_binary(&blocked, &[0.8, 0.2, 0.8, 0.2], rng);
+    const TRIALS: u32 = 200;
+    let blocked = Design::new(&arms(&[("x", 20, 5), ("y", 5, 20)]));
+    let pooled = Design::new(&["alpha", "beta"].map(|model| Cell {
+        model,
+        block: None,
+        runs: 25,
+    }));
+    let (by_block, by_pool) = simulate(TRIALS, 0x0051_3350, |rng| {
+        let passes = draw_binary(&blocked, &[0.8, 0.8, 0.2, 0.2], rng);
         let report = blocked.report(&outcomes_of(&blocked, &passes));
-        let [ax, ay, bx, by] = passes.as_slice() else {
+        let [ax, bx, ay, by] = passes.as_slice() else {
             panic!("four cells");
         };
         let flat = pooled.report(&outcomes_of(&pooled, &[ax + ay, bx + by]));
@@ -450,13 +393,37 @@ fn kt_simpson_blocked_holds() {
             u32::from(model_test(&flat).p < ALPHA),
         )
     });
-    println!("kt_simpson_blocked_holds: blocked {by_block}/{trials}, pooled {by_pool}/{trials}");
+    println!("kt_simpson_blocked_holds: blocked {by_block}/{TRIALS}, pooled {by_pool}/{TRIALS}");
     assert!(
-        holds(by_block, trials, ALPHA),
-        "blocked rate {by_block}/{trials} outside the interval of 0.05"
+        holds(by_block, TRIALS, ALPHA),
+        "blocked rate {by_block}/{TRIALS} outside the interval of 0.05"
     );
     assert!(
-        !holds(by_pool, trials, ALPHA),
-        "pooled rate {by_pool}/{trials} inside the interval of 0.05"
+        !holds(by_pool, TRIALS, ALPHA),
+        "pooled rate {by_pool}/{TRIALS} inside the interval of 0.05"
+    );
+}
+
+/// Guards: the blocked test of unequal blocks under H0, at the report. Three blocks of unequal
+/// size and unequal rate (alpha and beta runs 24 and 8 at 0.8, 16 and 16 at 0.5, 8 and 24 at
+/// 0.2), both arms alike within every block; over 100 experiments the rejection rate lies in the
+/// 99 % interval of 0.05 (half-width 0.056).
+/// Oracle: the planted truth (no difference within any block) and the binomial variance of a rate
+/// of 0.05 over 100 trials; pooled, the arms would pass at 0.60 and 0.40.
+/// Bite: pool the blocks in `analyze` (an empty `declared` in the `Plan` of `analyze`) and the
+/// rate leaves the interval.
+#[test]
+fn kt_h0_unequal_blocks_nominal() {
+    const TRIALS: u32 = 100;
+    let design = Design::new(&arms(&[("x", 24, 8), ("y", 16, 16), ("z", 8, 24)]));
+    let rates = [0.8, 0.8, 0.5, 0.5, 0.2, 0.2];
+    let (rejected, _) = simulate(TRIALS, 0x0000_B10C, |rng| {
+        (u32::from(design.rejects(&rates, rng)), 0)
+    });
+    let (rate, half) = rate_of(rejected, TRIALS);
+    println!("kt_h0_unequal_blocks_nominal: {rejected}/{TRIALS} = {rate:.4} (+-{half:.4})");
+    assert!(
+        holds(rejected, TRIALS, ALPHA),
+        "rejection rate {rate:.4} outside the 99 % interval of 0.05"
     );
 }

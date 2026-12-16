@@ -13,138 +13,17 @@ use candler_core::analysis::report::{
     Entry, OmitReason, PairVerdict, Report, ReportInput, RunView, Unsealed, check_factors,
     choose_evaluator,
 };
-use candler_core::analysis::tally::{Omitted, RunFacts};
+use candler_core::analysis::tally::Omitted;
 use candler_core::evaluation::selection::select::{Selection, select};
+use candler_core::testing::analysis::{self, EVALUATOR, Spec, view};
 use candler_core::testing::ids::{digest_text, request};
-use candler_core::testing::manifest::{CellSpec, RunSpec, treatments};
-use candler_schemas::execution::{RunManifest, TreatmentEntry};
-use candler_schemas::outcome::{Cause, OutcomeRecord, Role, Weight};
+use candler_schemas::execution::TreatmentEntry;
+use candler_schemas::outcome::{OutcomeRecord, Role};
 use candler_schemas::primitives::{FieldPath, NameVersion};
 use candler_schemas::refusal::Refusal as _;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-
-const EVALUATOR: &str = "suite-eval@1.0.0";
-
-/// What one fabricated run holds besides its model.
-#[derive(Clone)]
-pub(super) struct Spec {
-    pub(super) model: &'static str,
-    pub(super) replicate: u32,
-    pub(super) integrity: Value,
-    /// Further `comparable` values, `(path, value)`.
-    pub(super) extra: Vec<(&'static str, Value)>,
-    /// Further measured values, `(path, value)`.
-    pub(super) measured: Vec<(&'static str, Value)>,
-    /// Overrides of the clean provenance block; `null` drops the path.
-    pub(super) provenance: Vec<(&'static str, Value)>,
-    /// Paths of the cell whose value was not recorded.
-    pub(super) unrecorded: Vec<&'static str>,
-    /// The factors the manifest records.
-    pub(super) factors: Vec<&'static str>,
-    /// The character the experiment digest is made of.
-    pub(super) experiment: char,
-    /// The build inputs of the cell.
-    pub(super) inputs: Value,
-    /// The plug-in environment locks of the cell.
-    pub(super) environments: Value,
-}
-
-impl Spec {
-    pub(super) fn new(model: &'static str, replicate: u32) -> Self {
-        Self {
-            model,
-            replicate,
-            integrity: json!({"kind": "valid"}),
-            extra: Vec::new(),
-            measured: Vec::new(),
-            provenance: Vec::new(),
-            unrecorded: Vec::new(),
-            factors: vec!["plan.model"],
-            experiment: '0',
-            inputs: json!([]),
-            environments: json!([]),
-        }
-    }
-}
-
-/// The manifest of one run, whose key carries the cell's real digest. Every run carries the clean
-/// provenance block that a verdict needs, unless its spec overrides a part of it.
-fn manifest(spec: &Spec) -> RunManifest {
-    let mut values: Vec<(&str, Value)> = vec![("plan.model", json!(spec.model))];
-    values.extend(
-        spec.extra
-            .iter()
-            .map(|(path, value)| (*path, value.clone())),
-    );
-    let mut cell = CellSpec::of(&values);
-    cell.unrecorded = spec
-        .unrecorded
-        .iter()
-        .map(|path| (*path).to_owned())
-        .collect();
-    cell.inputs = spec.inputs.as_array().cloned().unwrap_or_default();
-    cell.environments = spec.environments.as_array().cloned().unwrap_or_default();
-    cell.snapshots = Some(Vec::new());
-    let mut block: Vec<(String, Value)> = vec![
-        ("eval_infra.commit".to_owned(), json!("abc1234")),
-        ("eval_infra.dirty".to_owned(), json!(false)),
-        ("sandbox_contract".to_owned(), json!("candler-container@1")),
-    ];
-    for (key, value) in &spec.provenance {
-        block.retain(|(held, _)| held != key);
-        if !value.is_null() {
-            block.push(((*key).to_owned(), value.clone()));
-        }
-    }
-    let mut measured: Vec<Value> = block
-        .into_iter()
-        .map(|(key, value)| {
-            json!({"path": format!("provenance.{key}"), "value": value, "source": {"kind": "experiment_file"}})
-        })
-        .collect();
-    for (path, value) in &spec.measured {
-        measured.push(json!({"path": path, "value": value, "source": {"kind": "experiment_file"}}));
-    }
-    // One entry for each factor the manifest records, owning that path alone, with the value the
-    // cell holds there.
-    let record: Vec<Value> = spec
-        .factors
-        .iter()
-        .map(|factor| {
-            let level: Vec<Value> = values
-                .iter()
-                .filter(|(path, _)| path == factor)
-                .map(|(path, value)| json!({"path": path, "value": value}))
-                .chain(
-                    spec.unrecorded
-                        .iter()
-                        .filter(|path| *path == factor)
-                        .map(|path| json!({"path": path})),
-                )
-                .collect();
-            json!({"factor": factor, "owns": [factor], "level": level})
-        })
-        .collect();
-    RunSpec {
-        replicate: spec.replicate,
-        experiment: digest_text(spec.experiment).parse().expect("a digest"),
-        treatment: treatments(&record),
-        measured,
-        integrity: spec.integrity.clone(), // BORROW: the run spec owns its integrity
-        ..RunSpec::new(cell)
-    }
-    .manifest()
-}
-
-pub(super) fn view(spec: &Spec) -> RunView {
-    let manifest = manifest(spec);
-    RunView {
-        facts: RunFacts::new(manifest.run().clone(), manifest.integrity().clone()),
-        manifest,
-    }
-}
 
 /// One outcome record. `weight` is `(num, den)`, absent for the default of the status; `cause` is
 /// the reason code of a `blocked`, `not_measured` or `not_applicable`.
@@ -157,38 +36,14 @@ pub(super) fn record(
     weight: Option<(u32, u32)>,
     cause: Option<&str>,
 ) -> OutcomeRecord {
-    record_by(EVALUATOR, run, n, expectation, role, status, weight, cause)
-}
-
-/// One outcome record of `evaluator`.
-#[expect(clippy::too_many_arguments, reason = "a record is its fields")]
-fn record_by(
-    evaluator: &str,
-    run: &RunView,
-    n: usize,
-    expectation: &str,
-    role: &str,
-    status: &str,
-    weight: Option<(u32, u32)>,
-    cause: Option<&str>,
-) -> OutcomeRecord {
-    let key = run.manifest.run();
-    let mut builder = OutcomeRecord::builder()
-        .run(key.clone()) // BORROW: the record owns its key
-        .expectation_id(expectation.parse().expect("an expectation id"))
-        .role(serde_json::from_value(json!(role)).expect("a role"))
-        .evaluator(evaluator.parse().expect("an evaluator"))
-        .suite_entry_digest(digest_text('1').parse().expect("a digest"))
-        .context_digest(digest_text('2').parse().expect("a digest"))
-        .request_id(request(n))
-        .status(serde_json::from_value(json!(status)).expect("a status"));
-    if let Some((num, den)) = weight {
-        builder = builder.weight(Weight::new(u64::from(num), u64::from(den)).expect("a weight"));
-    }
-    if let Some(reason) = cause {
-        builder = builder.cause(Cause::Reason(reason.parse().expect("a reason code")));
-    }
-    builder.build().expect("an outcome record")
+    analysis::record(
+        EVALUATOR,
+        run.manifest.run(),
+        &request(n),
+        expectation,
+        role,
+        (status, weight, cause),
+    )
 }
 
 /// A graded row of one run: `(status, cause)`.
@@ -563,7 +418,16 @@ fn selection_of(evaluators: &[&str]) -> (Selection, Vec<RunView>) {
     let records: Vec<OutcomeRecord> = evaluators
         .iter()
         .enumerate()
-        .map(|(n, evaluator)| record_by(evaluator, &run, n + 1, "E1", "gate", "pass", None, None))
+        .map(|(n, evaluator)| {
+            analysis::record(
+                evaluator,
+                run.manifest.run(),
+                &request(n + 1),
+                "E1",
+                "gate",
+                ("pass", None, None),
+            )
+        })
         .collect();
     (select(records), vec![run])
 }
