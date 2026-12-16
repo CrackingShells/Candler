@@ -111,7 +111,7 @@ Other traps:
 ## Status
 ```mermaid
 graph TD
-    suite_rules[Suite rules]:::inprogress
+    suite_rules[Suite rules]:::done
     controls_verdict[Controls verdict]:::inprogress
     support_foundation[Support foundation]:::inprogress
     level1[Level 1]:::planned
@@ -125,7 +125,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `suite_rules.md` | 📄 Leaf Task | 🔄 In Progress |
+| `suite_rules.md` | 📄 Leaf Task | ✅ Done |
 | `controls_verdict.md` | 📄 Leaf Task | 🔄 In Progress |
 | `support_foundation.md` | 📄 Leaf Task | 🔄 In Progress |
 | `level1/` | 📁 Directory | ⬜ Planned |
@@ -137,3 +137,4 @@ graph TD
 ## Progress
 | Node | Branch | Commits | Notes |
 |:-----|:-------|:--------|:------|
+| `suite_rules.md` | `docs/test-suite-rules` | 1 | AGENTS.md §Tests; written by the coordinator |
