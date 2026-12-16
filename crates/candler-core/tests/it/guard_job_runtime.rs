@@ -32,12 +32,14 @@ use tokio::sync::watch;
 
 use crate::support;
 
-use support::job_orchestrate::{QuietDriver, Rig, Silent};
+use candler_core::testing::fakes::Silent;
+use candler_core::testing::ids::job as job_id;
+use support::job_orchestrate::{QuietDriver, Rig};
 use support::job_runtime::{
     ENV_JOB, ENV_STORE, ENV_WORK, HeldChild, all_gone, job_spec, killed_body, read_log, services,
     stub_docker, term_child, wait_for,
 };
-use support::job_store::{job_id, job_record};
+use support::job_store::job_record;
 
 /// The re-exec entry of the supervisor child that B32 and B33 start; it guards nothing itself. It
 /// does nothing unless `CANDLER_TEST_SUPERVISOR_JOB` names a job: run on its own it is an empty
@@ -227,8 +229,9 @@ async fn b33_setsid_descendant_dies() {
     use candler_core::supervise::spawn::SpawnRequest;
     use candler_core::supervise::stop::Ended;
     use candler_core::supervise::{EventSink, Supervisor};
+    use candler_core::testing::fakes::Recorder;
     use candler_harness::spec::{StopSignal, StopSpec};
-    use support::job_runtime::{Recorder, marked_tree};
+    use support::job_runtime::marked_tree;
 
     /// The marker the orphan of the tree carries.
     const MARKER: &str = "b33-orphan";

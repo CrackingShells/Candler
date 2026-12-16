@@ -11,66 +11,35 @@ use candler_core::analysis::report::{Comparison, Entry, Report, ReportInput, Run
 use candler_core::analysis::splitmix::SplitMix64;
 use candler_core::analysis::tally::RunFacts;
 use candler_core::evaluation::selection::select::select;
+use candler_core::testing::ids::digest_text;
+use candler_core::testing::manifest::{CellSpec, RunSpec, clean_provenance, treatment};
 use candler_schemas::execution::RunManifest;
 use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::NameVersion;
-use serde_json::{Value, json};
+use serde_json::json;
 
 const ALPHA: f64 = 0.05;
 /// The two-sided 99 % normal quantile.
 const Z99: f64 = 2.575_829_303_549;
 
-fn digest_text(c: char) -> String {
-    format!("sha256:{}", String::from(c).repeat(64))
-}
-
 /// The manifest of one run of `model` in `block` (`None` for no block factor). The key carries the
 /// cell's real digest.
 fn manifest(model: &str, block: Option<&str>, replicate: u32) -> RunManifest {
-    let mut values = vec![json!({"path": "plan.model", "value": model})];
-    let mut treatment = vec![
-        json!({"factor": "plan.model", "owns": ["plan.model"], "level": [{"path": "plan.model", "value": model}]}),
-    ];
+    let mut values = vec![("plan.model", json!(model))];
+    let mut run = vec![treatment("plan.model", &json!(model))];
     if let Some(level) = block {
-        values.push(json!({"path": "plan.other", "value": level}));
-        treatment.push(json!({"factor": "plan.other", "owns": ["plan.other"], "level": [{"path": "plan.other", "value": level}]}));
+        values.push(("plan.other", json!(level)));
+        run.push(treatment("plan.other", &json!(level)));
     }
-    let mut sources: Vec<Value> = values
-        .iter()
-        .map(|v| json!({"path": v["path"], "source": {"kind": "experiment_file"}}))
-        .collect();
-    sources.push(json!({"path": "harness", "source": {"kind": "experiment_file"}}));
-    let measured: Vec<Value> = [
-        ("provenance.eval_infra.commit", json!("abc1234")),
-        ("provenance.eval_infra.dirty", json!(false)),
-        ("provenance.sandbox_contract", json!("candler-container@1")),
-    ]
-    .into_iter()
-    .map(|(path, value)| json!({"path": path, "value": value, "source": {"kind": "experiment_file"}}))
-    .collect();
-    let body = |cell: &str| {
-        json!({
-            "schema": "run-manifest/2",
-            "run": {"cell": cell, "replicate": replicate, "attempt": 1},
-            "experiment": digest_text('0'),
-            "treatment": treatment,
-            "comparable": {
-                "values": values,
-                "harness": {"name": "h", "version": "1.0.0"},
-                "snapshots": [],
-                "inputs": [],
-                "environments": []
-            },
-            "sources": sources,
-            "secrets": [],
-            "measured": measured,
-            "deviations": [],
-            "integrity": {"kind": "valid"}
-        })
-    };
-    let probe: RunManifest = serde_json::from_value(body(&digest_text('f'))).expect("a manifest");
-    let cell = probe.cell_digest().to_string();
-    serde_json::from_value(body(cell.as_str())).expect("a manifest") // BORROW: explicit .as_str()
+    let mut cell = CellSpec::of(&values);
+    cell.snapshots = Some(Vec::new());
+    RunSpec {
+        replicate,
+        treatment: run,
+        measured: clean_provenance(),
+        ..RunSpec::new(cell)
+    }
+    .manifest()
 }
 
 fn record(

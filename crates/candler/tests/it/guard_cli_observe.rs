@@ -39,9 +39,10 @@ use candler_core::resolve::layers::Resolution;
 use candler_core::runner::plan::experiment_of;
 use candler_core::store::Store;
 use candler_core::store::layout::StoreLayout;
-use candler_core::store::run::{Existing, RunWriter};
+use candler_core::testing::manifest::CellSpec;
+use candler_core::testing::store::seal;
 use candler_schemas::execution::{
-    EventPayload, ExperimentFile, JobEnd, JobRecord, JobState, RunManifest, SupervisorIdentity,
+    EventPayload, ExperimentFile, JobEnd, JobRecord, JobState, SupervisorIdentity,
 };
 use candler_schemas::primitives::{Digest, JobId};
 use candler_schemas::process::ProcessStart;
@@ -630,45 +631,13 @@ fn listed(out: &Output) -> BTreeMap<String, (String, String)> {
 /// "say hello" and the cap of 30 seconds.
 fn seed_run_of_a(root: &Path) {
     let store = Store::init(root).unwrap();
-    let digest = |c: char| format!("sha256:{}", String::from(c).repeat(64));
-    let body = |cell: &str| {
-        json!({
-            "schema": "run-manifest/2",
-            "run": {"cell": cell, "replicate": 1, "attempt": 1},
-            "experiment": digest('0'),
-            "treatment": [],
-            "comparable": {
-                "values": [
-                    {"path": "budget.per_run.wall_s", "value": 30},
-                    {"path": "model.id", "value": "m1"},
-                    {"path": "permission_mode", "value": "plan"},
-                    {"path": "prompt.template", "value": "say hello"}
-                ],
-                "harness": {"name": "h", "version": "1.0.0"},
-                "snapshots": [],
-                "inputs": [],
-                "environments": []
-            },
-            "sources": [
-                {"path": "budget.per_run.wall_s", "source": {"kind": "experiment_file"}},
-                {"path": "model.id", "source": {"kind": "experiment_file"}},
-                {"path": "permission_mode", "source": {"kind": "experiment_file"}},
-                {"path": "prompt.template", "source": {"kind": "experiment_file"}},
-                {"path": "harness", "source": {"kind": "experiment_file"}}
-            ],
-            "secrets": [],
-            "measured": [],
-            "deviations": [],
-            "integrity": {"kind": "valid"}
-        })
-    };
-    let probe: RunManifest = serde_json::from_value(body(&digest('f'))).unwrap();
-    let cell = probe.cell_digest().to_string();
-    let manifest: RunManifest = serde_json::from_value(body(cell.as_str())).unwrap();
-    RunWriter::create(&store, &manifest, Existing::Refuse)
-        .unwrap()
-        .done()
-        .unwrap();
+    let manifest = candler_core::testing::manifest::manifest(&CellSpec::of(&[
+        ("budget.per_run.wall_s", json!(30)),
+        ("model.id", json!("m1")),
+        ("permission_mode", json!("plan")),
+        ("prompt.template", json!("say hello")),
+    ]));
+    seal(&store, &manifest);
 }
 
 /// Guards: O2 — `candler ls` lists the experiments under `<project root>/experiments/` and the

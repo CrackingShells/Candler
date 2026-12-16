@@ -18,8 +18,7 @@ use candler_core::isolation::driver::DockerDriver as _;
 use candler_core::isolation::image::context_digest;
 use candler_core::isolation::model::{BuildRequest, ImageId, ImageRef, Labels};
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_schemas::execution::EventPayload;
-use candler_schemas::primitives::RunKey;
+use candler_core::testing::fakes::Silent;
 
 /// The build context of the test agent: busybox with `nc`, `wget` and `sh`.
 pub const TESTAGENT_CONTEXT: &str =
@@ -42,13 +41,6 @@ pub enum Built {
     Found,
     /// The call built the image.
     Made,
-}
-
-/// Drops every event.
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
 }
 
 /// The image of the build context `context`, tagged `tag` or, without one, by the digest of the

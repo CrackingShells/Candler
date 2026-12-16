@@ -19,32 +19,21 @@ use candler_core::supervise::stop::{Ended, StraySweeper};
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_harness::spec::Framing;
 use candler_harness::spec::{Action, CommandSpec, HttpMethod, StopSignal, StopSpec};
-use candler_schemas::execution::{Envelope, EventPayload, StrayProcess};
-use candler_schemas::primitives::{Digest, JobId, Marker, RunKey, Timestamp};
+use candler_schemas::execution::{Envelope, StrayProcess};
+use candler_schemas::primitives::{JobId, Marker, Timestamp};
 use candler_schemas::process::{ChildRecord, ExitStatus, ProcessStart};
 use candler_schemas::raw::StreamName;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal, kill_process, test_kill_process};
 use serde_json::{Value, json};
 
+use candler_core::testing::fakes::Recorder;
+use candler_core::testing::ids::run_key;
+
 use crate::support;
 
 /// The marker every test child receives.
 const MARKER: &str = "m1-supervisor-guard";
-
-/// Keeps every event the supervisor emits, in order.
-#[derive(Default)]
-struct Recorder {
-    events: Mutex<Vec<(Option<RunKey>, EventPayload)>>,
-}
-
-impl EventSink for Recorder {
-    fn emit(&self, run: Option<&RunKey>, payload: EventPayload) {
-        // BORROW: .cloned() keeps the run key for the test to read
-        let run = run.cloned();
-        self.events.lock().expect("a lock").push((run, payload));
-    }
-}
 
 fn supervisor() -> (Supervisor, Arc<Recorder>) {
     let recorder = Arc::new(Recorder::default());
@@ -243,16 +232,9 @@ fn stop_spec(pre_stop: Option<Action>, grace_ms: u64) -> StopSpec {
     StopSpec::new(pre_stop, StopSignal::Term, Duration::from_millis(grace_ms))
 }
 
-fn run_key() -> RunKey {
-    let cell: Digest = format!("sha256:{}", "a".repeat(64))
-        .parse()
-        .expect("a digest");
-    RunKey::new(cell, 1, 1).expect("a run key")
-}
-
 /// Every event the recorder holds, wrapped in an envelope and written to JSON.
 fn envelopes(recorder: &Recorder) -> Vec<Value> {
-    let events = recorder.events.lock().expect("a lock");
+    let events = recorder.events();
     events
         .iter()
         .enumerate()
@@ -306,7 +288,7 @@ async fn a_stopped_child_reports_each_step_in_order() {
     let child = supervisor
         .spawn(
             request(&stubborn(ready_arg), records.path())
-                .run(run_key())
+                .run(run_key(1))
                 .stop(stop_spec(None, 300))
                 .build()
                 .expect("a request"),
@@ -349,7 +331,7 @@ async fn a_stopped_child_reports_each_step_in_order() {
         ]
     );
     let validator = envelope_validator();
-    let run = serde_json::to_value(run_key()).expect("JSON");
+    let run = serde_json::to_value(run_key(1)).expect("JSON");
     for envelope in &all {
         let problems: Vec<String> = validator
             .iter_errors(envelope)
@@ -385,7 +367,7 @@ async fn a_secret_in_the_environment_is_written_nowhere() {
                 ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
                 ("API_KEY".to_owned(), CANARY.to_owned()),
             ])
-            .run(run_key())
+            .run(run_key(1))
     };
     let (supervisor, recorder) = supervisor();
 
@@ -848,7 +830,7 @@ async fn reap_signals_nothing_for_a_record_it_cannot_verify() {
             .with_signaller(signaller)
             .with_sweeper(sweeping);
         let report = reaper
-            .reap(Some(&run_key()), forged, &stop_spec(None, 200))
+            .reap(Some(&run_key(1)), forged, &stop_spec(None, 200))
             .await
             .expect("a report");
         let calls = recording.calls.lock().expect("a lock").clone(); // BORROW: .clone() copies the log out of the lock
@@ -1067,7 +1049,7 @@ async fn a_stopped_and_a_reaped_tree_leave_no_survivor() {
     drop(child);
     let (reaper, _events) = supervisor();
     let report = reaper
-        .reap(Some(&run_key()), &record, &stop_spec(None, 300))
+        .reap(Some(&run_key(1)), &record, &stop_spec(None, 300))
         .await
         .expect("a report");
     assert!(report.was_alive);
@@ -1140,7 +1122,7 @@ async fn the_sweeper_is_called_once_after_kill_group_and_run_stray_names_its_kil
     let child = supervisor
         .spawn(
             tree_request(&pidfile, records.path())
-                .run(run_key())
+                .run(run_key(1))
                 .stop(stop_spec(None, 300))
                 .build()
                 .expect("a request"),
@@ -1494,7 +1476,7 @@ async fn a_child_that_exits_by_itself_reports_spawn_sweep_exit() {
     let child = supervisor
         .spawn(
             request(&["sh", "-c", "exit 0"], records.path())
-                .run(run_key())
+                .run(run_key(1))
                 .stop(stop_spec(None, 200))
                 .build()
                 .expect("a request"),

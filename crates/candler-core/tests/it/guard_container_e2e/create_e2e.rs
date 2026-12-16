@@ -32,30 +32,25 @@ use candler_core::runner::exec::spawn::RunStopper;
 use candler_core::supervise::spawn::{OutputSpec, SpawnRequest};
 use candler_core::supervise::stop::{Ended, Exit};
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::fakes::Silent;
 use candler_harness::spec::{CommandSpec, Framing, Workspace};
-use candler_schemas::execution::{EventPayload, JobState};
+use candler_schemas::execution::JobState;
 use candler_schemas::primitives::{ContainerId, Digest, JobId, Marker, RunKey};
 use candler_schemas::process::ExitStatus;
 use tokio::io::AsyncWriteExt as _;
 
-use crate::support::container_stop::{cid, container_ref, inspect, labels};
+use crate::support::container_stop::{container_ref, inspect, labels};
 use crate::support::job_orchestrate::quiet_gateway;
 use crate::support::job_store::job_record;
 use crate::support::run_plan::fresh_store;
 use crate::support::test_image::{TESTAGENT_CONTEXT, TestImage};
+use candler_core::testing::ids::cid;
 
 /// The label every container and network of this test carries.
 const TEST_LABEL: &str = "candler.test=create_attach";
 
 /// How long the test waits for a container to be running or gone.
 const PATIENCE: Duration = Duration::from_secs(30);
-
-/// Drops every event.
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
 
 /// Runs `docker <args>` and returns its output, which the test reads and never trusts.
 fn docker(args: &[&str]) -> std::process::Output {

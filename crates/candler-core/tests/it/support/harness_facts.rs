@@ -36,12 +36,13 @@ use candler_core::runner::evidence::run::{RunFacts, run_values};
 use candler_core::runner::exec::apply_harness_env;
 use candler_core::runner::plan::{Force, PlanMode, plan_runs};
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::fakes::Silent;
 use candler_harness::driver::HarnessDriver;
 use candler_harness::reader::{FrameIn, TraceReader};
 use candler_harness::spec::{Cell, CommandSpec, Workspace};
 use candler_harness_claude_code::ClaudeCodeReader;
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
-use candler_schemas::execution::{EventPayload, ExperimentFile};
+use candler_schemas::execution::ExperimentFile;
 use candler_schemas::primitives::{Digest, FieldPath, JobId, RunKey};
 use candler_schemas::raw::{FrameData, RawFrame, RawRef};
 use candler_schemas::trace::EndedBy;
@@ -377,13 +378,6 @@ pub fn plan_argv_over(
 // ---------------------------------------------------------------------------------------------
 // The control container that reads the harness version.
 // ---------------------------------------------------------------------------------------------
-
-/// Drops every event.
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
 
 fn write_script(path: &Path, text: &str) {
     std::fs::write(path, text).expect("a script");

@@ -7,6 +7,7 @@
 #![cfg(unix)]
 
 use crate::support::legacy_import;
+use candler_core::testing::fakes::Silent;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -37,13 +38,6 @@ use rustix::process::{Pid, Signal};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use tokio::sync::watch;
-
-/// Takes the supervisor's events and drops them.
-struct Quiet;
-
-impl EventSink for Quiet {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
 
 /// Records each (group, signal) it is asked to send and sends none.
 #[derive(Default)]
@@ -144,7 +138,7 @@ async fn rig_of(manifest_name: &str) -> Rig {
     // TRAIT_OBJECT: the supervisor takes its signaller as a trait object
     // BORROW: .clone() shares the log between the supervisor and the test
     let signaller: Arc<dyn Signaller> = recording.clone();
-    let sink: Arc<dyn EventSink> = Arc::new(Quiet);
+    let sink: Arc<dyn EventSink> = Arc::new(Silent);
     Rig {
         tmp,
         store: store_dir,

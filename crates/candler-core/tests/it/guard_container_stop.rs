@@ -17,8 +17,9 @@ use candler_core::supervise::signal::Signaller;
 use candler_core::supervise::spawn::SpawnRequest;
 use candler_core::supervise::stop::Ended;
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::fakes::Silent;
+use candler_core::testing::ids::run_key;
 use candler_harness::spec::{StopSignal, StopSpec};
-use candler_schemas::execution::EventPayload;
 use candler_schemas::primitives::RunKey;
 use futures::future::BoxFuture;
 use rustix::io::Errno;
@@ -52,12 +53,6 @@ impl StopHook for DaemonHook {
             }
         })
     }
-}
-
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
 }
 
 /// How the fake daemon answers `docker stop`.
@@ -126,7 +121,7 @@ async fn stop_run(answer: Daemon, deadline: bool) -> (Option<Ended>, Vec<(i32, i
         ])
         .env(vec![("PATH".to_owned(), "/usr/bin:/bin".to_owned())]) // BORROW: .to_owned() gives the variable its own text
         .marker("stop-via-daemon".parse().expect("a marker"))
-        .run(crate::support::container_stop::run_key(7))
+        .run(run_key(7))
         .stop(StopSpec::new(
             None,
             StopSignal::Term,
@@ -142,7 +137,7 @@ async fn stop_run(answer: Daemon, deadline: bool) -> (Option<Ended>, Vec<(i32, i
     let stopper = RunStopper::new(
         child.stop_handle(),
         facts.clone(), // BORROW: .clone() shares the facts; TRAIT_OBJECT: the stopper takes a trait object
-        crate::support::container_stop::run_key(7),
+        run_key(7),
         Duration::from_millis(300),
     );
     if !deadline {
@@ -232,7 +227,8 @@ async fn stop_asks_the_daemon_and_falls_back_to_the_client() {
 /// Bite: `ContainerStopHook::stop_agent` without its once-only cell: the log holds two `stop` lines.
 #[tokio::test]
 async fn a_cancel_racing_the_deadline_stops_once() {
-    use crate::support::container_stop::{cid, container_ref, inspect, job, labels, run_key};
+    use crate::support::container_stop::{container_ref, inspect, labels};
+    use candler_core::testing::ids::{cid, job, run_key};
     let current = job(1);
     let key = run_key(3);
     let id = cid(0xabc);

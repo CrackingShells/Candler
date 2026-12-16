@@ -20,7 +20,8 @@ use candler_core::resolve::preflight::Resolver;
 use candler_core::resolve::steps::image::ImageIdStep;
 use candler_core::store::Store;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_schemas::execution::{EventPayload, ExperimentInput, InputAudience};
+use candler_core::testing::fakes::Silent;
+use candler_schemas::execution::{ExperimentInput, InputAudience};
 use candler_schemas::primitives::{FieldPath, Name, RunKey};
 use candler_schemas::values::JsonValue;
 use futures::future::BoxFuture;
@@ -198,13 +199,6 @@ fn declared_input_refused_names_kind_and_path() {
             "{label}: `{error}` lacks the kind `{kind}`"
         );
     }
-}
-
-/// Drops every event.
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
 }
 
 /// An image service that answers with one image and never builds.

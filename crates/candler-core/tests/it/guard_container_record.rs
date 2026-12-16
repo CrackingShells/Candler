@@ -37,6 +37,8 @@ use candler_core::runner::Runtime;
 use candler_core::supervise::spawn::{OutputSpec, SpawnRequest};
 use candler_core::supervise::stop::{Ended, Exit};
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::fakes::Recorder;
+use candler_core::testing::ids::{cid, digest, job, run_key};
 use candler_harness::spec::{Cell, CommandSpec, Framing, Workspace};
 use candler_schemas::container::{ContainerFound, ContainerRole};
 use candler_schemas::execution::{EventPayload, InvalidReason, JobState};
@@ -45,9 +47,8 @@ use candler_schemas::process::ExitStatus;
 use candler_schemas::trace::EndedBy;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
-use support::container_stop::{cid, container_ref, digest, inspect, job, labels, run_key};
+use support::container_stop::{container_ref, inspect, labels};
 use support::job_orchestrate::{FakeAgent, FakeHost, Rig, spec};
-use support::job_runtime::Recorder;
 use support::job_store::job_record;
 use support::run_plan::{Facts, Run, fresh_store, manifest};
 use tokio::sync::watch;
@@ -444,14 +445,6 @@ async fn create_collect_destroys_the_runs_own_container() {
     assert_eq!(outcome.sweep.destroyed.len(), 1);
 }
 
-/// The facts of the one-cell experiment of the job guards: no secret is declared.
-fn facts() -> Facts {
-    Facts {
-        secrets: Vec::new(),
-        ..Facts::base()
-    }
-}
-
 /// The key of the run of `m1` that a job over the one-cell experiment plans.
 fn planned_key(facts: &Facts) -> RunKey {
     manifest(&Run {
@@ -515,7 +508,7 @@ fn run_job(
     sink: Arc<Recorder>,
     during: impl FnOnce(&JobControl) + Send,
 ) -> JobOutcome {
-    let job = spec(&["m1"], &facts(), 3600, 1);
+    let job = spec(&["m1"], &Facts::bare(), 3600, 1);
     let (cancel, _keep) = watch::channel::<Option<JobCause>>(None);
     let ctl = JobControl {
         cancel: Arc::new(cancel),
@@ -552,7 +545,7 @@ fn rm_calls(rig: &Rig) -> usize {
 /// Bite: remove the record write from `DockerIsolation::run_request`, so no record is written.
 #[test]
 fn job_close_destroys_an_agent_whose_run_rm_failed_as_recorded() {
-    let facts = facts();
+    let facts = Facts::bare();
     let key = planned_key(&facts);
     let id = cid(0xabc);
     let rig = Rig::new(0);
@@ -660,7 +653,7 @@ impl ContainerSweeper for CheckingSweeper {
 /// Bite: move the record write after the request is returned, so no record exists while the run is live.
 #[test]
 fn stopped_run_has_its_agent_recorded_before_the_hook_sweeps() {
-    let facts = facts();
+    let facts = Facts::bare();
     let key = planned_key(&facts);
     let id = cid(0xabc);
     let rig = Rig::new(0);
@@ -742,7 +735,7 @@ fn agent_stream() -> String {
 /// in place of the observed inventory, or the totals taken from an empty view.
 #[test]
 fn harness_census_and_end_come_from_the_drivers_live_reader() {
-    let facts = facts();
+    let facts = Facts::bare();
     let key = planned_key(&facts);
     let id = cid(0xabc);
     let rig = Rig::new(0);
@@ -829,7 +822,7 @@ fn stop_that_races_the_clients_own_exit_is_still_a_stop() {
         (JobCause::Killed, InvalidReason::Killed, EndedBy::Killed),
     ];
     for (cause, reason, ended_by) in rows {
-        let facts = facts();
+        let facts = Facts::bare();
         let key = planned_key(&facts);
         let id = cid(0xabc);
         let rig = Rig::new(0);
@@ -971,7 +964,7 @@ impl JobHost for UnstartableHost {
 /// reaches the client (one `rm`).
 #[test]
 fn agent_container_is_destroyed_when_its_client_cannot_start() {
-    let facts = facts();
+    let facts = Facts::bare();
     let key = planned_key(&facts);
     let id = cid(0xabc);
     let rig = Rig::new(0);
@@ -1077,7 +1070,8 @@ mod unstarted_destroy {
     use futures::future::BoxFuture;
 
     use crate::support;
-    use support::container_stop::{cid, container_ref, digest, inspect, job, labels, run_key};
+    use candler_core::testing::ids::{cid, digest, job, run_key};
+    use support::container_stop::{container_ref, inspect, labels};
     use support::job_store::job_record;
     use support::run_plan::fresh_store;
 

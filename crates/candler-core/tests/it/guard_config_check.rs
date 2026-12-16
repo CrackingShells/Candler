@@ -267,17 +267,9 @@ impl HarnessDriver for Checking {
     }
 }
 
-/// The facts of every cell: no secret is declared.
-fn facts() -> Facts {
-    Facts {
-        secrets: Vec::new(),
-        ..Facts::base()
-    }
-}
-
 /// A job over `models`, whose cells the quiet harness runs.
 fn job(models: &[&str]) -> JobSpec {
-    spec(models, &facts(), 3600, 1)
+    spec(models, &Facts::bare(), 3600, 1)
 }
 
 /// What a job left: its world, its outcome and the host that scripted it.
@@ -607,7 +599,9 @@ fn a_reference_laid_out_over_a_rendered_file_is_refused() {
     );
     let file = ExperimentFile::from_toml_str(&text).expect("an experiment file");
     let mut job = job(&["m1"]);
-    let supervisor = Arc::new(Supervisor::new(Arc::new(support::job_orchestrate::Silent)));
+    let supervisor = Arc::new(Supervisor::new(Arc::new(
+        candler_core::testing::fakes::Silent,
+    )));
     let base = job.resolutions[0].resolution.clone(); // BORROW: the job keeps its facts
     let resolved = tokio::runtime::Builder::new_current_thread()
         .enable_all()

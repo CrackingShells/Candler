@@ -15,12 +15,13 @@ use candler_schemas::execution::{EventPayload, JobEnd, JobState};
 
 use crate::support;
 
-use support::job_store::{job_id, job_record};
+use candler_core::testing::ids::job as job_id;
+use support::job_store::job_record;
 
 /// A supervisor that is a shell script: it appends `lines` (the log of a job that began and
 /// ended at once) to the job's log, if there are any, and exits, never holding the lock a launcher
 /// could see. Returns what `detach` made of it.
-fn detach_script(n: u64, lines: Option<&[EventPayload]>) -> Result<(), RuntimeError> {
+fn detach_script(n: u32, lines: Option<&[EventPayload]>) -> Result<(), RuntimeError> {
     let scratch = tempfile::tempdir().expect("a directory");
     let root = scratch.path().join("store");
     Store::init(&root).expect("a store");

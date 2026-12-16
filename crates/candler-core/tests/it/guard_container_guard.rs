@@ -4,6 +4,7 @@
 #![cfg(test)]
 
 use crate::support;
+use candler_core::testing::fakes::Silent;
 
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -30,6 +31,7 @@ use candler_core::supervise::signal::Signaller;
 use candler_core::supervise::spawn::SpawnRequest;
 use candler_core::supervise::stop::Ended;
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::ids::{cid, job, run_key};
 use candler_harness::spec::{StopSignal, StopSpec};
 use candler_schemas::container::ContainerRole;
 use candler_schemas::execution::{EventPayload, JobEnd, StopStep};
@@ -38,8 +40,7 @@ use futures::future::BoxFuture;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal};
 use support::container_stop::{
-    Log, LoggingDestroyer, ScriptedDocker, cid, container_ref, inspect, job, labels, record,
-    run_key,
+    Log, LoggingDestroyer, ScriptedDocker, container_ref, inspect, labels, record,
 };
 
 /// A guard over a recording docker that answers `inspects`, a recording destroyer and `view`.
@@ -788,13 +789,6 @@ async fn b15_unreadable_child_reported() {
     }
 }
 
-/// A sink that keeps no event.
-struct Quiet;
-
-impl EventSink for Quiet {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
-
 /// Guards: R01 §Process supervision (one docker client) — several containers are read in one
 /// docker call: an id docker does not have is `NotFound` for that id alone, the others keep their
 /// facts in the order asked, an id that is not a full id is refused without a call, and the
@@ -841,7 +835,7 @@ async fn inspect_many_maps_each_id() {
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("executable");
     let records = work.path().join("records");
     std::fs::create_dir_all(&records).expect("a record dir");
-    let sink: Arc<dyn EventSink> = Arc::new(Quiet);
+    let sink: Arc<dyn EventSink> = Arc::new(Silent);
     let cli = DockerCli::with_binary(
         Arc::new(Supervisor::new(sink)),
         script,
@@ -1089,7 +1083,7 @@ esac
         .expect("a fake docker");
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
             .expect("executable");
-        let sink: Arc<dyn EventSink> = Arc::new(Quiet);
+        let sink: Arc<dyn EventSink> = Arc::new(Silent);
         let cli = DockerCli::with_binary(
             Arc::new(Supervisor::new(sink)),
             script,

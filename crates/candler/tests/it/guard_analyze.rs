@@ -13,6 +13,9 @@ use std::process::{Command, Output};
 use candler_core::store::Store;
 use candler_core::store::outcome::OutcomeWriter;
 use candler_core::store::run::{Existing, RunWriter};
+use candler_core::testing::ids::{digest_text, request};
+use candler_core::testing::manifest::{CellSpec, RunSpec, treatments};
+use candler_core::testing::store::seal;
 use candler_schemas::execution::RunManifest;
 use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{NameVersion, RequestId, RunKey};
@@ -22,10 +25,6 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 const EVALUATOR: &str = "suite-eval@1.0.0";
-
-fn digest_text(c: char) -> String {
-    format!("sha256:{}", String::from(c).repeat(64))
-}
 
 /// What one fabricated run holds besides its model.
 #[derive(Clone)]
@@ -66,26 +65,19 @@ impl Spec {
 /// The manifest of one run, whose key carries the cell's real digest. Every run carries the clean
 /// provenance block that a verdict needs, unless its spec overrides a part of it.
 fn manifest(spec: &Spec) -> RunManifest {
-    let mut values = vec![json!({"path": "plan.model", "value": spec.model})];
-    for (path, value) in &spec.extra {
-        values.push(json!({"path": path, "value": value}));
-    }
-    for path in &spec.unrecorded {
-        values.push(json!({"path": path}));
-    }
-    values.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
-    let mut sources: Vec<Value> = values
+    let mut values: Vec<(&str, Value)> = vec![("plan.model", json!(spec.model))];
+    values.extend(
+        spec.extra
+            .iter()
+            .map(|(path, value)| (*path, value.clone())),
+    );
+    let mut cell = CellSpec::of(&values);
+    cell.unrecorded = spec
+        .unrecorded
         .iter()
-        .map(|v| {
-            let kind = if v.get("value").is_some() {
-                "experiment_file"
-            } else {
-                "unrecorded"
-            };
-            json!({"path": v["path"], "source": {"kind": kind}})
-        })
+        .map(|path| (*path).to_owned())
         .collect();
-    sources.push(json!({"path": "harness", "source": {"kind": "experiment_file"}}));
+    cell.snapshots = Some(Vec::new());
     let mut block: Vec<(String, Value)> = vec![
         ("eval_infra.commit".to_owned(), json!("abc1234")),
         ("eval_infra.dirty".to_owned(), json!(false)),
@@ -111,48 +103,31 @@ fn manifest(spec: &Spec) -> RunManifest {
         .factors
         .iter()
         .filter_map(|factor| {
-            let owned: Vec<&Value> = values
+            let owned: Vec<&(&str, Value)> = values
                 .iter()
-                .filter(|v| {
-                    v.get("value").is_some()
-                        && v["path"].as_str().is_some_and(|path| {
-                            path == *factor
-                                || path.strip_prefix(*factor).is_some_and(|r| r.starts_with('.'))
-                        })
+                .filter(|(path, _)| {
+                    path == factor
+                        || path.strip_prefix(*factor).is_some_and(|r| r.starts_with('.'))
                 })
                 .collect();
             (!owned.is_empty()).then(|| {
                 json!({
                     "factor": factor,
-                    "owns": owned.iter().map(|v| v["path"].clone()).collect::<Vec<_>>(),
-                    "level": owned.iter().map(|v| json!({"path": v["path"], "value": v["value"]})).collect::<Vec<_>>(),
+                    "owns": owned.iter().map(|(path, _)| json!(path)).collect::<Vec<_>>(),
+                    "level": owned.iter().map(|(path, value)| json!({"path": path, "value": value})).collect::<Vec<_>>(),
                 })
             })
         })
         .collect();
-    let body = |cell: &str| {
-        json!({
-            "schema": "run-manifest/2",
-            "run": {"cell": cell, "replicate": spec.replicate, "attempt": 1},
-            "experiment": digest_text(spec.experiment),
-            "treatment": treatment,
-            "comparable": {
-                "values": values,
-                "harness": {"name": "h", "version": "1.0.0"},
-                "snapshots": [],
-                "inputs": [],
-                "environments": []
-            },
-            "sources": sources,
-            "secrets": [],
-            "measured": measured,
-            "deviations": [],
-            "integrity": spec.integrity
-        })
-    };
-    let probe: RunManifest = serde_json::from_value(body(&digest_text('f'))).expect("a manifest");
-    let cell = probe.cell_digest().to_string();
-    serde_json::from_value(body(cell.as_str())).expect("a manifest") // BORROW: explicit .as_str()
+    RunSpec {
+        replicate: spec.replicate,
+        experiment: digest_text(spec.experiment).parse().expect("a digest"),
+        treatment: treatments(&treatment),
+        measured,
+        integrity: spec.integrity.clone(), // BORROW: the spec owns its integrity
+        ..RunSpec::new(cell)
+    }
+    .manifest()
 }
 
 /// One run to store: its manifest and the records of each evaluator, `(evaluator, record)`.
@@ -230,12 +205,6 @@ fn rows_of(model: &str) -> (Vec<Row>, Vec<Row>) {
     (e1, e2)
 }
 
-fn request(n: usize) -> RequestId {
-    format!("01926b3a-7c3e-7a1b-8c4d-{n:012x}")
-        .parse()
-        .expect("a request id")
-}
-
 /// The runs of the layout for the evaluators given: each evaluator grades every run in its own
 /// request, `E1` and `E2` as the layout lists them and `E3` at weights 5/5 and 2/5.
 fn layout(evaluators: &[&str], with_invalid: bool) -> Vec<Seeded> {
@@ -289,10 +258,7 @@ fn layout(evaluators: &[&str], with_invalid: bool) -> Vec<Seeded> {
 fn seed(root: &Path, runs: &[Seeded]) {
     let store = Store::init(root).expect("the store initialises");
     for run in runs {
-        RunWriter::create(&store, &run.manifest, Existing::Refuse)
-            .expect("the run starts")
-            .done()
-            .expect("the run seals");
+        seal(&store, &run.manifest);
         let key = run.manifest.run();
         let mut evaluators: Vec<&str> = run.records.iter().map(|(e, _)| e.as_str()).collect();
         evaluators.dedup();

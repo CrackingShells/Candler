@@ -6,6 +6,7 @@
 
 use crate::support::cli_run;
 use crate::support::seam;
+use candler_core::testing::fakes::Silent;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -394,13 +395,6 @@ fn evaluator_gone(pid: u32, start: &candler_schemas::process::ProcessStart) -> b
     })
 }
 
-/// An event sink that keeps nothing: the test's own supervisor reports nowhere.
-struct Quiet;
-
-impl EventSink for Quiet {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
-
 /// Sends SIGINT to `pid`, a process the test spawned as the leader of its own group, through the
 /// guarded stop (`Supervisor::reap`, which checks the identity against the operating system
 /// before it signals). The stop waits for the process to exit, so it runs on a thread of its own.
@@ -420,7 +414,7 @@ fn interrupt(pid: u32, job: &JobId) -> std::thread::JoinHandle<()> {
             .unwrap();
         let stop = StopSpec::new(None, StopSignal::Int, TEARDOWN_BOUND);
         // TRAIT_OBJECT: the supervisor takes its sink as a trait object
-        let sink: Arc<dyn EventSink> = Arc::new(Quiet);
+        let sink: Arc<dyn EventSink> = Arc::new(Silent);
         let reaped = runtime.block_on(Supervisor::new(sink).reap(None, &record, &stop));
         assert!(reaped.is_ok(), "the guarded stop ran: {reaped:?}");
     })

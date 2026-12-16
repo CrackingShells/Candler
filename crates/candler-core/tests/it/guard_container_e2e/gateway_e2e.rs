@@ -25,8 +25,8 @@ use candler_core::isolation::model::{GatewayHandle, LabelSel, NetworkName, Sweep
 use candler_core::isolation::testing::{AllowlistDriver, FakeJobView};
 use candler_core::jobs::view::ChildEntry;
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::fakes::Silent;
 use candler_schemas::container::{ContainerRecord, ContainerRole};
-use candler_schemas::execution::EventPayload;
 use candler_schemas::primitives::{Digest, JobId, RunKey};
 use candler_schemas::trace::EventKind;
 
@@ -100,7 +100,7 @@ impl Rig {
         let dir = tempfile::tempdir().expect("a temporary directory");
         std::fs::create_dir_all(dir.path().join("control")).expect("a control directory");
         // TRAIT_OBJECT: the supervisor takes its sink as a trait object
-        let sink: Arc<dyn EventSink> = Arc::new(NullSink);
+        let sink: Arc<dyn EventSink> = Arc::new(Silent);
         let sup = Arc::new(Supervisor::new(sink));
         let cli = DockerClient::new(
             Arc::clone(&sup),
@@ -207,13 +207,6 @@ impl Drop for Rig {
             tokio::runtime::Handle::current().block_on(self.teardown());
         });
     }
-}
-
-/// Discards every event.
-struct NullSink;
-
-impl EventSink for NullSink {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
 }
 
 /// A secret source that holds one value.

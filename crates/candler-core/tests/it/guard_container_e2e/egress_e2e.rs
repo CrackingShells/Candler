@@ -23,8 +23,8 @@ use candler_core::isolation::gateway::{
 use candler_core::isolation::model::NetworkName;
 use candler_core::resolve::steps::egress::settle;
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::fakes::Silent;
 use candler_schemas::container::ContainerRecord;
-use candler_schemas::execution::EventPayload;
 use candler_schemas::primitives::{Digest, RunKey};
 use serde_json::json;
 
@@ -186,12 +186,6 @@ impl Drop for Made {
     fn drop(&mut self) {
         self.sweep();
     }
-}
-
-struct NullSink;
-
-impl EventSink for NullSink {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
 }
 
 #[derive(Default)]
@@ -496,7 +490,7 @@ async fn egress_allowlist_holds_on_a_real_daemon() {
     let rig = made.labels[0].clone();
     let experiment: Digest = EXPERIMENT.parse().expect("a digest");
     let run: RunKey = format!("{CELL_HEX}-r1-a1").parse().expect("a run key");
-    let sink_events: Arc<dyn EventSink> = Arc::new(NullSink);
+    let sink_events: Arc<dyn EventSink> = Arc::new(Silent);
     let sup = Arc::new(Supervisor::new(sink_events));
     let cli = DockerClient::new(Arc::clone(&sup), ClientEnv::from_process(), dir.clone())
         .expect("a docker client");

@@ -38,10 +38,10 @@ use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
-use crate::support::container_stop::{cid, digest};
 use crate::support::job_orchestrate::{FakeAgent, FakeGateway, FakeHost, Rig, spec};
-use crate::support::job_runtime::Recorder;
 use crate::support::run_plan::{Facts, Run, manifest};
+use candler_core::testing::fakes::Recorder;
+use candler_core::testing::ids::{cid, digest};
 
 /// The image id the scripted inspect gives the agent.
 const IMAGE_ID: &str = "sha256:5555555555555555555555555555555555555555555555555555555555555555";
@@ -443,16 +443,9 @@ pub fn agent_cid() -> ContainerId {
     cid(0xabc)
 }
 
-fn facts() -> Facts {
-    Facts {
-        secrets: Vec::new(),
-        ..Facts::base()
-    }
-}
-
 /// The key of the run a job over the one-cell experiment plans.
 pub fn planned_key() -> RunKey {
-    let facts = facts();
+    let facts = Facts::bare();
     manifest(&Run {
         model: "m1",
         replicate: 1,
@@ -521,7 +514,7 @@ pub fn docker_calls(rig: &Rig) -> Vec<Vec<String>> {
 /// Runs the one-cell job of `scenario` over the `OpenCode` driver to its end; `during` runs on
 /// another thread with the job's control while the job runs.
 pub fn run(scenario: &Scenario, during: impl FnOnce(&Rig, &JobControl) + Send) -> Ran {
-    let facts = facts();
+    let facts = Facts::bare();
     let key = planned_key();
     let rig = Rig::new(0);
     script(&rig, &key, scenario.export.as_deref());

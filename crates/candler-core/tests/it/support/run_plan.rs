@@ -6,16 +6,13 @@ use std::path::{Path, PathBuf};
 use candler_core::resolve::layers::Resolution;
 use candler_core::runner::plan::PlanCtx;
 use candler_core::store::Store;
-use candler_core::store::run::{Existing, RunWriter};
+use candler_core::testing::ids::digest_text;
+use candler_core::testing::manifest::{CellSpec, RunSpec, treatment};
+use candler_core::testing::store::{sealed, unsealed};
 use candler_schemas::execution::{Comparable, ExperimentFile, RunManifest};
 use candler_schemas::primitives::SecretName;
 use serde_json::{Value, json};
 use tempfile::TempDir;
-
-/// The text of a digest made of the character `c`.
-pub fn digest_text(c: char) -> String {
-    format!("sha256:{}", String::from(c).repeat(64))
-}
 
 /// The facts a cell stores and a resolution observes: the four re-checked ones.
 #[derive(Debug, Clone)]
@@ -37,6 +34,14 @@ pub struct Facts {
 }
 
 impl Facts {
+    /// The facts every stored cell of a fixture holds, with no secret declared.
+    pub fn bare() -> Self {
+        Self {
+            secrets: Vec::new(),
+            ..Self::base()
+        }
+    }
+
     /// The facts every stored cell of a fixture holds.
     pub fn base() -> Self {
         Self {
@@ -119,70 +124,53 @@ pub struct Run<'a> {
     pub job: Option<&'a str>,
 }
 
-fn manifest_json(run: &Run<'_>, cell: &str) -> Value {
+/// The spec of `run`: its cell, its coordinates and what the facts say it recorded.
+fn spec(run: &Run<'_>) -> RunSpec {
     let mut values = vec![
-        json!({"path": "budget.per_run.wall_s", "value": 3600}),
-        json!({"path": "isolation.image", "value": run.facts.image}),
-        json!({"path": "model.id", "value": run.model}),
+        ("budget.per_run.wall_s", json!(3600)),
+        ("isolation.image", json!(run.facts.image)),
+        ("model.id", json!(run.model)),
     ];
     if let Some(turns) = run.facts.turns {
-        values.insert(0, json!({"path": "budget.per_run.turns", "value": turns}));
+        values.push(("budget.per_run.turns", json!(turns)));
     }
-    let mut manifest = json!({
-        "schema": "run-manifest/2",
-        "run": {"cell": cell, "replicate": run.replicate, "attempt": run.attempt},
-        "experiment": digest_text(run.facts.experiment),
-        "treatment": [{
-            "factor": "model.id",
-            "owns": ["model.id"],
-            "level": [{"path": "model.id", "value": run.model}],
-        }],
-        "comparable": {
-            "values": values,
-            "harness": {"name": "claude-code", "version": run.facts.version},
-            "inputs": inputs_json(run.facts),
-            "environments": [],
-        },
-        "sources": [
-            {"path": "budget.per_run.wall_s", "source": {"kind": "experiment_file"}},
-            {"path": "harness", "source": {"kind": "experiment_file"}},
-            {"path": "isolation.image", "source": {"kind": "experiment_file"}},
-            {"path": "model.id", "source": {"kind": "experiment_file"}},
-        ],
-        "secrets": run.facts.secrets.iter()
-            .map(|name| json!({"name": name, "present": true}))
-            .collect::<Vec<_>>(),
-        "measured": [],
-        "deviations": [],
-        "integrity": run.integrity,
-    });
-    if run.facts.turns.is_some() {
-        let source = json!({"path": "budget.per_run.turns", "source": {"kind": "project_config"}});
-        manifest["sources"] // INDEX: a JSON object member, built with a `sources` array above
-            .as_array_mut()
-            .expect("sources")
-            .insert(0, source);
+    let mut cell = CellSpec::of(&values);
+    cell.harness = ("claude-code".to_owned(), run.facts.version.clone()); // BORROW: the spec owns its harness
+    cell.inputs = inputs_json(run.facts);
+    RunSpec {
+        replicate: run.replicate,
+        attempt: run.attempt,
+        experiment: digest_text(run.facts.experiment).parse().expect("a digest"),
+        treatment: vec![treatment("model.id", &json!(run.model))],
+        secrets: run
+            .facts
+            .secrets
+            .iter()
+            .map(|name| (name.clone(), true)) // BORROW: the spec owns the names
+            .collect(),
+        integrity: run.integrity.clone(), // BORROW: the spec owns its integrity
+        job: run.job.map(|job| job.parse().expect("a job id")),
+        kinds: run
+            .facts
+            .turns
+            .map(|_| {
+                (
+                    "budget.per_run.turns".to_owned(),
+                    "project_config".to_owned(),
+                )
+            })
+            .into_iter()
+            .collect(),
+        ..RunSpec::new(cell)
     }
-    if run.facts.input.is_some() {
-        let sources = manifest["sources"].as_array_mut().expect("sources"); // INDEX: a JSON object member, built with a `sources` array above
-        sources.push(json!({"path": "inputs", "source": {"kind": "experiment_file"}}));
-        sources.sort_by_key(|entry| entry["path"].as_str().unwrap_or_default().to_owned()); // INDEX: every source entry has a `path` member; BORROW: the sort key is owned
-    }
-    if let Some(job) = run.job {
-        manifest["job"] = json!(job); // INDEX: a JSON object member, replaced in place
-    }
-    manifest
 }
 
-/// The manifest of `run`, hand-built; its key carries the cell's real digest.
+/// The manifest of `run`; its key carries the cell's digest.
 pub fn manifest(run: &Run<'_>) -> RunManifest {
-    let probe: RunManifest =
-        serde_json::from_value(manifest_json(run, &digest_text('f'))).expect("a manifest");
-    let cell = probe.cell_digest().to_string();
-    serde_json::from_value(manifest_json(run, &cell)).expect("a manifest")
+    spec(run).manifest()
 }
 
-/// The stored cell of the cell of `model` under `facts`, read back from a hand-built manifest.
+/// The stored cell of the cell of `model` under `facts`.
 pub fn stored_cell(model: &str, facts: &Facts) -> Comparable {
     let run = Run {
         model,
@@ -196,18 +184,13 @@ pub fn stored_cell(model: &str, facts: &Facts) -> Comparable {
     manifest(&run).comparable().clone() // BORROW: the plan context owns the comparable facts
 }
 
-/// Writes `run` into `store`: an unsealed run is left as a killed supervisor leaves it, with a
-/// partial `events` file beside its manifest.
+/// Writes `run` into `store`: a sealed run through the runner's seal, an unsealed one stopped after
+/// its manifest, as a killed supervisor leaves it.
 pub fn write_run(store: &Store, run: &Run<'_>) -> RunManifest {
-    let manifest = manifest(run);
-    let writer = RunWriter::create(store, &manifest, Existing::Refuse).expect("create a run");
-    if run.sealed {
-        writer.done().expect("seal a run");
-    } else {
-        let dir = store.layout().run_dir(manifest.run());
-        fs::write(dir.join("events"), b"{\"seq\":0,").expect("a partial events file");
-    }
-    manifest
+    let spec = spec(run);
+    let write = if run.sealed { sealed } else { unsealed };
+    write(store, &spec);
+    spec.manifest()
 }
 
 /// The planning context of `store` and `lock` when the secrets of `facts` are present.

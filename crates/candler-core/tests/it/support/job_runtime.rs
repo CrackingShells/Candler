@@ -5,21 +5,21 @@ use std::io::Write as IoWrite;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Child;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use candler_core::jobs::model::{JobCause, JobControl, JobOutcome, JobSpec};
 use candler_core::jobs::runtime::JobServices;
 use candler_core::runner::Runtime;
 use candler_core::runner::evidence::provenance::EvalInfra;
+use candler_core::supervise::Supervisor;
 use candler_core::supervise::platform::process_start;
 use candler_core::supervise::signal::Signaller;
 use candler_core::supervise::spawn::SpawnRequest;
-use candler_core::supervise::{EventSink, Supervisor};
 use candler_harness::spec::{StopSignal, StopSpec};
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
-use candler_schemas::execution::{EventPayload, JobEnd};
-use candler_schemas::primitives::{Marker, RunKey};
+use candler_schemas::execution::JobEnd;
+use candler_schemas::primitives::Marker;
 use candler_schemas::process::ProcessStart;
 use futures::future::BoxFuture;
 use rustix::io::Errno;
@@ -36,33 +36,6 @@ pub const ENV_WORK: &str = "CANDLER_TEST_WORK";
 
 /// The marker of the children the fake body starts.
 pub const BODY_MARKER: &str = "b32-body";
-
-/// Keeps every event a supervisor emits, in order.
-#[derive(Default)]
-pub struct Recorder {
-    events: Mutex<Vec<(Option<RunKey>, EventPayload)>>,
-}
-
-impl Recorder {
-    /// The events so far.
-    pub fn events(&self) -> Vec<(Option<RunKey>, EventPayload)> {
-        self.events
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone() // BORROW: .clone() copies the events out of the lock
-    }
-}
-
-impl EventSink for Recorder {
-    fn emit(&self, run: Option<&RunKey>, payload: EventPayload) {
-        // BORROW: .cloned() keeps the run key for the test to read
-        let run = run.cloned();
-        self.events
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push((run, payload));
-    }
-}
 
 /// What the harness gives every run, as stubs the guards never call.
 pub fn services() -> JobServices {

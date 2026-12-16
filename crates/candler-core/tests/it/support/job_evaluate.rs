@@ -22,8 +22,9 @@ use serde_json::{Value, json};
 use sha2::Digest as _;
 
 use crate::support::job_runtime::HeldChild;
-use crate::support::job_store::{job_id, job_record};
+use crate::support::job_store::job_record;
 use crate::support::legacy_import::{import_with_reader, mini};
+use candler_core::testing::ids::job as job_id;
 
 /// The job the supervisor child runs.
 pub const ENV_JOB: &str = "CANDLER_TEST_EVALUATE_JOB";
@@ -209,7 +210,7 @@ impl EvalRig {
     }
 
     /// A job directory for job `n`, with a running record, in the rig's store.
-    pub fn job(&self, n: u64) -> (JobId, JobDir) {
+    pub fn job(&self, n: u32) -> (JobId, JobDir) {
         let job = job_id(n);
         let dir = JobDir::create(
             self.store.layout(),

@@ -28,8 +28,8 @@ use candler_core::isolation::testing::{AllowlistDriver, FakeJobView};
 use candler_core::supervise::spawn::SpawnRequest;
 use candler_core::supervise::stop::Captured;
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::fakes::Silent;
 use candler_harness::spec::CommandSpec;
-use candler_schemas::execution::EventPayload;
 use candler_schemas::primitives::{Digest, JobId, RunKey};
 use candler_schemas::process::ExitStatus;
 use serde_json::Value;
@@ -48,13 +48,6 @@ const MARKER: &str = "m2b-container-run-e2e";
 
 /// The names the docker client reads from its environment.
 const CLIENT_ENV: [&str; 3] = ["DOCKER_HOST", "DOCKER_CONTEXT", "HOME"];
-
-/// Drops every event.
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
 
 /// Runs `docker <args>` and returns its output, which a test reads and never trusts.
 fn docker(args: &[&str]) -> std::process::Output {

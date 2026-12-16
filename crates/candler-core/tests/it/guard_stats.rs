@@ -4,6 +4,7 @@
 //! `gen_stats.py`, which reads no Candler file); a vector row is never edited to make a guard
 //! pass.
 
+use candler_core::testing::ids::{digest_of, request};
 use std::path::PathBuf;
 
 use candler_core::analysis::ALPHA;
@@ -17,7 +18,7 @@ use candler_core::evaluation::selection::rates::{CellKey, Rates, rates};
 use candler_core::evaluation::selection::select::select;
 use candler_schemas::execution::{Integrity, InvalidReason};
 use candler_schemas::outcome::{Cause, OutcomeRecord, OutcomeRecordBuilder, Role, Status, Weight};
-use candler_schemas::primitives::{Digest, ExpectationId, NameVersion, RequestId, RunKey};
+use candler_schemas::primitives::{ExpectationId, NameVersion, RunKey};
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::{Rng as _, SeedableRng as _};
 use serde::Deserialize;
@@ -285,12 +286,6 @@ fn t1_edges_hold() {
 
 const EVALUATOR: &str = "live-eval@0.5.0";
 
-fn digest(c: char) -> Digest {
-    format!("sha256:{}", String::from(c).repeat(64))
-        .parse()
-        .expect("a digest")
-}
-
 fn evaluator() -> NameVersion {
     EVALUATOR.parse().expect("an evaluator")
 }
@@ -303,13 +298,6 @@ fn run(cell: char, replicate: u32) -> RunKey {
 
 fn expectation(id: &str) -> ExpectationId {
     id.parse().expect("an expectation id")
-}
-
-/// Every record gets its own request id, so the selection keeps them all current.
-fn request(n: u64) -> RequestId {
-    format!("01926b3a-7c3e-7a1b-8c4d-{n:012x}")
-        .parse()
-        .expect("a request id")
 }
 
 fn reason(code: &str) -> Cause {
@@ -330,8 +318,8 @@ fn record(
         .expectation_id(expectation(id))
         .role(role)
         .evaluator(evaluator())
-        .suite_entry_digest(digest('d'))
-        .context_digest(digest('c'))
+        .suite_entry_digest(digest_of('d'))
+        .context_digest(digest_of('c'))
         .request_id(request(n))
         .status(status)
 }
@@ -357,7 +345,7 @@ fn tallied(records: Vec<OutcomeRecord>, runs: &[RunFacts]) -> BTreeMap<CellKey, 
 }
 
 fn arm(arms: &BTreeMap<CellKey, ArmTally>, cell: char) -> &ArmTally {
-    arms.get(&CellKey::new(digest(cell)))
+    arms.get(&CellKey::new(digest_of(cell)))
         .unwrap_or_else(|| panic!("no arm {cell}"))
 }
 
@@ -383,10 +371,10 @@ fn t3_regraded_outcomes_count_once() {
         built(
             gate(1, 'a', 1, "E1", Status::Blocked)
                 .cause(reason("missing_input"))
-                .context_digest(digest('e')),
+                .context_digest(digest_of('e')),
         ),
         built(gate(2, 'a', 1, "E1", Status::Pass)),
-        built(gate(3, 'a', 2, "E1", Status::Fail).suite_entry_digest(digest('f'))),
+        built(gate(3, 'a', 2, "E1", Status::Fail).suite_entry_digest(digest_of('f'))),
         built(gate(4, 'a', 2, "E1", Status::Pass)),
     ];
     let runs: Vec<RunFacts> = (1..=2).map(|r| valid('a', r)).collect();
@@ -398,7 +386,7 @@ fn t3_regraded_outcomes_count_once() {
     assert_eq!((rate.num(), rate.den()), (2, 2));
     let sums = rates(&selection, &evaluator());
     assert_eq!(
-        sums.get(&CellKey::new(digest('a'))).map(Rates::gate),
+        sums.get(&CellKey::new(digest_of('a'))).map(Rates::gate),
         Some((2, 2))
     );
 }

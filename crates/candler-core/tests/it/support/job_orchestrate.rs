@@ -40,13 +40,14 @@ use candler_core::store::Store;
 use candler_core::supervise::spawn::SpawnRequest;
 use candler_core::supervise::stop::Exit;
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::fakes::Silent;
 use candler_harness::driver::{DriverError, HarnessDriver, Plan};
 use candler_harness::reader::TraceReader;
 use candler_harness::spec::{
     AgentSetting, Answer, Cell, CollectSpec, CommandSpec, DriverFact, GatewayEnv, HarnessId,
     Observed, Prepared, ProcessExit, StopSignal, StopSpec, Workspace,
 };
-use candler_schemas::execution::{Budget, EventPayload, ExperimentFile, JobState};
+use candler_schemas::execution::{Budget, ExperimentFile, JobState};
 use candler_schemas::primitives::{ContainerId, JobId, Marker, RunKey};
 use candler_schemas::raw::StreamName;
 use candler_schemas::trace::{EndedBy, Session};
@@ -55,18 +56,12 @@ use serde_json::json;
 use tempfile::TempDir;
 use tokio::sync::watch;
 
-use super::job_store::{job_id, job_record};
+use super::job_store::job_record;
 use super::run_plan::{Facts, fresh_store, resolution};
+use candler_core::testing::ids::job as job_id;
 
 /// The container id the fake gateway reports: twelve lowercase hex digits.
 const GATEWAY_CID: &str = "0123456789ab";
-
-/// Drops every event.
-pub struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
 
 /// A gateway that starts instantly, serves, and saw nothing of any run.
 pub struct FakeGateway;

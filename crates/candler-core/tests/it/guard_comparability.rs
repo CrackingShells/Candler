@@ -12,6 +12,7 @@ use std::str::FromStr;
 use candler_core::import::assemble::import;
 use candler_core::manifest::compare::{ArmView, Verdict, VerdictError, class_verdict};
 use candler_core::store::Store;
+use candler_core::testing::ids::digest_text;
 use candler_schemas::execution::RunManifest;
 use candler_schemas::primitives::Digest;
 use candler_schemas::primitives::FieldPath;
@@ -43,11 +44,6 @@ fn rows() -> Vec<Row> {
     serde_json::from_str::<Table>(text.as_str())
         .expect("the verdict table parses")
         .rows
-}
-
-/// A digest text of sixty-four copies of `c`.
-fn digest_text(c: char) -> String {
-    format!("sha256:{}", String::from(c).repeat(64))
 }
 
 /// The manifest document of one arm of a row: its literal `comparable`, a source for every value

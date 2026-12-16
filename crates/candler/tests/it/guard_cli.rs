@@ -13,8 +13,9 @@ use std::process::{Command, Output};
 use candler_core::evaluation::registry::EnvironmentKey;
 use candler_core::store::Store;
 use candler_core::store::outcome::OutcomeWriter;
-use candler_core::store::run::{Existing, RunWriter};
-use candler_schemas::execution::RunManifest;
+use candler_core::testing::ids::digest_text;
+use candler_core::testing::manifest::plain;
+use candler_core::testing::store::seal;
 use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{NameVersion, RequestId, RunKey};
 use serde_json::{Value, json};
@@ -22,40 +23,6 @@ use tempfile::TempDir;
 
 const OLD: &str = "old-eval@1.0.0";
 const NEW: &str = "new-eval@2.0.0";
-
-fn digest_text(c: char) -> String {
-    format!("sha256:{}", String::from(c).repeat(64))
-}
-
-/// The manifest of a one-cell run, whose key carries the cell's real digest.
-fn manifest() -> RunManifest {
-    let body = |cell: &str| {
-        json!({
-            "schema": "run-manifest/2",
-            "run": {"cell": cell, "replicate": 1, "attempt": 1},
-            "experiment": digest_text('0'),
-            "treatment": [],
-            "comparable": {
-                "values": [{"path": "plan.a", "value": 1}],
-                "harness": {"name": "h", "version": "1.0.0"},
-                "snapshots": [],
-                "inputs": [],
-                "environments": []
-            },
-            "sources": [
-                {"path": "plan.a", "source": {"kind": "experiment_file"}},
-                {"path": "harness", "source": {"kind": "experiment_file"}}
-            ],
-            "secrets": [],
-            "measured": [],
-            "deviations": [],
-            "integrity": {"kind": "valid"}
-        })
-    };
-    let probe: RunManifest = serde_json::from_value(body(&digest_text('f'))).expect("a manifest");
-    let cell = probe.cell_digest().to_string();
-    serde_json::from_value(body(cell.as_str())).expect("a manifest") // BORROW: explicit .as_str()
-}
 
 /// One outcome record: `expectation` graded `status` (`pass` or `fail`) by `evaluator`.
 fn record(
@@ -85,12 +52,9 @@ fn record(
 /// A store of one run holding, per evaluator, the rows `(expectation, status)` in one request.
 fn seed(root: &Path, rows: &[(&str, &[(&str, &str)])]) -> RunKey {
     let store = Store::init(root).expect("the store initialises");
-    let manifest = manifest();
+    let manifest = plain();
     let run = manifest.run().clone(); // BORROW: the key is used after the manifest moves
-    RunWriter::create(&store, &manifest, Existing::Refuse)
-        .expect("the run starts")
-        .done()
-        .expect("the run seals");
+    seal(&store, &manifest);
     for (n, (evaluator, graded)) in rows.iter().enumerate() {
         let request: RequestId = format!("01926b3a-7c3e-7a1b-8c4d-{:012x}", n + 1)
             .parse()

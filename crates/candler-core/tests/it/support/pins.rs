@@ -10,7 +10,7 @@ use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput};
 use candler_core::resolve::preflight::{ResolveError, Resolver};
 use candler_core::resolve::reference::PinStore;
 use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep};
-use candler_core::resolve::steps::reference_pin::ReferencePinStep;
+use candler_core::resolve::steps::register_reference_steps;
 use candler_core::runner::references::{Resolved, resolve_each};
 use candler_schemas::execution::{ExperimentFile, ReferencePin};
 
@@ -28,14 +28,8 @@ pub async fn resolve_references(
     truth: Option<GroundTruth>,
 ) -> Result<Vec<Resolved>, ResolveError> {
     let config = Arc::new(Config::load(dir, &ConfigEnv::default()).expect("a config"));
-    let mut resolver = Resolver::new(config).register(Box::new(
-        ReferencePinStep::new(Arc::clone(store)).expect("a step"),
-    ))?;
-    if let Some(truth) = truth {
-        resolver = resolver.register(Box::new(
-            GroundTruthStep::new(truth, Arc::clone(store)).expect("a step"),
-        ))?;
-    }
+    let step = GroundTruthStep::new(truth.unwrap_or_default(), Arc::clone(store)).expect("a step");
+    let resolver = register_reference_steps(Resolver::new(config), store, step)?;
     let fixed = FileValues::new(
         file.fixed()
             .iter()

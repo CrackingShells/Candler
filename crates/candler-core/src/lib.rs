@@ -23,5 +23,7 @@ pub mod runner;
 pub mod store;
 #[cfg(unix)]
 pub mod supervise;
+#[cfg(all(unix, feature = "test-support"))]
+pub mod testing;
 pub mod trace;
 pub mod tree;

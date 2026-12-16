@@ -26,8 +26,9 @@ use candler_core::jobs::lost::{JobLiveness, classify};
 use candler_core::store::Store;
 use candler_core::store::layout::StoreLayout;
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::fakes::Silent;
 use candler_schemas::execution::{EventPayload, JobEnd, JobRecord, JobState, SupervisorIdentity};
-use candler_schemas::primitives::{Digest, JobId, RunKey};
+use candler_schemas::primitives::{Digest, JobId};
 use candler_schemas::process::ProcessStart;
 
 use crate::support::test_image::{TESTAGENT_CONTEXT, TestImage};
@@ -244,13 +245,6 @@ fn unique_job() -> JobId {
     )
     .parse()
     .unwrap()
-}
-
-/// Drops every event.
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
 }
 
 /// Something the test made in docker, captured at creation.
