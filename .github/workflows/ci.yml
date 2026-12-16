@@ -119,7 +119,7 @@ jobs:
           }
           { grep '^#' .config/e2e-guards.txt
             cargo nextest list -p candler-core -p candler --test it --run-ignored only \
-              -E "$filter" --message-format oneline
+              -E "$filter" --message-format oneline --color never
           } | diff - .config/e2e-guards.txt || {
             echo "::error::the real-Docker guards differ from .config/e2e-guards.txt: regenerate it as its header says"
             exit 1
