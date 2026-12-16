@@ -721,53 +721,59 @@ fn e2_default_evaluator_slots_follow_the_cpu_count() {
     }
 }
 
-/// Reads the lines `<pid> start|end <monotonic>` of an interval file, as `(start, end)` per pid.
-fn intervals(file: &Path) -> Vec<(f64, f64)> {
-    let mut by_pid: BTreeMap<String, (Option<f64>, Option<f64>)> = BTreeMap::new();
-    for line in fs::read_to_string(file).expect("the interval file").lines() {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        let [pid, what, at] = fields.as_slice() else {
-            panic!("a malformed interval line: {line:?}");
-        };
-        let at: f64 = at.parse().expect("a time");
-        let entry = by_pid.entry((*pid).to_owned()).or_default();
-        match *what {
-            "start" => entry.0 = Some(at),
-            "end" => entry.1 = Some(at),
-            other => panic!("an unknown mark {other:?}"),
-        }
-    }
-    by_pid
-        .into_values()
-        .map(|(start, end)| (start.expect("a start"), end.expect("an end")))
+/// Reads the lines `<pid> start|end` of a marks file, in the order they were written.
+fn marks(file: &Path) -> Vec<(String, bool)> {
+    fs::read_to_string(file)
+        .expect("the marks file")
+        .lines()
+        .map(|line| {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            let [pid, what] = fields.as_slice() else {
+                panic!("a malformed mark line: {line:?}");
+            };
+            match *what {
+                "start" => ((*pid).to_owned(), true),
+                "end" => ((*pid).to_owned(), false),
+                other => panic!("an unknown mark {other:?}"),
+            }
+        })
         .collect()
 }
 
-/// Whether any two of the intervals overlap.
-fn overlap(spans: &[(f64, f64)]) -> bool {
-    spans
-        .iter()
-        .enumerate()
-        .any(|(i, a)| spans.iter().skip(i + 1).any(|b| a.0 < b.1 && b.0 < a.1))
+/// Whether the marks are `start A, end A, start B, end B`: each request ends before the next
+/// one starts.
+fn one_at_a_time(marks: &[(String, bool)]) -> bool {
+    marks.chunks(2).all(|pair| match pair {
+        [(first, true), (second, false)] => first == second,
+        _ => false,
+    })
 }
 
 /// Guards: E2 — an evaluator request waits for a slot of the evaluator pool and holds it while it
-/// runs: with one slot two requests of the `interval` kind never overlap, with two they do (the
-/// positive control), and while they run the pool's holder files name the call's job. Oracle: the
-/// plug-in's own `start` and `end` lines, written by the evaluator process, and the slot files of
-/// `Slots::held`.
-/// Bite: keep a tokio semaphore instead of the pool, or take no slot: no holder file is ever seen
-/// and the one-slot run overlaps.
+/// runs: with one slot an evaluator that pauses after its start ends before the next one starts,
+/// with two slots two requests of the `rendezvous` kind both start before either ends, and while
+/// they run the pool's holder files name the call's job. Oracle: the plug-in's own `start` and
+/// `end` lines, written by the evaluator processes in order, and the slot files of `Slots::held`.
+/// The pause belongs to the evaluator and only gives a second admitted request time to start; the
+/// guard asserts no time.
+/// Bite: admit two requests on the one-slot pool (one more permit and slot file than asked): the
+/// second starts during the pause and the marks read start, start, end, end. Cap the permits at
+/// one: with two slots the first rendezvous never gets its peer and the run has one request short
+/// of four marks. Take no slot at all: no holder file of the job is ever seen.
 #[tokio::test]
 async fn e2_one_evaluator_slot_serialises_requests_and_two_overlap() {
-    for (count, overlaps) in [(1_u32, false), (2, true)] {
+    // The slots, how many requests must be running together for one to end, and the pause the
+    // evaluator itself takes after its start: with one slot it is what a second admitted request
+    // would start within.
+    for (count, peers, hold) in [(1_u32, 1_u32, "1.0"), (2, 2, "0")] {
         let rig = rig_of("plugin_pool.toml");
-        let marks = rig.suites.join("interval.log");
+        let marked = rig.suites.join("rendezvous.log");
         let suite = rig.suite_file(
-            "suite_pool_interval.toml",
+            "suite_pool_rendezvous.toml",
             &[
-                ("@FILE@", marks.display().to_string()),
-                ("@SLEEP@", "1.0".to_owned()),
+                ("@FILE@", marked.display().to_string()),
+                ("@PEERS@", peers.to_string()),
+                ("@HOLD@", hold.to_owned()),
             ],
         );
         let slots = rig.pool(count);
@@ -813,9 +819,21 @@ async fn e2_one_evaluator_slot_serialises_requests_and_two_overlap() {
             report.failed_requests
         );
         assert_eq!(report.request_ids.len(), 2, "one request per run");
-        let spans = intervals(&marks);
-        assert_eq!(spans.len(), 2, "two evaluator processes ran");
-        assert_eq!(overlap(&spans), overlaps, "{count} slot(s): {spans:?}");
+        let marked = marks(&marked);
+        assert_eq!(marked.len(), 4, "two evaluator processes ran: {marked:?}");
+        if count == 1 {
+            assert!(
+                one_at_a_time(&marked),
+                "{count} slot(s): the requests ran together: {marked:?}"
+            );
+        } else {
+            let first_end = marked.iter().position(|(_, start)| !start);
+            assert_eq!(
+                first_end,
+                Some(2),
+                "{count} slot(s): a request ended before both had started: {marked:?}"
+            );
+        }
         assert!(most >= 1, "{count} slot(s): a holder of this job was seen");
         assert!(
             most <= usize::try_from(count).expect("a small count"),
