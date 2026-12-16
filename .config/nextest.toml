@@ -1,15 +1,24 @@
-# The real-Docker guards share one daemon and assert on their own job label;
-# they run one at a time, and only when asked with --run-ignored.
+# The real-Docker guards share one daemon and run only when asked with --run-ignored. Most of them
+# share more than the daemon: the test agent, the gateway sidecar and the agent base are found or
+# built by whichever guard needs them first and removed by the guard that built them, the env-image
+# and MCP-tool guards list the images present before and after their own build, and the real-harness
+# guards (i8, agent_config, graded, controls_e2e) build and run the heavy images. Those run one at a
+# time. The guards that only run a pulled public image under their own label (the container
+# self-expiry and host-uid guards) run up to three at a time beside them.
+#
+# nextest applies the first override that matches a test, so the narrow one comes first.
 [test-groups]
-container-e2e = { max-threads = 1 }
-
-# The I8 e2e holds the fake model's answer (up to 120 s) while it seeks from inside the container.
-[[profile.default.overrides]]
-filter = "test(/^guard_cli_e2e::.*i8_/)"
-test-group = "container-e2e"
-slow-timeout = { period = "60s", terminate-after = 12 }
+container-e2e-serial = { max-threads = 1 }
+container-e2e-parallel = { max-threads = 3 }
 
 [[profile.default.overrides]]
-filter = "test(/^guard_container_e2e::/) | test(/^guard_cli_e2e::/)"
-test-group = "container-e2e"
+filter = "test(/::container_run_e2e::b08_/) | test(/::container_run_e2e::b09_/)"
+test-group = "container-e2e-parallel"
 slow-timeout = { period = "60s", terminate-after = 3 }
+
+[[profile.default.overrides]]
+filter = "test(/^guard_container_e2e::/) | (test(/^guard_cli_e2e::/) & !test(/^guard_cli_e2e::shim_refusals::/))"
+test-group = "container-e2e-serial"
+# A hang ceiling, not an oracle: a cold runner builds the harness images in whichever real-harness
+# guard runs first, and 12 periods are the 720 s the i8 guard had.
+slow-timeout = { period = "60s", terminate-after = 12 }

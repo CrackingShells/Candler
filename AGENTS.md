@@ -65,7 +65,33 @@ They carry no history, origin, "legacy" or "previously", no roadmap or plan refe
 other meta-discourse; the code reads as if it had always been intended that way. The reasons
 behind a decision go to `__design__/` or `__reports__/`.
 
+## Tests
+
+How to judge, write and run a test is the `designing-tests` skill's; these are the rules this
+repository adds and where each is held.
+
+- A test is a guard: its doc comment carries `Guards:`, `Oracle:` and `Bite:` lines, and it was seen
+  red under its Bite before it passed. A confirm goes once its guard passes; a probe's answer goes in
+  a report, not in a test.
+- No test asserts on elapsed time or sleeps to synchronise. A guard asserts an event or an ordering,
+  or drives an injected clock (`CloseRule`, `Scheduler::with_clock`). A fake that must outlive an
+  action waits on a release the test writes (`Until::Release`, `Rig::release`), and a stop under
+  test runs on a short grace (`Graced::with_grace`). A hang deadline (`candler_testkit::until`
+  with `HANG`, never under 30 s) and the product's own bounded waits are not oracles.
+- Stored state comes from Candler's producers: `candler_core::testing` builds it over
+  `RunManifest::builder`, `RunWriter` and `seal_run` (see [What sane work means](#what-sane-work-means-in-candler)).
+- Search the support homes before writing a helper: the crate's `tests/it/support/`,
+  `candler_core::testing` (feature `test-support`) and `candler-testkit` (std only, never
+  candler-core). A helper that exists twice is a defect.
+- A re-exec entry (a `#[test]` that a guard starts as its child process) is not a test, and its doc
+  comment says so.
+- Run the tests that own the code you touch, by their nextest filter, and `cargo check --workspace
+  --all-targets` after a public-type change. CI runs the whole suite on every pull request.
+
 ## Checks
+
+These are the gates CI runs on every pull request. While working, run the tests [§Tests](#tests)
+names, not the whole suite.
 
 ```sh
 cargo fmt --check

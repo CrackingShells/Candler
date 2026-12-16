@@ -22,14 +22,6 @@ use serde_json::{Value, json};
 use support::job_orchestrate::{Probed, Rig, run_to_end, spec};
 use support::run_plan::Facts;
 
-/// The facts of every cell: no secret is declared.
-fn facts() -> Facts {
-    Facts {
-        secrets: Vec::new(),
-        ..Facts::base()
-    }
-}
-
 /// A one-run job whose experiment declares `servers` under `mcp.servers`, as `(key, value)`.
 fn job_with(servers: &[(&str, Value)]) -> JobSpec {
     job_of(servers, false)
@@ -38,7 +30,7 @@ fn job_with(servers: &[(&str, Value)]) -> JobSpec {
 /// The job of `job_with`, and, when `skill` is set, the skill `htn` as a reference at
 /// `skills.htn`, pinned as `candler run` pins it, so the cell stages the files of the skill's tree.
 fn job_of(servers: &[(&str, Value)], skill: bool) -> JobSpec {
-    let mut job = spec(&["m1"], &facts(), 3600, 1);
+    let mut job = spec(&["m1"], &Facts::bare(), 3600, 1);
     let mut text = String::from(
         "schema = \"experiment/1\"\nreplicates = 1\n\n[[factors]]\npath = \"model.id\"\nlevels = [\"m1\"]\n\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n",
     );
@@ -58,7 +50,9 @@ fn job_of(servers: &[(&str, Value)], skill: bool) -> JobSpec {
     }
     job.experiment = ExperimentFile::from_toml_str(&text).expect("an experiment file");
     if skill {
-        let supervisor = Arc::new(Supervisor::new(Arc::new(support::job_orchestrate::Silent)));
+        let supervisor = Arc::new(Supervisor::new(Arc::new(
+            candler_core::testing::fakes::Silent,
+        )));
         let base = job.resolutions[0].resolution.clone(); // BORROW: the job keeps its facts
         job.resolutions = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -84,7 +78,7 @@ fn run(
     eof_exits: Vec<String>,
     needs: Vec<String>,
 ) -> (JobOutcome, Vec<Vec<String>>, usize) {
-    let rig = Rig::new(0);
+    let rig = Rig::new();
     let mut host = Probed::new(rig.host());
     host.answers = answers;
     host.eof_exits = eof_exits;

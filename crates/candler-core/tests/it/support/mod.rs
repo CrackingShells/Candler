@@ -1,13 +1,10 @@
 //! Helpers shared by the core's guard binaries.
 //!
 //! Every scan guard calls [`assert_clean`], so a scan that silently reads nothing cannot pass.
-pub mod comparability;
-pub mod container_run;
 pub mod container_stop;
-pub mod experiment_resolution;
+pub mod driver;
 pub mod gateway;
 pub mod harness_facts;
-pub mod image;
 pub mod job_evaluate;
 pub mod job_orchestrate;
 pub mod job_runtime;
@@ -15,8 +12,6 @@ pub mod job_store;
 pub mod legacy_import;
 pub mod legacy_rules;
 pub mod pins;
-pub mod run_evidence;
-pub mod run_exec;
 pub mod run_plan;
 pub mod sealed_run;
 pub mod session_rig;

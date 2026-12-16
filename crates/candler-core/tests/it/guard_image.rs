@@ -20,22 +20,14 @@ use candler_core::resolve::layers::{FileValues, ResolveInput};
 use candler_core::resolve::preflight::Resolver;
 use candler_core::resolve::steps::image::ImageIdStep;
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::fakes::Silent;
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
-use candler_schemas::execution::EventPayload;
 use candler_schemas::primitives::FieldPath;
-use candler_schemas::primitives::RunKey;
 use candler_schemas::values::JsonValue;
 use serde_json::json;
 use sha2::Digest as _;
 
 use crate::support;
-
-/// Drops every event.
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
 
 /// The image id the fake prints for every build and answers for every inspect.
 const FAKE_ID: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";

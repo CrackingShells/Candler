@@ -6,6 +6,11 @@
 //! The agent is a fake that prints a recorded live stream, the docker client is the PATH-fake
 //! that logs every call and answers a collect with a recorded export; no model, no docker.
 
+use std::time::Duration;
+
+use candler_testkit::{HANG, until};
+
+use crate::support::job_orchestrate::{AGENT_RELEASE, Until};
 use crate::support::wiring;
 
 use std::fs;
@@ -13,7 +18,7 @@ use std::fs;
 use serde_json::{Value, json};
 use wiring::{
     CONFIG_PATH, CONFIG_TEXT, LITERAL_CANARY, Scenario, agent_cid, docker_calls, planned_key,
-    recorded, run, session_of, wait_for,
+    recorded, run, session_of,
 };
 
 /// The index of the first logged call that `wanted` accepts.
@@ -153,122 +158,151 @@ fn wiring_collect_exports_before_the_destroy_and_the_export_is_the_trace() {
     );
 }
 
-/// Guards: R01 §Process supervision (stop escalation, containers) — a stopped run's pre-stop is
-/// a `docker exec` in the agent's container, which the guard re-verified, carrying the session id
-/// the live reader observed; it is never an HTTP call or a command on the host; a pre-stop with no
-/// id observed yet is skipped and a failed one is reported, and the escalation goes on to the
-/// signal in each case.
-/// Oracle: the PATH-fake docker client's log of calls and the ordered outcomes of the stop steps
-/// the run's events carry; the session id from the hand-written `expected.toml` of
-/// `completed_o1`; the expected outcome text of each row written here.
-/// Bite: a pre-stop with no observed id run anyway (the skipped row runs an `exec`), or an `exec`
-/// that fails reported as done.
-#[test]
-fn wiring_stop_execs_in_the_container_with_the_observed_id() {
+/// The grace the stop rows give the ladder: long enough that the pre-stop's own `docker exec`, which
+/// the ladder bounds by it, finishes on a loaded machine, short next to the driver's 10 s that the
+/// ladder waits out twice (for the client's own exit, then after the hook's `docker stop`) because
+/// the fake client ignores that stop.
+const STOP_GRACE: Duration = Duration::from_secs(2);
+
+/// What a stop row feeds the run and what it expects of the pre-stop.
+struct StopRow {
+    /// What the agent prints: empty when no session id is observed yet.
+    stdout: String,
+    /// The fake client's exit code for `exec`.
+    exec_code: &'static str,
+    /// The start of the pre-stop's outcome text.
+    outcome: &'static str,
+    /// Whether the pre-stop runs a `docker exec`.
+    execs: bool,
+}
+
+/// Stops a run that is live in its container and checks the pre-stop `row` describes: the exec
+/// that ran, its target and its last argument, the outcome, and that the ladder went on to the
+/// signal.
+fn stop_in_the_container(row: &StopRow) {
     let id = session_of("completed_o1");
-    // (case, what the agent prints, the fake client's exit for `exec`, the pre-stop outcome, exec)
-    let rows: [(&str, String, &str, &str, bool); 4] = [
-        (
-            "an id observed",
-            recorded("completed_o1", "stdout.jsonl"),
-            "0",
-            "exec done",
-            true,
-        ),
-        (
-            "no id yet",
-            String::new(),
-            "0",
-            "skipped: no session id observed yet",
-            false,
-        ),
-        (
-            "the exec fails",
-            recorded("completed_o1", "stdout.jsonl"),
-            "1",
-            "exec failed",
-            true,
-        ),
-        (
-            "a child session seen after the root",
-            with_child(&recorded("completed_o1", "stdout.jsonl"), &id),
-            "0",
-            "exec done",
-            true,
-        ),
-    ];
-    for (case, stdout, exec_code, outcome, execs) in rows {
-        let mut scenario = Scenario::exited("completed_o1");
-        scenario.stdout = stdout.clone(); // BORROW: the scenario owns the text
-        scenario.sleep_s = 30;
-        let observed = !stdout.is_empty();
-        let ran = run(&scenario, |rig, ctl| {
-            fs::write(rig.canned().join("exec.code"), exec_code).expect("an exit code");
-            let key = planned_key();
-            let record = rig
-                .store
-                .layout()
-                .job_dir(&rig.job)
-                .join("children")
-                .join(format!("container-{}.json", &agent_cid().as_str()[..12])); // INDEX: the id is 64 hex digits
-            wait_for(&record);
-            if observed {
-                // The live frames are flushed: the stream file holds the id before the stop.
-                let frames = rig
-                    .store
-                    .layout()
-                    .job_dir(&rig.job)
-                    .join("scratch")
-                    .join(key.to_string())
-                    .join("frames")
-                    .join("stdout.jsonl.tmp");
-                let began = std::time::Instant::now();
-                while !fs::read_to_string(&frames).is_ok_and(|text| text.contains("ses_")) {
-                    assert!(began.elapsed().as_secs() < 10, "no frame with the id");
-                    std::thread::sleep(std::time::Duration::from_millis(20));
-                }
-            }
-            let _ = ctl
-                .cancel
-                .send(Some(candler_core::jobs::model::JobCause::Killed));
-        });
-        let calls = docker_calls(&ran.rig);
-        let exec = first_call(&calls, |call| {
-            call.first().is_some_and(|verb| verb == "exec")
-        });
-        assert_eq!(
-            exec.is_some(),
-            execs,
-            "{case}: {:?} {calls:?}",
-            ran.pre_stops()
-        );
-        if let Some(at) = exec {
-            let call = &calls[at]; // INDEX: found above
-            assert!(
-                call.contains(&agent_cid().as_str().to_owned()),
-                "{case}: {call:?}"
-            ); // BORROW: .to_owned() makes the owned id
-            assert_eq!(
-                call.last(),
-                Some(&id),
-                "{case}: the observed id is the last argument"
-            );
-            assert!(
-                !call.iter().any(|arg| arg.contains("session_id")),
-                "{case}: the placeholder was not filled: {call:?}"
-            );
+    let mut scenario = Scenario::exited("completed_o1").with_grace(STOP_GRACE);
+    scenario.stdout = row.stdout.clone(); // BORROW: the scenario owns the text
+    scenario.until = Until::Release(String::from(AGENT_RELEASE));
+    let observed = !row.stdout.is_empty();
+    let ran = run(&scenario, |rig, ctl| {
+        fs::write(rig.canned().join("exec.code"), row.exec_code).expect("an exit code");
+        let key = planned_key();
+        let job_dir = rig.store.layout().job_dir(&rig.job);
+        let record = job_dir
+            .join("children")
+            .join(format!("container-{}.json", &agent_cid().as_str()[..12])); // INDEX: the id is 64 hex digits
+        until("the container record", HANG, || record.exists());
+        if observed {
+            // The live frames are flushed: the stream file holds the id before the stop.
+            let frames = job_dir
+                .join("scratch")
+                .join(key.to_string())
+                .join("frames")
+                .join("stdout.jsonl.tmp");
+            until("a frame with the id", HANG, || {
+                fs::read_to_string(&frames).is_ok_and(|text| text.contains("ses_"))
+            });
         }
-        let stops = ran.pre_stops();
-        assert!(
-            stops.first().is_some_and(|text| text.starts_with(outcome)),
-            "{case}: {stops:?}"
+        let _ = ctl
+            .cancel
+            .send(Some(candler_core::jobs::model::JobCause::Killed));
+    });
+    let calls = docker_calls(&ran.rig);
+    let exec = first_call(&calls, |call| {
+        call.first().is_some_and(|verb| verb == "exec")
+    });
+    assert_eq!(exec.is_some(), row.execs, "{:?} {calls:?}", ran.pre_stops());
+    if let Some(at) = exec {
+        let call = &calls[at]; // INDEX: found above
+        assert!(call.contains(&agent_cid().as_str().to_owned()), "{call:?}"); // BORROW: .to_owned() makes the owned id
+        assert_eq!(
+            call.last(),
+            Some(&id),
+            "the observed id is the last argument"
         );
         assert!(
-            ran.steps().iter().any(|step| step.contains("Signal")),
-            "{case}: the escalation went on: {:?}",
-            ran.steps()
+            !call.iter().any(|arg| arg.contains("session_id")),
+            "the placeholder was not filled: {call:?}"
         );
     }
+    let stops = ran.pre_stops();
+    assert!(
+        stops
+            .first()
+            .is_some_and(|text| text.starts_with(row.outcome)),
+        "{stops:?}"
+    );
+    assert!(
+        ran.steps().iter().any(|step| step.contains("Signal")),
+        "the escalation went on: {:?}",
+        ran.steps()
+    );
+}
+
+/// Guards: R01 §Process supervision (stop escalation, containers) — a stopped run's pre-stop is
+/// a `docker exec` in the agent's container, which the guard re-verified, carrying the session id
+/// the live reader observed; it is never an HTTP call or a command on the host; the escalation goes
+/// on to the signal.
+/// Oracle: the PATH-fake docker client's log of calls and the ordered outcomes of the stop steps
+/// the run's events carry; the session id from the hand-written `expected.toml` of
+/// `completed_o1`.
+/// Bite: an `exec` that carries another id than the observed one.
+#[test]
+fn wiring_stop_execs_in_the_container_with_the_observed_id() {
+    stop_in_the_container(&StopRow {
+        stdout: recorded("completed_o1", "stdout.jsonl"),
+        exec_code: "0",
+        outcome: "exec done",
+        execs: true,
+    });
+}
+
+/// Guards: R01 §Process supervision (stop escalation, containers) — a pre-stop with no session id
+/// observed yet is skipped, and the escalation goes on to the signal.
+/// Oracle: the PATH-fake docker client's log of calls and the outcome text written here.
+/// Bite: a pre-stop with no observed id run anyway: the row finds an `exec` in the log.
+#[test]
+fn wiring_stop_skips_the_exec_when_no_session_id_was_observed() {
+    stop_in_the_container(&StopRow {
+        stdout: String::new(),
+        exec_code: "0",
+        outcome: "skipped: no session id observed yet",
+        execs: false,
+    });
+}
+
+/// Guards: R01 §Process supervision (stop escalation, containers) — a pre-stop whose `exec` fails
+/// is reported as failed, and the escalation goes on to the signal.
+/// Oracle: the PATH-fake docker client's exit code for `exec`, set here, and the outcome text
+/// written here.
+/// Bite: an `exec` that fails reported as done.
+#[test]
+fn wiring_stop_reports_a_failed_exec_and_goes_on() {
+    stop_in_the_container(&StopRow {
+        stdout: recorded("completed_o1", "stdout.jsonl"),
+        exec_code: "1",
+        outcome: "exec failed",
+        execs: true,
+    });
+}
+
+/// Guards: R01 §Process supervision (stop escalation, containers) — when the stream names a child
+/// session after the root, the pre-stop's `exec` still carries the root's id: the driver's stop
+/// script is the real one and the live reader is the real one, so this is the one place the two
+/// meet.
+/// Oracle: the session id from the hand-written `expected.toml` of `completed_o1`, and the same
+/// stream with one more event that names another session.
+/// Bite: an `exec` that carries the last session seen instead of the root.
+#[test]
+fn wiring_stop_execs_with_the_root_session_when_a_child_was_seen() {
+    let id = session_of("completed_o1");
+    stop_in_the_container(&StopRow {
+        stdout: with_child(&recorded("completed_o1", "stdout.jsonl"), &id),
+        exec_code: "0",
+        outcome: "exec done",
+        execs: true,
+    });
 }
 
 /// Guards: amendment A2 — a run keeps what the driver resolved from its cell: the harness argv,

@@ -7,7 +7,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 use candler_core::supervise::http::is_loopback;
@@ -19,32 +19,23 @@ use candler_core::supervise::stop::{Ended, StraySweeper};
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_harness::spec::Framing;
 use candler_harness::spec::{Action, CommandSpec, HttpMethod, StopSignal, StopSpec};
-use candler_schemas::execution::{Envelope, EventPayload, StrayProcess};
-use candler_schemas::primitives::{Digest, JobId, Marker, RunKey, Timestamp};
+use candler_schemas::execution::{Envelope, StrayProcess};
+use candler_schemas::primitives::{JobId, Marker, Timestamp};
 use candler_schemas::process::{ChildRecord, ExitStatus, ProcessStart};
 use candler_schemas::raw::StreamName;
+use candler_testkit::{HANG, until};
 use rustix::io::Errno;
-use rustix::process::{Pid, Signal, kill_process, test_kill_process};
+use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 
+use candler_core::testing::fakes::Recorder;
+use candler_core::testing::ids::run_key;
+
 use crate::support;
+use crate::support::job_runtime::{all_gone, gone, read_tree};
 
 /// The marker every test child receives.
 const MARKER: &str = "m1-supervisor-guard";
-
-/// Keeps every event the supervisor emits, in order.
-#[derive(Default)]
-struct Recorder {
-    events: Mutex<Vec<(Option<RunKey>, EventPayload)>>,
-}
-
-impl EventSink for Recorder {
-    fn emit(&self, run: Option<&RunKey>, payload: EventPayload) {
-        // BORROW: .cloned() keeps the run key for the test to read
-        let run = run.cloned();
-        self.events.lock().expect("a lock").push((run, payload));
-    }
-}
 
 fn supervisor() -> (Supervisor, Arc<Recorder>) {
     let recorder = Arc::new(Recorder::default());
@@ -203,7 +194,7 @@ async fn a_forged_record_does_not_read_alive() {
     supervisor.kill_all();
     drop(child);
     let mut waited = Duration::ZERO;
-    while liveness(&record) == Liveness::Alive && waited < Duration::from_secs(10) {
+    while liveness(&record) == Liveness::Alive && waited < HANG {
         tokio::time::sleep(Duration::from_millis(50)).await;
         waited += Duration::from_millis(50);
     }
@@ -230,29 +221,27 @@ fn stubborn(ready: &str) -> [&str; 5] {
     ]
 }
 
-/// Waits until `path` exists, for at most 10 s.
-async fn until_ready(path: &Path) {
-    let until = Instant::now() + Duration::from_secs(10);
-    while !path.exists() {
-        assert!(Instant::now() < until, "the child never became ready");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+/// The wait of [`candler_testkit::until`], run off the runtime: the runtime's own signal driver
+/// reaps the children a check looks for, so it must not be blocked while the check polls.
+async fn settle(what: &'static str, limit: Duration, check: impl FnMut() -> bool + Send + 'static) {
+    tokio::task::spawn_blocking(move || until(what, limit, check))
+        .await
+        .expect("the wait");
+}
+
+/// A check that holds once `path` exists.
+fn exists(path: &Path) -> impl FnMut() -> bool + Send + 'static {
+    let path = path.to_path_buf();
+    move || path.exists()
 }
 
 fn stop_spec(pre_stop: Option<Action>, grace_ms: u64) -> StopSpec {
     StopSpec::new(pre_stop, StopSignal::Term, Duration::from_millis(grace_ms))
 }
 
-fn run_key() -> RunKey {
-    let cell: Digest = format!("sha256:{}", "a".repeat(64))
-        .parse()
-        .expect("a digest");
-    RunKey::new(cell, 1, 1).expect("a run key")
-}
-
 /// Every event the recorder holds, wrapped in an envelope and written to JSON.
 fn envelopes(recorder: &Recorder) -> Vec<Value> {
-    let events = recorder.events.lock().expect("a lock");
+    let events = recorder.events();
     events
         .iter()
         .enumerate()
@@ -306,14 +295,14 @@ async fn a_stopped_child_reports_each_step_in_order() {
     let child = supervisor
         .spawn(
             request(&stubborn(ready_arg), records.path())
-                .run(run_key())
+                .run(run_key(1))
                 .stop(stop_spec(None, 300))
                 .build()
                 .expect("a request"),
         )
         .expect("a child");
     let _cleanup = KillAll(&supervisor);
-    until_ready(&ready).await;
+    settle("the child to become ready", HANG, exists(&ready)).await;
     let record_json = serde_json::to_value(child.record()).expect("JSON");
     let pid = child.record().pid();
     let exit = child.stop().await.expect("an exit");
@@ -349,7 +338,7 @@ async fn a_stopped_child_reports_each_step_in_order() {
         ]
     );
     let validator = envelope_validator();
-    let run = serde_json::to_value(run_key()).expect("JSON");
+    let run = serde_json::to_value(run_key(1)).expect("JSON");
     for envelope in &all {
         let problems: Vec<String> = validator
             .iter_errors(envelope)
@@ -385,7 +374,7 @@ async fn a_secret_in_the_environment_is_written_nowhere() {
                 ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
                 ("API_KEY".to_owned(), CANARY.to_owned()),
             ])
-            .run(run_key())
+            .run(run_key(1))
     };
     let (supervisor, recorder) = supervisor();
 
@@ -423,16 +412,20 @@ async fn a_secret_in_the_environment_is_written_nowhere() {
     support::assert_clean(scratch.path(), CANARY);
 }
 
-/// Guards: R01 §escalation (wait ends by exit plus the grace) — a grandchild in another session that holds the child's standard output for 8 s does not hold `wait` past deadline + grace + 2 s, and the frames written before the cut-off are kept. Oracle: the wall clock around `wait`, with the held pipe proved by the grandchild's own `ready` line in the raw file.
+/// Guards: R01 §escalation (wait ends by exit plus the grace) — a grandchild in another session that holds the child's standard output does not hold `wait`: it returns while the grandchild is still alive, and the frames written before the cut-off are kept. Oracle: a signal-0 probe of the grandchild's own pid, which it wrote to a file, after `wait` returned, with the held pipe proved by its `ready` line in the raw file. Bite: `wait` that joins the output pumps without the cut-off returns only when the grandchild ends, so the probe finds it gone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_grandchild_holding_the_pipe_does_not_hold_wait() {
     let records = tempfile::tempdir().expect("a temp dir");
     let raw = tempfile::tempdir().expect("a temp dir");
-    let script = "perl -MPOSIX -e 'POSIX::setsid(); print qq(ready\\n); $|=1; exec q(sleep), q(8)' & exec sleep 30";
+    let work = tempfile::tempdir().expect("a temp dir");
+    let pidfile = work.path().join("grandchild.pid");
+    // The grandchild writes its pid before `ready` and then becomes `sleep`, so the pid stays.
+    let script = "perl -MPOSIX -e 'POSIX::setsid(); open(F, q(>), $ARGV[0]); print F $$; close F; print qq(ready\\n); $|=1; exec q(sleep), q(30)' \"$1\" & exec sleep 30";
+    let pid_arg = pidfile.to_str().expect("a UTF-8 path");
     let (supervisor, _events) = supervisor();
     let child = supervisor
         .spawn(
-            request(&["sh", "-c", script], records.path())
+            request(&["sh", "-c", script, "sh", pid_arg], records.path())
                 .stdout(OutputSpec::framed(
                     raw.path().to_path_buf(),
                     "stdout".parse::<StreamName>().expect("a stream name"),
@@ -445,12 +438,19 @@ async fn a_grandchild_holding_the_pipe_does_not_hold_wait() {
         )
         .expect("a child");
     let _cleanup = KillAll(&supervisor);
-    let began = Instant::now();
     let exit = child.wait().await.expect("an exit");
-    let took = began.elapsed();
     assert_eq!(exit.ended, Ended::Deadline);
-    assert!(took >= Duration::from_millis(1500), "waited only {took:?}");
-    assert!(took < Duration::from_secs(4), "wait was held for {took:?}");
+    let pid: u32 = fs::read_to_string(&pidfile)
+        .expect("the grandchild's pid")
+        .trim()
+        .parse()
+        .expect("a pid");
+    let start = process_start(pid);
+    let _stray = KillPids(vec![(pid, start.clone())]); // BORROW: .clone() keeps the start for the probe
+    assert!(
+        !gone(pid, &start),
+        "wait returned only once the grandchild had ended"
+    );
     let file = exit.raw.first().expect("the stdout raw file");
     assert!(file.frames >= 1, "the grandchild never wrote: {file:?}");
 }
@@ -470,7 +470,7 @@ async fn stop_after_failed_pre_stop(action: Action) -> candler_core::supervise::
         )
         .expect("a child");
     let _cleanup = KillAll(&supervisor);
-    until_ready(&ready).await;
+    settle("the child to become ready", HANG, exists(&ready)).await;
     child.stop().await.expect("an exit")
 }
 
@@ -544,10 +544,10 @@ async fn a_failed_pre_stop_still_reaches_term_then_kill() {
 }
 
 /// Reads one request (headers and `body_len` body bytes) from the first connection to `listener`
-/// within 10 s, answers `204`, and returns the request text; `None` if nobody connects.
+/// within `HANG`, answers `204`, and returns the request text; `None` if nobody connects.
 fn serve_once(listener: &TcpListener, body_len: usize) -> Option<String> {
     listener.set_nonblocking(true).expect("nonblocking");
-    let until = Instant::now() + Duration::from_secs(10);
+    let until = Instant::now() + HANG;
     let mut stream = loop {
         match listener.accept() {
             Ok((stream, _)) => break stream,
@@ -556,9 +556,7 @@ fn serve_once(listener: &TcpListener, body_len: usize) -> Option<String> {
         }
     };
     stream.set_nonblocking(false).expect("blocking");
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .expect("a timeout");
+    stream.set_read_timeout(Some(HANG)).expect("a timeout");
     let mut seen = Vec::new();
     let mut chunk = [0_u8; 256];
     loop {
@@ -647,11 +645,7 @@ async fn only_loopback_urls_are_called() {
     // A refused URL is not called, even though its text names the listener's address.
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let port = listener.local_addr().expect("an address").port();
-    let watcher = std::thread::spawn(move || {
-        listener.set_nonblocking(true).expect("nonblocking");
-        std::thread::sleep(Duration::from_millis(1500));
-        listener.accept().is_ok()
-    });
+    listener.set_nonblocking(true).expect("nonblocking");
     let call = Action::http(
         HttpMethod::Get,
         format!("http://evil.com@127.0.0.1:{port}/"),
@@ -669,10 +663,8 @@ async fn only_loopback_urls_are_called() {
     let exit = child.stop().await.expect("an exit");
     let said = exit.steps.first().map(|step| step.outcome.as_str());
     assert_eq!(said, Some("refused: not loopback"));
-    assert!(
-        !watcher.join().expect("the watcher thread"),
-        "a connection arrived"
-    );
+    // `stop` returned after the call was decided, so a connection it made is already queued.
+    assert!(listener.accept().is_err(), "a connection arrived");
 }
 
 /// Records each group it is asked to signal and signals nothing.
@@ -848,7 +840,7 @@ async fn reap_signals_nothing_for_a_record_it_cannot_verify() {
             .with_signaller(signaller)
             .with_sweeper(sweeping);
         let report = reaper
-            .reap(Some(&run_key()), forged, &stop_spec(None, 200))
+            .reap(Some(&run_key(1)), forged, &stop_spec(None, 200))
             .await
             .expect("a report");
         let calls = recording.calls.lock().expect("a lock").clone(); // BORROW: .clone() copies the log out of the lock
@@ -899,23 +891,6 @@ async fn reap_signals_nothing_for_a_record_it_cannot_verify() {
     drop(child);
 }
 
-/// The processes of `tests/fixtures/supervise/tree.sh`, as it wrote them.
-struct Tree {
-    leader: u32,
-    group: u32,
-    detached: u32,
-}
-
-impl Tree {
-    /// Every process of the tree with its start time as the system reports it now.
-    fn starts(&self) -> Vec<(u32, ProcessStart)> {
-        [self.leader, self.group, self.detached]
-            .into_iter()
-            .map(|pid| (pid, process_start(pid)))
-            .collect()
-    }
-}
-
 /// The argv that runs `tree.sh`, writing its process ids to `pidfile`.
 fn tree_argv(pidfile: &Path) -> Vec<String> {
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -935,54 +910,6 @@ fn tree_request(pidfile: &Path, records: &Path) -> SpawnRequestBuilder {
     let argv = tree_argv(pidfile);
     let parts: Vec<&str> = argv.iter().map(String::as_str).collect();
     request(&parts, records)
-}
-
-/// Waits for the `ready` line of the tree and reads its process ids, for at most 10 s.
-async fn read_tree(pidfile: &Path) -> Tree {
-    let until = Instant::now() + Duration::from_secs(10);
-    loop {
-        let text = fs::read_to_string(pidfile).unwrap_or_default();
-        if text.lines().any(|line| line == "ready") {
-            let pid_of = |label: &str| -> u32 {
-                text.lines()
-                    .find_map(|line| line.strip_prefix(label)?.trim().parse().ok())
-                    .unwrap_or_else(|| panic!("no {label} line in {text:?}"))
-            };
-            return Tree {
-                leader: pid_of("leader "),
-                group: pid_of("group "),
-                detached: pid_of("detached "),
-            };
-        }
-        assert!(Instant::now() < until, "the tree never became ready");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-}
-
-/// Whether the process `pid` is gone, as the system answers a signal-0 probe, or is another
-/// process than the one that started at `before`.
-fn gone(pid: u32, before: &ProcessStart) -> bool {
-    let Some(target) = i32::try_from(pid).ok().and_then(Pid::from_raw) else {
-        return true;
-    };
-    match test_kill_process(target) {
-        Ok(()) => process_start(pid) != *before,
-        Err(error) => error == Errno::SRCH,
-    }
-}
-
-/// Waits up to 5 s for every process of `starts` to be gone.
-async fn all_gone(starts: &[(u32, ProcessStart)]) -> bool {
-    let until = Instant::now() + Duration::from_secs(5);
-    loop {
-        if starts.iter().all(|(pid, before)| gone(*pid, before)) {
-            return true;
-        }
-        if Instant::now() >= until {
-            return false;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
 }
 
 /// Kills, when it goes out of scope, each process that still has the start time it was noted
@@ -1039,10 +966,12 @@ async fn a_stopped_and_a_reaped_tree_leave_no_survivor() {
     let exit = child.stop().await.expect("an exit");
     assert_eq!(exit.ended, Ended::Stopped);
     assert!(exit.group_empty, "the group still has members");
-    assert!(
-        all_gone(&in_group).await,
-        "a process of the group survived the stop"
-    );
+    settle(
+        "the process group to be gone after the stop",
+        HANG,
+        move || all_gone(&in_group),
+    )
+    .await;
 
     // Reaped from its record alone: the handle is dropped, as it would be after a crash.
     let records = tempfile::tempdir().expect("a temp dir");
@@ -1067,16 +996,18 @@ async fn a_stopped_and_a_reaped_tree_leave_no_survivor() {
     drop(child);
     let (reaper, _events) = supervisor();
     let report = reaper
-        .reap(Some(&run_key()), &record, &stop_spec(None, 300))
+        .reap(Some(&run_key(1)), &record, &stop_spec(None, 300))
         .await
         .expect("a report");
     assert!(report.was_alive);
     assert_eq!(report.refusal, None);
     assert!(report.group_empty, "the group still has members");
-    assert!(
-        all_gone(&in_group).await,
-        "a process of the group survived the reap"
-    );
+    settle(
+        "a process of the group survived the reap",
+        HANG,
+        move || all_gone(&in_group),
+    )
+    .await;
 }
 
 /// A sweeper that kills the process `tree.sh` wrote as `detached`, if it still has the start time
@@ -1140,7 +1071,7 @@ async fn the_sweeper_is_called_once_after_kill_group_and_run_stray_names_its_kil
     let child = supervisor
         .spawn(
             tree_request(&pidfile, records.path())
-                .run(run_key())
+                .run(run_key(1))
                 .stop(stop_spec(None, 300))
                 .build()
                 .expect("a request"),
@@ -1159,7 +1090,11 @@ async fn the_sweeper_is_called_once_after_kill_group_and_run_stray_names_its_kil
         [MARKER.to_owned()],
         "the sweeper was not called once with the marker"
     );
-    assert!(all_gone(&[detached]).await, "the detached process survived");
+    settle("the detached process to be gone", HANG, {
+        let detached = [detached];
+        move || all_gone(&detached)
+    })
+    .await;
     let all = envelopes(&recorder);
     assert_eq!(
         shape(&all),
@@ -1242,61 +1177,81 @@ async fn a_failed_spawn_leaves_no_frame_file() {
     assert_eq!(names(), ["stdout.jsonl.gz"]);
 }
 
-/// Guards: R01 §escalation and the leaf (the deadline counts from the spawn) — a child spawned with a 2 s deadline whose `wait` is called 1.2 s later ends by the deadline within about 0.8 s of that call. Oracle: the wall clock around `wait`, with 0.9 s of slack below the 2 s a deadline counted from `wait` would take.
+/// Guards: R01 §escalation and the leaf (the deadline counts from the spawn) — a child spawned with a deadline whose `wait` is called only after the deadline has passed on the test's own clock ends as `Ended::Deadline` at once, even though the child leaves by itself right after the call. Oracle: `Ended` of the exit, with the child gated by a file the test writes once `wait` has had its first poll, and the call made after the clock passed the spawn plus the deadline. Bite: a deadline counted from `wait` falls 1 s after the call, so the child leaves first and the exit says `Exited`. No clock orders the two: the yield does. Nothing ends a child that nobody waits for, so the deadline cannot be seen without a `wait`; the test bounds nothing on the elapsed time.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_deadline_counts_from_the_spawn() {
+    const DEADLINE: Duration = Duration::from_millis(1000);
     let records = tempfile::tempdir().expect("a temp dir");
+    let gate = records.path().join("go");
+    let gate_arg = gate.to_str().expect("a UTF-8 path");
     let (supervisor, _events) = supervisor();
-    // Taken before the spawn, so that the deadline cannot fall before it.
-    let spawned = Instant::now();
     let child = supervisor
         .spawn(
-            request(&["sleep", "30"], records.path())
-                .deadline(Duration::from_millis(2000))
-                .stop(stop_spec(None, 300))
-                .build()
-                .expect("a request"),
+            request(
+                &[
+                    "sh",
+                    "-c",
+                    "while [ ! -e \"$1\" ]; do sleep 0.05; done",
+                    "sh",
+                    gate_arg,
+                ],
+                records.path(),
+            )
+            .deadline(DEADLINE)
+            .stop(stop_spec(None, 300))
+            .build()
+            .expect("a request"),
         )
         .expect("a child");
     let _cleanup = KillAll(&supervisor);
-    tokio::time::sleep(Duration::from_millis(1200)).await;
-    let called = Instant::now();
-    let exit = child.wait().await.expect("an exit");
-    let after_call = called.elapsed();
-    assert_eq!(exit.ended, Ended::Deadline);
-    assert!(
-        spawned.elapsed() >= Duration::from_millis(2000),
-        "ended early"
-    );
-    assert!(
-        after_call < Duration::from_millis(1700),
-        "the deadline was counted from wait: {after_call:?}"
+    // Taken after the spawn returns: the child's deadline counts from within it, so the deadline
+    // is past once this clock says so.
+    let spawned = Instant::now();
+    while spawned.elapsed() < DEADLINE {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let release = async {
+        // `wait` decides on its first poll, which `join!` makes before this future runs on.
+        tokio::task::yield_now().await;
+        fs::write(&gate, "").expect("the gate");
+    };
+    let (exit, ()) = tokio::join!(child.wait(), release);
+    assert_eq!(
+        exit.expect("an exit").ended,
+        Ended::Deadline,
+        "the deadline was counted from wait"
     );
 }
 
-/// A sweeper that blocks for `block` and finds nothing.
-struct Slow {
-    block: Duration,
+/// A sweeper that blocks until its latch is released, or for `HANG` at most, and finds nothing.
+struct Latched {
+    latch: Mutex<mpsc::Receiver<()>>,
 }
 
-impl StraySweeper for Slow {
+impl StraySweeper for Latched {
     fn sweep(&self, _marker: &Marker) -> Vec<StrayProcess> {
-        std::thread::sleep(self.block);
+        // A send, or the sender going away, ends the block.
+        let _ = self
+            .latch
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .recv_timeout(HANG);
         Vec::new()
     }
 }
 
-/// Guards: R01 §escalation (the sweep is bounded) — a sweeper that blocks for 2 s with a grace of 0.3 s does not hold `stop` for more than 1.5 s, and the `sweep` step says it timed out. Oracle: the wall clock around `stop` and the literal outcome written here.
+/// Guards: R01 §escalation (the sweep is bounded) — a sweeper that blocks until the test releases it is not waited for: `stop` returns with the `sweep` step saying it timed out, before the latch is released. Oracle: the literal outcome written here, from a `stop` that returns while the sweeper is still blocked on a latch only the test can release. Bite: a ladder that waits for the sweeper without a bound finds the latch closed until `HANG` and reports what the sweeper found instead.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_sweeper_that_overruns_the_grace_is_not_waited_for() {
     let records = tempfile::tempdir().expect("a temp dir");
     let recorder = Arc::new(Recorder::default());
+    let (release, latch) = mpsc::channel();
     // TRAIT_OBJECT: the supervisor takes its sink and sweeper as trait objects
     // BORROW: .clone() shares the recorder with the supervisor
     let (sink, sweeping): (Arc<dyn EventSink>, Arc<dyn StraySweeper>) = (
         recorder.clone(),
-        Arc::new(Slow {
-            block: Duration::from_secs(2),
+        Arc::new(Latched {
+            latch: Mutex::new(latch),
         }),
     );
     let supervisor = Supervisor::new(sink).with_sweeper(sweeping);
@@ -1309,13 +1264,9 @@ async fn a_sweeper_that_overruns_the_grace_is_not_waited_for() {
         )
         .expect("a child");
     let _cleanup = KillAll(&supervisor);
-    let began = Instant::now();
     let exit = child.stop().await.expect("an exit");
-    let took = began.elapsed();
-    assert!(
-        took < Duration::from_millis(1500),
-        "stop was held for {took:?}"
-    );
+    // The sweeper is still blocked here: only now does the test let it go.
+    release.send(()).expect("the sweeper holds its latch");
     let sweep = exit.steps.last().expect("a sweep step");
     assert_eq!(sweep.outcome, "sweeper timed out; what it found is unknown");
 }
@@ -1346,7 +1297,7 @@ async fn a_pre_stop_command_leaves_nothing_in_its_group() {
         )
         .expect("a child");
     let _cleanup = KillAll(&supervisor);
-    until_ready(&ready).await;
+    settle("the child to become ready", HANG, exists(&ready)).await;
     child.stop().await.expect("an exit");
     let pid: u32 = fs::read_to_string(&left)
         .expect("the command wrote a pid")
@@ -1355,10 +1306,11 @@ async fn a_pre_stop_command_leaves_nothing_in_its_group() {
         .expect("a pid");
     let start = process_start(pid);
     let _left = KillPids(vec![(pid, start.clone())]); // BORROW: .clone() gives the cleanup its own start
-    assert!(
-        all_gone(&[(pid, start)]).await,
-        "what the pre-stop command left survived the stop"
-    );
+    settle("what the pre-stop command left to be gone", HANG, {
+        let left = [(pid, start)];
+        move || all_gone(&left)
+    })
+    .await;
 }
 
 /// Guards: Cond 2 and I22 (the child's environment is exactly the request's) — a child started with only `PATH` and a canary does not see the parent's `HOME`, sees the canary and the marker, and a pre-stop command sees the child's environment and not the parent's. Oracle: what the children print themselves; the test process's own `HOME`, asserted present so that the absence means something.
@@ -1426,7 +1378,7 @@ async fn the_parents_environment_reaches_neither_the_child_nor_its_pre_stop() {
         )
         .expect("a child");
     let _cleanup = KillAll(&supervisor);
-    until_ready(&ready).await;
+    settle("the child to become ready", HANG, exists(&ready)).await;
     child.stop().await.expect("an exit");
     assert_eq!(
         fs::read_to_string(&printed).expect("the command printed"),
@@ -1494,7 +1446,7 @@ async fn a_child_that_exits_by_itself_reports_spawn_sweep_exit() {
     let child = supervisor
         .spawn(
             request(&["sh", "-c", "exit 0"], records.path())
-                .run(run_key())
+                .run(run_key(1))
                 .stop(stop_spec(None, 200))
                 .build()
                 .expect("a request"),

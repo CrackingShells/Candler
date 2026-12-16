@@ -30,14 +30,18 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::sync::watch;
 
+use candler_testkit::{HANG, poll, until};
+
 use crate::support;
 
-use support::job_orchestrate::{QuietDriver, Rig, Silent};
+use candler_core::testing::fakes::Silent;
+use candler_core::testing::ids::job as job_id;
+use support::job_orchestrate::{QuietDriver, Rig};
 use support::job_runtime::{
     ENV_JOB, ENV_STORE, ENV_WORK, HeldChild, all_gone, job_spec, killed_body, read_log, services,
-    stub_docker, term_child, wait_for,
+    stub_docker, term_child,
 };
-use support::job_store::{job_id, job_record};
+use support::job_store::job_record;
 
 /// The re-exec entry of the supervisor child that B32 and B33 start; it guards nothing itself. It
 /// does nothing unless `CANDLER_TEST_SUPERVISOR_JOB` names a job: run on its own it is an empty
@@ -132,7 +136,11 @@ fn b32_sigterm_seals_killed() {
     );
     let supervisor = child.id();
 
-    let pids = wait_for(&work.path().join("children.pids"), Duration::from_secs(30));
+    let pids_file = work.path().join("children.pids");
+    let pids = poll(Duration::from_secs(30), || {
+        fs::read_to_string(&pids_file).is_ok()
+    })
+    .then(|| fs::read_to_string(&pids_file).expect("the pids"));
     let Some(pids) = pids else {
         child.kill().expect("the supervisor is ours to end");
         child.wait().expect("a status");
@@ -155,12 +163,12 @@ fn b32_sigterm_seals_killed() {
     assert!(!work.path().join("killed-seen").exists());
 
     term_child(&child);
-    let until = Instant::now() + Duration::from_secs(30);
+    let ends = Instant::now() + Duration::from_secs(30);
     let status = loop {
         if let Some(status) = child.try_wait().expect("a wait") {
             break status;
         }
-        if Instant::now() >= until {
+        if Instant::now() >= ends {
             child.kill().expect("the supervisor is ours to end");
             child.wait().expect("a status");
             panic!("the supervisor did not end after SIGTERM");
@@ -177,10 +185,9 @@ fn b32_sigterm_seals_killed() {
         work.path().join("killed-seen").exists(),
         "the body never saw Killed"
     );
-    assert!(
-        all_gone(&children, Duration::from_secs(5)),
-        "a child of the body survived"
-    );
+    until("the children of the body to be gone", HANG, || {
+        all_gone(&children)
+    });
     let (kinds, end) = kinds_of(&dir);
     assert_eq!(kinds.first().map(String::as_str), Some("job.started"));
     assert_eq!(kinds.last().map(String::as_str), Some("job.ended"));
@@ -227,8 +234,9 @@ async fn b33_setsid_descendant_dies() {
     use candler_core::supervise::spawn::SpawnRequest;
     use candler_core::supervise::stop::Ended;
     use candler_core::supervise::{EventSink, Supervisor};
+    use candler_core::testing::fakes::Recorder;
     use candler_harness::spec::{StopSignal, StopSpec};
-    use support::job_runtime::{Recorder, marked_tree};
+    use support::job_runtime::{marked_tree, read_tree};
 
     /// The marker the orphan of the tree carries.
     const MARKER: &str = "b33-orphan";
@@ -261,25 +269,9 @@ async fn b33_setsid_descendant_dies() {
         .expect("a request");
     let child = supervisor.spawn(request).expect("a child");
 
-    let until = Instant::now() + Duration::from_secs(10);
-    let text = loop {
-        let text = fs::read_to_string(&pidfile).unwrap_or_default();
-        if text.lines().any(|line| line == "ready") {
-            break text;
-        }
-        assert!(Instant::now() < until, "the tree never became ready");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    };
-    let pid_of = |label: &str| -> u32 {
-        text.lines()
-            .find_map(|line| line.strip_prefix(label)?.trim().parse().ok())
-            .unwrap_or_else(|| panic!("no {label} line in {text:?}"))
-    };
-    let (leader, group, detached) = (pid_of("leader "), pid_of("group "), pid_of("detached "));
-    let tree: Vec<(u32, ProcessStart)> = [leader, group, detached]
-        .into_iter()
-        .map(|pid| (pid, process_start(pid)))
-        .collect();
+    let tree = read_tree(&pidfile).await;
+    let detached = tree.detached;
+    let tree = tree.starts();
 
     // The tick the supervisor runs for the life of its job: it waits for the exited processes it
     // adopted, so that a group whose members were reparented to it can read as empty.
@@ -287,16 +279,11 @@ async fn b33_setsid_descendant_dies() {
     let exit = child.stop().await.expect("an exit");
     assert_eq!(exit.ended, Ended::Stopped);
     // INDEX: `tree` is built above as leader, group, detached; three entries
-    assert!(
-        all_gone(&tree[..2], Duration::from_secs(5)),
-        "a process of the group survived the stop"
-    );
-    // The control: the process that left the group is still there, and only the sweep can find it.
-    // INDEX: `tree` is built above as leader, group, detached; three entries
-    assert!(
-        !all_gone(&tree[2..], Duration::from_millis(200)),
-        "the detached process ended with its group"
-    );
+    until("the process group to be gone after the stop", HANG, || {
+        all_gone(&tree[..2])
+    });
+    // The process that left the group is still there, and only the sweep can find it: the sweep
+    // below names it.
 
     let swept = tokio::task::spawn_blocking(move || {
         let swept = sweep_orphans(&supervisor, recorder.as_ref());
@@ -308,10 +295,9 @@ async fn b33_setsid_descendant_dies() {
         swept.0.iter().any(|stray| stray.pid() == detached),
         "the sweep did not find the detached process"
     );
-    assert!(
-        all_gone(&tree, Duration::from_secs(5)),
-        "a process of the tree survived the sweep"
-    );
+    until("the tree to be gone after the sweep", HANG, || {
+        all_gone(&tree)
+    });
 }
 
 /// The directory the re-exec entry of B42 works in; the entry does nothing unless it is set.
@@ -418,7 +404,7 @@ fn reap_child() {
 /// Bite: remove the `own` filter in `reap_lost_jobs`, or the `cancelled` check in its loop.
 #[test]
 fn b42_reap_lost_jobs_spares_own_and_stops_on_cancel() {
-    let rig = Rig::new(0);
+    let rig = Rig::new();
     let work = rig.dir.path();
     let own = rig.job.clone(); // BORROW: the test keeps the id to read the job back
     let layout = rig.store.layout();

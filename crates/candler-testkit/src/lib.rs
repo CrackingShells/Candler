@@ -1,4 +1,5 @@
-//! Tree helpers for tests: one copy of each walk that the test crates used to carry.
+//! Tree and wait helpers for tests: one copy of each walk and of the wait that the test crates
+//! used to carry.
 //!
 //! This crate is a dev-dependency only (`publish = false`, no release line). It depends on `std`
 //! alone, and never on `candler-core`: a guard that checks the production walker or a digest
@@ -8,6 +9,9 @@
 //! symbolic links (a link is skipped, so a test that plants one sees it left out). Relative
 //! paths are written with `/`. All helpers panic with the path on an I/O error, which in a test
 //! is a failure.
+//!
+//! [`until`] and [`poll`] are the one wait of the suite: a check that is polled while a process
+//! or a job runs elsewhere, ended by a limit.
 
 // A helper that fails a test panics: that is its error channel, as in the test files it serves.
 #![allow(clippy::panic, reason = "a failed test helper panics")]
@@ -15,6 +19,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// How long a wait for something that must happen may last before a test gives up: a limit on a
+/// hang, never an oracle, and far above what any wait takes. A wait that ends by this limit
+/// fails the test; one that must clean up first uses [`poll`] with it.
+pub const HANG: Duration = Duration::from_secs(60);
 
 /// Calls `visit(absolute, relative)` for every regular file under `root`, in no fixed order.
 fn each_file(root: &Path, mut visit: impl FnMut(&Path, String)) {
@@ -114,4 +124,43 @@ pub fn file_paths(root: &Path) -> Vec<PathBuf> {
     each_file(root, |path, _| found.push(path.to_path_buf()));
     found.sort();
     found
+}
+
+/// How long [`poll`] sleeps between two checks.
+const TICK: Duration = Duration::from_millis(25);
+
+/// Polls `check` until it holds or `limit` has passed; returns whether it held. The check runs
+/// once more at the limit, so a limit of zero is one plain check.
+///
+/// Use it only where the caller must act before it fails (kill a child, add the child's stderr
+/// to the message); every other wait is [`until`]. A check that stays false for a while proves
+/// nothing about the code under test, so no caller asserts that it did not hold: that is an event
+/// or an order the test observes.
+#[must_use]
+pub fn poll(limit: Duration, mut check: impl FnMut() -> bool) -> bool {
+    let end = Instant::now() + limit;
+    loop {
+        if check() {
+            return true;
+        }
+        if Instant::now() >= end {
+            return false;
+        }
+        std::thread::sleep(TICK);
+    }
+}
+
+/// Waits until `check` holds, for at most `limit`.
+///
+/// A new caller gives a limit of at least 30 s: a wait that ends early only on a loaded machine
+/// is a flake, and the limit costs nothing when the check holds.
+///
+/// # Panics
+///
+/// Panics with `what` when `check` has not held within `limit`.
+pub fn until(what: &str, limit: Duration, check: impl FnMut() -> bool) {
+    assert!(
+        poll(limit, check),
+        "timed out after {limit:?} waiting for {what}"
+    );
 }

@@ -14,7 +14,9 @@ use candler_core::resolve::layers::Resolution;
 use candler_core::runner::plan::{Force, Levels, PlanCtx, PlanMode, plan_runs};
 use candler_core::store::Store;
 use candler_core::store::outcome::OutcomeWriter;
-use candler_core::store::run::{Existing, RunWriter};
+use candler_core::testing::ids::{digest_text, request};
+use candler_core::testing::manifest::{CellSpec, RunSpec, clean_provenance, treatments};
+use candler_core::testing::store::seal;
 use candler_schemas::execution::{ExperimentFile, RunManifest};
 use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{NameVersion, RequestId, RunKey};
@@ -24,10 +26,6 @@ use tempfile::TempDir;
 
 const EVALUATOR: &str = "suite-eval@1.0.0";
 const TOLERANCE: f64 = 1e-9;
-
-fn digest_text(c: char) -> String {
-    format!("sha256:{}", String::from(c).repeat(64))
-}
 
 fn oracle_path(file: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -178,12 +176,6 @@ fn gd_plan_twelve_cells() {
     assert_eq!(models.len(), 3);
 }
 
-fn request(n: usize) -> RequestId {
-    format!("01926b3a-7c3e-7a1b-8c4d-{n:012x}")
-        .parse()
-        .expect("a request id")
-}
-
 /// What one fabricated run records: the values of its cell, its treatment record and its
 /// replicate.
 struct Spec {
@@ -193,48 +185,20 @@ struct Spec {
 }
 
 fn manifest(spec: &Spec) -> RunManifest {
-    let mut values: Vec<Value> = spec
+    let values: Vec<(&str, Value)> = spec
         .values
         .iter()
-        .map(|(path, value)| json!({"path": path, "value": value}))
+        .map(|(path, value)| (*path, value.clone())) // BORROW: the cell owns its values
         .collect();
-    values.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
-    let mut sources: Vec<Value> = values
-        .iter()
-        .map(|v| json!({"path": v["path"], "source": {"kind": "experiment_file"}}))
-        .collect();
-    sources.push(json!({"path": "harness", "source": {"kind": "experiment_file"}}));
-    let measured: Vec<Value> = [
-        ("provenance.eval_infra.commit", json!("abc1234")),
-        ("provenance.eval_infra.dirty", json!(false)),
-        ("provenance.sandbox_contract", json!("candler-container@1")),
-    ]
-    .into_iter()
-    .map(|(path, value)| json!({"path": path, "value": value, "source": {"kind": "experiment_file"}}))
-    .collect();
-    let body = |cell: &str| {
-        json!({
-            "schema": "run-manifest/2",
-            "run": {"cell": cell, "replicate": spec.replicate, "attempt": 1},
-            "experiment": digest_text('0'),
-            "treatment": spec.treatment,
-            "comparable": {
-                "values": values,
-                "harness": {"name": "h", "version": "1.0.0"},
-                "snapshots": [],
-                "inputs": [],
-                "environments": []
-            },
-            "sources": sources,
-            "secrets": [],
-            "measured": measured,
-            "deviations": [],
-            "integrity": {"kind": "valid"}
-        })
-    };
-    let probe: RunManifest = serde_json::from_value(body(&digest_text('f'))).expect("a manifest");
-    let cell = probe.cell_digest().to_string();
-    serde_json::from_value(body(cell.as_str())).expect("a manifest") // BORROW: explicit .as_str()
+    let mut cell = CellSpec::of(&values);
+    cell.snapshots = Some(Vec::new());
+    RunSpec {
+        replicate: spec.replicate,
+        treatment: treatments(&spec.treatment),
+        measured: clean_provenance(),
+        ..RunSpec::new(cell)
+    }
+    .manifest()
 }
 
 fn record(
@@ -338,10 +302,7 @@ fn golden_runs(design: &Design) -> Vec<Seeded> {
 fn seed(root: &Path, runs: &[Seeded]) {
     let store = Store::init(root).expect("the store initialises");
     for run in runs {
-        RunWriter::create(&store, &run.manifest, Existing::Refuse)
-            .expect("the run starts")
-            .done()
-            .expect("the run seals");
+        seal(&store, &run.manifest);
         let name: NameVersion = EVALUATOR.parse().expect("name@version");
         let first = run.records.first().expect("a record");
         let id = first.request_id().clone();

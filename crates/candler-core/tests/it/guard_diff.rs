@@ -3,6 +3,7 @@
 //! an equivalence file lists, showing exactly its pair in its direction, are excused. Every
 //! expected number is a literal written from the rule text, never computed by the diff.
 
+use candler_core::testing::ids::{digest_of, request};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -11,7 +12,7 @@ use candler_core::evaluation::selection::diff::{
 };
 use candler_core::evaluation::selection::select::{Selection, select};
 use candler_schemas::outcome::{Cause, Evidence, OutcomeRecord, Role, Status, Value};
-use candler_schemas::primitives::{Digest, NameVersion, RequestId, RunKey};
+use candler_schemas::primitives::{NameVersion, RunKey};
 use serde_json::json;
 
 const FROM: &str = "legacy-eval@0.4.2";
@@ -68,26 +69,14 @@ fn legacy(code: &str) -> Cause {
     Cause::Legacy(code.parse().expect("a reason code"))
 }
 
-fn digest(c: char) -> Digest {
-    format!("sha256:{}", String::from(c).repeat(64))
-        .parse()
-        .expect("a digest")
-}
-
-fn request(n: u64) -> RequestId {
-    format!("01926b3a-7c3e-7a1b-8c4d-{n:012x}")
-        .parse()
-        .expect("a request id")
-}
-
 fn record(evaluator: &str, run: &str, expectation: &str, spec: &Spec) -> OutcomeRecord {
     let mut builder = OutcomeRecord::builder()
         .run(run.parse::<RunKey>().expect("a run key"))
         .expectation_id(expectation.parse().expect("an expectation id"))
         .role(Role::Gate)
         .evaluator(evaluator.parse::<NameVersion>().expect("an evaluator"))
-        .suite_entry_digest(digest('d'))
-        .context_digest(digest('c'))
+        .suite_entry_digest(digest_of('d'))
+        .context_digest(digest_of('c'))
         .request_id(request(1))
         .status(spec.status);
     if let Some(value) = &spec.value {

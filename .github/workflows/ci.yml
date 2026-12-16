@@ -89,6 +89,8 @@ jobs:
       - name: Cache the cargo registry and build outputs
         uses: Swatinem/rust-cache@v2
         with:
+          # The container-e2e workflow restores this cache by the same key.
+          shared-key: workspace
           # Pull requests read main's cache and save none of their own.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install cargo-nextest
@@ -104,6 +106,24 @@ jobs:
       # nextest builds the test binaries and the binaries they run.
       - name: Test
         run: cargo nextest run --workspace --no-fail-fast
+      # The container-e2e workflow runs the real-Docker guards by the filter this file holds; the
+      # list names each guard that filter selects, so a guard that is renamed, removed or cfg'd out,
+      # or a filter edited in one place only, shows as a difference.
+      - name: Check the real-Docker guard list
+        run: |
+          set -eu
+          filter=$(sed -n 's/^# filter: //p' .config/e2e-guards.txt)
+          grep -qF "filter = \"$filter\"" .config/nextest.toml || {
+            echo "::error::the serial group of .config/nextest.toml does not use the filter of .config/e2e-guards.txt"
+            exit 1
+          }
+          { grep '^#' .config/e2e-guards.txt
+            cargo nextest list -p candler-core -p candler --test it --run-ignored only \
+              -E "$filter" --message-format oneline --color never
+          } | diff - .config/e2e-guards.txt || {
+            echo "::error::the real-Docker guards differ from .config/e2e-guards.txt: regenerate it as its header says"
+            exit 1
+          }
       - name: Document
         run: cargo doc --workspace --no-deps
         env:

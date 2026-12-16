@@ -20,7 +20,8 @@ use candler_core::resolve::preflight::Resolver;
 use candler_core::resolve::steps::image::ImageIdStep;
 use candler_core::store::Store;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_schemas::execution::{EventPayload, ExperimentInput, InputAudience};
+use candler_core::testing::fakes::Silent;
+use candler_schemas::execution::{ExperimentInput, InputAudience};
 use candler_schemas::primitives::{FieldPath, Name, RunKey};
 use candler_schemas::values::JsonValue;
 use futures::future::BoxFuture;
@@ -198,13 +199,6 @@ fn declared_input_refused_names_kind_and_path() {
             "{label}: `{error}` lacks the kind `{kind}`"
         );
     }
-}
-
-/// Drops every event.
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
 }
 
 /// An image service that answers with one image and never builds.
@@ -705,7 +699,7 @@ fn manifest_of(ran: &Ran) -> serde_json::Value {
 /// by hand from the files of the input trees.
 #[test]
 fn declared_input_agent_files_are_mounted_readonly_and_digested() {
-    let rig = Rig::new(0);
+    let rig = Rig::new();
     let dir = tempfile::tempdir().expect("a directory");
     let exp = experiment_dir(dir.path());
     let declared = resolve_inputs(
@@ -782,7 +776,7 @@ fn declared_input_copied_into_the_output_is_an_input_leak() {
     let dir = tempfile::tempdir().expect("a directory");
     let exp = experiment_dir(dir.path());
     let seal = |leak: bool| {
-        let rig = Rig::new(0);
+        let rig = Rig::new();
         let declared = resolve_inputs(
             &rig.store,
             &[input("doc", "a.txt", None, InputAudience::Agent)],
@@ -813,7 +807,7 @@ const CANARY: &str = "CANARY-7f3a91c2-evaluator-only";
 /// hand; the agent's own input is the control that the scans can see a mounted input.
 #[test]
 fn evaluator_only_input_never_reaches_the_agent() {
-    let rig = Rig::new(0);
+    let rig = Rig::new();
     let dir = tempfile::tempdir().expect("a directory");
     let exp = experiment_dir(dir.path());
     fs::create_dir_all(exp.join("secret/deep")).expect("a directory");
@@ -979,7 +973,7 @@ fn declared_input_changed_byte_is_refused_on_resume() {
 
     let dir = tempfile::tempdir().expect("a directory");
     let exp = experiment_dir(dir.path());
-    let rig = Rig::new(0);
+    let rig = Rig::new();
     let first = resolve_inputs(
         &rig.store,
         &[input("doc", "a.txt", None, InputAudience::Agent)],
@@ -1063,7 +1057,7 @@ fn declared_input_with_an_empty_file_runs_clean() {
         ("an empty file", "zero.txt"),
         ("a tree with empty files", "pkg"),
     ] {
-        let rig = Rig::new(0);
+        let rig = Rig::new();
         let declared = resolve_inputs(
             &rig.store,
             &[input("pkg", path, None, InputAudience::Agent)],

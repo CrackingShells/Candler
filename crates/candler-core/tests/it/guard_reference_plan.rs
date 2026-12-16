@@ -16,21 +16,23 @@ use candler_core::runner::plan::{
 };
 use candler_core::runner::references::Resolved;
 use candler_core::store::Store;
-use candler_core::store::run::{Existing, RunWriter};
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::manifest::{CellSpec, RunSpec};
+use candler_core::testing::store::seal;
 use candler_harness::spec::Cell;
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
-use candler_schemas::execution::{Comparable, ExperimentFile, ReferencePin, RunManifest};
+use candler_schemas::execution::{Comparable, ExperimentFile, ReferencePin};
 use candler_schemas::primitives::Digest;
 use candler_schemas::refusal::Refusal;
 use candler_schemas::values::{JsonValue, ResolvedValue};
 use serde_json::json;
 
-use crate::guard_reference_pin::{Silent, fp, js};
+use crate::guard_reference_pin::{fp, js};
 use crate::support::job_orchestrate::QuietDriver;
 use crate::support::job_orchestrate::Rig;
 use crate::support::pins::resolve_references;
 use crate::support::run_plan::{Facts, experiment, fresh_store, plan_ctx, resolution};
+use candler_core::testing::fakes::Silent;
 
 /// A resolution that holds a pin at each of `paths`, as `reference_pin@1` leaves a reference.
 fn pinned_at(paths: &[&str]) -> Resolution {
@@ -333,7 +335,7 @@ async fn each_cell_is_staged_with_its_own_instruction_file() {
         "\"prompt.template\" = \"say hello\"\n\"model.endpoint\" = \"http://127.0.0.1:9\"\n\"model.id\" = \"m\"\n",
         TEXTS,
     );
-    let rig = Rig::new(0);
+    let rig = Rig::new();
     let mut rt = rig.runtime();
     rt.driver = Arc::new(ClaudeCodeDriver::new());
     let outcome = plan(&file, dir.path(), &rt.pins).await.expect("a plan");
@@ -490,36 +492,20 @@ fn cells_of(file: &ExperimentFile, held: &[Resolved], pins: &[serde_json::Value]
 /// leaves it.
 fn store_all(state: &Store, out: &PlanOutcome) {
     for (digest, cell) in &out.fresh {
-        let mut paths: Vec<String> = vec![String::from("harness")];
-        if !cell.inputs().is_empty() {
-            paths.push(String::from("inputs"));
+        let manifest = RunSpec {
+            comparable: Some(cell.clone()),     // BORROW: the spec owns its cell
+            experiment: out.experiment.clone(), // BORROW: the spec owns its digest
+            treatment: out.treatments.get(digest).expect("a record").clone(), // BORROW: the spec owns its treatment
+            secrets: vec![("API_KEY".to_owned(), true)],
+            ..RunSpec::new(CellSpec::of(&[]))
         }
-        if !cell.environments().is_empty() {
-            paths.push(String::from("environments"));
-        }
-        paths.extend(cell.values().iter().map(|value| value.path().to_string()));
-        paths.sort();
-        let sources: Vec<serde_json::Value> = paths
-            .iter()
-            .map(|path| json!({"path": path, "source": {"kind": "experiment_file"}}))
-            .collect();
-        let manifest: RunManifest = serde_json::from_value(json!({
-            "schema": "run-manifest/2",
-            "run": {"cell": digest.to_string(), "replicate": 1, "attempt": 1},
-            "experiment": out.experiment.to_string(),
-            "treatment": out.treatments.get(digest).expect("a record"),
-            "comparable": cell,
-            "sources": sources,
-            "secrets": [{"name": "API_KEY", "present": true}],
-            "measured": [],
-            "deviations": [],
-            "integrity": {"kind": "valid"},
-        }))
-        .expect("a manifest");
-        RunWriter::create(state, &manifest, Existing::Refuse)
-            .expect("create a run")
-            .done()
-            .expect("seal a run");
+        .manifest();
+        assert_eq!(
+            manifest.run().cell(),
+            digest,
+            "the run carries the planner's cell"
+        );
+        seal(state, &manifest);
     }
 }
 

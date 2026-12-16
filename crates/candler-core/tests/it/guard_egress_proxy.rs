@@ -246,7 +246,7 @@ impl SecretSource for Token {
 /// plan rule; the fake client's call log for the networks.
 #[tokio::test]
 async fn plan_session_starts_and_ends_one_proxy_per_allowlist() {
-    let rig = Rig::new(0);
+    let rig = Rig::new();
     let mut rt = rig.runtime();
     let a: &[&str] = &["a.test:443"];
     let ab: &[&str] = &["a.test:443", "b.test:443"];

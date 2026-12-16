@@ -13,185 +13,21 @@ use std::process::{Command, Output};
 use candler_core::store::Store;
 use candler_core::store::outcome::OutcomeWriter;
 use candler_core::store::run::{Existing, RunWriter};
+use candler_core::testing::analysis::{EVALUATOR, Spec, manifest, record};
+use candler_core::testing::ids::{digest_text, request};
+use candler_core::testing::store::seal;
 use candler_schemas::execution::RunManifest;
 use candler_schemas::outcome::OutcomeRecord;
-use candler_schemas::primitives::{NameVersion, RequestId, RunKey};
+use candler_schemas::primitives::NameVersion;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-const EVALUATOR: &str = "suite-eval@1.0.0";
-
-fn digest_text(c: char) -> String {
-    format!("sha256:{}", String::from(c).repeat(64))
-}
-
-/// What one fabricated run holds besides its model.
-#[derive(Clone)]
-struct Spec {
-    model: &'static str,
-    replicate: u32,
-    integrity: Value,
-    /// Further `comparable` values, `(path, value)`.
-    extra: Vec<(&'static str, Value)>,
-    /// Further measured values, `(path, value)`.
-    measured: Vec<(&'static str, Value)>,
-    /// Overrides of the clean provenance block; `null` drops the path.
-    provenance: Vec<(&'static str, Value)>,
-    /// Paths of the cell whose value was not recorded.
-    unrecorded: Vec<&'static str>,
-    /// The factors the manifest records.
-    factors: Vec<&'static str>,
-    /// The character the experiment digest is made of.
-    experiment: char,
-}
-
-impl Spec {
-    fn new(model: &'static str, replicate: u32) -> Self {
-        Self {
-            model,
-            replicate,
-            integrity: json!({"kind": "valid"}),
-            extra: Vec::new(),
-            measured: Vec::new(),
-            provenance: Vec::new(),
-            unrecorded: Vec::new(),
-            factors: vec!["plan.model"],
-            experiment: '0',
-        }
-    }
-}
-
-/// The manifest of one run, whose key carries the cell's real digest. Every run carries the clean
-/// provenance block that a verdict needs, unless its spec overrides a part of it.
-fn manifest(spec: &Spec) -> RunManifest {
-    let mut values = vec![json!({"path": "plan.model", "value": spec.model})];
-    for (path, value) in &spec.extra {
-        values.push(json!({"path": path, "value": value}));
-    }
-    for path in &spec.unrecorded {
-        values.push(json!({"path": path}));
-    }
-    values.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
-    let mut sources: Vec<Value> = values
-        .iter()
-        .map(|v| {
-            let kind = if v.get("value").is_some() {
-                "experiment_file"
-            } else {
-                "unrecorded"
-            };
-            json!({"path": v["path"], "source": {"kind": kind}})
-        })
-        .collect();
-    sources.push(json!({"path": "harness", "source": {"kind": "experiment_file"}}));
-    let mut block: Vec<(String, Value)> = vec![
-        ("eval_infra.commit".to_owned(), json!("abc1234")),
-        ("eval_infra.dirty".to_owned(), json!(false)),
-        ("sandbox_contract".to_owned(), json!("candler-container@1")),
-    ];
-    for (key, value) in &spec.provenance {
-        block.retain(|(held, _)| held != key);
-        if !value.is_null() {
-            block.push(((*key).to_owned(), value.clone()));
-        }
-    }
-    let mut measured: Vec<Value> = block
-        .into_iter()
-        .map(|(key, value)| {
-            json!({"path": format!("provenance.{key}"), "value": value, "source": {"kind": "experiment_file"}})
-        })
-        .collect();
-    for (path, value) in &spec.measured {
-        measured.push(json!({"path": path, "value": value, "source": {"kind": "experiment_file"}}));
-    }
-    // A factor owns the recorded paths at or under it, and its level is their values.
-    let treatment: Vec<Value> = spec
-        .factors
-        .iter()
-        .filter_map(|factor| {
-            let owned: Vec<&Value> = values
-                .iter()
-                .filter(|v| {
-                    v.get("value").is_some()
-                        && v["path"].as_str().is_some_and(|path| {
-                            path == *factor
-                                || path.strip_prefix(*factor).is_some_and(|r| r.starts_with('.'))
-                        })
-                })
-                .collect();
-            (!owned.is_empty()).then(|| {
-                json!({
-                    "factor": factor,
-                    "owns": owned.iter().map(|v| v["path"].clone()).collect::<Vec<_>>(),
-                    "level": owned.iter().map(|v| json!({"path": v["path"], "value": v["value"]})).collect::<Vec<_>>(),
-                })
-            })
-        })
-        .collect();
-    let body = |cell: &str| {
-        json!({
-            "schema": "run-manifest/2",
-            "run": {"cell": cell, "replicate": spec.replicate, "attempt": 1},
-            "experiment": digest_text(spec.experiment),
-            "treatment": treatment,
-            "comparable": {
-                "values": values,
-                "harness": {"name": "h", "version": "1.0.0"},
-                "snapshots": [],
-                "inputs": [],
-                "environments": []
-            },
-            "sources": sources,
-            "secrets": [],
-            "measured": measured,
-            "deviations": [],
-            "integrity": spec.integrity
-        })
-    };
-    let probe: RunManifest = serde_json::from_value(body(&digest_text('f'))).expect("a manifest");
-    let cell = probe.cell_digest().to_string();
-    serde_json::from_value(body(cell.as_str())).expect("a manifest") // BORROW: explicit .as_str()
-}
-
 /// One run to store: its manifest and the records of each evaluator, `(evaluator, record)`.
 struct Seeded {
     manifest: RunManifest,
     records: Vec<(String, OutcomeRecord)>,
-}
-
-/// One outcome record of `evaluator`. `outcome` is the status, the weight as `(num, den)` (absent
-/// for the default of the status) and the reason code of a `blocked`, `not_measured` or
-/// `not_applicable`.
-fn record(
-    evaluator: &str,
-    run: &RunKey,
-    request: &RequestId,
-    expectation: &str,
-    role: &str,
-    outcome: (&str, Option<(u32, u32)>, Option<&str>),
-) -> OutcomeRecord {
-    let (status, weight, cause) = outcome;
-    let mut doc = json!({
-        "run": {"cell": run.cell().to_string(), "replicate": run.replicate(), "attempt": run.attempt()},
-        "expectation_id": expectation,
-        "role": role,
-        "evaluator": evaluator,
-        "instruments": [],
-        "suite_entry_digest": digest_text('1'),
-        "context_digest": digest_text('2'),
-        "request_id": request.to_string(),
-        "status": status,
-        "evidence": [],
-    });
-    if let Some((num, den)) = weight {
-        doc["weight"] = json!({"num": num, "den": den});
-    }
-    if let Some(reason) = cause {
-        doc["cause"] = json!({"reason": reason});
-    }
-    serde_json::from_value(doc).expect("an outcome record")
 }
 
 /// A graded row of one run: `(status, cause)`.
@@ -228,12 +64,6 @@ fn rows_of(model: &str) -> (Vec<Row>, Vec<Row>) {
         }
     }
     (e1, e2)
-}
-
-fn request(n: usize) -> RequestId {
-    format!("01926b3a-7c3e-7a1b-8c4d-{n:012x}")
-        .parse()
-        .expect("a request id")
 }
 
 /// The runs of the layout for the evaluators given: each evaluator grades every run in its own
@@ -289,10 +119,7 @@ fn layout(evaluators: &[&str], with_invalid: bool) -> Vec<Seeded> {
 fn seed(root: &Path, runs: &[Seeded]) {
     let store = Store::init(root).expect("the store initialises");
     for run in runs {
-        RunWriter::create(&store, &run.manifest, Existing::Refuse)
-            .expect("the run starts")
-            .done()
-            .expect("the run seals");
+        seal(&store, &run.manifest);
         let key = run.manifest.run();
         let mut evaluators: Vec<&str> = run.records.iter().map(|(e, _)| e.as_str()).collect();
         evaluators.dedup();
@@ -1329,7 +1156,8 @@ mod factor_shapes {
     use serde_json::{Value, json};
 
     use super::{EVALUATOR, analyze, record, request};
-    use crate::support::cli_run::{World, wait_for, world};
+    use crate::support::cli_run::{World, world};
+    use candler_testkit::until;
 
     /// The world's file with its `model.id` factor replaced by `blocks`, and `fixed` added to
     /// its `[fixed]` table.
@@ -1354,7 +1182,9 @@ mod factor_shapes {
             "the run was refused: {}",
             String::from_utf8_lossy(&out.stderr)
         );
-        wait_for(Duration::from_secs(90), || world.sealed_runs() >= runs);
+        until("the sealed runs", Duration::from_secs(90), || {
+            world.sealed_runs() >= runs
+        });
         world.assert_sealed(runs);
         let store = Store::open(&world.store()).expect("the store opens");
         let evaluator: NameVersion = EVALUATOR.parse().expect("name@version");

@@ -28,8 +28,8 @@ use candler_core::isolation::testing::{AllowlistDriver, FakeJobView};
 use candler_core::supervise::spawn::SpawnRequest;
 use candler_core::supervise::stop::Captured;
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::fakes::Silent;
 use candler_harness::spec::CommandSpec;
-use candler_schemas::execution::EventPayload;
 use candler_schemas::primitives::{Digest, JobId, RunKey};
 use candler_schemas::process::ExitStatus;
 use serde_json::Value;
@@ -48,13 +48,6 @@ const MARKER: &str = "m2b-container-run-e2e";
 
 /// The names the docker client reads from its environment.
 const CLIENT_ENV: [&str; 3] = ["DOCKER_HOST", "DOCKER_CONTEXT", "HOME"];
-
-/// Drops every event.
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
 
 /// Runs `docker <args>` and returns its output, which a test reads and never trusts.
 fn docker(args: &[&str]) -> std::process::Output {
@@ -479,16 +472,13 @@ async fn b08_self_expiry() {
     let wrapped = wrap_expiry(&command(&["sleep", "300"]), 4).expect("a wrapped command");
     let argv = create_argv(&plan, &wrapped).expect("an argv");
     // The supervisor's deadline is deliberately longer than the inner limit.
-    let began = std::time::Instant::now();
     let captured = rig.run(argv, Duration::from_secs(60), &plan).await;
-    let took = began.elapsed();
     assert_eq!(
         captured.exit.status,
         ExitStatus::Code { code: 124 },
         "stderr: {}",
         String::from_utf8_lossy(&captured.stderr)
     );
-    assert!(took < Duration::from_secs(40), "the run took {took:?}");
 
     let id = rig
         .created

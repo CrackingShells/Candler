@@ -22,8 +22,9 @@ use candler_core::resolve::steps::reference_pin::{ReferencePinStep, ReferenceRef
 use candler_core::resolve::steps::{M2bServices, register_m2b_steps};
 use candler_core::runner::references::{Resolved, resolve_each};
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_schemas::execution::{Comparable, EventPayload, ExperimentFile};
-use candler_schemas::primitives::{Digest, FieldPath, NameToken, RunKey};
+use candler_core::testing::fakes::Silent;
+use candler_schemas::execution::{Comparable, ExperimentFile};
+use candler_schemas::primitives::{Digest, FieldPath, NameToken};
 use candler_schemas::refusal::Refusal;
 use candler_schemas::values::{JsonValue, ResolvedValue};
 use futures::future::BoxFuture;
@@ -520,13 +521,6 @@ async fn ground_truth_reads_the_pin_the_pin_step_made() {
         ),
         "{refused}"
     );
-}
-
-/// Drops every event.
-pub(crate) struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
 }
 
 pub(crate) fn fp(text: &str) -> FieldPath {

@@ -63,6 +63,7 @@ mod guard_stats_exact;
 mod guard_stats_resampling;
 mod guard_store;
 mod guard_supervise;
+mod guard_test_templates;
 mod guard_trace_context_start;
 mod guard_transcript;
 mod guard_upstream_ca;

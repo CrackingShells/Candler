@@ -13,6 +13,7 @@ on:
       - Cargo.lock
       - assets/docker/**
       - .config/nextest.toml
+      - .config/e2e-guards.txt
       - .github/workflows/container-e2e.yml
   workflow_dispatch:
 
@@ -30,9 +31,9 @@ jobs:
   e2e:
     name: Container e2e (Linux)
     runs-on: ubuntu-latest
-    # One thread, so the guards run in series: the i8 guard alone takes about 110 s (107 to 112 s
-    # measured, on a warm Mac) because the fake model holds its answer for 100 s, and a cold runner
-    # also builds the base, the gateway and the fake model's image first. 20 minutes was tight.
+    # .config/nextest.toml runs the guards that start a real agent harness one at a time and the
+    # others three at a time; a cold runner also builds the base, the gateway and the fake model's
+    # image first.
     timeout-minutes: 30
     steps:
       - name: Check out the repository
@@ -41,6 +42,12 @@ jobs:
           persist-credentials: false
       - name: Install the toolchain pinned in rust-toolchain.toml
         run: rustup toolchain install
+      - name: Restore the cargo registry and build outputs the Gates job saves on main
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: workspace
+          # This job runs on pull requests and by hand, so it only restores.
+          save-if: false
       - name: Install cargo-nextest
         uses: taiki-e/install-action@v2
         with:
@@ -51,42 +58,11 @@ jobs:
           enable-cache: true
       - name: Report the engine
         run: docker version && docker info --format '{{.Driver}} {{.DriverStatus}}'
+      # The filter is the `# filter:` line of .config/e2e-guards.txt, the one the Gates job of ci.yml
+      # lists the guards by and fails on any difference with, so a renamed or dropped guard cannot
+      # pass silently here. --no-tests=fail rejects an empty selection.
       - name: Run the container guards
         run: |
-          set -o pipefail
-          cargo nextest run -p candler-core -p candler \
-            --test it -E 'test(/^guard_container_e2e::/) | test(/^guard_cli_e2e::/)' \
-            --run-ignored only --no-tests=fail --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/e2e.log"
-      # --no-tests=fail rejects only an empty selection: name every guard the Linux half decides,
-      # so a guard that is renamed, cfg'd out or skipped fails the job instead of passing silently.
-      - name: Check every expected guard ran and passed
-        if: ${{ !cancelled() }}
-        run: |
-          set -eu
-          sed -E 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/e2e.log" > "$RUNNER_TEMP/e2e.txt"
-          missing=0
-          for name in b06_kernel_facts b08_self_expiry b09_host_uid_sealable b12_sweep_scope \
-            b13_client_killed_container_gone b17_canary_absent b18_internal_network_no_route \
-            b36_supervisor_sigkill_nothing_left b37_untrusted_upstream_gets_no_credential \
-            b40_kill_all_destroys_lost_jobs_containers \
-            agent_create_then_attach \
-            destroy_verifies_by_one_inspect \
-            egress_allowlist_holds_on_a_real_daemon \
-            i8_canary_never_reaches_the_agent \
-            egress_proxy_never_resolves_a_listed_host_to_itself \
-            controls_e2e_pinned_harness_passes \
-            parity_one_installed_server_one_traced_call \
-            graded_run_sees_trace \
-            control_each_kind_runs_on_the_real_base \
-            opencode_probe_reads_each_real_base_image_version \
-            opencode_real_binary_is_interrupted_by_the_stop_script \
-            guard_harness_check_refuses \
-            experiment_environment_serves_live_mcp_tools \
-            x1_env_image_prunes_the_named_file_and_reads_the_pin \
-            x1_env_image_without_requirements_has_only_seed_packages; do
-            if ! grep -Eq "PASS \[ *[0-9.]+s\] +\( *[0-9]+/[0-9]+\) [a-z-]+::it guard_(container|cli)_e2e::([a-z0-9_]+::)*${name}\$" "$RUNNER_TEMP/e2e.txt"; then
-              echo "::error::guard ${name} did not run and pass"
-              missing=1
-            fi
-          done
-          exit "$missing"
+          filter=$(sed -n 's/^# filter: //p' .config/e2e-guards.txt)
+          cargo nextest run -p candler-core -p candler --test it -E "$filter" \
+            --run-ignored only --no-tests=fail --no-fail-fast

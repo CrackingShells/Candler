@@ -6,7 +6,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use candler_core::isolation::container::DockerIsolation;
 use candler_core::isolation::container::sweeper::{ContainerSweeper, SweepError};
@@ -22,26 +22,19 @@ use candler_core::jobs::orchestrate::schedule::Clock;
 use candler_core::jobs::orchestrate::session::{JobHost, OrchestrateError};
 use candler_core::runner::Runtime;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_harness::driver::{DriverError, HarnessDriver, Plan};
-use candler_harness::reader::TraceReader;
-use candler_harness::spec::{
-    AgentSetting, Answer, Cell, CollectSpec, CommandSpec, DriverFact, EnvEntry, GatewayEnv,
-    HarnessId, LoadedFile, Observed, Prepared, PreparedFile, ProcessExit, StatePath, StopSpec,
-    Workspace,
-};
-use candler_harness_opencode::driver::OpenCodeDriver;
+use candler_harness::driver::Plan;
+use candler_harness::spec::{CommandSpec, EnvEntry, Prepared, PreparedFile};
 use candler_schemas::execution::EventPayload;
 use candler_schemas::primitives::{ContainerId, RunKey};
-use candler_schemas::raw::StreamName;
-use candler_schemas::trace::{EndedBy, Session};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
-use crate::support::container_stop::{cid, digest};
-use crate::support::job_orchestrate::{FakeAgent, FakeGateway, FakeHost, Rig, spec};
-use crate::support::job_runtime::Recorder;
+use crate::support::driver::Graced;
+use crate::support::job_orchestrate::{FakeAgent, FakeGateway, FakeHost, Rig, Until, spec};
 use crate::support::run_plan::{Facts, Run, manifest};
+use candler_core::testing::fakes::Recorder;
+use candler_core::testing::ids::{cid, digest};
 
 /// The image id the scripted inspect gives the agent.
 const IMAGE_ID: &str = "sha256:5555555555555555555555555555555555555555555555555555555555555555";
@@ -101,10 +94,6 @@ pub fn census_log_deny_shell() -> String {
     .expect("the recorded gateway log of the denied run")
 }
 
-/// The `OpenCode` driver with a fixed command and a fixed preparation: the readers, the stop, the
-/// collect and the census are the driver's own.
-pub struct WiringDriver(pub OpenCodeDriver);
-
 /// The file the prepared record shows.
 pub const CONFIG_PATH: &str = ".xdg/config/opencode/opencode.json";
 
@@ -112,141 +101,32 @@ pub const CONFIG_PATH: &str = ".xdg/config/opencode/opencode.json";
 pub const CONFIG_TEXT: &str =
     r#"{"providers":{"candler":{"settings":{"apiKey":"{env:CANDLER_GATEWAY_TOKEN}"}}}}"#;
 
-impl HarnessDriver for WiringDriver {
-    fn config_check(
-        &self,
-        plan: &candler_harness::driver::Plan,
-    ) -> Option<candler_harness::spec::CommandSpec> {
-        self.0.config_check(plan)
-    }
-
-    fn read_config_check(&self, output: &[u8]) -> candler_harness::spec::CheckVerdict {
-        self.0.read_config_check(output)
-    }
-
-    fn workspace_instruction_file(&self) -> &'static str {
-        self.0.workspace_instruction_file()
-    }
-    fn layout(
-        &self,
-        path: &candler_schemas::primitives::FieldPath,
-    ) -> Option<candler_harness::driver::Target> {
-        candler_harness::layout::HarnessLayout::new(
-            "fake",
-            ".claude/skills",
-            "AGENTS.md",
-            "AGENTS.md",
-        )
-        .target(path)
-    }
-
-    fn base_image(&self) -> candler_harness::spec::BaseImage {
-        candler_harness::spec::BaseImage::new("base", Vec::new())
-    }
-
-    fn detect(&self, _sample: &[u8]) -> Option<semver::Version> {
-        None
-    }
-
-    fn id(&self) -> HarnessId {
-        self.0.id()
-    }
-
-    fn supported(&self) -> semver::VersionReq {
-        self.0.supported()
-    }
-
-    fn version_probe(&self) -> CommandSpec {
-        self.0.version_probe()
-    }
-
-    fn parse_version(&self, output: &[u8]) -> Result<semver::Version, DriverError> {
-        self.0.parse_version(output)
-    }
-
-    fn answer(&self, setting: AgentSetting) -> Answer {
-        self.0.answer(setting)
-    }
-
-    fn fact(&self, fact: DriverFact) -> Answer {
-        self.0.fact(fact)
-    }
-
-    fn plan(&self, _cell: &Cell<'_>, _workspace: &Workspace<'_>) -> Result<Plan, DriverError> {
-        let path = CONFIG_PATH.parse().expect("a path");
-        Ok(Plan::new(
-            Prepared::new(
-                vec![PreparedFile::in_home(
-                    path,
-                    CONFIG_TEXT.as_bytes().to_vec(),
-                    false,
-                )],
-                vec![EnvEntry::literal(
-                    String::from("OC_LITERAL"),
-                    String::from(LITERAL_CANARY),
-                )],
-            ),
-            CommandSpec::builder()
-                .argv(vec![
-                    String::from("opencode"),
-                    String::from("run"),
-                    String::from("--"),
-                    String::from("the prompt"),
-                ])
-                .build()?,
-        ))
-    }
-
-    fn gateway(&self) -> Option<GatewayEnv> {
-        self.0.gateway()
-    }
-
-    fn state_paths(&self) -> Vec<StatePath> {
-        self.0.state_paths()
-    }
-
-    fn census_from_gateway(&self) -> bool {
-        self.0.census_from_gateway()
-    }
-
-    fn loaded_instructions(&self, stream: &StreamName, bytes: &[u8]) -> Vec<LoadedFile> {
-        self.0.loaded_instructions(stream, bytes)
-    }
-
-    fn stop(&self) -> StopSpec {
-        self.0.stop()
-    }
-
-    // TRAIT_OBJECT: the host hands out its trace reader as a trait object
-    fn live_reader(&self) -> Option<Box<dyn TraceReader>> {
-        self.0.live_reader()
-    }
-
-    // TRAIT_OBJECT: the host hands out its trace reader as a trait object
-    fn offline_reader(
-        &self,
-        stream: &StreamName,
-        servers: &[String],
-    ) -> Option<Box<dyn TraceReader>> {
-        self.0.offline_reader(stream, servers)
-    }
-
-    fn classify_exit(&self, exit: &ProcessExit, sessions: &[Session]) -> EndedBy {
-        self.0.classify_exit(exit, sessions)
-    }
-
-    fn classify_end(
-        &self,
-        exit: &ProcessExit,
-        sessions: &[Session],
-        observed: &Observed,
-    ) -> EndedBy {
-        self.0.classify_end(exit, sessions, observed)
-    }
-
-    fn collect(&self, workspace: &Workspace<'_>, observed: &Observed) -> Vec<CollectSpec> {
-        self.0.collect(workspace, observed)
-    }
+/// The plan of the wiring guards: one prepared config file, one literal, and the command
+/// `opencode run -- the prompt`.
+fn plan() -> Plan {
+    let path = CONFIG_PATH.parse().expect("a path");
+    Plan::new(
+        Prepared::new(
+            vec![PreparedFile::in_home(
+                path,
+                CONFIG_TEXT.as_bytes().to_vec(),
+                false,
+            )],
+            vec![EnvEntry::literal(
+                String::from("OC_LITERAL"),
+                String::from(LITERAL_CANARY),
+            )],
+        ),
+        CommandSpec::builder()
+            .argv(vec![
+                String::from("opencode"),
+                String::from("run"),
+                String::from("--"),
+                String::from("the prompt"),
+            ])
+            .build()
+            .expect("a command"),
+    )
 }
 
 /// A gateway that serves nothing and answers a census with the recorded log, rewritten to the
@@ -355,8 +235,10 @@ pub struct Scenario {
     pub export: Option<String>,
     /// The log the gateway answers a census from.
     pub log: String,
-    /// How long the agent lives, in seconds.
-    pub sleep_s: u32,
+    /// How long the agent lives.
+    pub until: Until,
+    /// The grace after the stop signal; the driver's own when `None`.
+    pub grace: Option<Duration>,
 }
 
 impl Scenario {
@@ -367,8 +249,16 @@ impl Scenario {
             stdout: recorded(case, "stdout.jsonl"),
             export: Some(recorded(case, "export.json")),
             log: census_log(),
-            sleep_s: 0,
+            until: Until::Exit,
+            grace: None,
         }
+    }
+
+    /// This scenario, with a driver that stops with `grace`.
+    #[must_use]
+    pub const fn with_grace(mut self, grace: Duration) -> Self {
+        self.grace = Some(grace);
+        self
     }
 }
 
@@ -443,16 +333,9 @@ pub fn agent_cid() -> ContainerId {
     cid(0xabc)
 }
 
-fn facts() -> Facts {
-    Facts {
-        secrets: Vec::new(),
-        ..Facts::base()
-    }
-}
-
 /// The key of the run a job over the one-cell experiment plans.
 pub fn planned_key() -> RunKey {
-    let facts = facts();
+    let facts = Facts::bare();
     manifest(&Run {
         model: "m1",
         replicate: 1,
@@ -521,13 +404,13 @@ pub fn docker_calls(rig: &Rig) -> Vec<Vec<String>> {
 /// Runs the one-cell job of `scenario` over the `OpenCode` driver to its end; `during` runs on
 /// another thread with the job's control while the job runs.
 pub fn run(scenario: &Scenario, during: impl FnOnce(&Rig, &JobControl) + Send) -> Ran {
-    let facts = facts();
+    let facts = Facts::bare();
     let key = planned_key();
-    let rig = Rig::new(0);
+    let rig = Rig::new();
     script(&rig, &key, scenario.export.as_deref());
     let inner = rig.host_with_agent(FakeAgent {
         cid: agent_cid(),
-        sleep_s: scenario.sleep_s,
+        until: scenario.until.clone(), // BORROW: the agent owns its gate
         // TRAIT_OBJECT: the hook sweeps through a trait object
         sweeper: Some(Arc::new(NoSweep)),
         stdout: scenario.stdout.clone(), // BORROW: the agent owns the text
@@ -545,7 +428,11 @@ pub fn run(scenario: &Scenario, during: impl FnOnce(&Rig, &JobControl) + Send) -
     // TRAIT_OBJECT: the job takes its sink as a trait object
     let events: Arc<dyn EventSink> = sink.clone(); // BORROW: the test reads the sink after the job
     let mut runtime = rig.runtime_with_sink(events);
-    runtime.driver = Arc::new(WiringDriver(OpenCodeDriver::new()));
+    let driver = Graced::planning(plan);
+    runtime.driver = Arc::new(match scenario.grace {
+        Some(grace) => driver.with_grace(grace),
+        None => driver,
+    });
     let tokio = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -580,18 +467,5 @@ impl ContainerSweeper for NoSweep {
         _scope: &'a SweepScope,
     ) -> BoxFuture<'a, Result<ContainerSweep, SweepError>> {
         Box::pin(async { Ok(ContainerSweep::default()) })
-    }
-}
-
-/// Waits until `path` exists, up to ten seconds.
-pub fn wait_for(path: &Path) {
-    let began = Instant::now();
-    while !path.exists() {
-        assert!(
-            began.elapsed() < Duration::from_secs(10),
-            "{} did not appear",
-            path.display()
-        );
-        std::thread::sleep(Duration::from_millis(20));
     }
 }

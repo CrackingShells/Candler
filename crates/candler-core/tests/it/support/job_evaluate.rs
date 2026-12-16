@@ -9,21 +9,22 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use candler_core::evaluation::engine::RunSelection;
-use candler_core::evaluation::registry::EnvironmentKey;
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::events::{JobEvents, TailPos};
 use candler_core::jobs::model::EvaluateSpec;
 use candler_core::jobs::runtime::evaluate::{EvaluateEntry, supervise_evaluate};
 use candler_core::jobs::runtime::session::recover_job_dir;
 use candler_core::store::Store;
+use candler_core::testing::env::evaluator_env;
 use candler_schemas::execution::{EventPayload, JobEnd, JobState};
 use candler_schemas::primitives::{Digest, JobId};
 use serde_json::{Value, json};
 use sha2::Digest as _;
 
 use crate::support::job_runtime::HeldChild;
-use crate::support::job_store::{job_id, job_record};
-use crate::support::legacy_import::{import_with_reader, mini};
+use crate::support::job_store::job_record;
+use crate::support::legacy_import::mini_copy_into;
+use candler_core::testing::ids::job as job_id;
 
 /// The job the supervisor child runs.
 pub const ENV_JOB: &str = "CANDLER_TEST_EVALUATE_JOB";
@@ -137,12 +138,11 @@ pub struct EvalRig {
 impl EvalRig {
     /// Builds the rig: the import of the mini-corpus, the manifest of `pool` with its paths
     /// filled in, and the environment of the helper, synced by `uv` and marked `ready`.
-    pub async fn new() -> Self {
+    pub fn new() -> Self {
         let tmp = tempfile::tempdir().expect("a scratch directory");
         let store_dir = tmp.path().join("store");
         fs::create_dir(&store_dir).expect("a store directory");
-        let store = Store::init(&store_dir).expect("the store initialises");
-        import_with_reader(&mini(), &store).expect("the corpus imports");
+        let store = mini_copy_into(&store_dir);
 
         let plugin_dir = tmp.path().join("plugin");
         fs::create_dir(&plugin_dir).expect("a plug-in directory");
@@ -156,21 +156,7 @@ impl EvalRig {
             .replace("@KINDS@", &fixtures().join("kinds").display().to_string());
         fs::write(plugin_dir.join("plugin.toml"), manifest).expect("the manifest writes");
 
-        let env_root = tmp.path().join("envs");
-        let key =
-            EnvironmentKey::of_files(&helper().join("uv.lock"), &helper().join("pyproject.toml"))
-                .await
-                .expect("the environment key");
-        let dir = key.dir(&env_root);
-        fs::create_dir_all(&dir).expect("an environment directory");
-        let synced = Command::new("uv")
-            .args(["sync", "--frozen"])
-            .env("UV_PROJECT_ENVIRONMENT", dir.join(".venv"))
-            .current_dir(helper())
-            .status()
-            .expect("uv runs");
-        assert!(synced.success(), "uv sync built the helper's environment");
-        fs::write(dir.join("ready"), key.digest()).expect("the ready marker writes");
+        let env_root = evaluator_env(&helper(), Path::new(env!("CARGO_TARGET_TMPDIR")));
 
         let work = tmp.path().join("work");
         fs::create_dir(&work).expect("a work directory");
@@ -209,7 +195,7 @@ impl EvalRig {
     }
 
     /// A job directory for job `n`, with a running record, in the rig's store.
-    pub fn job(&self, n: u64) -> (JobId, JobDir) {
+    pub fn job(&self, n: u32) -> (JobId, JobDir) {
         let job = job_id(n);
         let dir = JobDir::create(
             self.store.layout(),

@@ -20,23 +20,15 @@ use candler_core::jobs::orchestrate::caps::{LiveRuns, stop_live};
 use candler_core::jobs::orchestrate::orchestrate_with;
 use candler_core::runner::{RunStatus, run_order, seed_of};
 use candler_core::supervise::EventSink;
+use candler_core::testing::fakes::Recorder;
 use candler_schemas::execution::{InvalidReason, JobEnd};
 use candler_schemas::primitives::{Digest, RunKey};
 use candler_schemas::trace::EndedBy;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use support::job_orchestrate::{FakeHost, Rig, spec};
-use support::job_runtime::Recorder;
 use support::run_plan::{Facts, Run, manifest, snapshot, write_run};
 use tokio::sync::watch;
-
-/// The facts of every cell of the table: no secret is declared, so none is present.
-fn facts() -> Facts {
-    Facts {
-        secrets: Vec::new(),
-        ..Facts::base()
-    }
-}
 
 /// A run of `model`, replicate 1, attempt 1, sealed valid when `sealed`.
 fn row<'a>(model: &'a str, facts: &'a Facts) -> Run<'a> {
@@ -102,7 +94,7 @@ fn integrity_on_disk(root: &Path, key: &RunKey) -> Value {
 
 /// Runs the job of `rig` over `models` on `host` to its end.
 fn run_job_on(rig: &Rig, models: &[&str], wall_s: u32, host: Arc<FakeHost>) -> JobOutcome {
-    let job = spec(models, &facts(), wall_s, 2);
+    let job = spec(models, &Facts::bare(), wall_s, 2);
     let (cancel, _keep) = watch::channel::<Option<JobCause>>(None);
     let ctl = JobControl {
         cancel: Arc::new(cancel),
@@ -122,7 +114,7 @@ fn run_job_events(
     models: &[&str],
     wall_s: u32,
 ) -> (JobOutcome, Vec<(String, Option<RunKey>)>) {
-    let job = spec(models, &facts(), wall_s, 2);
+    let job = spec(models, &Facts::bare(), wall_s, 2);
     let (cancel, _keep) = watch::channel::<Option<JobCause>>(None);
     let ctl = JobControl {
         cancel: Arc::new(cancel),
@@ -170,10 +162,17 @@ const TABLE: [&str; 6] = ["m1", "m2", "m3", "m4", "m5", "m6"];
 )]
 fn b34_cap_stops_live_runs_only() {
     // The literal table: m1 and m2 are sealed valid before the job; two of m3 to m6 are in flight,
-    // because `max_parallel` is 2 and the fake `run` sleeps; the other two are pending. The planned
+    // because `max_parallel` is 2 and the fake `run` is held; the other two are pending. The planned
     // order, from `run_order`, says which two.
-    let facts = facts();
-    let rig = Rig::new(30);
+    let facts = Facts::bare();
+    let rig = Rig::new();
+    let canned = rig.canned();
+    // The fake `run` stays alive until the job stops it: the gate it waits on is never released.
+    fs::write(
+        canned.join("run.release"),
+        canned.join("never").to_string_lossy().as_bytes(),
+    )
+    .expect("a release gate");
     let root = rig.store.layout().root().to_path_buf();
     for model in ["m1", "m2"] {
         write_run(&rig.store, &row(model, &facts));
@@ -197,7 +196,7 @@ fn b34_cap_stops_live_runs_only() {
 
     // wall_s crossed: the job's cap is one second on a clock that stays at zero until both runs
     // are live. The fake client logs a `run` call only once its run is in flight, so the clock
-    // moves past the cap only after m3 and m4 are both live; the fake `run` sleeps thirty seconds.
+    // moves past the cap only after m3 and m4 are both live; the fake `run` is held on a gate the test never releases.
     let ticks = Arc::new(AtomicU64::new(0));
     let outcome = std::thread::scope(|scope| {
         let job = scope.spawn(|| run_job_on(&rig, &TABLE, 1, rig.host_on(&ticks)));
@@ -283,7 +282,7 @@ fn b34_cap_stops_live_runs_only() {
     );
 
     // A control job under its cap changes nothing: every planned run starts and ends by itself.
-    let control = Rig::new(0);
+    let control = Rig::new();
     let control_root = control.store.layout().root().to_path_buf();
     for model in ["m1", "m2"] {
         write_run(&control.store, &row(model, &facts));
@@ -337,7 +336,7 @@ fn b34_cap_stops_live_runs_only() {
 /// Bite: drop the seeding of the channel in `LiveRuns::enter`.
 #[test]
 fn b34_run_entering_after_a_stop_hears_it() {
-    let facts = facts();
+    let facts = Facts::bare();
     let key = key_of("m3", &facts);
     let calm = LiveRuns::new();
     assert_eq!(
@@ -372,7 +371,7 @@ fn b34_run_entering_after_a_stop_hears_it() {
 /// Bite: drop `deny_unknown_fields` from `JobSpec`, and the old spec reads.
 #[test]
 fn t3_an_old_spec_holding_levels_is_refused() {
-    let mut doc = serde_json::to_value(spec(&["m1"], &facts(), 3600, 1)).expect("JSON");
+    let mut doc = serde_json::to_value(spec(&["m1"], &Facts::bare(), 3600, 1)).expect("JSON");
     assert!(
         serde_json::from_value::<candler_core::jobs::model::JobSpec>(doc.clone()).is_ok(),
         "the spec as written reads"
@@ -390,7 +389,7 @@ fn t3_an_old_spec_holding_levels_is_refused() {
 /// Bite: serialise a `levels` list again.
 #[test]
 fn t3_spec_has_no_levels_key() {
-    let one = spec(&["m1"], &facts(), 3600, 1);
+    let one = spec(&["m1"], &Facts::bare(), 3600, 1);
     let mut keys: Vec<String> = serde_json::to_value(&one)
         .expect("JSON")
         .as_object()
@@ -419,7 +418,7 @@ fn t3_spec_has_no_levels_key() {
 /// Bite: accept an unknown key, or default `resolutions`, and the old spec reads.
 #[test]
 fn t3_a_spec_with_one_resolution_is_refused() {
-    let one = spec(&["m1"], &facts(), 3600, 1);
+    let one = spec(&["m1"], &Facts::bare(), 3600, 1);
     let mut doc = serde_json::to_value(&one).expect("JSON");
     let object = doc.as_object_mut().expect("an object");
     let first = object

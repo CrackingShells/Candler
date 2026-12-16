@@ -5,22 +5,23 @@ use std::io::Write as IoWrite;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Child;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use candler_core::jobs::model::{JobCause, JobControl, JobOutcome, JobSpec};
 use candler_core::jobs::runtime::JobServices;
 use candler_core::runner::Runtime;
 use candler_core::runner::evidence::provenance::EvalInfra;
+use candler_core::supervise::Supervisor;
 use candler_core::supervise::platform::process_start;
 use candler_core::supervise::signal::Signaller;
 use candler_core::supervise::spawn::SpawnRequest;
-use candler_core::supervise::{EventSink, Supervisor};
 use candler_harness::spec::{StopSignal, StopSpec};
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
-use candler_schemas::execution::{EventPayload, JobEnd};
-use candler_schemas::primitives::{Marker, RunKey};
+use candler_schemas::execution::JobEnd;
+use candler_schemas::primitives::Marker;
 use candler_schemas::process::ProcessStart;
+use candler_testkit::HANG;
 use futures::future::BoxFuture;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal, kill_process, kill_process_group, test_kill_process};
@@ -36,33 +37,6 @@ pub const ENV_WORK: &str = "CANDLER_TEST_WORK";
 
 /// The marker of the children the fake body starts.
 pub const BODY_MARKER: &str = "b32-body";
-
-/// Keeps every event a supervisor emits, in order.
-#[derive(Default)]
-pub struct Recorder {
-    events: Mutex<Vec<(Option<RunKey>, EventPayload)>>,
-}
-
-impl Recorder {
-    /// The events so far.
-    pub fn events(&self) -> Vec<(Option<RunKey>, EventPayload)> {
-        self.events
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone() // BORROW: .clone() copies the events out of the lock
-    }
-}
-
-impl EventSink for Recorder {
-    fn emit(&self, run: Option<&RunKey>, payload: EventPayload) {
-        // BORROW: .cloned() keeps the run key for the test to read
-        let run = run.cloned();
-        self.events
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push((run, payload));
-    }
-}
 
 /// What the harness gives every run, as stubs the guards never call.
 pub fn services() -> JobServices {
@@ -201,20 +175,6 @@ impl Drop for HeldChild {
     }
 }
 
-/// Waits up to `limit` for `path` to exist and returns its text.
-pub fn wait_for(path: &Path, limit: Duration) -> Option<String> {
-    let until = Instant::now() + limit;
-    loop {
-        if let Ok(text) = fs::read_to_string(path) {
-            return Some(text);
-        }
-        if Instant::now() >= until {
-            return None;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
 /// Whether the process `pid` is gone, as the system answers a signal-0 probe, or is another
 /// process than the one that started at `before`, or is a zombie: a process that has exited and
 /// waits for a parent to reap it. A zombie answers the probe and keeps its start time, and under a
@@ -273,17 +233,47 @@ pub fn marked_tree(dir: &Path, marker: &str) -> PathBuf {
     path
 }
 
-/// Waits up to `limit` for every process of `starts` to be gone.
-pub fn all_gone(starts: &[(u32, ProcessStart)], limit: Duration) -> bool {
-    let until = Instant::now() + limit;
+/// Whether every process of `starts` is gone now.
+pub fn all_gone(starts: &[(u32, ProcessStart)]) -> bool {
+    starts.iter().all(|(pid, before)| gone(*pid, before))
+}
+
+/// The processes of `tests/fixtures/supervise/tree.sh`, as it wrote them.
+pub struct Tree {
+    pub leader: u32,
+    pub group: u32,
+    pub detached: u32,
+}
+
+impl Tree {
+    /// Every process of the tree with its start time as the system reports it now.
+    pub fn starts(&self) -> Vec<(u32, ProcessStart)> {
+        [self.leader, self.group, self.detached]
+            .into_iter()
+            .map(|pid| (pid, process_start(pid)))
+            .collect()
+    }
+}
+
+/// Waits for the `ready` line of the tree and reads its process ids, for at most `HANG`.
+pub async fn read_tree(pidfile: &Path) -> Tree {
+    let until = Instant::now() + HANG;
     loop {
-        if starts.iter().all(|(pid, before)| gone(*pid, before)) {
-            return true;
+        let text = fs::read_to_string(pidfile).unwrap_or_default();
+        if text.lines().any(|line| line == "ready") {
+            let pid_of = |label: &str| -> u32 {
+                text.lines()
+                    .find_map(|line| line.strip_prefix(label)?.trim().parse().ok())
+                    .unwrap_or_else(|| panic!("no {label} line in {text:?}"))
+            };
+            return Tree {
+                leader: pid_of("leader "),
+                group: pid_of("group "),
+                detached: pid_of("detached "),
+            };
         }
-        if Instant::now() >= until {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(50));
+        assert!(Instant::now() < until, "the tree never became ready");
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
 

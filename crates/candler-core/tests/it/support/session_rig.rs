@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use candler_testkit::HANG;
+
 use candler_core::isolation::model::{
     ContainerOutcome, ContainerPlan, ImageId, ImageRef, Inspect, InspectState, Labels, Limits,
     NetworkName, UserSpec,
@@ -25,21 +27,15 @@ use candler_core::runner::plan::RunPlan;
 use candler_core::runner::{JobMeter, RunControl, RunOutcome};
 use candler_core::supervise::spawn::{SpawnRequest, StdinSpec};
 use candler_core::supervise::stop::Exit;
-use candler_harness::driver::{DriverError, HarnessDriver, Plan};
-use candler_harness::reader::TraceReader;
-use candler_harness::spec::{
-    AgentSetting, Answer, Cell, CollectSpec, CommandSpec, DriverFact, GatewayEnv, HarnessId,
-    LoadedFile, Observed, ProcessExit, SessionTracker, StatePath, StopSpec, Workspace,
-};
+use candler_harness::spec::{Cell, CommandSpec, Workspace};
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_schemas::execution::Comparable;
 use candler_schemas::primitives::{ContainerId, Digest, Marker, RunKey};
-use candler_schemas::raw::StreamName;
-use candler_schemas::trace::{EndedBy, Session};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
+use crate::support::driver::Graced;
 use crate::support::job_orchestrate::Rig;
 
 /// The stub harness.
@@ -134,7 +130,7 @@ pub fn sleep(seconds: f64) -> Value {
     json!({"sleep": seconds})
 }
 
-/// The stub waits for end of its stdin, for at most `timeout` seconds.
+/// The stub waits for end of its stdin, for at most `timeout` seconds (for good when `None`).
 pub fn wait_eof(timeout: Option<f64>) -> Value {
     json!({"wait_eof": true, "timeout": timeout})
 }
@@ -162,7 +158,6 @@ pub fn replay_of(session: &str, between: &BTreeMap<usize, Vec<Value>>) -> Vec<Va
         let is_result = line.contains("\"type\":\"result\"");
         if is_result && let Some(stop) = hooks.next() {
             steps.push(hook(&stop));
-            steps.push(sleep(0.01));
         }
         steps.push(out_of(line));
     }
@@ -205,134 +200,6 @@ fn comparable_of(values: &[(String, Value)]) -> Comparable {
         "environments": [],
     }))
     .expect("a comparable")
-}
-
-/// The Claude Code driver with a short grace, and with its session hooks dropped when asked.
-pub struct Driver {
-    inner: ClaudeCodeDriver,
-    grace: Duration,
-    hooks: bool,
-}
-
-impl Driver {
-    /// The driver with a grace of one second past a closed input.
-    pub fn new(hooks: bool) -> Self {
-        Self {
-            inner: ClaudeCodeDriver::new(),
-            grace: Duration::from_secs(1),
-            hooks,
-        }
-    }
-}
-
-impl HarnessDriver for Driver {
-    fn config_check(
-        &self,
-        plan: &candler_harness::driver::Plan,
-    ) -> Option<candler_harness::spec::CommandSpec> {
-        self.inner.config_check(plan)
-    }
-
-    fn read_config_check(&self, output: &[u8]) -> candler_harness::spec::CheckVerdict {
-        self.inner.read_config_check(output)
-    }
-
-    fn workspace_instruction_file(&self) -> &'static str {
-        self.inner.workspace_instruction_file()
-    }
-    fn layout(
-        &self,
-        path: &candler_schemas::primitives::FieldPath,
-    ) -> Option<candler_harness::driver::Target> {
-        candler_harness::layout::HarnessLayout::new(
-            "fake",
-            ".claude/skills",
-            "AGENTS.md",
-            "AGENTS.md",
-        )
-        .target(path)
-    }
-
-    fn base_image(&self) -> candler_harness::spec::BaseImage {
-        candler_harness::spec::BaseImage::new("base", Vec::new())
-    }
-
-    fn detect(&self, _sample: &[u8]) -> Option<semver::Version> {
-        None
-    }
-
-    fn id(&self) -> HarnessId {
-        self.inner.id()
-    }
-    fn supported(&self) -> semver::VersionReq {
-        self.inner.supported()
-    }
-    fn version_probe(&self) -> CommandSpec {
-        self.inner.version_probe()
-    }
-    fn parse_version(&self, output: &[u8]) -> Result<semver::Version, DriverError> {
-        self.inner.parse_version(output)
-    }
-    fn answer(&self, setting: AgentSetting) -> Answer {
-        self.inner.answer(setting)
-    }
-
-    fn fact(&self, fact: DriverFact) -> Answer {
-        self.inner.fact(fact)
-    }
-    fn plan(&self, cell: &Cell<'_>, workspace: &Workspace<'_>) -> Result<Plan, DriverError> {
-        let mut plan = self.inner.plan(cell, workspace)?;
-        if !self.hooks {
-            if let Some(found) = plan.session.as_mut() {
-                found.hooks = None;
-            }
-            // The observers' settings file is part of the hooks.
-            plan.prepared
-                .files
-                .retain(|file| file.path.as_str() != ".candler/settings.json");
-        }
-        Ok(plan)
-    }
-    fn gateway(&self) -> Option<GatewayEnv> {
-        self.inner.gateway()
-    }
-    fn state_paths(&self) -> Vec<StatePath> {
-        self.inner.state_paths()
-    }
-    fn session_tracker(&self) -> Option<Box<dyn SessionTracker>> {
-        self.inner.session_tracker()
-    }
-    fn stop(&self) -> StopSpec {
-        let real = self.inner.stop();
-        StopSpec::new(real.pre_stop, real.signal, self.grace)
-    }
-    fn live_reader(&self) -> Option<Box<dyn TraceReader>> {
-        self.inner.live_reader()
-    }
-    fn offline_reader(
-        &self,
-        stream: &StreamName,
-        servers: &[String],
-    ) -> Option<Box<dyn TraceReader>> {
-        self.inner.offline_reader(stream, servers)
-    }
-    fn classify_exit(&self, exit: &ProcessExit, sessions: &[Session]) -> EndedBy {
-        self.inner.classify_exit(exit, sessions)
-    }
-    fn classify_end(
-        &self,
-        exit: &ProcessExit,
-        sessions: &[Session],
-        observed: &Observed,
-    ) -> EndedBy {
-        self.inner.classify_end(exit, sessions, observed)
-    }
-    fn collect(&self, workspace: &Workspace<'_>, observed: &Observed) -> Vec<CollectSpec> {
-        self.inner.collect(workspace, observed)
-    }
-    fn loaded_instructions(&self, stream: &StreamName, bytes: &[u8]) -> Vec<LoadedFile> {
-        self.inner.loaded_instructions(stream, bytes)
-    }
 }
 
 /// What the run left of the container: an exited one that reports exit code 0.
@@ -513,24 +380,16 @@ impl Ran {
             .find(|(_, k, d)| k == kind && (detail.is_empty() || d == detail))
             .map(|(t, _, _)| *t)
     }
-
-    /// The time of the last trace entry of `kind` whose detail is `detail`.
-    pub fn last_at(&self, kind: &str, detail: &str) -> Option<f64> {
-        self.trace
-            .iter()
-            .rev()
-            .find(|(_, k, d)| k == kind && (detail.is_empty() || d == detail))
-            .map(|(t, _, _)| *t)
-    }
 }
 
 /// Runs one session cell over the stub script `steps`, with the cell's values `values` and the
-/// driver `driver`. `cancel` is sent to the run once the stub has opened, after `after` seconds.
+/// driver `driver`. `cancel` is sent to the run once the stub's trace holds the entry `marker`
+/// (its kind and detail, as in `out result`).
 pub async fn run(
     steps: &[Value],
     values: &[(String, Value)],
-    driver: Driver,
-    cancel: Option<(JobCause, f64)>,
+    driver: Graced<ClaudeCodeDriver>,
+    cancel: Option<(JobCause, &str)>,
 ) -> Ran {
     run_controlled(steps, values, driver, cancel, None).await
 }
@@ -539,11 +398,11 @@ pub async fn run(
 pub async fn run_controlled(
     steps: &[Value],
     values: &[(String, Value)],
-    driver: Driver,
-    cancel: Option<(JobCause, f64)>,
+    driver: Graced<ClaudeCodeDriver>,
+    cancel: Option<(JobCause, &str)>,
     control: Option<ControlRef>,
 ) -> Ran {
-    let rig = Rig::new(0);
+    let rig = Rig::new();
     let dir = rig.dir.path().join("stub");
     fs::create_dir_all(&dir).expect("a directory");
     fs::write(dir.join("stub.py"), STUB).expect("the stub");
@@ -558,7 +417,8 @@ pub async fn run_controlled(
         dir: dir.clone(),
         script,
     });
-    let cancel = cancel.map(|(cause, after)| (cause, after, trace_path.clone()));
+    // BORROW: the spawned task owns the marker
+    let cancel = cancel.map(|(cause, marker)| (cause, marker.to_owned(), trace_path.clone()));
     let (result, manifest, run_dir, rig) =
         execute_controlled(rig, isolation, values, driver, cancel, control).await;
     let trace = fs::read_to_string(&trace_path)
@@ -591,8 +451,8 @@ pub async fn execute_controlled(
     rig: Rig,
     isolation: Arc<dyn Isolation>,
     values: &[(String, Value)],
-    driver: Driver,
-    cancel: Option<(JobCause, f64, PathBuf)>,
+    driver: Graced<ClaudeCodeDriver>,
+    cancel: Option<(JobCause, String, PathBuf)>,
     control: Option<ControlRef>,
 ) -> Executed {
     let comparable = comparable_of(values);
@@ -644,17 +504,18 @@ pub async fn execute_controlled(
         cancel: rx,
         meter: Arc::new(JobMeter::new()),
     };
-    let canceller = cancel.map(|(cause, after, trace)| {
+    let canceller = cancel.map(|(cause, marker, trace)| {
         tokio::spawn(async move {
             let began = std::time::Instant::now();
-            while !fs::read_to_string(&trace).is_ok_and(|text| text.contains(" opened ")) {
-                assert!(
-                    began.elapsed() < Duration::from_secs(20),
-                    "the stub never opened"
-                );
+            while !fs::read_to_string(&trace).is_ok_and(|text| {
+                text.lines().any(|line| {
+                    line.split_once(' ')
+                        .is_some_and(|(_, entry)| entry == marker)
+                })
+            }) {
+                assert!(began.elapsed() < HANG, "the stub never wrote `{marker}`");
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
-            tokio::time::sleep(Duration::from_secs_f64(after)).await;
             tx.send_replace(Some(cause));
             tx
         })

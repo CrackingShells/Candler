@@ -13,157 +13,17 @@ use candler_core::analysis::report::{
     Entry, OmitReason, PairVerdict, Report, ReportInput, RunView, Unsealed, check_factors,
     choose_evaluator,
 };
-use candler_core::analysis::tally::{Omitted, RunFacts};
+use candler_core::analysis::tally::Omitted;
 use candler_core::evaluation::selection::select::{Selection, select};
-use candler_schemas::execution::{RunManifest, TreatmentEntry};
+use candler_core::testing::analysis::{self, EVALUATOR, Spec, view};
+use candler_core::testing::ids::{digest_text, request};
+use candler_schemas::execution::TreatmentEntry;
 use candler_schemas::outcome::{OutcomeRecord, Role};
 use candler_schemas::primitives::{FieldPath, NameVersion};
 use candler_schemas::refusal::Refusal as _;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-
-const EVALUATOR: &str = "suite-eval@1.0.0";
-
-fn digest_text(c: char) -> String {
-    format!("sha256:{}", String::from(c).repeat(64))
-}
-
-/// What one fabricated run holds besides its model.
-#[derive(Clone)]
-pub(super) struct Spec {
-    pub(super) model: &'static str,
-    pub(super) replicate: u32,
-    pub(super) integrity: Value,
-    /// Further `comparable` values, `(path, value)`.
-    pub(super) extra: Vec<(&'static str, Value)>,
-    /// Further measured values, `(path, value)`.
-    pub(super) measured: Vec<(&'static str, Value)>,
-    /// Overrides of the clean provenance block; `null` drops the path.
-    pub(super) provenance: Vec<(&'static str, Value)>,
-    /// Paths of the cell whose value was not recorded.
-    pub(super) unrecorded: Vec<&'static str>,
-    /// The factors the manifest records.
-    pub(super) factors: Vec<&'static str>,
-    /// The character the experiment digest is made of.
-    pub(super) experiment: char,
-    /// The build inputs of the cell.
-    pub(super) inputs: Value,
-    /// The plug-in environment locks of the cell.
-    pub(super) environments: Value,
-}
-
-impl Spec {
-    pub(super) fn new(model: &'static str, replicate: u32) -> Self {
-        Self {
-            model,
-            replicate,
-            integrity: json!({"kind": "valid"}),
-            extra: Vec::new(),
-            measured: Vec::new(),
-            provenance: Vec::new(),
-            unrecorded: Vec::new(),
-            factors: vec!["plan.model"],
-            experiment: '0',
-            inputs: json!([]),
-            environments: json!([]),
-        }
-    }
-}
-
-/// The manifest of one run, whose key carries the cell's real digest. Every run carries the clean
-/// provenance block that a verdict needs, unless its spec overrides a part of it.
-fn manifest(spec: &Spec) -> RunManifest {
-    let mut values = vec![json!({"path": "plan.model", "value": spec.model})];
-    for (path, value) in &spec.extra {
-        values.push(json!({"path": path, "value": value}));
-    }
-    for path in &spec.unrecorded {
-        values.push(json!({"path": path}));
-    }
-    values.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
-    let mut sources: Vec<Value> = values
-        .iter()
-        .map(|v| {
-            let kind = if v.get("value").is_some() {
-                "experiment_file"
-            } else {
-                "unrecorded"
-            };
-            json!({"path": v["path"], "source": {"kind": kind}})
-        })
-        .collect();
-    sources.push(json!({"path": "harness", "source": {"kind": "experiment_file"}}));
-    for (path, held) in [
-        ("inputs", &spec.inputs),
-        ("environments", &spec.environments),
-    ] {
-        if held != &json!([]) {
-            sources.push(json!({"path": path, "source": {"kind": "experiment_file"}}));
-        }
-    }
-    let mut block: Vec<(String, Value)> = vec![
-        ("eval_infra.commit".to_owned(), json!("abc1234")),
-        ("eval_infra.dirty".to_owned(), json!(false)),
-        ("sandbox_contract".to_owned(), json!("candler-container@1")),
-    ];
-    for (key, value) in &spec.provenance {
-        block.retain(|(held, _)| held != key);
-        if !value.is_null() {
-            block.push(((*key).to_owned(), value.clone()));
-        }
-    }
-    let mut measured: Vec<Value> = block
-        .into_iter()
-        .map(|(key, value)| {
-            json!({"path": format!("provenance.{key}"), "value": value, "source": {"kind": "experiment_file"}})
-        })
-        .collect();
-    for (path, value) in &spec.measured {
-        measured.push(json!({"path": path, "value": value, "source": {"kind": "experiment_file"}}));
-    }
-    // One entry for each factor the manifest records, owning that path alone, with the value the
-    // cell holds there.
-    let record: Vec<Value> = spec
-        .factors
-        .iter()
-        .map(|factor| {
-            let level: Vec<&Value> = values.iter().filter(|v| v["path"] == *factor).collect();
-            json!({"factor": factor, "owns": [factor], "level": level})
-        })
-        .collect();
-    let body = |cell: &str| {
-        json!({
-            "schema": "run-manifest/2",
-            "run": {"cell": cell, "replicate": spec.replicate, "attempt": 1},
-            "experiment": digest_text(spec.experiment),
-            "treatment": record,
-            "comparable": {
-                "values": values,
-                "harness": {"name": "h", "version": "1.0.0"},
-                "snapshots": [],
-                "inputs": spec.inputs,
-                "environments": spec.environments
-            },
-            "sources": sources,
-            "secrets": [],
-            "measured": measured,
-            "deviations": [],
-            "integrity": spec.integrity
-        })
-    };
-    let probe: RunManifest = serde_json::from_value(body(&digest_text('f'))).expect("a manifest");
-    let cell = probe.cell_digest().to_string();
-    serde_json::from_value(body(cell.as_str())).expect("a manifest") // BORROW: explicit .as_str()
-}
-
-pub(super) fn view(spec: &Spec) -> RunView {
-    let manifest = manifest(spec);
-    RunView {
-        facts: RunFacts::new(manifest.run().clone(), manifest.integrity().clone()),
-        manifest,
-    }
-}
 
 /// One outcome record. `weight` is `(num, den)`, absent for the default of the status; `cause` is
 /// the reason code of a `blocked`, `not_measured` or `not_applicable`.
@@ -176,41 +36,14 @@ pub(super) fn record(
     weight: Option<(u32, u32)>,
     cause: Option<&str>,
 ) -> OutcomeRecord {
-    record_by(EVALUATOR, run, n, expectation, role, status, weight, cause)
-}
-
-/// One outcome record of `evaluator`.
-#[expect(clippy::too_many_arguments, reason = "a record is its fields")]
-fn record_by(
-    evaluator: &str,
-    run: &RunView,
-    n: usize,
-    expectation: &str,
-    role: &str,
-    status: &str,
-    weight: Option<(u32, u32)>,
-    cause: Option<&str>,
-) -> OutcomeRecord {
-    let key = run.manifest.run();
-    let mut doc = json!({
-        "run": {"cell": key.cell().to_string(), "replicate": key.replicate(), "attempt": key.attempt()},
-        "expectation_id": expectation,
-        "role": role,
-        "evaluator": evaluator,
-        "instruments": [],
-        "suite_entry_digest": digest_text('1'),
-        "context_digest": digest_text('2'),
-        "request_id": format!("01926b3a-7c3e-7a1b-8c4d-{n:012x}"),
-        "status": status,
-        "evidence": [],
-    });
-    if let Some((num, den)) = weight {
-        doc["weight"] = json!({"num": num, "den": den});
-    }
-    if let Some(reason) = cause {
-        doc["cause"] = json!({"reason": reason});
-    }
-    serde_json::from_value(doc).expect("an outcome record")
+    analysis::record(
+        EVALUATOR,
+        run.manifest.run(),
+        &request(n),
+        expectation,
+        role,
+        (status, weight, cause),
+    )
 }
 
 /// A graded row of one run: `(status, cause)`.
@@ -585,7 +418,16 @@ fn selection_of(evaluators: &[&str]) -> (Selection, Vec<RunView>) {
     let records: Vec<OutcomeRecord> = evaluators
         .iter()
         .enumerate()
-        .map(|(n, evaluator)| record_by(evaluator, &run, n + 1, "E1", "gate", "pass", None, None))
+        .map(|(n, evaluator)| {
+            analysis::record(
+                evaluator,
+                run.manifest.run(),
+                &request(n + 1),
+                "E1",
+                "gate",
+                ("pass", None, None),
+            )
+        })
         .collect();
     (select(records), vec![run])
 }

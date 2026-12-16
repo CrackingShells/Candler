@@ -5,23 +5,15 @@
 use std::fs;
 use std::str::FromStr as _;
 
-use candler_core::runner::exec::seal::seal_run;
 use candler_core::store::Store;
-use candler_core::store::run::{Existing, RunWriter};
+use candler_core::testing::store::seal_files;
 use candler_schemas::execution::{RunManifest, RunTree, TreeEntry};
 use candler_schemas::primitives::{Digest, RelPath, RunKey};
-use candler_schemas::trace::TraceFile;
 
 /// One file the agent left in its workspace.
 pub struct File {
     pub path: &'static str,
     pub bytes: &'static [u8],
-}
-
-/// A trace of no session: the header alone.
-fn empty_trace() -> TraceFile {
-    let header = r#"{"kind":"header","schema":"normalised-trace/1","reader":"claude-code-reader@0.1.0","raw":[]}"#;
-    TraceFile::read(format!("{header}\n").as_bytes()).expect("a trace file")
 }
 
 /// Seals a new run beside `template`, whose manifest it copies with `attempt`, over a workspace
@@ -48,15 +40,11 @@ pub fn seal_workspace(store: &Store, template: &RunKey, attempt: u32, files: &[F
         ));
     }
     let key = manifest.run().clone();
-    let writer = RunWriter::create(store, &manifest, Existing::Refuse).expect("a run starts");
-    seal_run(
-        writer,
-        workspace.path(),
+    seal_files(
+        store,
         &manifest,
+        workspace.path(),
         &tree.build().expect("a tree"),
-        &[],
-        &empty_trace(),
-    )
-    .expect("the run seals");
+    );
     key
 }

@@ -130,7 +130,7 @@ fn pool_outcomes(store: &Store) -> (Vec<String>, Vec<Value>) {
 /// first outcome.
 #[tokio::test]
 async fn e1_the_evaluate_job_ends_with_one_outcome_event_per_committed_record() {
-    let rig = EvalRig::new().await;
+    let rig = EvalRig::new();
     let suite = rig.suite("suite_pool_ok.toml", &[]);
     let spec = rig.spec(&suite, RunSelection::Glob("*-r{6,12}-a1".to_owned()));
     let (job, dir) = rig.job(1);
@@ -218,7 +218,7 @@ async fn e1_the_evaluate_job_ends_with_one_outcome_event_per_committed_record() 
 /// Bite: leave the digest unchecked; read the zero as the default pool.
 #[tokio::test]
 async fn e1_the_evaluate_job_refuses_a_changed_suite_and_zero_slots() {
-    let rig = EvalRig::new().await;
+    let rig = EvalRig::new();
     let suite = rig.suite("suite_pool_ok.toml", &[]);
 
     // A suite edited after the spec was written.
@@ -293,7 +293,9 @@ use candler_core::supervise::platform::process_start;
 use candler_schemas::process::ProcessStart;
 
 #[cfg(target_os = "linux")]
-use support::job_runtime::{all_gone, gone, wait_for};
+use candler_testkit::{poll, until};
+#[cfg(target_os = "linux")]
+use support::job_runtime::{all_gone, gone};
 
 /// Guards: E3 — a stray of an evaluator that left its group with `setsid` and ignores
 /// SIGTERM is dead by the time the job has ended: the pid the kind wrote is gone, with the
@@ -305,7 +307,7 @@ use support::job_runtime::{all_gone, gone, wait_for};
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn e3_a_setsid_term_ignoring_stray_of_an_evaluator_is_dead_by_job_ended() {
-    let rig = EvalRig::new().await;
+    let rig = EvalRig::new();
     let pidfile = rig.work.join("stray.pids");
     let suite = rig.suite(
         "suite_pool_stray.toml",
@@ -317,7 +319,7 @@ async fn e3_a_setsid_term_ignoring_stray_of_an_evaluator_is_dead_by_job_ended() 
 
     // Read the start time of the stray while it lives.
     let mut strays: Vec<(u32, ProcessStart)> = Vec::new();
-    let until = Instant::now() + Duration::from_secs(180);
+    let ends = Instant::now() + Duration::from_secs(180);
     let status = loop {
         for line in fs::read_to_string(&pidfile).unwrap_or_default().lines() {
             if let Ok(pid) = line.trim().parse::<u32>()
@@ -329,7 +331,7 @@ async fn e3_a_setsid_term_ignoring_stray_of_an_evaluator_is_dead_by_job_ended() 
         if let Some(status) = child.try_wait().expect("a wait") {
             break status;
         }
-        assert!(Instant::now() < until, "the job did not end");
+        assert!(Instant::now() < ends, "the job did not end");
         std::thread::sleep(Duration::from_millis(2));
     };
     assert!(status.success(), "{status:?}: {}", rig.child_err());
@@ -345,9 +347,10 @@ async fn e3_a_setsid_term_ignoring_stray_of_an_evaluator_is_dead_by_job_ended() 
         .collect();
     assert_eq!(written.len(), 1, "one stray, for one run");
     assert_eq!(strays.len(), 1, "the guard saw the stray alive");
-    assert!(
-        all_gone(&strays, Duration::from_secs(5)),
-        "the stray of the evaluator outlived the job"
+    until(
+        "the stray of the evaluator to be gone",
+        Duration::from_secs(5),
+        || all_gone(&strays),
     );
 }
 
@@ -361,7 +364,7 @@ async fn e3_a_setsid_term_ignoring_stray_of_an_evaluator_is_dead_by_job_ended() 
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn e3_a_lost_evaluate_job_is_recovered_and_its_evaluator_is_reaped() {
-    let rig = EvalRig::new().await;
+    let rig = EvalRig::new();
     let marks = rig.work.join("interval.log");
     let suite = rig.suite(
         "suite_pool_interval.toml",
@@ -374,16 +377,22 @@ async fn e3_a_lost_evaluate_job_is_recovered_and_its_evaluator_is_reaped() {
     let (job, dir) = rig.job(5);
     let mut child = rig.start(&job, &spec, "guard_evaluate_job::evaluate_child", None);
 
-    // A request is in flight once the plug-in has marked its start.
-    let marked = wait_for(&marks, Duration::from_secs(180));
-    let Some(marked) = marked else {
-        panic!("no request started: {}", rig.child_err());
+    // A request is in flight once the plug-in has written its pid into its marks; the file can
+    // exist before the pid is in it.
+    let pid_of = || -> Option<u32> {
+        fs::read_to_string(&marks)
+            .ok()?
+            .split_whitespace()
+            .next()?
+            .parse()
+            .ok()
     };
-    let python: u32 = marked
-        .split_whitespace()
-        .next()
-        .and_then(|pid| pid.parse().ok())
-        .expect("the plug-in wrote its pid");
+    assert!(
+        poll(Duration::from_secs(180), || pid_of().is_some()),
+        "no request started: {}",
+        rig.child_err()
+    );
+    let python: u32 = pid_of().expect("the plug-in wrote its pid");
     let mut tracked: Vec<(u32, ProcessStart)> = vec![(python, process_start(python))];
     for entry in fs::read_dir(dir.children_dir()).expect("the job's children") {
         let path = entry.expect("an entry").path();
@@ -416,9 +425,10 @@ async fn e3_a_lost_evaluate_job_is_recovered_and_its_evaluator_is_reaped() {
 
     let recovered = rig.recover(&job, "guard_evaluate_job::recover_child");
     assert!(recovered.contains("Recovered"), "{recovered}");
-    assert!(
-        all_gone(&tracked, Duration::from_secs(10)),
-        "the recovery left an evaluator process: {recovered}"
+    until(
+        &format!("the evaluator process the recovery left to be gone: {recovered}"),
+        Duration::from_secs(10),
+        || all_gone(&tracked),
     );
     assert!(
         matches!(classify(&dir).expect("a class"), JobLiveness::Ended(_)),

@@ -23,7 +23,8 @@ use candler_core::runner::exec::seal::{
 };
 use candler_core::store::run::{Existing, RunWriter};
 use candler_core::store::{Store, StoreError};
-use candler_schemas::execution::{RunManifest, RunTree};
+use candler_core::testing::manifest::plain;
+use candler_schemas::execution::RunTree;
 use candler_schemas::primitives::{ContainerId, Digest, Timestamp};
 use candler_schemas::raw::StreamName;
 use candler_schemas::trace::{Cap, EndedBy, TraceFile};
@@ -286,41 +287,6 @@ fn b29_ends_table() {
     assert_eq!(checked, 21, "the rows and variants that were checked");
 }
 
-/// The text of a digest, as a literal.
-fn digest_text(c: char) -> String {
-    format!("sha256:{}", String::from(c).repeat(64))
-}
-
-/// A manifest of attempt 1 of a cell; the run key carries the cell's real digest.
-fn manifest() -> RunManifest {
-    let body = |cell: &str| {
-        json!({
-            "schema": "run-manifest/2",
-            "run": {"cell": cell, "replicate": 1, "attempt": 1},
-            "experiment": digest_text('0'),
-            "treatment": [],
-            "comparable": {
-                "values": [{"path": "plan.a", "value": 1}],
-                "harness": {"name": "h", "version": "1.0.0"},
-                "snapshots": [],
-                "inputs": [],
-                "environments": []
-            },
-            "sources": [
-                {"path": "plan.a", "source": {"kind": "experiment_file"}},
-                {"path": "harness", "source": {"kind": "experiment_file"}}
-            ],
-            "secrets": [],
-            "measured": [],
-            "deviations": [],
-            "integrity": {"kind": "valid"}
-        })
-    };
-    let probe: RunManifest = serde_json::from_value(body(&digest_text('f'))).expect("a manifest");
-    let cell = probe.cell_digest().to_string();
-    serde_json::from_value(body(&cell)).expect("a manifest")
-}
-
 /// A workspace in `dir` of one output file, and the run tree that names it with the digest of its
 /// bytes taken by `sha2`; returns the tree and the hex of that digest.
 fn workspace_tree(dir: &Path) -> (RunTree, String) {
@@ -428,7 +394,7 @@ fn b30_sealed_layout_and_done_last() {
         let root = TempDir::new().expect("a temporary root");
         let scratch = TempDir::new().expect("a scratch directory");
         let store = Store::init(root.path()).expect("init");
-        let manifest = manifest();
+        let manifest = plain();
         let writer = RunWriter::create(&store, &manifest, Existing::Refuse).expect("create");
         let (gz, digest) = gz_file(scratch.path());
         let raw = [RawStreamFile::new(stdout.clone(), gz, digest)]; // BORROW: the file owns its stream name
@@ -464,7 +430,7 @@ fn b30_sealed_layout_and_done_last() {
         let root = TempDir::new().expect("a temporary root");
         let scratch = TempDir::new().expect("a scratch directory");
         let store = Store::init(root.path()).expect("init");
-        let manifest = manifest();
+        let manifest = plain();
         let writer = RunWriter::create(&store, &manifest, Existing::Refuse).expect("create");
         let (gz, digest) = gz_file(scratch.path());
         let raw = [RawStreamFile::new(stdout.clone(), gz, digest)]; // BORROW: the file owns its stream name
@@ -488,7 +454,7 @@ fn b30_sealed_layout_and_done_last() {
     let root = TempDir::new().expect("a temporary root");
     let scratch = TempDir::new().expect("a scratch directory");
     let store = Store::init(root.path()).expect("init");
-    let manifest = manifest();
+    let manifest = plain();
     let writer = RunWriter::create(&store, &manifest, Existing::Refuse).expect("create");
     let (gz, digest) = gz_file(scratch.path());
     let raw = [RawStreamFile::new(stdout, gz, digest)];

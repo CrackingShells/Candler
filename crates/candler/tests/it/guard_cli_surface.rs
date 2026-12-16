@@ -5,6 +5,7 @@
 //! a copy of the binary runs outside its source tree, and `show` and `diff` take a bare version.
 //! The binary is the real one; the verbs and options are read from its `--help`, so a verb or an
 //! option added later is found without editing the guards.
+use candler_testkit::{poll, until};
 
 use crate::support::cli_run;
 use candler_testkit::snapshot;
@@ -28,14 +29,16 @@ use candler_core::jobs::lock::{JobLock, LockState};
 use candler_core::store::Store;
 use candler_core::store::layout::StoreLayout;
 use candler_core::store::outcome::OutcomeWriter;
-use candler_core::store::run::{Existing, RunWriter};
+use candler_core::testing::ids::{digest_text, request};
+use candler_core::testing::manifest::{CellSpec, RunSpec, clean_provenance, treatment};
+use candler_core::testing::store::seal;
 use candler_schemas::execution::RunManifest;
 use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{JobId, NameVersion, RequestId, RunKey};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use cli_run::{SECRET_NAME, World, wait_for, world};
+use cli_run::{SECRET_NAME, World, world};
 
 /// How long a job that has all it needs may take to end.
 const JOB_LIMIT: Duration = Duration::from_secs(90);
@@ -234,7 +237,7 @@ impl Env {
         let id: JobId = stdout.trim().parse().expect("a job id on stdout");
         let dir = JobDir::open(&StoreLayout::new(&self.store()), &id).expect("the job");
         let events = dir.path().join("events.jsonl");
-        let ended = wait_for(JOB_LIMIT, || {
+        let ended = poll(JOB_LIMIT, || {
             fs::read_to_string(&events).is_ok_and(|text| text.contains("job.ended"))
                 && JobLock::probe(&dir).is_ok_and(|state| state == LockState::Free)
         });
@@ -332,42 +335,16 @@ fn u3_a_copied_binary_runs_run() {
     assert!(written >= 1, "a context was written: {contexts:?}");
 }
 
-fn digest_text(c: char) -> String {
-    format!("sha256:{}", String::from(c).repeat(64))
-}
-
 /// The manifest of a one-cell run whose one factor is `plan.model`, with the cell's real digest.
 fn manifest(replicate: u32) -> RunManifest {
-    let body = |cell: &str| {
-        json!({
-            "schema": "run-manifest/2",
-            "run": {"cell": cell, "replicate": replicate, "attempt": 1},
-            "experiment": digest_text('0'),
-            "treatment": [{"factor": "plan.model", "owns": ["plan.model"], "level": [{"path": "plan.model", "value": "alpha"}]}],
-            "comparable": {
-                "values": [{"path": "plan.model", "value": "alpha"}],
-                "harness": {"name": "h", "version": "1.0.0"},
-                "snapshots": [],
-                "inputs": [],
-                "environments": []
-            },
-            "sources": [
-                {"path": "plan.model", "source": {"kind": "experiment_file"}},
-                {"path": "harness", "source": {"kind": "experiment_file"}}
-            ],
-            "secrets": [],
-            "measured": [
-                {"path": "provenance.eval_infra.commit", "value": "abc1234", "source": {"kind": "experiment_file"}},
-                {"path": "provenance.eval_infra.dirty", "value": false, "source": {"kind": "experiment_file"}},
-                {"path": "provenance.sandbox_contract", "value": "candler-container@1", "source": {"kind": "experiment_file"}}
-            ],
-            "deviations": [],
-            "integrity": {"kind": "valid"}
-        })
-    };
-    let probe: RunManifest = serde_json::from_value(body(&digest_text('f'))).expect("a manifest");
-    let cell = probe.cell_digest().to_string();
-    serde_json::from_value(body(cell.as_str())).expect("a manifest") // BORROW: explicit .as_str()
+    let model = json!("alpha");
+    RunSpec {
+        replicate,
+        treatment: vec![treatment("plan.model", &model)],
+        measured: clean_provenance(),
+        ..RunSpec::new(CellSpec::of(&[("plan.model", model)]))
+    }
+    .manifest()
 }
 
 /// One outcome record: `expectation` graded `status` (`pass` or `fail`) by `evaluator`.
@@ -401,14 +378,9 @@ fn seed(root: &Path, rows: &[(&str, &[(&str, &str)])]) -> RunKey {
     let store = Store::init(root).expect("the store initialises");
     let manifest = manifest(1);
     let run = manifest.run().clone(); // BORROW: the key is used after the manifest moves
-    RunWriter::create(&store, &manifest, Existing::Refuse)
-        .expect("the run starts")
-        .done()
-        .expect("the run seals");
+    seal(&store, &manifest);
     for (n, (evaluator, graded)) in rows.iter().enumerate() {
-        let request: RequestId = format!("01926b3a-7c3e-7a1b-8c4d-{:012x}", n + 1)
-            .parse()
-            .expect("a request id");
+        let request = request(n + 1);
         let name: NameVersion = evaluator.parse().expect("name@version");
         let mut writer = OutcomeWriter::create(&store, &run, &name, &request).expect("a writer");
         for (expectation, status) in *graded {
@@ -425,10 +397,7 @@ fn seed(root: &Path, rows: &[(&str, &[(&str, &str)])]) -> RunKey {
 /// like the first run's.
 fn seed_second_replicate(root: &Path) {
     let store = Store::open(root).expect("the store opens");
-    RunWriter::create(&store, &manifest(2), Existing::Refuse)
-        .expect("the run starts")
-        .done()
-        .expect("the run seals");
+    seal(&store, &manifest(2));
 }
 
 /// A store seeded by hand in a directory of its own, which is also the working directory and the
@@ -869,11 +838,9 @@ fn row_evaluate(env: &Env) {
         "the run just run was graded: {report}"
     );
     let dir = JobDir::open(&StoreLayout::new(&env.store()), &id).expect("the job");
-    assert!(
-        wait_for(JOB_LIMIT, || JobLock::probe(&dir)
-            .is_ok_and(|state| state == LockState::Free)),
-        "the job's supervisor has gone"
-    );
+    until("the job's supervisor to be gone", JOB_LIMIT, || {
+        JobLock::probe(&dir).is_ok_and(|state| state == LockState::Free)
+    });
 }
 
 fn row_show(env: &Env) {

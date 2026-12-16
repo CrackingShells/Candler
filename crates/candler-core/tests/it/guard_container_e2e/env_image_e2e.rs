@@ -21,9 +21,8 @@ use candler_core::isolation::image::{
 };
 use candler_core::isolation::model::ImageRef;
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::fakes::Silent;
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
-use candler_schemas::execution::EventPayload;
-use candler_schemas::primitives::RunKey;
 use serde_json::{Value, json};
 use sha2::Digest as _;
 
@@ -43,13 +42,6 @@ const SITE: &str = "/opt/env/lib/python3.12/site-packages";
 
 /// The packages `uv venv --seed` installs (uv's documentation of `--seed`).
 const SEED: [&str; 3] = ["pip", "setuptools", "wheel"];
-
-/// Drops every event.
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
 
 /// Runs `docker <args>` and returns its output, which a test reads and never trusts.
 fn docker(args: &[&str]) -> std::process::Output {

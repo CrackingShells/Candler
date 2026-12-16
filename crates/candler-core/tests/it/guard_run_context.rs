@@ -22,7 +22,7 @@ use candler_schemas::evaluation::{Needs, RunContext};
 use candler_schemas::execution::{RunManifest, RunTree, TreeEntry};
 use candler_schemas::primitives::{Digest, FieldPath, RelPath, RunKey};
 use candler_schemas::refusal::Refusal as _;
-use legacy_import::{cell_of, copy_tree, import_with_reader, mini};
+use legacy_import::{cell_of, copy_tree, import_with_reader, mini, mini_copy, mini_copy_into};
 use sha2::{Digest as _, Sha256};
 
 /// The metadata path every suite entry of the parity suite needs.
@@ -147,7 +147,7 @@ fn stored_parts(store: &Store, run: &RunKey) -> Vec<(PathBuf, String)> {
 /// Guards: R9 and R01 §Evaluator protocol — kinds that declare `trace`, `raw` and `manifest`, folded as the engine folds them, get `context.trace`, `context.raw[]` and `context.manifest`: each a private read-only copy (`0444`, one link, an inode of its own) of the file the store holds, whose bytes hash to the sha256 the context states; and a request that declares none of them is served none. Oracle: the sha256, bytes and inode of the store's own `trace.jsonl`, `raw/<stream>.jsonl.gz` and `manifest.json`, read here.
 #[test]
 fn kinds_that_declare_the_run_parts_are_served_their_stored_bytes() {
-    let (_keep, store) = mini_store(&mini());
+    let (_keep, store) = mini_copy();
     let run = key_of(&store, 6);
     let stored = stored_parts(&store, &run);
     assert!(
@@ -242,7 +242,7 @@ fn the_live_context_digest_is_the_independent_vector() {
     assert_eq!(runs.len(), 3, "vector runs");
     let twin = vectors.get("twin").expect("the vectors hold a twin");
 
-    let (_keep, store) = mini_store(&mini());
+    let (_keep, store) = mini_copy();
     let mut base_digest = None;
     for vector in runs {
         let (cell, run, digest) = (
@@ -357,7 +357,7 @@ fn the_live_context_digest_is_the_independent_vector() {
 /// Guards: R9 and I11 — a plug-in that appends to, or overwrites, a materialised file (an artifact, the trace, a raw stream or the manifest), after making it writable as a careless one would, leaves every blob, the trace, the raw streams and the manifest of the store with their bytes and modes. Oracle: the sha256 the store's tree records for each blob, and a read of each stored file's bytes and mode taken here before the plug-in writes.
 #[test]
 fn a_plug_in_cannot_write_through_to_the_store() {
-    let (_keep, store) = mini_store(&mini());
+    let (_keep, store) = mini_copy();
     let run = key_of(&store, 6);
     let workspace = tempfile::tempdir().expect("a workspace");
     let context = context_of(
@@ -447,7 +447,7 @@ fn a_plug_in_cannot_write_through_to_the_store() {
 /// Guards: R9 — the digest of a materialised context is taken from the bytes written to the workspace, and a store blob that no longer holds the bytes of its recorded sha256, or a stored trace that changed between `assemble` and `materialise`, is refused with `CorruptBlob` naming the stored file, and no context. Oracle: a blob of the store, and the stored trace of another store, each overwritten here with other bytes, so the recorded sha256 and the written bytes differ.
 #[test]
 fn a_corrupt_blob_is_refused_and_not_digested() {
-    let (_keep, store) = mini_store(&mini());
+    let (_keep, store) = mini_copy();
     let run = key_of(&store, 6);
     let tree = store.read_tree(&run).expect("the tree reads");
     let victim = tree
@@ -475,7 +475,7 @@ fn a_corrupt_blob_is_refused_and_not_digested() {
 
     // A stored file with no blob: the hash taken at assembly is the record, and the file changes
     // after it.
-    let (_keep, store) = mini_store(&mini());
+    let (_keep, store) = mini_copy();
     let run = key_of(&store, 6);
     let workspace = tempfile::tempdir().expect("a workspace");
     let assembled =
@@ -497,7 +497,7 @@ fn a_corrupt_blob_is_refused_and_not_digested() {
 /// path sets from R03's file rule.
 #[test]
 fn the_file_rule_treats_a_stored_dot_claude_by_its_glob() {
-    let (_keep, store) = mini_store(&mini());
+    let (_keep, store) = mini_copy();
     let template = key_of(&store, 12);
     let plain = |path: &'static str| File {
         path,
@@ -586,8 +586,7 @@ fn a_workspace_that_contains_the_store_is_refused() {
     let holder = tempfile::tempdir().expect("a holder directory");
     let root = holder.path().join("store");
     fs::create_dir(&root).expect("a store directory");
-    let store = Store::init(&root).expect("the store initialises");
-    import_with_reader(&mini(), &store).expect("the corpus imports");
+    let store = mini_copy_into(&root);
     let run = key_of(&store, 6);
     let assembled = assemble(&store, &run, &parity_needs()).expect("the run assembles");
     for workspace in [holder.path(), root.as_path()] {
@@ -738,7 +737,7 @@ fn pairs(held: &[HeldInput], evaluation: bool) -> Vec<(String, String)> {
 /// Guards: R01 §Evaluator protocol and I8 — a need for the kinds `servers` (in `comparable.inputs`) and `truth` (in `evaluation_inputs`) gives one `{kind, path, digest}` per kind; each `path` is a tree whose files carry the bytes of their blobs and cannot be written; the input digests are the keys of the list blobs; and the request's `context_digest` is the independent value that covers `{kind, digest}` of exactly the inputs served, with `build_inputs` and the unserved kinds left out. Oracle: `context_inputs.toml`, written by `gen_context_inputs.py` with python `rfc8785`; file contents are the vector's literals (`uv run --with rfc8785 python crates/candler-core/tests/oracle/vectors/gen_context_inputs.py --check`).
 #[test]
 fn needs_inputs_are_served_from_both_manifest_lists() {
-    let (_keep, store) = mini_store(&mini());
+    let (_keep, store) = mini_copy();
     let template = key_of(&store, 6);
     let vectors = input_vectors();
     let mut served_cases = 0_u32;
@@ -807,7 +806,7 @@ fn needs_inputs_are_served_from_both_manifest_lists() {
 /// Guards: R01 §Evaluator protocol — a need that the run cannot meet is refused, naming the kind and the reason: a kind the manifest holds in neither list, the kind `build_inputs` even where the manifest holds it, and a kind whose digest has no list blob in the store, as on an imported run; no need is served as an empty list. Oracle: hand-written; the kinds and the reasons are the ones written below.
 #[test]
 fn needs_inputs_refused_when_the_run_cannot_serve_them() {
-    let (_keep, store) = mini_store(&mini());
+    let (_keep, store) = mini_copy();
     let template = key_of(&store, 6);
     let list_blob = store
         .put_blob(b"[]", None)
@@ -851,7 +850,7 @@ fn needs_inputs_refused_when_the_run_cannot_serve_them() {
 /// and the reason is the one text the refusal gives.
 #[test]
 fn needs_inputs_refused_when_the_list_blob_is_not_its_digests_list() {
-    let (_keep, store) = mini_store(&mini());
+    let (_keep, store) = mini_copy();
     let template = key_of(&store, 6);
     let list_of = |content: &str| -> String {
         let file = store
@@ -888,7 +887,7 @@ fn needs_inputs_refused_when_the_list_blob_is_not_its_digests_list() {
 /// Guards: R01 §Evaluator protocol — a kind that declares the trace, or the raw streams, of a run that stores none of them is refused with the code `evaluation.run_part_missing`, naming the part and the run, and no context is made; the same run serves its manifest. Oracle: hand-written; the parts and the code are the ones written below, and the run is sealed over a manifest alone by the store's own writer.
 #[test]
 fn needs_parts_refused_when_the_run_cannot_serve_them() {
-    let (_keep, store) = mini_store(&mini());
+    let (_keep, store) = mini_copy();
     let template = key_of(&store, 6);
     let bare = seal_with_inputs(&store, &template, 2, &[], &[]);
     assert!(
@@ -927,7 +926,7 @@ fn needs_parts_refused_when_the_run_cannot_serve_them() {
 /// Guards: R9 — an entry of a run's `raw/` directory that is not a finished raw file `<stream>.jsonl.gz` of a stream (a stray note, an unfinished `.jsonl`, a `.jsonl.gz` whose stem is no stream name) refuses the context with the code `candler.internal` naming the entry, so a damaged `raw/` is never served as fewer streams under a valid-looking digest; the run without the entry is served in full. Oracle: hand-written; the entry names and the code are the ones written below, and the entries are written into a run's `raw/` here.
 #[test]
 fn a_stray_entry_in_raw_refuses_the_context() {
-    let (_keep, store) = mini_store(&mini());
+    let (_keep, store) = mini_copy();
     let run = key_of(&store, 6);
     let raw = store.layout().raw_dir(&run);
     let stored = fs::read_dir(&raw)

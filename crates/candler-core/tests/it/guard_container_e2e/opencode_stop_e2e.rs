@@ -1,7 +1,7 @@
 //! The real-Docker guard of the `OpenCode` stop script: the real `opencode` binary in the base
 //! image is interrupted by the driver's stop script, and the export collected afterwards says so.
 //!
-//! The test builds the base image under the tag the version-probe guard uses and removes that image
+//! The test builds the base image under the tag the control guard's `OpenCode` row uses and removes that image
 //! by exact id when the build created it; it names its one container and docker removes it on exit.
 #![cfg(test)]
 
@@ -23,7 +23,7 @@ use candler_schemas::trace::{EndedBy, SessionId};
 use candler_schemas::values::{JsonValue, ResolvedValue};
 use serde_json::{Value, json};
 
-use super::version_probe_e2e::build_base_image;
+use super::control_e2e::build_base_image;
 
 // TRAIT_OBJECT: a test returns any error its steps raise; the error is only printed
 type Res<T> = Result<T, Box<dyn Error>>;
@@ -110,8 +110,16 @@ env["CANDLER_GATEWAY_TOKEN"] = "placeholder"
 os.chdir("/tmp")
 out = open("/tmp/out.jsonl", "w")
 run = subprocess.Popen(json.loads(env["RUN"]), stdout=out)
-time.sleep(6)
-sid = json.loads(open("/tmp/out.jsonl").readline())["sessionID"]
+ends = time.monotonic() + 60
+sid = None
+while sid is None:
+    first, newline, _ = open("/tmp/out.jsonl").read().partition("\n")
+    if newline:
+        sid = json.loads(first)["sessionID"]
+    elif run.poll() is not None or time.monotonic() > ends:
+        sys.exit("opencode printed no session id")
+    else:
+        time.sleep(0.1)
 decoy = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)", "serve", "--stdio", "--port", "0"])
 fill = lambda argv: [a.replace("{session_id}", sid) for a in argv]
 stop_rc = subprocess.run(fill(json.loads(env["STOP"]))).returncode

@@ -5,22 +5,11 @@
 
 use candler_core::evaluation::selection::rates::{rates, rates_toml};
 use candler_core::evaluation::selection::select::select;
+use candler_core::testing::ids::{digest_of, request};
 use candler_schemas::outcome::{Cause, Evidence, OutcomeRecord, Role, Status, Value, Weight};
-use candler_schemas::primitives::{Digest, NameVersion, RequestId, RunKey};
+use candler_schemas::primitives::{Digest, NameVersion, RunKey};
 
 const EVALUATOR: &str = "live-eval@0.5.0";
-
-fn digest(c: char) -> Digest {
-    format!("sha256:{}", String::from(c).repeat(64))
-        .parse()
-        .expect("a digest")
-}
-
-fn request(n: u64) -> RequestId {
-    format!("01926b3a-7c3e-7a1b-8c4d-{n:012x}")
-        .parse()
-        .expect("a request id")
-}
 
 fn run(cell: char, replicate: u32) -> RunKey {
     format!("{}-r{replicate}-a1", String::from(cell).repeat(64))
@@ -39,8 +28,8 @@ fn keyed(n: u64, status: Status) -> candler_schemas::outcome::OutcomeRecordBuild
         .expectation_id("E1".parse().expect("an expectation id"))
         .role(Role::Gate)
         .evaluator(EVALUATOR.parse::<NameVersion>().expect("an evaluator"))
-        .suite_entry_digest(digest('d'))
-        .context_digest(digest('c'))
+        .suite_entry_digest(digest_of('d'))
+        .context_digest(digest_of('c'))
         .request_id(request(n))
         .status(status)
 }
@@ -124,7 +113,7 @@ fn sel1_a_changed_field_under_one_key_is_flagged_and_recovery_is_not() {
     );
 
     // Another context digest is another key, so a different outcome there is no violation.
-    let elsewhere = built(keyed(2, Status::Fail).context_digest(digest('e')));
+    let elsewhere = built(keyed(2, Status::Fail).context_digest(digest_of('e')));
     let selection = select([built(base()), elsewhere]);
     assert!(
         selection.violations().is_empty(),
@@ -172,8 +161,8 @@ fn rate_record(
         .expectation_id(expectation.parse().expect("an expectation id"))
         .role(role)
         .evaluator(EVALUATOR.parse::<NameVersion>().expect("an evaluator"))
-        .suite_entry_digest(digest('d'))
-        .context_digest(digest('c'))
+        .suite_entry_digest(digest_of('d'))
+        .context_digest(digest_of('c'))
         .request_id(request(n))
         .status(status);
     if let Some((num, den)) = weight {
@@ -214,8 +203,8 @@ fn rt1_three_hand_computed_cells() {
         .expectation_id("G5".parse().expect("an expectation id"))
         .role(Gate)
         .evaluator(EVALUATOR.parse::<NameVersion>().expect("an evaluator"))
-        .suite_entry_digest(digest('d'))
-        .context_digest(digest('c'))
+        .suite_entry_digest(digest_of('d'))
+        .context_digest(digest_of('c'))
         .request_id(request(9))
         .status(Pass)
         .weight(Weight::new(0, 0).expect("a weight"))
@@ -235,8 +224,8 @@ fn rt1_three_hand_computed_cells() {
                     .parse::<NameVersion>()
                     .expect("an evaluator"),
             )
-            .suite_entry_digest(digest('d'))
-            .context_digest(digest('c'))
+            .suite_entry_digest(digest_of('d'))
+            .context_digest(digest_of('c'))
             .request_id(request(10))
             .status(Pass),
     ));

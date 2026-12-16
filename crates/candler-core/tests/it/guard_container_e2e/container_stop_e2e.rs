@@ -25,27 +25,18 @@ use candler_core::supervise::hook::{StopHook, StopHookCtx};
 use candler_core::supervise::spawn::SpawnRequest;
 use candler_core::supervise::stop::Ended;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_schemas::execution::EventPayload;
+use candler_core::testing::fakes::Silent;
 use candler_schemas::primitives::{JobId, Marker, RunKey};
 use candler_schemas::process::ExitStatus;
 use futures::FutureExt as _;
 use rustix::process::Signal;
 
-use crate::support::container_stop as stop_support;
-
-use stop_support::{job, run_key};
+use candler_core::testing::ids::{job, run_key};
 
 use crate::support::test_image::{TESTAGENT_CONTEXT, TestImage};
 
 /// How long a sweep may take in these tests.
 const SWEEP_LIMIT: Duration = Duration::from_secs(90);
-
-/// Drops every event.
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
 
 /// The real client, its allowlisted destroy half, and the directory its calls leave records in.
 struct Rig {
@@ -250,93 +241,11 @@ async fn network_exists(rig: &Rig, name: &NetworkName) -> bool {
     }
 }
 
-/// Guards: B12 — the sweep is scoped by the job label.
-/// Oracle: docker ps -a --filter label=candler.job=<id> before and after, inside the allowlist
-/// wrapper.
-/// Bite: list by `candler.test` instead of `candler.job` in the sweeper (every container is then a
-/// candidate; the allowlist wrapper only permits this test's).
-#[tokio::test]
-#[ignore = "needs a docker daemon and the testagent image; run by the container-e2e group"]
-async fn b12_sweep_scope() {
-    let rig = Rig::new();
-    let live = unique_job(1);
-    let lost = unique_job(2);
-    let current = unique_job(3);
-    let (live_run, lost_run, current_run) = (run_key(11), run_key(12), run_key(13));
-    let made = [
-        Made {
-            job: live.clone(),            // BORROW: .clone() gives the record its own job
-            runs: vec![live_run.clone()], // BORROW: .clone() gives the record its own run
-            lost: Vec::new(),
-        },
-        Made {
-            job: current.clone(),            // BORROW: .clone() gives the record its own job
-            runs: vec![current_run.clone()], // BORROW: .clone() gives the record its own run
-            lost: vec![lost.clone()],        // BORROW: .clone() gives the record its own job
-        },
-    ];
-    guarded(&rig, &made, async {
-        let network = NetworkName::for_job(&lost);
-        // BORROW: explicit .as_str() instead of Deref coercion
-        let net_labels = Labels::new().with("candler.job", lost.as_str());
-        rig.cli
-            .network_create(&network, true, &net_labels)
-            .await
-            .expect("a network");
-        rig.destroyer.allow_network(network.as_str()); // BORROW: explicit .as_str()
-
-        let live_id = start(&rig, &live, "agent", Some(&live_run), None);
-        let lost_id = start(&rig, &lost, "agent", Some(&lost_run), Some(&network));
-        let current_id = start(&rig, &current, "agent", Some(&current_run), None);
-        assert_eq!(listed(&rig, &live), [live_id.as_str()]); // BORROW: .as_str() compares the id
-        assert_eq!(listed(&rig, &lost), [lost_id.as_str()]); // BORROW: .as_str() compares the id
-        assert_eq!(listed(&rig, &current), [current_id.as_str()]); // BORROW: .as_str() compares the id
-        assert!(network_exists(&rig, &network).await);
-
-        // The view is of the current job; no record names any of the three containers.
-        let view = FakeJobView::new(current.clone()) // BORROW: .clone() gives the view its own job
-            .with_lost(vec![lost.clone()]) // BORROW: .clone() gives the view its own job
-            .shared();
-        let sweeper = rig.sweeper(&view);
-
-        // A live sibling has no proof, and its supervisor holds its lock: its container survives.
-        let sibling = sweeper
-            .sweep_report(&SweepScope::Lost(live.clone())) // BORROW: .clone() gives the scope its own job
-            .await
-            .expect("a sweep");
-        assert!(sibling.sweep.destroyed.is_empty(), "{sibling:?}");
-        assert_eq!(listed(&rig, &live), [live_id.as_str()]); // BORROW: .as_str() compares the id
-
-        // The lost job's unrecorded container and its network go.
-        let (lock, proof) = lost_lock(&rig, &lost);
-        let swept = sweeper.sweep_lost_report(&proof).await.expect("a sweep");
-        drop(lock);
-        assert_eq!(swept.sweep.destroyed.len(), 1, "{swept:?}");
-        assert!(!swept.sweep.unknown, "{swept:?}");
-        assert_eq!(swept.sweep.refused, Vec::new(), "{swept:?}");
-        assert_eq!(listed(&rig, &lost), Vec::<String>::new());
-        assert!(!network_exists(&rig, &network).await);
-        assert_eq!(listed(&rig, &live), [live_id.as_str()]); // BORROW: .as_str() compares the id
-        assert_eq!(listed(&rig, &current), [current_id.as_str()]); // BORROW: .as_str() compares the id
-
-        // An unrecorded labelled container of the live current job is refused, not destroyed.
-        let live_job = sweeper
-            .sweep_report(&SweepScope::CurrentJob)
-            .await
-            .expect("a sweep");
-        assert!(live_job.sweep.destroyed.is_empty(), "{live_job:?}");
-        assert_eq!(live_job.sweep.refused.len(), 1, "{live_job:?}");
-        assert_eq!(listed(&rig, &current), [current_id.as_str()]); // BORROW: .as_str() compares the id
-        assert_eq!(listed(&rig, &live), [live_id.as_str()]); // BORROW: .as_str() compares the id
-    })
-    .await;
-}
-
 /// Guards: B13 — a client death never leaves the agent container.
 /// Oracle: no container labelled for the job after the ladder finishes.
 /// Bite: make `ContainerStopHook::destroy` return an empty sweep without sweeping.
 #[tokio::test]
-#[ignore = "needs a docker daemon and the testagent image; run by the container-e2e group"]
+#[ignore = "needs a docker daemon and the testagent image; run by the container-e2e groups"]
 async fn b13_client_killed_container_gone() {
     let rig = Rig::new();
     let current = unique_job(4);
@@ -412,25 +321,31 @@ async fn b13_client_killed_container_gone() {
     .await;
 }
 
-/// Guards: R01 §Process supervision (D7) — on a real daemon one multi-id inspect answers a
-/// removed container as `NotFound` for its id alone and keeps the facts of the others, and the
-/// sweep of a run destroys exactly the run's own containers by id and leaves another job's alone.
+/// Guards: R01 §Process supervision (D7) and B12 — on a real daemon one multi-id inspect answers a
+/// removed container as `NotFound` for its id alone and keeps the facts of the others, and every
+/// sweep is scoped by its own label: a live sibling job without proof is left alone, a lost job's
+/// unrecorded container and its network go when its lock proves it lost, the current job's
+/// unrecorded containers are refused rather than destroyed, and the sweep of a run destroys
+/// exactly the run's own containers by id and leaves another job's alone.
 /// Oracle: `docker ps -a` under each job's label before and after, and the ids `docker run`
-/// printed for the four containers made here; docker's partial answer is the engine's, measured.
-/// Bite: map an error of the whole call when one id is missing in `inspect_many`, or sweep the run
-/// by the job label alone (the other job's container then goes).
+/// printed for the containers made here; docker's partial answer is the engine's, measured.
+/// Bite: map an error of the whole call when one id is missing in `inspect_many`, or list by
+/// `candler.test` instead of `candler.job` in the sweeper (every test container is then a
+/// candidate and the lost job's sweep refuses the other jobs' ones), or leave the lost job's
+/// network in place.
 #[tokio::test]
-#[ignore = "needs a docker daemon and the testagent image; run by the container-e2e group"]
+#[ignore = "needs a docker daemon and the testagent image; run by the container-e2e groups"]
 async fn destroy_verifies_by_one_inspect() {
     let rig = Rig::new();
     let current = unique_job(7);
     let other = unique_job(8);
-    let (run, other_run) = (run_key(21), run_key(22));
+    let lost = unique_job(9);
+    let (run, other_run, lost_run) = (run_key(21), run_key(22), run_key(23));
     let made = [
         Made {
-            job: current.clone(),    // BORROW: .clone() gives the record its own job
-            runs: vec![run.clone()], // BORROW: .clone() gives the record its own run
-            lost: Vec::new(),
+            job: current.clone(),     // BORROW: .clone() gives the record its own job
+            runs: vec![run.clone()],  // BORROW: .clone() gives the record its own run
+            lost: vec![lost.clone()], // BORROW: .clone() gives the record its own job
         },
         Made {
             job: other.clone(),            // BORROW: .clone() gives the record its own job
@@ -439,10 +354,22 @@ async fn destroy_verifies_by_one_inspect() {
         },
     ];
     guarded(&rig, &made, async {
+        let network = NetworkName::for_job(&lost);
+        // BORROW: explicit .as_str() instead of Deref coercion
+        let net_labels = Labels::new().with("candler.job", lost.as_str());
+        rig.cli
+            .network_create(&network, true, &net_labels)
+            .await
+            .expect("a network");
+        rig.destroyer.allow_network(network.as_str()); // BORROW: explicit .as_str()
+
         let first = start(&rig, &current, "agent", Some(&run), None);
         let removed = start(&rig, &current, "gateway", Some(&run), None);
         let third = start(&rig, &current, "gateway", Some(&run), None);
         let foreign = start(&rig, &other, "agent", Some(&other_run), None);
+        let lost_id = start(&rig, &lost, "agent", Some(&lost_run), Some(&network));
+        assert_eq!(listed(&rig, &lost), [lost_id.as_str()]); // BORROW: .as_str() compares the id
+        assert!(network_exists(&rig, &network).await);
 
         let gone = Command::new(rig.cli.binary())
             .args(["rm", "--force", "--volumes", removed.as_str()]) // BORROW: .as_str() hands the exact id to docker
@@ -467,9 +394,43 @@ async fn destroy_verifies_by_one_inspect() {
             third
         ); // BORROW: .as_str() compares the id
 
-        let view = FakeJobView::new(current.clone()).shared(); // BORROW: .clone() gives the view its own job
-        let swept = rig
-            .sweeper(&view)
+        // The view is of the current job; no record names any container here.
+        let view = FakeJobView::new(current.clone()) // BORROW: .clone() gives the view its own job
+            .with_lost(vec![lost.clone()]) // BORROW: .clone() gives the view its own job
+            .shared();
+        let sweeper = rig.sweeper(&view);
+
+        // A live sibling has no proof, and its supervisor holds its lock: its container survives.
+        let sibling = sweeper
+            .sweep_report(&SweepScope::Lost(other.clone())) // BORROW: .clone() gives the scope its own job
+            .await
+            .expect("a sweep");
+        assert!(sibling.sweep.destroyed.is_empty(), "{sibling:?}");
+        assert_eq!(listed(&rig, &other), [foreign.as_str()]); // BORROW: .as_str() compares the id
+
+        // The lost job's unrecorded container and its network go, and nothing else does.
+        let (lock, proof) = lost_lock(&rig, &lost);
+        let swept = sweeper.sweep_lost_report(&proof).await.expect("a sweep");
+        drop(lock);
+        assert_eq!(swept.sweep.destroyed.len(), 1, "{swept:?}");
+        assert!(!swept.sweep.unknown, "{swept:?}");
+        assert_eq!(swept.sweep.refused, Vec::new(), "{swept:?}");
+        assert_eq!(listed(&rig, &lost), Vec::<String>::new());
+        assert!(!network_exists(&rig, &network).await);
+        assert_eq!(listed(&rig, &other), [foreign.as_str()]); // BORROW: .as_str() compares the id
+        assert_eq!(listed(&rig, &current).len(), 2);
+
+        // An unrecorded labelled container of the live current job is refused, not destroyed.
+        let live_job = sweeper
+            .sweep_report(&SweepScope::CurrentJob)
+            .await
+            .expect("a sweep");
+        assert!(live_job.sweep.destroyed.is_empty(), "{live_job:?}");
+        assert_eq!(live_job.sweep.refused.len(), 2, "{live_job:?}");
+        assert_eq!(listed(&rig, &current).len(), 2);
+
+        // The sweep of the run destroys the run's containers by id and no other job's.
+        let swept = sweeper
             .sweep_report(&SweepScope::Run(run.clone())) // BORROW: .clone() gives the scope its own key
             .await
             .expect("a sweep");

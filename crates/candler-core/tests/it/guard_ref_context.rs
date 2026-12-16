@@ -25,9 +25,9 @@ use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep, T
 use candler_core::resolve::steps::image::ImageIdStep;
 use candler_core::resolve::steps::reference_pin::ReferencePinStep;
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::fakes::Silent;
 use candler_core::tree::BuildContext;
-use candler_schemas::execution::EventPayload;
-use candler_schemas::primitives::{Digest, FieldPath, RunKey};
+use candler_schemas::primitives::{Digest, FieldPath};
 use candler_schemas::refusal::Refusal;
 use candler_schemas::values::JsonValue;
 use futures::future::BoxFuture;
@@ -42,12 +42,6 @@ fn fp(text: &str) -> FieldPath {
 
 fn js(value: Value) -> JsonValue {
     JsonValue::new(value).expect("a JSON value")
-}
-
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
 }
 
 /// What the image service was asked: one entry per `ensure`, the digest of the build inputs it was

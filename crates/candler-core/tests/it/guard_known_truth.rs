@@ -1,188 +1,31 @@
-//! The blocked tests on simulated experiments of known truth hold their nominal error rate.
+//! The blocked tests on simulated experiments of known truth hold their nominal error rate, each
+//! fact at the layer it lives in.
 //!
-//! Each experiment is drawn from a seeded `SplitMix64` in the shape `analyze` reads: two arms of
-//! `plan.model` (`alpha`, `beta`) over blocks of `plan.other`, a fixed number of runs per cell.
-//! The manifests of a design do not depend on the draw, so a design is built once and each
-//! simulation only chooses which outcome record every run carries.
+//! The statistic layer calls `blocking::test_blocked` on hand-built blocks, the call
+//! `report::tested_of` makes, so its trials are cheap and number in the tens of thousands: it holds
+//! the size and the power of the tests. The report layer runs `Report::build` over fabricated runs,
+//! where assembling the blocks costs most of a trial, so it keeps a few hundred trials and the
+//! facts that only assembly can break: the blocks are not pooled. Both draw from a seeded
+//! `SplitMix64`.
 
-use std::time::Instant;
-
-use candler_core::analysis::report::{Comparison, Entry, Report, ReportInput, RunView, Tested};
+use candler_core::analysis::blocking::{Design as BlockedDesign, Stratum, test_blocked};
+use candler_core::analysis::permutation::UnitBlock;
+use candler_core::analysis::report::{
+    Comparison, Entry, PERMUTATION_SEED, Report, ReportInput, RunView, Tested,
+};
 use candler_core::analysis::splitmix::SplitMix64;
-use candler_core::analysis::tally::RunFacts;
 use candler_core::evaluation::selection::select::select;
-use candler_schemas::execution::RunManifest;
+use candler_core::testing::analysis::{self, EVALUATOR, Spec, view};
+use candler_core::testing::ids::request;
 use candler_schemas::outcome::OutcomeRecord;
-use candler_schemas::primitives::NameVersion;
-use serde_json::{Value, json};
+use candler_schemas::primitives::{FieldPath, NameVersion};
+use serde_json::json;
 
 const ALPHA: f64 = 0.05;
 /// The two-sided 99 % normal quantile.
 const Z99: f64 = 2.575_829_303_549;
 
-fn digest_text(c: char) -> String {
-    format!("sha256:{}", String::from(c).repeat(64))
-}
-
-/// The manifest of one run of `model` in `block` (`None` for no block factor). The key carries the
-/// cell's real digest.
-fn manifest(model: &str, block: Option<&str>, replicate: u32) -> RunManifest {
-    let mut values = vec![json!({"path": "plan.model", "value": model})];
-    let mut treatment = vec![
-        json!({"factor": "plan.model", "owns": ["plan.model"], "level": [{"path": "plan.model", "value": model}]}),
-    ];
-    if let Some(level) = block {
-        values.push(json!({"path": "plan.other", "value": level}));
-        treatment.push(json!({"factor": "plan.other", "owns": ["plan.other"], "level": [{"path": "plan.other", "value": level}]}));
-    }
-    let mut sources: Vec<Value> = values
-        .iter()
-        .map(|v| json!({"path": v["path"], "source": {"kind": "experiment_file"}}))
-        .collect();
-    sources.push(json!({"path": "harness", "source": {"kind": "experiment_file"}}));
-    let measured: Vec<Value> = [
-        ("provenance.eval_infra.commit", json!("abc1234")),
-        ("provenance.eval_infra.dirty", json!(false)),
-        ("provenance.sandbox_contract", json!("candler-container@1")),
-    ]
-    .into_iter()
-    .map(|(path, value)| json!({"path": path, "value": value, "source": {"kind": "experiment_file"}}))
-    .collect();
-    let body = |cell: &str| {
-        json!({
-            "schema": "run-manifest/2",
-            "run": {"cell": cell, "replicate": replicate, "attempt": 1},
-            "experiment": digest_text('0'),
-            "treatment": treatment,
-            "comparable": {
-                "values": values,
-                "harness": {"name": "h", "version": "1.0.0"},
-                "snapshots": [],
-                "inputs": [],
-                "environments": []
-            },
-            "sources": sources,
-            "secrets": [],
-            "measured": measured,
-            "deviations": [],
-            "integrity": {"kind": "valid"}
-        })
-    };
-    let probe: RunManifest = serde_json::from_value(body(&digest_text('f'))).expect("a manifest");
-    let cell = probe.cell_digest().to_string();
-    serde_json::from_value(body(cell.as_str())).expect("a manifest") // BORROW: explicit .as_str()
-}
-
-fn record(
-    run: &RunView,
-    n: usize,
-    expectation: &str,
-    role: &str,
-    status: &str,
-    weight: Option<(u32, u32)>,
-) -> OutcomeRecord {
-    let key = run.manifest.run();
-    let mut doc = json!({
-        "run": {"cell": key.cell().to_string(), "replicate": key.replicate(), "attempt": key.attempt()},
-        "expectation_id": expectation,
-        "role": role,
-        "evaluator": "suite-eval@1.0.0",
-        "instruments": [],
-        "suite_entry_digest": digest_text('1'),
-        "context_digest": digest_text('2'),
-        "request_id": format!("01926b3a-7c3e-7a1b-8c4d-{n:012x}"),
-        "status": status,
-        "evidence": [],
-    });
-    if let Some((num, den)) = weight {
-        doc["weight"] = json!({"num": num, "den": den});
-    }
-    serde_json::from_value(doc).expect("an outcome record")
-}
-
-/// A cell of a design: its model, its block and its number of runs.
-#[derive(Clone, Copy)]
-struct Cell {
-    model: &'static str,
-    block: Option<&'static str>,
-    runs: u32,
-}
-
-/// A design: the manifests of its runs and, for each run, the records it may carry, indexed by
-/// the run's outcome.
-struct Design {
-    cells: Vec<Cell>,
-    views: Vec<RunView>,
-    records: Vec<Vec<OutcomeRecord>>,
-    /// The cell of each run, by position in `cells`.
-    cell_of: Vec<usize>,
-}
-
-impl Design {
-    /// `weighted` designs grade `E3` with weights over 4 (outcome 0 to 4, a pass at 4); the others
-    /// grade `E1` pass or fail (outcome 0 or 1).
-    fn new(cells: &[Cell], weighted: bool) -> Self {
-        Self::with_den(cells, weighted.then_some(4))
-    }
-
-    /// `den` of `Some(d)` grades `E3` with weights over `d` (outcome 0 to `d`, a pass at `d`).
-    fn with_den(cells: &[Cell], den: Option<u32>) -> Self {
-        let weighted = den.is_some();
-        let mut views = Vec::new();
-        let mut records = Vec::new();
-        let mut cell_of = Vec::new();
-        for (at, cell) in cells.iter().enumerate() {
-            for replicate in 1..=cell.runs {
-                let manifest = manifest(cell.model, cell.block, replicate);
-                let view = RunView {
-                    facts: RunFacts::new(manifest.run().clone(), manifest.integrity().clone()),
-                    manifest,
-                };
-                let n = views.len() + 1;
-                let held = if weighted {
-                    let den = den.unwrap_or(4);
-                    (0..=den)
-                        .map(|num| {
-                            let status = if num == den { "pass" } else { "fail" };
-                            record(&view, n, "E3", "quality", status, Some((num, den)))
-                        })
-                        .collect()
-                } else {
-                    ["fail", "pass"]
-                        .map(|status| record(&view, n, "E1", "gate", status, None))
-                        .to_vec()
-                };
-                records.push(held);
-                views.push(view);
-                cell_of.push(at);
-            }
-        }
-        Self {
-            cells: cells.to_vec(),
-            views,
-            records,
-            cell_of,
-        }
-    }
-
-    /// The report over the runs carrying the record `outcomes` names for each.
-    fn report(&self, outcomes: &[usize]) -> Report {
-        let chosen = self
-            .records
-            .iter()
-            .zip(outcomes)
-            .map(|(held, outcome)| held.get(*outcome).expect("an outcome").clone());
-        Report::build(ReportInput {
-            selection: select(chosen),
-            evaluator: "suite-eval@1.0.0"
-                .parse::<NameVersion>()
-                .expect("name@version"),
-            runs: self.views.clone(),
-            unsealed: Vec::new(),
-        })
-        .expect("the report builds")
-    }
-}
+// ---- the statistic ---------------------------------------------------------------
 
 /// A uniform draw on `[0, 1)`.
 fn uniform(rng: &mut SplitMix64) -> f64 {
@@ -193,45 +36,6 @@ fn uniform(rng: &mut SplitMix64) -> f64 {
 /// Binomial draws of `trials` at rate `p`.
 fn binomial(rng: &mut SplitMix64, trials: u32, p: f64) -> usize {
     (0..trials).filter(|_| uniform(rng) < p).count()
-}
-
-/// The comparison of `plan.model` and its one tested entry.
-fn model_test(report: &Report) -> &Tested {
-    let comparison: &Comparison = report
-        .comparisons
-        .iter()
-        .find(|c| c.factor.to_string() == "plan.model")
-        .expect("a comparison of plan.model");
-    let [Entry::Tested(tested)] = comparison.entries.as_slice() else {
-        panic!("one tested entry: {:?}", comparison.entries);
-    };
-    tested
-}
-
-/// Draws one experiment of a binary design whose cell `i` passes at rate `rates[i]` and returns
-/// the passes of each cell.
-fn draw_binary(design: &Design, rates: &[f64], rng: &mut SplitMix64) -> Vec<usize> {
-    design
-        .cells
-        .iter()
-        .zip(rates)
-        .map(|(cell, p)| binomial(rng, cell.runs, *p))
-        .collect()
-}
-
-/// The outcome of each run when the first `passes[i]` runs of cell `i` pass.
-fn outcomes_of(design: &Design, passes: &[usize]) -> Vec<usize> {
-    let mut seen = vec![0_usize; passes.len()];
-    design
-        .cell_of
-        .iter()
-        .map(|cell| {
-            let count = seen.get_mut(*cell).expect("a cell");
-            *count += 1;
-            let limit = *passes.get(*cell).expect("a cell");
-            usize::from(*count <= limit)
-        })
-        .collect()
 }
 
 /// The rejection rate and the half-width of its 99 % interval around the rate itself.
@@ -284,108 +88,303 @@ where
     })
 }
 
-/// The rejection count of `trials` binary experiments over `design` at `rates`, by the blocked
-/// test of `plan.model`.
-fn rejections_blocked(design: &Design, rates: &[f64], trials: u32, seed: u64) -> u32 {
+/// One block of a binary experiment at the statistic: the runs and the pass rate of each arm.
+struct Block {
+    runs: (u32, u32),
+    rates: (f64, f64),
+}
+
+/// The passes of `runs` runs at rate `p`.
+fn passes(rng: &mut SplitMix64, runs: u32, p: f64) -> u64 {
+    u64::try_from(binomial(rng, runs, p)).unwrap_or(0)
+}
+
+/// The rejection count of `trials` binary experiments over `blocks`, each drawn as the passes of
+/// the two arms of every block and tested by `test_blocked`, the call `analyze` makes.
+fn rejections_at_statistic(blocks: &[Block], trials: u32, seed: u64) -> u32 {
+    let level: FieldPath = "plan.other".parse().expect("a field path");
     simulate(trials, seed, |rng| {
-        let passes = draw_binary(design, rates, rng);
-        let report = design.report(&outcomes_of(design, &passes));
-        (u32::from(model_test(&report).p < ALPHA), 0)
+        let strata: Vec<Stratum> = blocks
+            .iter()
+            .enumerate()
+            .map(|(at, block)| Stratum {
+                key: vec![(level.clone(), json!(at))], // BORROW: the stratum owns its key
+                a: (
+                    passes(rng, block.runs.0, block.rates.0),
+                    u64::from(block.runs.0),
+                ),
+                b: (
+                    passes(rng, block.runs.1, block.rates.1),
+                    u64::from(block.runs.1),
+                ),
+            })
+            .collect();
+        let blocked =
+            test_blocked(&BlockedDesign::Binary(&strata), PERMUTATION_SEED).expect("a test");
+        (u32::from(blocked.p < ALPHA), 0)
     })
     .0
 }
 
-/// Two arms over two blocks, `runs` per cell in the order alpha x, alpha y, beta x, beta y.
-fn two_by_two(runs: [u32; 4]) -> Vec<Cell> {
-    let [ax, ay, bx, by] = runs;
-    [
-        ("alpha", "x", ax),
-        ("alpha", "y", ay),
-        ("beta", "x", bx),
-        ("beta", "y", by),
-    ]
-    .map(|(model, block, runs)| Cell {
-        model,
-        block: Some(block),
-        runs,
-    })
-    .to_vec()
-}
-
-/// Guards: the false-positive rate of the blocked binary test under H0. Both arms pass at 0.3 in
-/// block x and 0.6 in block y (equal within blocks, unequal between them), 12 runs per cell; the
-/// 99 % binomial interval of the rejection rate of 2 000 experiments at 0.05 contains 0.05.
-/// Oracle: the planted truth (no difference within any block) and the binomial variance of a
-/// rate of 0.05 over 2 000 trials.
-/// Bite: report Fisher's p in place of the mid-p, or a p of 0.01, and the rate leaves the
-/// interval.
+/// Guards: the false-positive rate of the blocked binary test under H0, at the statistic. Both
+/// arms pass at 0.3 in block x and 0.6 in block y (equal within blocks, unequal between them), 12
+/// runs per cell; the rejection rate of 20 000 experiments lies in the 99 % binomial interval of
+/// 0.05 (half-width 0.004).
+/// Oracle: the planted truth (no difference within any block) and the binomial variance of a rate
+/// of 0.05 over 20 000 trials.
+/// Bite: a constant p of 0.01 from the multi-block path leaves the interval.
 #[test]
 fn kt_h0_binary_nominal() {
-    let design = Design::new(&two_by_two([12; 4]), false);
-    let trials = 2_000;
-    let start = Instant::now();
-    let rejected = rejections_blocked(&design, &[0.3, 0.6, 0.3, 0.6], trials, 0x00C0_FFEE);
-    let (rate, half) = rate_of(rejected, trials);
-    println!(
-        "kt_h0_binary_nominal: {rejected}/{trials} = {rate:.4} (+-{half:.4}), {:?}",
-        start.elapsed()
-    );
+    const TRIALS: u32 = 20_000;
+    let blocks = [(0.3, 0.3), (0.6, 0.6)].map(|rates| Block {
+        runs: (12, 12),
+        rates,
+    });
+    let rejected = rejections_at_statistic(&blocks, TRIALS, 0x00C0_FFEE);
+    let (rate, half) = rate_of(rejected, TRIALS);
+    println!("kt_h0_binary_nominal: {rejected}/{TRIALS} = {rate:.4} (+-{half:.4})");
     assert!(
-        holds(rejected, trials, ALPHA),
+        holds(rejected, TRIALS, ALPHA),
         "rejection rate {rate:.4} outside the 99 % interval of 0.05"
     );
 }
 
 /// Guards: the power of the blocked binary test at a difference of 0.2 (B minus A in every
-/// block: 0.3 to 0.5 in block x, 0.5 to 0.7 in block y), 12 runs per cell, 1 500 experiments. It
-/// is reported with its 95 % interval and must lie above alpha.
-/// Oracle: the planted difference of 0.2; a test that rejects above its size has some power.
-/// Bite: a test that never rejects (p of 1) turns it red; it asserts only that power exceeds
-/// alpha.
+/// block: 0.3 to 0.5 in block x, 0.5 to 0.7 in block y), 12 runs per cell, 20 000 experiments:
+/// the rejection rate is at least 0.27.
+/// Oracle: the normal approximation of the stratified difference, whose standard error over the
+/// two blocks is sqrt((0.46 / 12 + 0.46 / 12) / 4) = 0.138, so a power of Phi(0.2 / 0.138 - 1.96)
+/// = 0.30; the bound leaves 0.03 for the discreteness of 12 runs.
+/// Bite: a test that never rejects (p of 1) gives 0 and turns it red.
 #[test]
 fn kt_power_at_0_2() {
-    let design = Design::new(&two_by_two([12; 4]), false);
-    let trials = 1_500;
-    let rejected = rejections_blocked(&design, &[0.3, 0.5, 0.5, 0.7], trials, 0x0BAD_5EED);
-    let power = f64::from(rejected) / f64::from(trials);
-    let half = 1.96 * (power * (1.0 - power) / f64::from(trials)).sqrt();
-    println!(
-        "kt_power_at_0_2: {rejected}/{trials} = {power:.4} (95 % interval {:.4} to {:.4})",
-        power - half,
-        power + half
-    );
-    assert!(power > ALPHA, "power {power:.4} is not above alpha");
+    const TRIALS: u32 = 20_000;
+    let blocks = [(0.3, 0.5), (0.5, 0.7)].map(|rates| Block {
+        runs: (12, 12),
+        rates,
+    });
+    let rejected = rejections_at_statistic(&blocks, TRIALS, 0x0BAD_5EED);
+    let (power, half) = rate_of(rejected, TRIALS);
+    println!("kt_power_at_0_2: {rejected}/{TRIALS} = {power:.4} (+-{half:.4})");
+    assert!(power >= 0.27, "power {power:.4} is below 0.27");
 }
 
-/// Guards: Simpson's paradox. H0 holds within blocks (both arms pass at 0.8 in block x and 0.2 in
-/// block y) but alpha runs mostly in x (20 and 5 runs) and beta mostly in y (5 and 20), so the
-/// pooled arms differ (about 0.68 against 0.32). Over 2 000 experiments the blocked rate holds
-/// 0.05; the pooled test of the same counts rejects at a rate outside that interval.
+/// One weighted experiment over two blocks of 6 runs per arm, each run weighted by `draw` from the
+/// level of its block; 1 when the blocked test rejects.
+fn weighted_rejection<F>(rng: &mut SplitMix64, levels: &[(f64, u32)], mut draw: F) -> u32
+where
+    F: FnMut(&mut SplitMix64, (f64, u32)) -> (f64, f64),
+{
+    let blocks: Vec<UnitBlock> = levels
+        .iter()
+        .map(|level| UnitBlock {
+            a: (0..6).map(|_| draw(rng, *level)).collect(),
+            b: (0..6).map(|_| draw(rng, *level)).collect(),
+        })
+        .collect();
+    let blocked =
+        test_blocked(&BlockedDesign::Weighted(&blocks), PERMUTATION_SEED).expect("a test");
+    u32::from(blocked.p < ALPHA)
+}
+
+/// Guards: the validity of the weighted (permutation) test under H0, on the two kinds of weight.
+/// Both arms draw at 0.4 in block x and 0.7 in block y, 6 runs per cell, 300 experiments each.
+/// With the five weights of counts over 4 the statistic ties heavily and the test, which counts a
+/// tie as at least as extreme, is conservative: its rate stays at or below the upper limit of the
+/// 99 % interval of 0.05 (0.082 at 300 trials; measured 0.02 to 0.03). With weights on a grid of
+/// 1 000 there are no ties and the rate lies inside the interval of 0.05 (half-width 0.032).
+/// Oracle: the planted truth (no difference within any block) and the binomial variance of a rate
+/// of 0.05 over 300 trials.
+/// Bite: a constant p of 0.01 on the weighted path (it rejects every experiment) or of 1 (it
+/// rejects none) leaves the interval of the continuous scenario.
+#[test]
+fn kt_h0_weighted_nominal() {
+    const TRIALS: u32 = 300;
+    const GRID: u32 = 1_000;
+    const COUNTS: u32 = 4;
+    // The two blocks: the pass rate of the counts and the same rate in thousandths.
+    let levels = [(0.4, 400_u32), (0.7, 700)];
+    let (tied, continuous) = simulate(TRIALS, 0x0E16_47ED, |rng| {
+        let tied = weighted_rejection(rng, &levels, |rng, (rate, _)| {
+            let count = u32::try_from(binomial(rng, COUNTS, rate)).unwrap_or(0);
+            (f64::from(count), f64::from(COUNTS))
+        });
+        let continuous = weighted_rejection(rng, &levels, |rng, (_, top)| {
+            let draw = u32::try_from(rng.next_u64() >> 32).unwrap_or(0);
+            (f64::from(draw % top), f64::from(GRID))
+        });
+        (tied, continuous)
+    });
+    let (tied_rate, _) = rate_of(tied, TRIALS);
+    let (continuous_rate, half) = rate_of(continuous, TRIALS);
+    println!(
+        "kt_h0_weighted_nominal: tied {tied}/{TRIALS} = {tied_rate:.4}, continuous {continuous}/{TRIALS} = {continuous_rate:.4} (+-{half:.4})"
+    );
+    assert!(
+        within_upper(tied, TRIALS, ALPHA),
+        "tied rejection rate {tied_rate:.4} above the upper limit of the 99 % interval of 0.05"
+    );
+    assert!(
+        holds(continuous, TRIALS, ALPHA),
+        "continuous rejection rate {continuous_rate:.4} outside the 99 % interval of 0.05"
+    );
+}
+
+// ---- the report ------------------------------------------------------------------
+
+/// A cell of a report design: its model, its block and its number of runs.
+#[derive(Clone, Copy)]
+struct Cell {
+    model: &'static str,
+    block: Option<&'static str>,
+    runs: u32,
+}
+
+/// A report design: the runs of its cells and, for each run, the two records it may carry (a fail
+/// and a pass on `E1`), indexed by the run's outcome.
+struct Design {
+    cells: Vec<Cell>,
+    views: Vec<RunView>,
+    records: Vec<[OutcomeRecord; 2]>,
+    /// The cell of each run, by position in `cells`.
+    cell_of: Vec<usize>,
+}
+
+impl Design {
+    fn new(cells: &[Cell]) -> Self {
+        let mut views = Vec::new();
+        let mut records = Vec::new();
+        let mut cell_of = Vec::new();
+        for (at, cell) in cells.iter().enumerate() {
+            for replicate in 1..=cell.runs {
+                let mut spec = Spec::new(cell.model, replicate);
+                if let Some(level) = cell.block {
+                    spec.extra = vec![("plan.other", json!(level))];
+                    spec.factors.push("plan.other");
+                }
+                let run = view(&spec);
+                let n = views.len() + 1;
+                records.push(["fail", "pass"].map(|status| {
+                    analysis::record(
+                        EVALUATOR,
+                        run.manifest.run(),
+                        &request(n),
+                        "E1",
+                        "gate",
+                        (status, None, None),
+                    )
+                }));
+                views.push(run);
+                cell_of.push(at);
+            }
+        }
+        Self {
+            cells: cells.to_vec(),
+            views,
+            records,
+            cell_of,
+        }
+    }
+
+    /// The report over the runs carrying the record `outcomes` names for each.
+    fn report(&self, outcomes: &[usize]) -> Report {
+        let chosen = self
+            .records
+            .iter()
+            .zip(outcomes)
+            .map(|(held, outcome)| held.get(*outcome).expect("an outcome").clone());
+        Report::build(ReportInput {
+            selection: select(chosen),
+            evaluator: EVALUATOR.parse::<NameVersion>().expect("name@version"),
+            runs: self.views.clone(),
+            unsealed: Vec::new(),
+        })
+        .expect("the report builds")
+    }
+
+    /// The rejection of `plan.model` by the report of an experiment whose cell `i` passes at rate
+    /// `rates[i]`.
+    fn rejects(&self, rates: &[f64], rng: &mut SplitMix64) -> bool {
+        let passes = draw_binary(self, rates, rng);
+        model_test(&self.report(&outcomes_of(self, &passes))).p < ALPHA
+    }
+}
+
+/// The comparison of `plan.model` and its one tested entry.
+fn model_test(report: &Report) -> &Tested {
+    let comparison: &Comparison = report
+        .comparisons
+        .iter()
+        .find(|c| c.factor.to_string() == "plan.model")
+        .expect("a comparison of plan.model");
+    let [Entry::Tested(tested)] = comparison.entries.as_slice() else {
+        panic!("one tested entry: {:?}", comparison.entries);
+    };
+    tested
+}
+
+/// Draws one experiment of a design whose cell `i` passes at rate `rates[i]` and returns the
+/// passes of each cell.
+fn draw_binary(design: &Design, rates: &[f64], rng: &mut SplitMix64) -> Vec<usize> {
+    design
+        .cells
+        .iter()
+        .zip(rates)
+        .map(|(cell, p)| binomial(rng, cell.runs, *p))
+        .collect()
+}
+
+/// The outcome of each run when the first `passes[i]` runs of cell `i` pass.
+fn outcomes_of(design: &Design, passes: &[usize]) -> Vec<usize> {
+    let mut seen = vec![0_usize; passes.len()];
+    design
+        .cell_of
+        .iter()
+        .map(|cell| {
+            let count = seen.get_mut(*cell).expect("a cell");
+            *count += 1;
+            let limit = *passes.get(*cell).expect("a cell");
+            usize::from(*count <= limit)
+        })
+        .collect()
+}
+
+/// Two arms over blocks: the cells in the order alpha x, beta x, alpha y, beta y, ...; `runs` and
+/// the model are given for each.
+fn arms(blocks: &[(&'static str, u32, u32)]) -> Vec<Cell> {
+    blocks
+        .iter()
+        .flat_map(|(block, alpha, beta)| {
+            [("alpha", *alpha), ("beta", *beta)].map(|(model, runs)| Cell {
+                model,
+                block: Some(block),
+                runs,
+            })
+        })
+        .collect()
+}
+
+/// Guards: Simpson's paradox at the report. H0 holds within blocks (both arms pass at 0.8 in block
+/// x and 0.2 in block y) but alpha runs mostly in x (20 and 5 runs) and beta mostly in y (5 and
+/// 20), so the pooled arms differ (about 0.68 against 0.32). Over 200 experiments the blocked rate
+/// lies in the 99 % interval of 0.05 (half-width 0.04); the pooled test of the same counts rejects
+/// at a rate outside it.
 /// Oracle: the planted truth, and the pooled rates computed from the allocation by arithmetic.
-/// Bite: pool the blocks in `analyze` and the blocked rate leaves the interval.
+/// Bite: pool the blocks in `analyze` (an empty `declared` in the `Plan` of `analyze`) and the
+/// blocked rate leaves the interval.
 #[test]
 fn kt_simpson_blocked_holds() {
-    let blocked = Design::new(&two_by_two([20, 5, 5, 20]), false);
-    let pooled = Design::new(
-        &[
-            Cell {
-                model: "alpha",
-                block: None,
-                runs: 25,
-            },
-            Cell {
-                model: "beta",
-                block: None,
-                runs: 25,
-            },
-        ],
-        false,
-    );
-    let trials = 2_000;
-    let (by_block, by_pool) = simulate(trials, 0x0051_3350, |rng| {
-        let passes = draw_binary(&blocked, &[0.8, 0.2, 0.8, 0.2], rng);
+    const TRIALS: u32 = 200;
+    let blocked = Design::new(&arms(&[("x", 20, 5), ("y", 5, 20)]));
+    let pooled = Design::new(&["alpha", "beta"].map(|model| Cell {
+        model,
+        block: None,
+        runs: 25,
+    }));
+    let (by_block, by_pool) = simulate(TRIALS, 0x0051_3350, |rng| {
+        let passes = draw_binary(&blocked, &[0.8, 0.8, 0.2, 0.2], rng);
         let report = blocked.report(&outcomes_of(&blocked, &passes));
-        let [ax, ay, bx, by] = passes.as_slice() else {
+        let [ax, bx, ay, by] = passes.as_slice() else {
             panic!("four cells");
         };
         let flat = pooled.report(&outcomes_of(&pooled, &[ax + ay, bx + by]));
@@ -394,112 +393,35 @@ fn kt_simpson_blocked_holds() {
             u32::from(model_test(&flat).p < ALPHA),
         )
     });
-    println!("kt_simpson_blocked_holds: blocked {by_block}/{trials}, pooled {by_pool}/{trials}");
+    println!("kt_simpson_blocked_holds: blocked {by_block}/{TRIALS}, pooled {by_pool}/{TRIALS}");
     assert!(
-        holds(by_block, trials, ALPHA),
-        "blocked rate {by_block}/{trials} outside the interval of 0.05"
+        holds(by_block, TRIALS, ALPHA),
+        "blocked rate {by_block}/{TRIALS} outside the interval of 0.05"
     );
     assert!(
-        !holds(by_pool, trials, ALPHA),
-        "pooled rate {by_pool}/{trials} inside the interval of 0.05"
+        !holds(by_pool, TRIALS, ALPHA),
+        "pooled rate {by_pool}/{TRIALS} inside the interval of 0.05"
     );
 }
 
-/// Guards: the validity of the weighted (permutation) test under H0 when weights tie. Outcomes are
-/// counts over 4 at rate 0.4 in block x and 0.7 in block y for both arms, 6 runs per cell, so the
-/// weights take 5 values and the statistic ties heavily. The test counts a tie as at least as
-/// extreme, so it is conservative here: the rejection rate stays at or below the upper limit of
-/// the 99 % interval of 0.05 (0.063), an upper bound only (A15). Measured: 0.024 at 6 runs per cell
-/// and 0.025 at 10. `kt_h0_weighted_continuous` holds the two-sided interval without ties.
-/// Oracle: the planted truth and the binomial variance of a rate of 0.05.
-/// Bite: a constant p of 0.01 exceeds the upper limit.
+/// Guards: the blocked test of unequal blocks under H0, at the report. Three blocks of unequal
+/// size and unequal rate (alpha and beta runs 24 and 8 at 0.8, 16 and 16 at 0.5, 8 and 24 at
+/// 0.2), both arms alike within every block; over 100 experiments the rejection rate lies in the
+/// 99 % interval of 0.05 (half-width 0.056).
+/// Oracle: the planted truth (no difference within any block) and the binomial variance of a rate
+/// of 0.05 over 100 trials; pooled, the arms would pass at 0.60 and 0.40.
+/// Bite: pool the blocks in `analyze` (an empty `declared` in the `Plan` of `analyze`) and the
+/// rate leaves the interval.
 #[test]
-fn kt_h0_weighted_nominal() {
-    const WEIGHTED_TRIALS: u32 = 1_000;
-    let design = Design::new(&two_by_two([6; 4]), true);
-    let rates = [0.4, 0.7, 0.4, 0.7];
-    let start = Instant::now();
-    let (rejected, _) = simulate(WEIGHTED_TRIALS, 0x0E16_47ED, |rng| {
-        let outcomes: Vec<usize> = design
-            .cell_of
-            .iter()
-            .map(|cell| binomial(rng, 4, *rates.get(*cell).expect("a rate")))
-            .collect();
-        let report = design.report(&outcomes);
-        (u32::from(model_test(&report).p < ALPHA), 0)
-    });
-    let (rate, half) = rate_of(rejected, WEIGHTED_TRIALS);
-    println!(
-        "kt_h0_weighted_nominal: {rejected}/{WEIGHTED_TRIALS} = {rate:.4} (+-{half:.4}), {:?}",
-        start.elapsed()
-    );
-    assert!(
-        within_upper(rejected, WEIGHTED_TRIALS, ALPHA),
-        "rejection rate {rate:.4} above the upper limit of the 99 % interval of 0.05"
-    );
-}
-
-/// Guards: the false-positive rate of the one-block binary test (the mid-p) under H0. Both arms
-/// pass at 0.3 in the one block, 12 runs per arm; the 99 % binomial interval of the rejection
-/// rate of 4 000 experiments at 0.05 contains 0.05.
-/// Oracle: the planted truth (no difference) and the binomial variance of a rate of 0.05 over
-/// 4 000 trials.
-/// Bite: report Fisher's p in place of the mid-p on the one-block path and the rate leaves the
-/// interval.
-#[test]
-fn kt_h0_one_block_nominal() {
-    let cells = [("alpha", 12), ("beta", 12)].map(|(model, runs)| Cell {
-        model,
-        block: Some("x"),
-        runs,
-    });
-    let design = Design::new(&cells, false);
-    let trials = 4_000;
-    let start = Instant::now();
-    let rejected = rejections_blocked(&design, &[0.3, 0.3], trials, 0x0001_B10C);
-    let (rate, half) = rate_of(rejected, trials);
-    println!(
-        "kt_h0_one_block_nominal: {rejected}/{trials} = {rate:.4} (+-{half:.4}), {:?}",
-        start.elapsed()
-    );
-    assert!(
-        holds(rejected, trials, ALPHA),
-        "rejection rate {rate:.4} outside the 99 % interval of 0.05"
-    );
-}
-
-/// Guards: the false-positive rate of the weighted (permutation) test under H0 when the weights
-/// carry no ties. Weights are on a grid of 1 000 (uniform up to 0.4 in block x and 0.7 in block y
-/// for both arms), 6 runs per cell, 1 000 experiments; the 99 % binomial interval of the
-/// rejection rate at 0.05 contains 0.05. With the five weights of `kt_h0_weighted_nominal` the
-/// statistic ties often and the rate falls to about half of alpha.
-/// Oracle: the planted truth and the binomial variance of a rate of 0.05.
-/// Bite: a constant p of 0.01 leaves the interval.
-#[test]
-fn kt_h0_weighted_continuous() {
-    const DEN: u32 = 1_000;
-    const TRIALS: u32 = 1_000;
-    let design = Design::with_den(&two_by_two([6; 4]), Some(DEN));
-    let upper = [400_u32, 700, 400, 700];
-    let start = Instant::now();
-    let (rejected, _) = simulate(TRIALS, 0x0E16_47ED, |rng| {
-        let outcomes: Vec<usize> = design
-            .cell_of
-            .iter()
-            .map(|cell| {
-                let top = *upper.get(*cell).expect("a limit");
-                let draw = u32::try_from(rng.next_u64() >> 32).unwrap_or(0);
-                usize::try_from(draw % top).unwrap_or(0)
-            })
-            .collect();
-        let report = design.report(&outcomes);
-        (u32::from(model_test(&report).p < ALPHA), 0)
+fn kt_h0_unequal_blocks_nominal() {
+    const TRIALS: u32 = 100;
+    let design = Design::new(&arms(&[("x", 24, 8), ("y", 16, 16), ("z", 8, 24)]));
+    let rates = [0.8, 0.8, 0.5, 0.5, 0.2, 0.2];
+    let (rejected, _) = simulate(TRIALS, 0x0000_B10C, |rng| {
+        (u32::from(design.rejects(&rates, rng)), 0)
     });
     let (rate, half) = rate_of(rejected, TRIALS);
-    println!(
-        "kt_h0_weighted_continuous: {rejected}/{TRIALS} = {rate:.4} (+-{half:.4}), {:?}",
-        start.elapsed()
-    );
+    println!("kt_h0_unequal_blocks_nominal: {rejected}/{TRIALS} = {rate:.4} (+-{half:.4})");
     assert!(
         holds(rejected, TRIALS, ALPHA),
         "rejection rate {rate:.4} outside the 99 % interval of 0.05"
