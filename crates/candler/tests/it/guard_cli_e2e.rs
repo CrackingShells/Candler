@@ -451,7 +451,7 @@ mod kill_e2e {
     /// Bite: `kill` stops only the first target, so the second lost job keeps its container and
     /// network.
     #[test]
-    #[ignore = "needs a Docker daemon; run by the container-e2e group"]
+    #[ignore = "needs a Docker daemon; run by the container-e2e groups"]
     fn b40_kill_all_destroys_lost_jobs_containers() {
         let real = real_docker();
         let scratch = tempfile::tempdir().unwrap();
@@ -801,11 +801,8 @@ mod shim_refusals {
 #[path = "guard_cli_e2e/i8_e2e.rs"]
 mod i8_e2e;
 
-/// Both harnesses install and trace one declared MCP server the same way.
-#[path = "guard_cli_e2e/parity_e2e.rs"]
-mod parity_e2e;
-
-/// A plug-in grades a real run on each harness by what its trace says of the shell and MCP calls.
+/// A plug-in grades a real run on each harness by what its trace says of the shell and MCP calls,
+/// and both harnesses install the one declared MCP server the same way.
 #[path = "guard_cli_e2e/graded_trace_e2e.rs"]
 mod graded_trace_e2e;
 

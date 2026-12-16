@@ -368,7 +368,7 @@ fn frames_text(path: &Path) -> String {
 /// Bite: `-i` dropped from the interactive start (the stdin row ends with exit code 143 and no
 /// echo); the stop signalling the client instead of running `docker stop` (the stop row).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs a docker daemon and the testagent image; run by the container-e2e group"]
+#[ignore = "needs a docker daemon and the testagent image; run by the container-e2e groups"]
 async fn agent_create_then_attach() {
     let image = TestImage::new(TESTAGENT_CONTEXT);
     let mut failures = Vec::new();
@@ -506,7 +506,7 @@ async fn agent_create_then_attach() {
 /// each container id that carried the test's labels while the probe ran.
 /// Bite: skip the destroy after the reads (the container is left).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs a docker daemon and the testagent image; run by the container-e2e group"]
+#[ignore = "needs a docker daemon and the testagent image; run by the container-e2e groups"]
 async fn server_that_exits_refuses_the_job_in_docker() {
     let image = TestImage::new(TESTAGENT_CONTEXT);
     let world = World::new(&image, true);

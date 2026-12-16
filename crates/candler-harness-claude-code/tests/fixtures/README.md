@@ -28,7 +28,7 @@ gzip -dc streams/<name>/agent_stream.jsonl.gz | jq -nrR -f usage_totals.jq > str
 ## Record a stream again
 
 `shell_exit_stderr_timeout` and `shell_exit_semantics` are real recordings of Claude Code on the parity rig of
-`crates/candler/tests/it/guard_cli_e2e/parity_e2e.rs`: the production gateway sidecar in front of the scripted
+`crates/candler/tests/it/guard_cli_e2e/graded_trace_e2e.rs`: the production gateway sidecar in front of the scripted
 fake model `assets/docker/fakemodel/fakemodel.py`, `bypassPermissions`, one cell. No token is spent. Docker
 must be running; the agent image is the one `candler run` builds for the cell.
 

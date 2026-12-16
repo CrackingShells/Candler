@@ -1,7 +1,7 @@
 //! The real-Docker guard of the `OpenCode` stop script: the real `opencode` binary in the base
 //! image is interrupted by the driver's stop script, and the export collected afterwards says so.
 //!
-//! The test builds the base image under the tag the version-probe guard uses and removes that image
+//! The test builds the base image under the tag the control guard's `OpenCode` row uses and removes that image
 //! by exact id when the build created it; it names its one container and docker removes it on exit.
 #![cfg(test)]
 
@@ -23,7 +23,7 @@ use candler_schemas::trace::{EndedBy, SessionId};
 use candler_schemas::values::{JsonValue, ResolvedValue};
 use serde_json::{Value, json};
 
-use super::version_probe_e2e::build_base_image;
+use super::control_e2e::build_base_image;
 
 // TRAIT_OBJECT: a test returns any error its steps raise; the error is only printed
 type Res<T> = Result<T, Box<dyn Error>>;

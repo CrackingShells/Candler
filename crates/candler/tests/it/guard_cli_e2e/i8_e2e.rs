@@ -262,7 +262,6 @@ fn i8_canary_never_reaches_the_agent() {
             "127.0.0.1"
         }
     );
-    let before = must(&real, &["ps", "-aq"]);
     let mut made = Made::default();
     made.real.clone_from(&real); // BORROW: the cleanup owns its client path
 
@@ -486,13 +485,22 @@ fn i8_canary_never_reaches_the_agent() {
         );
     }
 
-    // give back what the test made, by exact id, and compare
+    // give back what the test made, by exact id, and look for what is left by its own label
+    // and id: the machine's other containers are not this guard's to count
     drop(made);
-    assert_eq!(
-        must(&real, &["ps", "-aq"]),
-        before,
-        "no container is left behind"
-    );
+    let fake_id = format!("id={fake}");
+    let lists: [&[&str]; 3] = [
+        &["ps", "-aq", "--filter", &filter],
+        &["ps", "-aq", "--filter", &fake_id],
+        &["network", "ls", "-q", "--filter", &filter],
+    ];
+    for args in lists {
+        assert_eq!(
+            must(&real, args),
+            "",
+            "docker {args:?} lists what the test left behind"
+        );
+    }
 }
 
 /// Inspects every container of the job that `seen` does not hold yet: those with the job's label

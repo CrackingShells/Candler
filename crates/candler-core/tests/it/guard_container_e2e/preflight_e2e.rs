@@ -41,7 +41,7 @@ fn docker(args: &[String]) -> std::process::Output {
 /// Bite: mount the file read-write, or skip the placeholder the mount point needs (docker then
 /// fails with `mountpoint ... is outside of rootfs`).
 #[test]
-#[ignore = "needs a docker daemon and the testagent image; run by the container-e2e group"]
+#[ignore = "needs a docker daemon and the testagent image; run by the container-e2e groups"]
 fn workspace_file_reads_and_refuses_a_write_in_docker() {
     let image = TestImage::new(TESTAGENT_CONTEXT);
     let home = std::env::var("HOME").expect("HOME");

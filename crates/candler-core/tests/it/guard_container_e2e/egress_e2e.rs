@@ -37,8 +37,9 @@ use crate::support::test_image::{SIDECAR_CONTEXT, TESTAGENT_CONTEXT, TestImage};
 
 /// The listed names. Port 8080 belongs to one host, 9443 is shared, the last three resolve to
 /// loopback, link-local and, at first, to a decoy; `multi.test` answers two addresses, the first
-/// refusing connections and the second a link-local sink; `low.test` listens below 1024.
-const LISTED: [&str; 9] = [
+/// refusing connections and the second a link-local sink; `low.test` listens below 1024;
+/// `silent.test` is answered by nothing on any network.
+const LISTED: [&str; 10] = [
     "allowed.test:8080",
     "a.test:9443",
     "b.test:9443",
@@ -48,6 +49,7 @@ const LISTED: [&str; 9] = [
     "multi.test:7004",
     "low.test:443",
     "upstream.test:8443",
+    "silent.test:7005",
 ];
 
 /// A TLS client that verifies the fake's certificate against the rig's authority, sends one
@@ -428,18 +430,22 @@ fn probe_host(
 /// link-local, or proxying through the gateway. Oracle: the connection log of each target (and
 /// of a listener on the host), read with `docker logs`; a row passes on the bytes the target
 /// received, never on the client's error.
-/// Guards: D2 — an allowlisted TLS host is reachable byte-for-byte through the proxy: a real TLS
-/// client finishes the handshake against the rig's TLS fake, verifies its certificate and reads a
-/// 200 through the proxy. Oracle: the client's own TLS stack (a corrupted handshake fails its
-/// verification) and the status line the fake answers. Bite: `EGRESS_RIG_BITE=string_events` (the
-/// filter takes the string events `upload` and `download`, which rewrite invalid UTF-8) turns the
-/// handshake row red.
 /// Bite: `EGRESS_RIG_BITE=agent_on_egress` (the product's `agent_networks` is asked for a
 /// `bridge` cell, so the agent joins the egress network),
 /// `no_link_local` (the host link-local lookup finds nothing: on Linux under CI the row fails, and
 /// elsewhere it prints that it skipped), `pinned` (the proxy caches an upstream address for an hour), `no_filter` (the proxy's
 /// loopback filter forwards everything) and `first_entry_retry` (the filter reads only the first
 /// address nginx tried, and nginx retries the next one) each turn rows red.
+/// Guards: D2 — an allowlisted TLS host is reachable byte-for-byte through the proxy: a real TLS
+/// client finishes the handshake against the rig's TLS fake, verifies its certificate and reads a
+/// 200 through the proxy. Oracle: the client's own TLS stack (a corrupted handshake fails its
+/// verification) and the status line the fake answers. Bite: `EGRESS_RIG_BITE=string_events` (the
+/// filter takes the string events `upload` and `download`, which rewrite invalid UTF-8) turns the
+/// handshake row red.
+/// Guards: the proxy never resolves a listed name to itself, even when nothing on the egress
+/// network answers to it (row 13). Oracle: docker's resolver at 127.0.0.11 asked from inside the
+/// proxy, against the address `docker inspect` gives the proxy. Bite: give the proxy a network alias
+/// for each listed host in `egress_create_args` (row 13 turns red).
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs Docker; run with --run-ignored only"]
 async fn egress_allowlist_holds_on_a_real_daemon() {
@@ -896,6 +902,18 @@ async fn egress_allowlist_holds_on_a_real_daemon() {
     if !tls.ok() || !said.contains(" 200") {
         failures.borrow_mut().push(format!(
             "row 12: no TLS handshake and 200 through the proxy: {said:.400}"
+        ));
+    }
+    // Row 13: docker's own resolver, asked from inside the proxy, never answers a listed name that
+    // nothing on the egress network answers with the proxy's own address, which would loop it.
+    let looked = docker(&["exec", &proxy, "nslookup", "silent.test", "127.0.0.11"]);
+    let answer = looked.both();
+    log.borrow_mut().push(format!(
+        "row 13 nslookup of silent.test in the proxy: {answer}"
+    ));
+    if answer.contains(&proxy_ip) {
+        failures.borrow_mut().push(format!(
+            "row 13: silent.test resolves to the proxy's own address {proxy_ip}: {answer:.300}"
         ));
     }
     // 2b is every 'must succeed' above: the listed names have no alias on any proxy network.
