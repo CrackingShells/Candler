@@ -377,19 +377,22 @@ async fn e3_a_lost_evaluate_job_is_recovered_and_its_evaluator_is_reaped() {
     let (job, dir) = rig.job(5);
     let mut child = rig.start(&job, &spec, "guard_evaluate_job::evaluate_child", None);
 
-    // A request is in flight once the plug-in has marked its start.
-    let marked = poll(Duration::from_secs(180), || {
-        fs::read_to_string(&marks).is_ok()
-    })
-    .then(|| fs::read_to_string(&marks).expect("the marks"));
-    let Some(marked) = marked else {
-        panic!("no request started: {}", rig.child_err());
+    // A request is in flight once the plug-in has written its pid into its marks; the file can
+    // exist before the pid is in it.
+    let pid_of = || -> Option<u32> {
+        fs::read_to_string(&marks)
+            .ok()?
+            .split_whitespace()
+            .next()?
+            .parse()
+            .ok()
     };
-    let python: u32 = marked
-        .split_whitespace()
-        .next()
-        .and_then(|pid| pid.parse().ok())
-        .expect("the plug-in wrote its pid");
+    assert!(
+        poll(Duration::from_secs(180), || pid_of().is_some()),
+        "no request started: {}",
+        rig.child_err()
+    );
+    let python: u32 = pid_of().expect("the plug-in wrote its pid");
     let mut tracked: Vec<(u32, ProcessStart)> = vec![(python, process_start(python))];
     for entry in fs::read_dir(dir.children_dir()).expect("the job's children") {
         let path = entry.expect("an entry").path();
