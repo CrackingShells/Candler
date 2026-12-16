@@ -112,7 +112,7 @@ Other traps:
 ```mermaid
 graph TD
     suite_rules[Suite rules]:::done
-    controls_verdict[Controls verdict]:::inprogress
+    controls_verdict[Controls verdict]:::done
     support_foundation[Support foundation]:::done
     level1[Level 1]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
@@ -126,7 +126,7 @@ graph TD
 | Node | Type | Status |
 |:-----|:-----|:-------|
 | `suite_rules.md` | 📄 Leaf Task | ✅ Done |
-| `controls_verdict.md` | 📄 Leaf Task | 🔄 In Progress |
+| `controls_verdict.md` | 📄 Leaf Task | ✅ Done |
 | `support_foundation.md` | 📄 Leaf Task | ✅ Done |
 | `level1/` | 📁 Directory | 🔄 In Progress |
 
@@ -138,4 +138,5 @@ graph TD
 | Node | Branch | Commits | Notes |
 |:-----|:-------|:--------|:------|
 | `suite_rules.md` | `docs/test-suite-rules` | 1 | AGENTS.md §Tests; written by the coordinator |
+| `controls_verdict.md` | `fix/controls-verdict` | 2 | PR #92: Gates and container-e2e green, `controls_e2e_pinned_harness_passes` PASS in CI (32.9 s); one verifier pass (merge), one fix round isolating the `end` and `nothing_pending` rows; merged into the campaign branch ahead of #92 so depth 1 starts from it |
 | `support_foundation.md` | `test/test-suite-support` | 5 | One verifier pass, one fix round (a Linux-only compile error, id copies, hand-built job record, trace header and outcome); `mini_copy` in core support and `poll` beside `until` by the coordinator's rulings |
