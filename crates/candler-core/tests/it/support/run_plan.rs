@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 use candler_core::resolve::layers::Resolution;
 use candler_core::runner::plan::PlanCtx;
 use candler_core::store::Store;
-use candler_core::testing::ids::digest_text;
-use candler_core::testing::manifest::{CellSpec, RunSpec, treatment};
-use candler_core::testing::store::{sealed, unsealed};
 use candler_schemas::execution::{Comparable, ExperimentFile, RunManifest};
 use candler_schemas::primitives::SecretName;
+use candler_test_core::fixtures::ids::digest_text;
+use candler_test_core::fixtures::manifest::{CellSpec, RunSpec, treatment};
+use candler_test_core::fixtures::store::{sealed, unsealed};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 

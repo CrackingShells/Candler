@@ -13,8 +13,8 @@ use std::time::Duration;
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::lock::{JobLock, LockState};
 use candler_core::store::layout::StoreLayout;
-use candler_core::testing::env::evaluator_env;
 use candler_schemas::primitives::JobId;
+use candler_test_core::fixtures::env::evaluator_env;
 use serde_json::Value;
 
 use super::cli_run::World;

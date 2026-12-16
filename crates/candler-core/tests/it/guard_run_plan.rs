@@ -13,8 +13,8 @@ use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::lock::JobLock;
 use candler_core::runner::plan::{CellId, Force, PlanError, PlanMode, plan_runs};
 use candler_core::runner::{run_order, seed_of};
-use candler_core::testing::ids::digest_text;
 use candler_schemas::primitives::{Digest, JobId};
+use candler_test_core::fixtures::ids::digest_text;
 use serde_json::{Value, json};
 use support::run_plan::{
     Facts, Run, attempts_on_disk, experiment, fresh_store, manifest, plan_ctx, resolution,

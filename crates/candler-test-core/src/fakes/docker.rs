@@ -1,6 +1,6 @@
-//! Fakes of the docker seams for tests, behind the `test-support` feature: a recording
-//! [`DockerDriver`] with hand-written answers, a recording [`DestroyDriver`], the
-//! [`AllowlistDriver`] that panics on an id it was not told about, and a [`FakeJobView`].
+//! Fakes of the docker seams for tests: a recording [`DockerDriver`] with hand-written answers, a
+//! recording [`DestroyDriver`], the [`AllowlistDriver`] that panics on an id it was not told
+//! about, and a [`FakeJobView`].
 //!
 //! A fake never starts a process and never reaches docker.
 
@@ -10,12 +10,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use candler_schemas::primitives::{ContainerId, JobId};
 use futures::future::BoxFuture;
 
-use super::docker::DockerError;
-use super::driver::{DestroyDriver, DockerDriver};
-use super::model::{
+use candler_core::isolation::docker::DockerError;
+use candler_core::isolation::driver::{DestroyDriver, DockerDriver};
+use candler_core::isolation::model::{
     BuildRequest, ContainerRef, ImageInfo, Inspect, LabelSel, Labels, NetworkInfo, NetworkName,
 };
-use crate::jobs::view::{ChildEntry, JobView, JobViewError};
+use candler_core::jobs::view::{ChildEntry, JobView, JobViewError};
 
 /// A capture answer: the needle of the call it answers and what it gives.
 type Canned = (String, Result<Vec<u8>, DockerError>);
@@ -104,17 +104,18 @@ impl RecordingDocker {
 impl DockerDriver for RecordingDocker {
     fn attach(
         &self,
-        run: super::docker::AttachedRun,
-    ) -> Result<crate::supervise::spawn::SpawnRequest, crate::supervise::SuperviseError> {
+        run: candler_core::isolation::docker::AttachedRun,
+    ) -> Result<candler_core::supervise::spawn::SpawnRequest, candler_core::supervise::SuperviseError>
+    {
         if self
             .attach_refused
             .load(std::sync::atomic::Ordering::SeqCst)
         {
-            return Err(crate::supervise::SuperviseError::InvalidRequest {
+            return Err(candler_core::supervise::SuperviseError::InvalidRequest {
                 detail: String::from("the client request is refused"),
             });
         }
-        super::docker::attached_request(run)
+        candler_core::isolation::docker::attached_request(run)
     }
 
     fn inspect<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Inspect, DockerError>> {
@@ -393,7 +394,7 @@ impl<D: DockerDriver> DockerDriver for AllowlistDriver<D> {
         &self,
         args: Vec<String>,
         deadline: std::time::Duration,
-    ) -> BoxFuture<'_, Result<super::docker::ExecOutput, DockerError>> {
+    ) -> BoxFuture<'_, Result<candler_core::isolation::docker::ExecOutput, DockerError>> {
         self.inner.capture_exec(args, deadline)
     }
 }
@@ -479,22 +480,27 @@ impl JobView for FakeJobView {
 /// run request with the mounts of its container.
 pub struct ProbingIsolation {
     // TRAIT_OBJECT: the wrapped isolation is the job's own, or a fake
-    inner: Arc<dyn super::Isolation>,
-    answers: Mutex<BTreeMap<String, super::StartProbe>>,
+    inner: Arc<dyn candler_core::isolation::Isolation>,
+    answers: Mutex<BTreeMap<String, candler_core::isolation::StartProbe>>,
     probed: Mutex<Vec<Vec<String>>>,
     runs: Mutex<usize>,
     eof_exits: Mutex<BTreeMap<String, String>>,
     needs: Mutex<BTreeSet<String>>,
-    prints: Mutex<BTreeMap<String, super::docker::ExecOutput>>,
-    executed: Mutex<Vec<(Vec<String>, Vec<super::container::mounts::MountSpec>)>>,
+    prints: Mutex<BTreeMap<String, candler_core::isolation::docker::ExecOutput>>,
+    executed: Mutex<
+        Vec<(
+            Vec<String>,
+            Vec<candler_core::isolation::container::mounts::MountSpec>,
+        )>,
+    >,
     executed_env: Mutex<Vec<Vec<(String, String)>>>,
-    run_mounts: Mutex<Vec<Vec<super::container::mounts::MountSpec>>>,
+    run_mounts: Mutex<Vec<Vec<candler_core::isolation::container::mounts::MountSpec>>>,
 }
 
 impl ProbingIsolation {
     /// A probing isolation over `inner`. A command no answer names is running.
     #[must_use]
-    pub fn new(inner: Arc<dyn super::Isolation>) -> Self {
+    pub fn new(inner: Arc<dyn candler_core::isolation::Isolation>) -> Self {
         // BORROW: the wrapper shares the isolation it wraps
         Self {
             inner,
@@ -515,12 +521,12 @@ impl ProbingIsolation {
     pub fn print(&self, program: &str, output: &str) {
         held(&self.prints).insert(
             program.to_owned(), // BORROW: the script owns its words
-            super::docker::ExecOutput::printed(output.as_bytes().to_vec()),
+            candler_core::isolation::docker::ExecOutput::printed(output.as_bytes().to_vec()),
         );
     }
 
     /// Makes a command run for its output whose program is `program` end as `output` says.
-    pub fn ran(&self, program: &str, output: super::docker::ExecOutput) {
+    pub fn ran(&self, program: &str, output: candler_core::isolation::docker::ExecOutput) {
         held(&self.prints).insert(program.to_owned(), output); // BORROW: the script owns its words
     }
 
@@ -533,18 +539,23 @@ impl ProbingIsolation {
     /// The commands run for their output so far, as their words, each with the mounts of the
     /// container it ran in.
     #[must_use]
-    pub fn executed(&self) -> Vec<(Vec<String>, Vec<super::container::mounts::MountSpec>)> {
+    pub fn executed(
+        &self,
+    ) -> Vec<(
+        Vec<String>,
+        Vec<candler_core::isolation::container::mounts::MountSpec>,
+    )> {
         held(&self.executed).clone() // BORROW: the caller reads its own copy
     }
 
     /// The mounts of the container of each run request, in order.
     #[must_use]
-    pub fn run_mounts(&self) -> Vec<Vec<super::container::mounts::MountSpec>> {
+    pub fn run_mounts(&self) -> Vec<Vec<candler_core::isolation::container::mounts::MountSpec>> {
         held(&self.run_mounts).clone() // BORROW: the caller reads its own copy
     }
 
     /// Answers a probe whose command starts with the program `program` with `answer`.
-    pub fn answer(&self, program: &str, answer: super::StartProbe) {
+    pub fn answer(&self, program: &str, answer: candler_core::isolation::StartProbe) {
         held(&self.answers).insert(program.to_owned(), answer);
     }
 
@@ -573,23 +584,29 @@ impl ProbingIsolation {
     }
 }
 
-impl super::Isolation for ProbingIsolation {
+impl candler_core::isolation::Isolation for ProbingIsolation {
     fn plan(
         &self,
         cell: &candler_harness::spec::Cell<'_>,
         workspace: &candler_harness::spec::Workspace<'_>,
-    ) -> Result<super::model::ContainerPlan, super::IsolationError> {
+    ) -> Result<
+        candler_core::isolation::model::ContainerPlan,
+        candler_core::isolation::IsolationError,
+    > {
         self.inner.plan(cell, workspace)
     }
 
     fn run_request<'a>(
         &'a self,
-        plan: &'a super::model::ContainerPlan,
+        plan: &'a candler_core::isolation::model::ContainerPlan,
         command: candler_harness::spec::CommandSpec,
         marker: candler_schemas::primitives::Marker,
         key: candler_schemas::primitives::RunKey,
-        outputs: super::RunOutputs,
-    ) -> BoxFuture<'a, Result<super::IsolatedRequest, super::IsolationError>> {
+        outputs: candler_core::isolation::RunOutputs,
+    ) -> BoxFuture<
+        'a,
+        Result<candler_core::isolation::IsolatedRequest, candler_core::isolation::IsolationError>,
+    > {
         *held(&self.runs) += 1;
         held(&self.run_mounts).push(plan.mounts.clone()); // BORROW: the log owns the mounts
         self.inner.run_request(plan, command, marker, key, outputs)
@@ -597,36 +614,51 @@ impl super::Isolation for ProbingIsolation {
 
     fn collect_exec<'a>(
         &'a self,
-        plan: &'a super::model::ContainerPlan,
+        plan: &'a candler_core::isolation::model::ContainerPlan,
         command: &'a candler_harness::spec::CommandSpec,
-    ) -> BoxFuture<'a, Result<super::docker::ExecOutput, super::IsolationError>> {
+    ) -> BoxFuture<
+        'a,
+        Result<
+            candler_core::isolation::docker::ExecOutput,
+            candler_core::isolation::IsolationError,
+        >,
+    > {
         held(&self.executed).push((command.argv().to_vec(), plan.mounts.clone())); // BORROW: the log owns the words and the mounts
         held(&self.executed_env).push(plan.env.clone()); // BORROW: the log owns the environment
         let printed = command
             .argv()
             .first()
             .and_then(|program| held(&self.prints).get(program).cloned()) // BORROW: the caller owns the output
-            .unwrap_or_else(|| super::docker::ExecOutput::printed(Vec::new()));
+            .unwrap_or_else(|| candler_core::isolation::docker::ExecOutput::printed(Vec::new()));
         Box::pin(async move { Ok(printed) })
     }
 
     fn collect_and_destroy<'a>(
         &'a self,
-        plan: &'a super::model::ContainerPlan,
+        plan: &'a candler_core::isolation::model::ContainerPlan,
         workspace: &'a candler_harness::spec::Workspace<'a>,
-        exit: &'a crate::supervise::stop::Exit,
+        exit: &'a candler_core::supervise::stop::Exit,
         key: &'a candler_schemas::primitives::RunKey,
-    ) -> BoxFuture<'a, Result<super::model::ContainerOutcome, super::IsolationError>> {
+    ) -> BoxFuture<
+        'a,
+        Result<
+            candler_core::isolation::model::ContainerOutcome,
+            candler_core::isolation::IsolationError,
+        >,
+    > {
         self.inner.collect_and_destroy(plan, workspace, exit, key)
     }
 
     fn start_probe<'a>(
         &'a self,
-        plan: &'a super::model::ContainerPlan,
+        plan: &'a candler_core::isolation::model::ContainerPlan,
         command: &'a candler_harness::spec::CommandSpec,
         _key: candler_schemas::primitives::RunKey,
         _wait: std::time::Duration,
-    ) -> BoxFuture<'a, Result<super::StartProbe, super::IsolationError>> {
+    ) -> BoxFuture<
+        'a,
+        Result<candler_core::isolation::StartProbe, candler_core::isolation::IsolationError>,
+    > {
         held(&self.probed).push(command.argv().to_vec()); // BORROW: the log owns the words
         let program = command.argv().first();
         let missing = program
@@ -637,19 +669,19 @@ impl super::Isolation for ProbingIsolation {
                     .iter()
                     .any(|mount| mount.source.join(program.as_str()).is_file())
             })
-            .map(|_| super::StartProbe::Exited {
+            .map(|_| candler_core::isolation::StartProbe::Exited {
                 output: String::from("no such file"),
             });
         let at_eof = program
             .filter(|_| !plan.interactive)
             .and_then(|program| held(&self.eof_exits).get(program).cloned()) // BORROW: the caller owns the output
-            .map(|output| super::StartProbe::Exited { output });
+            .map(|output| candler_core::isolation::StartProbe::Exited { output });
         let answer = missing
             .or(at_eof)
             .or_else(|| {
                 program.and_then(|program| held(&self.answers).get(program).cloned()) // BORROW: the caller owns the answer
             })
-            .unwrap_or(super::StartProbe::Running);
+            .unwrap_or(candler_core::isolation::StartProbe::Running);
         Box::pin(async move { Ok(answer) })
     }
 }

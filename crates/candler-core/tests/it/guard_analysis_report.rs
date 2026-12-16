@@ -15,12 +15,12 @@ use candler_core::analysis::report::{
 };
 use candler_core::analysis::tally::Omitted;
 use candler_core::evaluation::selection::select::{Selection, select};
-use candler_core::testing::analysis::{self, EVALUATOR, Spec, view};
-use candler_core::testing::ids::{digest_text, request};
 use candler_schemas::execution::TreatmentEntry;
 use candler_schemas::outcome::{OutcomeRecord, Role};
 use candler_schemas::primitives::{FieldPath, NameVersion};
 use candler_schemas::refusal::Refusal as _;
+use candler_test_core::fixtures::analysis::{self, EVALUATOR, Spec, view};
+use candler_test_core::fixtures::ids::{digest_text, request};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};

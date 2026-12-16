@@ -34,8 +34,8 @@ use candler_test_std::wait::{HANG, poll, until};
 
 use crate::support;
 
-use candler_core::testing::fakes::Silent;
-use candler_core::testing::ids::job as job_id;
+use candler_test_core::fakes::events::Silent;
+use candler_test_core::fixtures::ids::job as job_id;
 use support::job_orchestrate::{QuietDriver, Rig};
 use support::job_runtime::{
     ENV_JOB, ENV_STORE, ENV_WORK, HeldChild, all_gone, job_spec, killed_body, read_log, services,
@@ -234,8 +234,8 @@ async fn b33_setsid_descendant_dies() {
     use candler_core::supervise::spawn::SpawnRequest;
     use candler_core::supervise::stop::Ended;
     use candler_core::supervise::{EventSink, Supervisor};
-    use candler_core::testing::fakes::Recorder;
     use candler_harness::spec::{StopSignal, StopSpec};
+    use candler_test_core::fakes::events::Recorder;
     use support::job_runtime::{marked_tree, read_tree};
 
     /// The marker the orphan of the tree carries.

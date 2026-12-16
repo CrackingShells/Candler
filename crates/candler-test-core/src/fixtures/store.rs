@@ -7,10 +7,10 @@ use candler_schemas::execution::{RunManifest, RunTree};
 use candler_schemas::primitives::{NameVersion, RunKey};
 use candler_schemas::trace::{TraceFile, TraceHeader};
 
-use super::manifest::RunSpec;
-use crate::runner::exec::seal::{SealStep, seal_run, seal_run_observed};
-use crate::store::Store;
-use crate::store::run::{Existing, RunWriter};
+use crate::fixtures::manifest::RunSpec;
+use candler_core::runner::exec::seal::{SealStep, seal_run, seal_run_observed};
+use candler_core::store::Store;
+use candler_core::store::run::{Existing, RunWriter};
 
 /// A trace of no session: the header alone.
 fn empty_trace() -> TraceFile {

@@ -2,7 +2,7 @@
 //! decides what may be destroyed, and the [`Isolation`] a run is planned and torn down through.
 //!
 //! The traits here are held as trait objects by the runner and the job modules; a test supplies
-//! its own through the `testing` module behind the `test-support` feature.
+//! its own.
 
 pub mod container;
 pub mod control;
@@ -14,8 +14,6 @@ pub mod image;
 pub mod layout;
 pub mod model;
 pub(crate) mod refusal;
-#[cfg(feature = "test-support")]
-pub mod testing;
 
 use std::sync::Arc;
 

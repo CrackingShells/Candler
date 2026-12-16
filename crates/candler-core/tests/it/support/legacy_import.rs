@@ -10,9 +10,9 @@ use candler_core::import::ImportError;
 use candler_core::import::assemble::import;
 use candler_core::import::report::ImportReport;
 use candler_core::store::Store;
-use candler_core::testing::template::{binary_key, keyed_dir, tree_key};
 use candler_harness::reader::TraceReader;
 use candler_harness_claude_code::ClaudeCodeReader;
+use candler_test_core::fixtures::template::{binary_key, keyed_dir, tree_key};
 use serde_json::Value;
 
 use crate::oracle::ExpectedRow;

@@ -7,10 +7,10 @@ use candler_schemas::outcome::{Cause, OutcomeRecord, Weight};
 use candler_schemas::primitives::{RequestId, RunKey};
 use serde_json::{Value, json};
 
-use super::ids::digest_of;
-use super::manifest::{CellSpec, RunSpec, treatments};
-use crate::analysis::report::RunView;
-use crate::analysis::tally::RunFacts;
+use crate::fixtures::ids::digest_of;
+use crate::fixtures::manifest::{CellSpec, RunSpec, treatments};
+use candler_core::analysis::report::RunView;
+use candler_core::analysis::tally::RunFacts;
 
 /// The evaluator that grades the fabricated runs.
 pub const EVALUATOR: &str = "suite-eval@1.0.0";

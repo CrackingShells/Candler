@@ -9,10 +9,10 @@ use candler_core::isolation::model::{
     BuildRequest, ContainerRef, ImageId, ImageInfo, Inspect, InspectState, LabelSel, Labels,
     NetworkInfo, NetworkName,
 };
-use candler_core::isolation::testing::RecordingDestroyer;
-use candler_core::testing::ids::digest;
 use candler_schemas::container::{ContainerLabels, ContainerRecord, ContainerRole};
 use candler_schemas::primitives::{ContainerId, JobId, Marker, RunKey, Timestamp};
+use candler_test_core::fakes::docker::RecordingDestroyer;
+use candler_test_core::fixtures::ids::digest;
 use futures::future::BoxFuture;
 
 /// A fixed creation time.

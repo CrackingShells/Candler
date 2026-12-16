@@ -21,8 +21,8 @@ use candler_core::isolation::image::{
 };
 use candler_core::isolation::model::ImageRef;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::fakes::Silent;
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
+use candler_test_core::fakes::events::Silent;
 use serde_json::{Value, json};
 use sha2::Digest as _;
 

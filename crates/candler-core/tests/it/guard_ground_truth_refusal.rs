@@ -7,7 +7,7 @@
 //! expectations are digests worked by hand with `shasum -a 256` and the messages the author reads.
 
 use crate::support;
-use candler_core::testing::fakes::Silent;
+use candler_test_core::fakes::events::Silent;
 
 use std::fs;
 use std::path::PathBuf;

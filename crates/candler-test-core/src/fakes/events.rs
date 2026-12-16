@@ -5,7 +5,7 @@ use std::sync::{Mutex, PoisonError};
 use candler_schemas::execution::EventPayload;
 use candler_schemas::primitives::RunKey;
 
-use crate::supervise::EventSink;
+use candler_core::supervise::EventSink;
 
 /// A sink that drops every event.
 #[derive(Debug, Default, Clone, Copy)]

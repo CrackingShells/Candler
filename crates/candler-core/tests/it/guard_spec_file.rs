@@ -15,7 +15,7 @@ use candler_schemas::execution::JobState;
 
 use crate::support;
 
-use candler_core::testing::ids::job as job_id;
+use candler_test_core::fixtures::ids::job as job_id;
 use support::job_store::job_record;
 
 /// The variable that tells the evaluate re-exec entry which store and job to supervise.

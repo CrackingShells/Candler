@@ -23,11 +23,11 @@ use candler_core::runner::exec::seal::{
 };
 use candler_core::store::run::{Existing, RunWriter};
 use candler_core::store::{Store, StoreError};
-use candler_core::testing::manifest::plain;
 use candler_schemas::execution::RunTree;
 use candler_schemas::primitives::{ContainerId, Digest, Timestamp};
 use candler_schemas::raw::StreamName;
 use candler_schemas::trace::{Cap, EndedBy, TraceFile};
+use candler_test_core::fixtures::manifest::plain;
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use serde_json::{Value, json};

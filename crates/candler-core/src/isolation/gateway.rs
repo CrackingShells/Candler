@@ -1342,67 +1342,6 @@ fn random_hex() -> Result<String, GatewayError> {
     Ok(text)
 }
 
-/// A source of a secret found by a scan: which named source held which form of the canary.
-#[cfg(any(test, feature = "test-support"))]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Leak {
-    /// The name of the source that held it.
-    pub source: String,
-    /// Which form was found.
-    pub kind: LeakKind,
-}
-
-/// Which form of the canary a scan found, or that it scanned nothing.
-#[cfg(any(test, feature = "test-support"))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum LeakKind {
-    /// The canary itself.
-    Canary,
-    /// The canary in base64.
-    Base64,
-    /// Its first 16 characters.
-    Prefix,
-    /// The source held no bytes at all, so the scan proves nothing.
-    Empty,
-}
-
-/// Scans every named source for the canary, its base64 and its first 16 characters.
-///
-/// # Errors
-/// A [`Leak`] naming the first source that holds one of them, or that is empty.
-#[cfg(any(test, feature = "test-support"))]
-pub fn assert_clean(canary: &str, haystacks: &[(&str, &[u8])]) -> Result<(), Leak> {
-    let encoded = base64(canary.as_bytes());
-    let prefix: String = canary.chars().take(16).collect();
-    for (source, bytes) in haystacks {
-        let leak = |kind| Leak {
-            // BORROW: .to_owned() names the source in the leak
-            source: (*source).to_owned(),
-            kind,
-        };
-        if bytes.is_empty() {
-            return Err(leak(LeakKind::Empty));
-        }
-        let holds = |needle: &str| {
-            let needle = needle.as_bytes();
-            !needle.is_empty() && bytes.windows(needle.len()).any(|window| window == needle)
-        };
-        if holds(canary) {
-            return Err(leak(LeakKind::Canary));
-        }
-        // BORROW: explicit .as_str() instead of Deref coercion
-        if holds(encoded.as_str()) {
-            return Err(leak(LeakKind::Base64));
-        }
-        // BORROW: explicit .as_str() instead of Deref coercion
-        if holds(prefix.as_str()) {
-            return Err(leak(LeakKind::Prefix));
-        }
-    }
-    Ok(())
-}
-
 /// Standard base64 with padding.
 fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

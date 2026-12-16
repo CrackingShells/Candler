@@ -247,6 +247,7 @@ dependencies = [
  "candler-harness-claude-code",
  "candler-harness-opencode",
  "candler-schemas",
+ "candler-test-core",
  "candler-test-std",
  "clap",
  "proc-macro2",
@@ -270,6 +271,7 @@ dependencies = [
  "candler-harness-claude-code",
  "candler-harness-opencode",
  "candler-schemas",
+ "candler-test-core",
  "candler-test-std",
  "flate2",
  "futures",
@@ -361,6 +363,21 @@ dependencies = [
  "thiserror",
  "toml",
  "uuid",
+]
+
+[[package]]
+name = "candler-test-core"
+version = "0.0.0"
+dependencies = [
+ "candler-core",
+ "candler-harness",
+ "candler-schemas",
+ "futures",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
 ]
 
 [[package]]

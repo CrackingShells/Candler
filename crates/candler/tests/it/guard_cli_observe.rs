@@ -40,13 +40,13 @@ use candler_core::resolve::layers::Resolution;
 use candler_core::runner::plan::experiment_of;
 use candler_core::store::Store;
 use candler_core::store::layout::StoreLayout;
-use candler_core::testing::manifest::CellSpec;
-use candler_core::testing::store::seal;
 use candler_schemas::execution::{
     EventPayload, ExperimentFile, JobEnd, JobRecord, JobState, SupervisorIdentity,
 };
 use candler_schemas::primitives::{Digest, JobId};
 use candler_schemas::process::ProcessStart;
+use candler_test_core::fixtures::manifest::CellSpec;
+use candler_test_core::fixtures::store::seal;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -632,7 +632,7 @@ fn listed(out: &Output) -> BTreeMap<String, (String, String)> {
 /// "say hello" and the cap of 30 seconds.
 fn seed_run_of_a(root: &Path) {
     let store = Store::init(root).unwrap();
-    let manifest = candler_core::testing::manifest::manifest(&CellSpec::of(&[
+    let manifest = candler_test_core::fixtures::manifest::manifest(&CellSpec::of(&[
         ("budget.per_run.wall_s", json!(30)),
         ("model.id", json!("m1")),
         ("permission_mode", json!("plan")),

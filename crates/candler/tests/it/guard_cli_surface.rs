@@ -29,12 +29,12 @@ use candler_core::jobs::lock::{JobLock, LockState};
 use candler_core::store::Store;
 use candler_core::store::layout::StoreLayout;
 use candler_core::store::outcome::OutcomeWriter;
-use candler_core::testing::ids::{digest_text, request};
-use candler_core::testing::manifest::{CellSpec, RunSpec, clean_provenance, treatment};
-use candler_core::testing::store::seal;
 use candler_schemas::execution::RunManifest;
 use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{JobId, NameVersion, RequestId, RunKey};
+use candler_test_core::fixtures::ids::{digest_text, request};
+use candler_test_core::fixtures::manifest::{CellSpec, RunSpec, clean_provenance, treatment};
+use candler_test_core::fixtures::store::seal;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 

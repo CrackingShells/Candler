@@ -15,7 +15,7 @@ use candler_schemas::execution::{EventPayload, JobEnd, JobState};
 
 use crate::support;
 
-use candler_core::testing::ids::job as job_id;
+use candler_test_core::fixtures::ids::job as job_id;
 use support::job_store::job_record;
 
 /// A supervisor that is a shell script: it appends `lines` (the log of a job that began and

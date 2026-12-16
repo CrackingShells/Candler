@@ -28,8 +28,8 @@ use rustix::io::Errno;
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 
-use candler_core::testing::fakes::Recorder;
-use candler_core::testing::ids::run_key;
+use candler_test_core::fakes::events::Recorder;
+use candler_test_core::fixtures::ids::run_key;
 
 use crate::support;
 use crate::support::job_runtime::{all_gone, gone, read_tree};

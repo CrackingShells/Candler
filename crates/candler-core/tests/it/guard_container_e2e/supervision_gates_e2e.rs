@@ -19,7 +19,6 @@ use candler_core::isolation::container::guard::{ContainerGuard, LostProof};
 use candler_core::isolation::docker::{ClientEnv, DockerCli, DockerDestroyer};
 use candler_core::isolation::driver::{DestroyDriver, DockerDriver};
 use candler_core::isolation::model::{LabelSel, NetworkName};
-use candler_core::isolation::testing::{AllowlistDriver, FakeJobView};
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::events::JobEvents;
 use candler_core::jobs::lock::JobLock;
@@ -32,6 +31,7 @@ use candler_core::supervise::platform::process_start;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::{JobEnd, JobState};
 use candler_schemas::primitives::JobId;
+use candler_test_core::fakes::docker::{AllowlistDriver, FakeJobView};
 
 use crate::support;
 

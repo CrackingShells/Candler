@@ -24,14 +24,14 @@ use candler_core::isolation::model::{
     ContainerPlan, ContainerRef, ImageId, ImageRef, Labels, Limits, NetworkName, SweepScope,
     UserSpec,
 };
-use candler_core::isolation::testing::{AllowlistDriver, FakeJobView};
 use candler_core::supervise::spawn::SpawnRequest;
 use candler_core::supervise::stop::Captured;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::fakes::Silent;
 use candler_harness::spec::CommandSpec;
 use candler_schemas::primitives::{Digest, JobId, RunKey};
 use candler_schemas::process::ExitStatus;
+use candler_test_core::fakes::docker::{AllowlistDriver, FakeJobView};
+use candler_test_core::fakes::events::Silent;
 use serde_json::Value;
 
 use crate::support::test_image::{TESTAGENT_CONTEXT, TestImage};

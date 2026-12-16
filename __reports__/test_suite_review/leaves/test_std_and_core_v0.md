@@ -36,6 +36,34 @@ Nothing cannot move without widening `pub`.
 
 Empty-result re-checks (semantic query of another shape): "references to the testing modules from product src" returned only the module docs, the depth-1 seams and the gateway items, no `src/` user. "uses of assert_clean Leak LeakKind" returned only the definitions.
 
-## Coordinator go
+## Step 2 and Step 3 result (tip of `test/interlude-std-core`)
 
-(pending)
+Commits: `db2bce4a` (rename to candler-test-std), then the candler-test-core commit.
+
+### Rulings applied
+- `base64` (coordinator ruling): `candler-test-std::oracle` carries its own private std-only encoder, because the oracle must not come from the code it checks (R04 F6, R02 rule of homes): a leak scan that encoded the secret with the product's `base64` would agree with the product by construction. Its doc comment says so. One guard, `oracle::tests::guard_base64_rfc4648_vectors`, checks the RFC 4648 vectors ("" through "foobar", every padding case). Seen red once (mutation `position >= chunk.len()` gave `"Z==="` for `"f"`), green after the mutation was reverted. No `base64` crate dependency. `gateway.rs` keeps its own `base64` (product code at `auth_conf`).
+- `assert_clean`, `Leak`, `LeakKind` live in `candler-test-std::oracle`; `gateway.rs` has 0 `cfg(any(test` hits.
+
+### Gates
+- candler-test-std: package `candler-test-std`, `publish = false`, no `[dependencies]`, no `use candler_` in its `src/`; modules `oracle` (walks, leak scan), `wait` (`until`, `poll`, `HANG`); `crates/candler-testkit` gone.
+- candler-test-core: `publish = false`, depends on candler-core (no feature), candler-harness, candler-schemas and external crates; `use candler_` hits in its `src/`: candler_core 15, candler_schemas 13. Modules `fixtures` (manifest, store, env, template, ids, analysis) and `fakes` (`events`, `docker`). `#![cfg(unix)]` at the root.
+- `cargo tree -p candler-core -e dev`: one `candler-core` package (the path crate, once as root and once as `(*)` duplicate marker of the same node); candler-test-core sits on it without the feature. `cargo tree -i candler-core -e dev` shows a single node.
+- `cargo check --workspace --all-targets`: PASS. `cargo check --target x86_64-unknown-linux-gnu --workspace --all-targets`: PASS. `cargo clippy -p candler-test-std -p candler-test-core -p candler-core -p candler --all-targets -- -D warnings`: PASS. The nextest filter of the gates: 36 run, 36 passed.
+
+### Baseline searches on the result
+- B6: `candler_testkit` 0, `candler_core::testing` 0, `isolation::testing` 0 over `crates`, `Cargo.toml`, `release-plz.toml`. Users: `candler_test_std` 33 files/36 uses (baseline 32/35, plus `gateway_e2e.rs` now importing `assert_clean`), `candler_test_core` 62 files/110 uses (baseline 61/96 plus 13/14 = 110 uses over the union of 62 files: 53 in candler-core, 9 in candler).
+- B5: `candler_test_` over `crates/*/src`, outside the test crates themselves: 0 hits.
+- B2 over the product `src` set: only `candler-harness/src/lib.rs:17` (belongs to `test_driver`); candler-core has none.
+- B1 remaining files: `isolation/docker.rs` 1, `isolation/model.rs` 1, `jobs/orchestrate/controls.rs` 1, `jobs/runtime/sweep.rs` 1, `supervise/mod.rs` 6, `supervise/signal.rs` 14 (all depth 1), plus the harness files of `test_driver`. `gateway.rs`, `lib.rs`, `isolation/mod.rs` no longer appear. Manifest lines `test-support` in core (`:16`, `:46`) and candler (`:28`) stay for depth 1.
+- Re-check of the empty B5 and gateway results with a second shape: pattern-only over `crates` for `candler_test_` under `src/` shows only the test crates; the colgrep trial queries of Step 1 returned no `src/` user.
+
+### No guard assertion changed
+The diff of every migrated test file touches `use` lines, the inline path in `guard_*` setup calls (`candler_core::testing::manifest::manifest(...)`, `isolation::testing::RecordingDocker::new()`), and the rustfmt reordering of imports; a filter over the changed lines (everything except `use` lines, the old/new crate paths and bare name lists) returned 0 lines. `gateway_e2e.rs`: `assert_clean` moved out of the `gateway::{...}` import to `candler_test_std::oracle::assert_clean`; its call sites are unchanged.
+
+### Other
+- `AGENTS.md` (3 mentions of the old homes) updated to the new crate names.
+- `release-plz.toml`: entries for `candler-test-std` (renamed) and `candler-test-core`, none for candler-testkit.
+- Not run: the full suite (coordinator runs it once after the merge). Tests of the `candler` crate compile (check) but were not run.
+
+## Coordinator go
+Coordinator go: 2026-12-17 — go on the planned layout; base64 ruling as above

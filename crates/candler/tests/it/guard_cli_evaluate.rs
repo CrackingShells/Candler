@@ -7,7 +7,7 @@ use candler_test_std::wait::{poll, until};
 
 use crate::support::cli_run;
 use crate::support::seam;
-use candler_core::testing::fakes::Silent;
+use candler_test_core::fakes::events::Silent;
 
 use std::collections::BTreeSet;
 use std::fs;

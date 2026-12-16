@@ -22,11 +22,11 @@ use candler_core::resolve::steps::reference_pin::{ReferencePinStep, ReferenceRef
 use candler_core::resolve::steps::{M2bServices, register_m2b_steps};
 use candler_core::runner::references::{Resolved, resolve_each};
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::fakes::Silent;
 use candler_schemas::execution::{Comparable, ExperimentFile};
 use candler_schemas::primitives::{Digest, FieldPath, NameToken};
 use candler_schemas::refusal::Refusal;
 use candler_schemas::values::{JsonValue, ResolvedValue};
+use candler_test_core::fakes::events::Silent;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use std::sync::Mutex;

@@ -13,11 +13,11 @@ use std::process::{Command, Output};
 
 use candler_core::store::Store;
 use candler_core::store::outcome::OutcomeWriter;
-use candler_core::testing::ids::{digest_text, request};
-use candler_core::testing::manifest::plain;
-use candler_core::testing::store::seal;
 use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{NameVersion, RequestId, RunKey};
+use candler_test_core::fixtures::ids::{digest_text, request};
+use candler_test_core::fixtures::manifest::plain;
+use candler_test_core::fixtures::store::seal;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 

@@ -78,3 +78,9 @@ changelog_update = false
 name = "candler-test-driver"
 release = false
 changelog_update = false
+
+# Dev-only core helpers: never versioned, tagged or changelogged.
+[[package]]
+name = "candler-test-core"
+release = false
+changelog_update = false

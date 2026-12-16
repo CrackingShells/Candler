@@ -23,7 +23,6 @@ use candler_core::isolation::image::PackageReadings;
 use candler_core::isolation::model::{
     ContainerOutcome, ContainerPlan, ContainerRef, GatewayHandle, ImageRef, Labels, NetworkName,
 };
-use candler_core::isolation::testing::ProbingIsolation;
 use candler_core::isolation::{
     EndFacts, IsolatedRequest, Isolation, IsolationError, RunOutputs, StartProbe,
 };
@@ -40,7 +39,6 @@ use candler_core::store::Store;
 use candler_core::supervise::spawn::SpawnRequest;
 use candler_core::supervise::stop::Exit;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::fakes::Silent;
 use candler_harness::driver::{DriverError, HarnessDriver, Plan};
 use candler_harness::reader::TraceReader;
 use candler_harness::spec::{
@@ -51,6 +49,8 @@ use candler_schemas::execution::{Budget, ExperimentFile, JobState};
 use candler_schemas::primitives::{ContainerId, JobId, Marker, RunKey};
 use candler_schemas::raw::StreamName;
 use candler_schemas::trace::{EndedBy, Session};
+use candler_test_core::fakes::docker::ProbingIsolation;
+use candler_test_core::fakes::events::Silent;
 use futures::future::BoxFuture;
 use serde_json::json;
 use tempfile::TempDir;
@@ -58,7 +58,7 @@ use tokio::sync::watch;
 
 use super::job_store::job_record;
 use super::run_plan::{Facts, fresh_store, resolution};
-use candler_core::testing::ids::job as job_id;
+use candler_test_core::fixtures::ids::job as job_id;
 
 /// The container id the fake gateway reports: twelve lowercase hex digits.
 const GATEWAY_CID: &str = "0123456789ab";
