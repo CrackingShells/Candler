@@ -1,0 +1,54 @@
+# Level 1: the timing oracles and the big costs, on the foundation
+
+## Context
+Depth 1 of the campaign. It starts once `support_foundation` is merged into `test/test-suite`, and uses only what that leaf landed (R03 §Contracts): the manifest and store builders, the template store, the evaluator env, the shared fakes and ids, `Graced`, the release-gated client and `until`. A leaf that needs a helper the foundation lacks reports it to the coordinator, who decides whether it joins the foundation; it never writes one in place. The four leaves share no file, so they run in parallel. `e2e_tier` and `stop_timing` both use fakes the foundation owns; they read them and never change them.
+**Verifiers** at this depth: `known_truth_layers` (statistical validity) and `e2e_tier` (the I8 and secrecy guards). `session_timing` and `stop_timing` merge on the implementer's report and the depth's seam review.
+
+## Reference Documents
+- [R01 Campaign README](../README.md) — rulings, ownership, test-run policy, Gotchas
+- [R02 Verdicts per test](../../../__reports__/test_suite_review/01-findings_per_test_verdicts_v0.md) — the rows each leaf acts on (Camp. 1)
+- [R03 Consolidation design](../../../__reports__/test_suite_review/02-architecture_consolidation_plan_v0.md) — §Contracts, §Known truth, the two key flows
+
+## Goal
+No guard of the session runner, the stop ladder, the evaluator slots, the ingest or the e2e tier asserts on elapsed time or sleeps to synchronise; the known-truth battery keeps its Bites at a fraction of its cost; the e2e job's guard list is generated.
+
+## Pre-conditions
+- [ ] `[cmd]` `git -C <campaign worktree> log --oneline -1 --grep 'merge(test-suite): land support_foundation'` prints one line
+- [ ] `[nl]` The depth-0 seam review found no duplicated helper, or its findings are fixed
+
+## Success Gates
+- ⬜ Each leaf's gates pass, and each leaf report quotes the failing assertion of every changed guard under its Bite
+- ⬜ The seam review of the depth's merged diff finds no helper, fixture or fake that duplicates the foundation, and no dead code
+- ⬜ The depth-1 pull request is green in Gates and in container-e2e
+
+## Status
+```mermaid
+graph TD
+    known_truth_layers[Known truth by layer]:::planned
+    session_timing[Session timing]:::planned
+    stop_timing[Stop timing]:::planned
+    e2e_tier[E2e tier]:::planned
+    close[Close]:::planned
+    classDef done       fill:#166534,color:#bbf7d0
+    classDef inprogress fill:#854d0e,color:#fef08a
+    classDef planned    fill:#374151,color:#e5e7eb
+    classDef amendment  fill:#1e3a5f,color:#bfdbfe
+    classDef blocked    fill:#7f1d1d,color:#fecaca
+```
+
+## Nodes
+| Node | Type | Status |
+|:-----|:-----|:-------|
+| `known_truth_layers.md` | 📄 Leaf Task | ⬜ Planned |
+| `session_timing.md` | 📄 Leaf Task | ⬜ Planned |
+| `stop_timing.md` | 📄 Leaf Task | ⬜ Planned |
+| `e2e_tier.md` | 📄 Leaf Task | ⬜ Planned |
+| `close/` | 📁 Directory | ⬜ Planned |
+
+## Amendment Log
+| ID | Date | Source | Nodes Added | Rationale |
+|:---|:-----|:-------|:------------|:----------|
+
+## Progress
+| Node | Branch | Commits | Notes |
+|:-----|:-------|:--------|:------|
