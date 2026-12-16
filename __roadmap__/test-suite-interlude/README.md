@@ -50,9 +50,9 @@ No test feature, test-gated item or test tooling outside `cfg(test)` is left in 
 ## Status
 ```mermaid
 graph TD
-    test_std_and_core[Test std and core crates]:::inprogress
-    test_driver[Test driver crate]:::inprogress
-    level1[Seams and inventory]:::planned
+    test_std_and_core[Test std and core crates]:::done
+    test_driver[Test driver crate]:::done
+    level1[Seams and inventory]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -63,9 +63,9 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `test_std_and_core.md` | 📄 Leaf Task | 🔄 In Progress |
-| `test_driver.md` | 📄 Leaf Task | 🔄 In Progress |
-| `level1/` | 📁 Directory | ⬜ Planned |
+| `test_std_and_core.md` | 📄 Leaf Task | ✅ Done |
+| `test_driver.md` | 📄 Leaf Task | ✅ Done |
+| `level1/` | 📁 Directory | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
@@ -74,3 +74,5 @@ graph TD
 ## Progress
 | Node | Branch | Commits | Notes |
 |:-----|:-------|:--------|:------|
+| `test_std_and_core.md` | --- | 3 | Done. Branch `test/interlude-std-core`, merge f4fdf675. Ruling: the leak scan's base64 is an independent std-only encoder in `candler-test-std::oracle` (an oracle must not come from the code it checks, F6), with an RFC 4648 guard. AGENTS.md's three support paths renamed here; rule_and_close rewrites §Tests. B2/B5/B6 re-run by the coordinator: 0 old paths; test-std 33/36, test-core 62/110. |
+| `test_driver.md` | --- | 1 | Done. Branch `test/interlude-driver`, merge a1304e0d. Ruling: four `_` arms over harness `#[non_exhaustive]` enums accepted (forced across crates; fail closed; `EXHAUSTIVE:` comments). Conformance tests 13 → 13. Coordinator fix ab41cb6c: `codes.toml` gains an `[internal]` row for `candler_test_driver::conformance::Failure` (append-only, old row kept), found red by the full run after depth 0. |
