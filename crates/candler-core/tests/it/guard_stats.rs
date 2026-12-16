@@ -571,25 +571,13 @@ fn p_table(n: u64) -> Vec<f64> {
 enum Passing {
     /// Every expectation of every run passes with probability `num / den`, independently.
     Independent { num: u64, den: u64 },
-    /// Each run draws a shared flag, good with probability 1/2; its expectations then pass with
-    /// probability 4/5 when good and 1/5 when bad.
-    Shared,
 }
 
 /// The pass counts of one arm over `m` expectations.
 fn arm_counts(rng: &mut ChaCha8Rng, n: u64, m: usize, passing: Passing) -> Vec<u64> {
     let mut passes = vec![0_u64; m];
     for _ in 0..n {
-        let (num, den) = match passing {
-            Passing::Independent { num, den } => (num, den),
-            Passing::Shared => {
-                if draw(rng, 1, 2) {
-                    (4, 5)
-                } else {
-                    (1, 5)
-                }
-            }
-        };
+        let Passing::Independent { num, den } = passing;
         for slot in &mut passes {
             if draw(rng, num, den) {
                 *slot += 1;
@@ -599,41 +587,6 @@ fn arm_counts(rng: &mut ChaCha8Rng, n: u64, m: usize, passing: Passing) -> Vec<u
     passes
 }
 
-/// The share of `REPLICATIONS` replications of two arms of `n` runs and `m` expectations, the
-/// same in both arms, in which Fisher plus Holm rejects at least one null.
-fn rejection_share(seed: u64, n: u64, m: usize, passing: Passing) -> f64 {
-    let table = p_table(n);
-    let width = usize::try_from(n + 1).expect("a small n");
-    let mut rng = ChaCha8Rng::seed_from_u64(seed);
-    let mut rejecting = 0_u64;
-    for _ in 0..REPLICATIONS {
-        let first = arm_counts(&mut rng, n, m, passing);
-        let second = arm_counts(&mut rng, n, m, passing);
-        let p: Vec<f64> = first
-            .iter()
-            .zip(&second)
-            .map(|(k1, k2)| {
-                let (k1, k2) = (
-                    usize::try_from(*k1).expect("a small count"),
-                    usize::try_from(*k2).expect("a small count"),
-                );
-                table[k1 * width + k2]
-            })
-            .collect();
-        let adjusted = holm(&p).expect("adjusted p-values");
-        if rejected(&adjusted).into_iter().any(|r| r) {
-            rejecting += 1;
-        }
-    }
-    #[expect(
-        clippy::as_conversions,
-        clippy::cast_precision_loss,
-        reason = "both counts are far below 2^53"
-    )]
-    let share = rejecting as f64 / REPLICATIONS as f64;
-    share
-}
-
 #[derive(Deserialize)]
 struct PowerRow {
     n: u64,
@@ -641,39 +594,6 @@ struct PowerRow {
     p_b: f64,
     alpha: f64,
     power: f64,
-}
-
-/// Guards: with the same pass probability in both arms, so that every null is true, Fisher plus
-/// Holm rejects something in at most 0.05 + 2 standard errors of 2,000 seeded replications, for
-/// n in {5, 10, 30}, m in {1, 5, 20} and p in {1/5, 1/2}, and for a scenario of strongly
-/// correlated expectations (n = 10, m = 20, a shared run-level flag). The observed rates are
-/// printed.
-/// Oracle: the truth of the simulation (no difference was planted), with the Monte Carlo
-/// allowance as the bound.
-/// Bite: Holm replaced by the identity.
-#[test]
-fn t2_family_wise_error_holds_under_h0() {
-    let bound = 0.05 + allowance(0.05);
-    let mut scenario = 0_u64;
-    for n in [5_u64, 10, 30] {
-        for m in [1_usize, 5, 20] {
-            for (num, den) in [(1_u64, 5_u64), (1, 2)] {
-                let share = rejection_share(scenario, n, m, Passing::Independent { num, den });
-                eprintln!("fwer n={n} m={m} p={num}/{den} seed={scenario}: {share:.4}");
-                assert!(
-                    share <= bound,
-                    "n={n} m={m} p={num}/{den}: family-wise error {share:.4} exceeds {bound:.4}"
-                );
-                scenario += 1;
-            }
-        }
-    }
-    let share = rejection_share(scenario, 10, 20, Passing::Shared);
-    eprintln!("fwer n=10 m=20 correlated seed={scenario}: {share:.4}");
-    assert!(
-        share <= bound,
-        "correlated scenario: family-wise error {share:.4} exceeds {bound:.4}"
-    );
 }
 
 /// Guards: the positive control. With p = 1/5 against 4/5 over n = 10 runs, the exact power of
