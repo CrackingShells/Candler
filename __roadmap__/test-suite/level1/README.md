@@ -17,9 +17,9 @@ No guard of the session runner, the stop ladder, the evaluator slots, the ingest
 - [ ] `[nl]` The depth-0 seam review found no duplicated helper, or its findings are fixed
 
 ## Success Gates
-- ⬜ Each leaf's gates pass, and each leaf report quotes the failing assertion of every changed guard under its Bite
-- ⬜ The seam review of the depth's merged diff finds no helper, fixture or fake that duplicates the foundation, and no dead code
-- ⬜ The campaign pull request is green in Gates and in container-e2e
+- ✅ Each leaf's gates pass, and each leaf report quotes the failing assertion of every changed guard under its Bite
+- ✅ The seam review of the depth's merged diff finds no helper, fixture or fake that duplicates the foundation, and no dead code
+- ✅ The campaign pull request is green in Gates and in container-e2e
 
 ## Status
 ```mermaid
@@ -28,7 +28,7 @@ graph TD
     session_timing[Session timing]:::done
     stop_timing[Stop timing]:::done
     e2e_tier[E2e tier]:::done
-    close[Close]:::inprogress
+    close[Close]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -43,7 +43,7 @@ graph TD
 | `session_timing.md` | 📄 Leaf Task | ✅ Done |
 | `stop_timing.md` | 📄 Leaf Task | ✅ Done |
 | `e2e_tier.md` | 📄 Leaf Task | ✅ Done |
-| `close/` | 📁 Directory | 🔄 In Progress |
+| `close/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
