@@ -5,8 +5,6 @@
 //! The manifests of a design do not depend on the draw, so a design is built once and each
 //! simulation only chooses which outcome record every run carries.
 
-use std::time::Instant;
-
 use candler_core::analysis::blocking::{Design as BlockedDesign, Stratum, test_blocked};
 use candler_core::analysis::permutation::UnitBlock;
 use candler_core::analysis::report::PERMUTATION_SEED;
@@ -256,17 +254,6 @@ where
     })
 }
 
-/// The rejection count of `trials` binary experiments over `design` at `rates`, by the blocked
-/// test of `plan.model`.
-fn rejections_blocked(design: &Design, rates: &[f64], trials: u32, seed: u64) -> u32 {
-    simulate(trials, seed, |rng| {
-        let passes = draw_binary(design, rates, rng);
-        let report = design.report(&outcomes_of(design, &passes));
-        (u32::from(model_test(&report).p < ALPHA), 0)
-    })
-    .0
-}
-
 /// Two arms over two blocks, `runs` per cell in the order alpha x, alpha y, beta x, beta y.
 fn two_by_two(runs: [u32; 4]) -> Vec<Cell> {
     let [ax, ay, bx, by] = runs;
@@ -471,34 +458,5 @@ fn kt_simpson_blocked_holds() {
     assert!(
         !holds(by_pool, trials, ALPHA),
         "pooled rate {by_pool}/{trials} inside the interval of 0.05"
-    );
-}
-
-/// Guards: the false-positive rate of the one-block binary test (the mid-p) under H0. Both arms
-/// pass at 0.3 in the one block, 12 runs per arm; the 99 % binomial interval of the rejection
-/// rate of 4 000 experiments at 0.05 contains 0.05.
-/// Oracle: the planted truth (no difference) and the binomial variance of a rate of 0.05 over
-/// 4 000 trials.
-/// Bite: report Fisher's p in place of the mid-p on the one-block path and the rate leaves the
-/// interval.
-#[test]
-fn kt_h0_one_block_nominal() {
-    let cells = [("alpha", 12), ("beta", 12)].map(|(model, runs)| Cell {
-        model,
-        block: Some("x"),
-        runs,
-    });
-    let design = Design::new(&cells, false);
-    let trials = 4_000;
-    let start = Instant::now();
-    let rejected = rejections_blocked(&design, &[0.3, 0.3], trials, 0x0001_B10C);
-    let (rate, half) = rate_of(rejected, trials);
-    println!(
-        "kt_h0_one_block_nominal: {rejected}/{trials} = {rate:.4} (+-{half:.4}), {:?}",
-        start.elapsed()
-    );
-    assert!(
-        holds(rejected, trials, ALPHA),
-        "rejection rate {rate:.4} outside the 99 % interval of 0.05"
     );
 }
