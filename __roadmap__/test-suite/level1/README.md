@@ -26,7 +26,7 @@ No guard of the session runner, the stop ladder, the evaluator slots, the ingest
 graph TD
     known_truth_layers[Known truth by layer]:::done
     session_timing[Session timing]:::done
-    stop_timing[Stop timing]:::inprogress
+    stop_timing[Stop timing]:::done
     e2e_tier[E2e tier]:::inprogress
     close[Close]:::planned
     classDef done       fill:#166534,color:#bbf7d0
@@ -41,7 +41,7 @@ graph TD
 |:-----|:-----|:-------|
 | `known_truth_layers.md` | 📄 Leaf Task | ✅ Done |
 | `session_timing.md` | 📄 Leaf Task | ✅ Done |
-| `stop_timing.md` | 📄 Leaf Task | 🔄 In Progress |
+| `stop_timing.md` | 📄 Leaf Task | ✅ Done |
 | `e2e_tier.md` | 📄 Leaf Task | 🔄 In Progress |
 | `close/` | 📁 Directory | ⬜ Planned |
 
@@ -54,3 +54,4 @@ graph TD
 |:-----|:-------|:--------|:------|
 | `known_truth_layers.md` | `test/test-suite-known-truth` | 7 | Probe: binary trial 41.5 ms in assembly vs 1.9 µs in `test_blocked`, so split by layer; filter 24 s; one verifier pass (merge), two cosmetic fixups; `rand_chacha` dropped as unused; `testing::analysis` added |
 | `session_timing.md` | `test/test-suite-session` | 4 | Filter 2.4 s (baseline slowest 20.6 s); one Rust review pass (merge), one fixup round; the "closes twice" Bite is not attainable (closing drops stdin once), the order assertion guards a second `eof`; the wired `idle_s = none` row and three wall rows keep a 1 s wall, which is their fact |
+| `stop_timing.md` | `test/test-suite-stop` | 4 | 87 s cause confirmed (two 10 s graces per row; the fake exits on TERM); slowest 90 s → 14 s; one Rust review pass (fix first: the one-slot half could not go red), one fix round; deadline guard on a yield, not a window; `stopped_run_has_its_agent_recorded…` keeps 14 s through `QuietDriver`'s fixed graces; `Rig::new(delay_s)` left for campaign 2 |
