@@ -46,7 +46,7 @@ use candler_schemas::execution::ExperimentFile;
 use candler_schemas::primitives::{Digest, JobId, RunKey};
 use candler_schemas::process::ExitStatus;
 use candler_schemas::raw::FrameData;
-use candler_test_core::fakes::docker::AllowlistDriver;
+use candler_test_core::fakes::docker::{AllowlistDriver, CleanupDestroyer};
 use candler_test_core::fakes::events::Silent;
 use serde_json::{Value, json};
 use sha2::Digest as _;
@@ -351,7 +351,7 @@ async fn experiment_environment_serves_live_mcp_tools() {
         root.join("records"),
     )
     .expect("a docker client");
-    let destroy = Arc::new(AllowlistDriver::new(run_cli.destroyer_for_tests()));
+    let destroy = Arc::new(AllowlistDriver::new(CleanupDestroyer));
     let kill: Arc<dyn DestroyDriver> = destroy.clone(); // BORROW: the test allows ids in the same driver; TRAIT_OBJECT: the guard holds a trait object
     let read: Arc<dyn DockerDriver> = Arc::new(run_cli); // TRAIT_OBJECT: the isolation reads through the driver trait
     let view: Arc<dyn JobView> = Arc::new(dir.clone()); // BORROW: the view owns its directory handle; TRAIT_OBJECT: the guard reads records through a trait object

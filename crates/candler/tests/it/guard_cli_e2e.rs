@@ -28,7 +28,7 @@ use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::{EventPayload, JobEnd, JobRecord, JobState, SupervisorIdentity};
 use candler_schemas::primitives::{Digest, JobId};
 use candler_schemas::process::ProcessStart;
-use candler_test_core::fakes::docker::{AllowlistDriver, FakeJobView};
+use candler_test_core::fakes::docker::{AllowlistDriver, CleanupDestroyer, FakeJobView};
 use candler_test_core::fakes::events::Silent;
 
 use crate::support::test_image::{TESTAGENT_CONTEXT, TestImage};
@@ -291,7 +291,7 @@ async fn destroy_made(made: &[Made]) {
         control,
     )
     .expect("a docker client");
-    let destroyer = Arc::new(AllowlistDriver::new(cli.destroyer_for_tests()));
+    let destroyer = Arc::new(AllowlistDriver::new(CleanupDestroyer));
     let mut jobs: BTreeMap<String, JobId> = BTreeMap::new();
     for item in made {
         match item {

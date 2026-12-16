@@ -1,9 +1,9 @@
 //! The real-Docker guards of the container stop and sweep.
 //!
 //! Each test makes its own jobs, each with its own `candler.job` label, and its own containers
-//! from the testagent image. The guard is given a destroy driver wrapped in an allowlist that
-//! panics on any container the test did not create, and the oracle is `docker ps -a` filtered by
-//! the test's own job label. Nothing is removed but through the guard.
+//! from the testagent image. The guard is the product's own, built by `ContainerGuard::over_docker`
+//! and reaching only the containers that carry a test's own job label, and the oracle is
+//! `docker ps -a` filtered by that label. Nothing is removed but through the guard.
 #![cfg(test)]
 
 use std::process::Command;
@@ -14,8 +14,8 @@ use candler_core::isolation::EndFacts;
 use candler_core::isolation::container::guard::{ContainerGuard, LostProof};
 use candler_core::isolation::container::stop::ContainerStopHook;
 use candler_core::isolation::container::sweeper::LabelSweeper;
-use candler_core::isolation::docker::{ClientEnv, DockerCli, DockerDestroyer, DockerError};
-use candler_core::isolation::driver::{DestroyDriver, DockerDriver};
+use candler_core::isolation::docker::{ClientEnv, DockerCli, DockerError};
+use candler_core::isolation::driver::DockerDriver;
 use candler_core::isolation::model::{Labels, NetworkName, SweepScope};
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::lock::JobLock;
@@ -26,7 +26,7 @@ use candler_core::supervise::stop::Ended;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::primitives::{JobId, Marker, RunKey};
 use candler_schemas::process::ExitStatus;
-use candler_test_core::fakes::docker::{AllowlistDriver, FakeJobView};
+use candler_test_core::fakes::docker::FakeJobView;
 use candler_test_core::fakes::events::Silent;
 use futures::FutureExt as _;
 use rustix::process::Signal;
@@ -38,10 +38,9 @@ use crate::support::test_image::{TESTAGENT_CONTEXT, TestImage};
 /// How long a sweep may take in these tests.
 const SWEEP_LIMIT: Duration = Duration::from_secs(90);
 
-/// The real client, its allowlisted destroy half, and the directory its calls leave records in.
+/// The real client and the directory its calls leave records in.
 struct Rig {
     cli: Arc<DockerCli>,
-    destroyer: Arc<AllowlistDriver<DockerDestroyer>>,
     supervisor: Arc<Supervisor>,
     records: tempfile::TempDir,
     /// The test agent's image, removed when the rig goes if this test built it.
@@ -62,10 +61,8 @@ impl Rig {
             records.path().join("control"),
         )
         .expect("a docker client");
-        let destroyer = Arc::new(AllowlistDriver::new(cli.destroyer_for_tests()));
         Self {
             cli: Arc::new(cli),
-            destroyer,
             supervisor,
             records,
             agent: TestImage::new(TESTAGENT_CONTEXT),
@@ -74,11 +71,7 @@ impl Rig {
 
     /// A guard over this rig's drivers that decides from `view`.
     fn guard(&self, view: Arc<dyn JobView>) -> Arc<ContainerGuard> {
-        // TRAIT_OBJECT: the guard holds its drivers as trait objects
-        let destroy: Arc<dyn DestroyDriver> = self.destroyer.clone(); // BORROW: .clone() shares the allowlist
-        // TRAIT_OBJECT: the guard holds its drivers as trait objects
-        let docker: Arc<dyn DockerDriver> = self.cli.clone(); // BORROW: .clone() shares the client
-        Arc::new(ContainerGuard::new(destroy, docker, view))
+        Arc::new(ContainerGuard::over_docker(&self.cli, view))
     }
 
     /// A sweeper over a guard that decides from `view`.
@@ -144,7 +137,6 @@ fn start(
     );
     let id = String::from_utf8_lossy(&output.stdout).trim().to_owned(); // BORROW: .to_owned() gives the id its own text
     assert_eq!(id.len(), 64, "docker run printed a full id: {id:?}");
-    rig.destroyer.allow_container(&id);
     id
 }
 
@@ -224,7 +216,6 @@ fn wait_for_container(rig: &Rig, job: &JobId) -> String {
     let until = Instant::now() + Duration::from_secs(30);
     loop {
         if let Some(id) = listed(rig, job).into_iter().next() {
-            rig.destroyer.allow_container(&id);
             return id;
         }
         assert!(Instant::now() < until, "no container of {job} appeared");
@@ -361,7 +352,6 @@ async fn destroy_verifies_by_one_inspect() {
             .network_create(&network, true, &net_labels)
             .await
             .expect("a network");
-        rig.destroyer.allow_network(network.as_str()); // BORROW: explicit .as_str()
 
         let first = start(&rig, &current, "agent", Some(&run), None);
         let removed = start(&rig, &current, "gateway", Some(&run), None);

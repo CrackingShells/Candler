@@ -10,38 +10,57 @@ a seam stays only with a product caller or a documented library use; never widen
 | Seam | Product callers (src) | Documented library use | Test users | Verdict | Rewrite of the users |
 |---|---|---|---|---|---|
 | `Supervisor::holds_group` `supervise/mod.rs:138` | none (it forwards to `Guard::holds`, which has product callers: `reap.rs:131`, `sweep.rs:124,156,213`; `Guard::holds` stays) | none | 0 | **delete** | none |
-| `Supervisor::with_signaller` `mod.rs:148` + `Signaller` `signal.rs:35` | `with_signaller`: none. `Signaller`: `OsSignaller` impl `signal.rs:58`, built by `Supervisor::new` `mod.rs:124` | `__design__/architecture.md:177` (new platform code goes "through the existing seams (`Signaller`, `Supervisor`, …)") and `:547` ("Delivery sits behind a `Signaller` seam") | 6 files/9 (`with_signaller`), 7/33 (`Signaller`) | **keep, flagged for a ruling** (see below) | drop the gate; re-export `Signaller` from `supervise`; Grit doc |
+| `Supervisor::with_signaller` `mod.rs:148` + `Signaller` `signal.rs:35` | `with_signaller`: none. `Signaller`: `OsSignaller` impl `signal.rs:58`, built by `Supervisor::new` `mod.rs:124` | `__design__/architecture.md:177` (new platform code goes "through the existing seams (`Signaller`, `Supervisor`, …)") and `:547` ("Delivery sits behind a `Signaller` seam") | 6 files/9 (`with_signaller`), 7/33 (`Signaller`) | `with_signaller`: **delete** (coordinator ruling 1). `Signaller` stays as the crate-internal delivery seam (OsSignaller, the platform-port seam); no re-export, no visibility change here | guards go on real children, see the rewrite table |
 | `Supervisor::kill_all` `mod.rs:131` (+ `Guard::signal_all` `signal.rs:411`) | none: job teardown ends children through `Child::stop` / `Supervisor::reap`; `kill_all` has no `src` caller, `signal_all` is called only by `kill_all` | none | 1 file/2 uses (`guard_supervise`: the `KillAll` drop, line 68, and line 194); the 20 `KillAll(&supervisor)` sites use the drop | **delete**; `signal_all` then has no caller: depth 2 (it is in `signal.rs`, the sibling's file) | `KillAll` becomes test-local: it holds the pgids the test spawned (or reads its own records dir) and calls `rustix::process::kill_process_group`, as `guard_supervise.rs:933` and `support/job_runtime.rs:104,139` already do |
 | `DockerCli::destroyer_for_tests` `docker.rs:559` | none; the product constructor is `ContainerGuard::over_docker` `guard.rs:184` (`session.rs:143` recovery, `orchestrate/session.rs:686`) via crate-private `destroyer()` `docker.rs:548` | none: `docker.rs:7` and `guard.rs:20` state the invariant that only the container guard holds a destroy half; a `pub` constructor would break it | 7 files/8 (`guard_cli_e2e:294` and 6 `guard_container_e2e` files), all `AllowlistDriver::new(cli.destroyer_for_tests())` | **delete** | the allowlist wraps a test-local `DestroyDriver` that runs `docker container stop/rm` and `network rm` as real processes (the e2e files already shell out to docker); `AllowlistDriver` lives in `candler-test-core/src/fakes/docker.rs` |
-| `DockerControlRunner::run_in` `controls.rs:605` | none: the product path is `run_control` (`:575`, via `ControlRunner::run`), which removes its work dir | none | 1 test user: `guard_trace_context_start.rs:63` (Docker-ignored guard). The other `run_in(` matches are `World::run_in` in `env_image_e2e.rs` (an unrelated test helper) | **delete** | see risk below |
+| `DockerControlRunner::run_in` `controls.rs:605` | none: the product path is `run_control` (`:575`, via `ControlRunner::run`), which removes its work dir | none | 1 test user: `guard_trace_context_start.rs:63` (Docker-ignored guard). The other `run_in(` matches are `World::run_in` in `env_image_e2e.rs` (an unrelated test helper) | **unresolved, kept as is** (ruling 4: the guard cannot be rewritten through a real run without widening) | see below |
 | `GatewayHandle::secret_hex` `model.rs:531` | none | none | 1/1: `gateway_e2e.rs:792` | **delete** | see spec defect below |
 
-## Keep, flagged: `with_signaller` and `Signaller`
+## Coordinator rulings applied
 
-Strict reading of the ruling: `with_signaller` has no product caller and the consumer need is not
-stated anywhere except the design's description of the delivery seam, so it would be deleted.
-Why I recommend keeping it anyway:
+1. `with_signaller`: delete. `architecture.md:547` stated the seam's reason as testing, and no product caller or recording/remote feature exists. `Signaller` stays crate-internal for `OsSignaller` and the platform port (`architecture.md:177`); depth 2 makes `supervise::signal` `pub(crate)`. Line 547 now says what is, and the file inventory is 20.
+2. `kill_all`: delete. One group-kill cleanup, `support/process.rs::KillGroups`, reads the records dir of the supervisor the test made, re-verifies each record by start time, refuses pgid <= 1 and the test's own group, and kills only those groups. It folds `guard_supervise::KillAll`/`KillPids` and the `job_runtime` helpers (`KillPids` moved there). `platform_inventory.toml` lost the `supervise/mod.rs` entry.
+3. `destroyer_for_tests`: delete. Per file, see the docker table.
+4. `run_in`: not deleted (see Unresolved).
+5. `secret_hex`: delete. Spec defect recorded below.
+6. `holds_group`: delete.
 
-- The design names the `Signaller` seam as the place a non-unix port plugs delivery
-  (`architecture.md:177`, `:547`). The trait is product code (`OsSignaller`, `mod.rs:124`); only
-  the injection point has no product caller.
-- The I22 guards (`the_ladder_signals_exactly_the_group_it_spawned`, `reap_signals_nothing_for_a_record_it_cannot_verify`,
-  `reap_refuses_a_record_whose_group_the_process_does_not_lead`, the container ladder, `stop_run`)
-  assert the exact signals the guard lets through (`TERM, TERM, KILL`) and that a forged record
-  signals nothing. Their failure mode is a real `kill` of a group the test did not spawn. With
-  real signals the Oracle cannot observe which signal arrived, and a regression of the very rule
-  they guard would signal the nextest runner's own group.
+### Guards rewritten on real children (no `Signaller`, no `Recording`)
 
-If the ruling is "delete": nine guards are rewritten on real children that log the signals they
-receive (a `trap` script) and survive TERM, with the forged-record cases observed as "still alive".
-That loses the "nothing was signalled" Oracle for pid-1-like forged records and risks the runner.
-I would not do it without your word. If kept, the kept seam carries no `cfg(feature)`, a Grit doc
-comment that says who calls it and why, and `pub use signal::Signaller` in `supervise/mod.rs`
-(mine); the module's own visibility stays for depth 2.
+Each stub or child traps `TERM` and appends `TERM` to a log, then the test reads the log. `await_trap` waits for a `<log>.ready` file through `candler_test_std::wait` (an event, no elapsed time).
+
+| Guard | Now observes | Mutation seen red |
+|---|---|---|
+| `guard_supervise::the_ladder_signals_exactly_the_group_it_spawned` | asked/late children log `TERM, TERM` and end with `Signal(9)`; natural exit logs nothing; a bystander group leader is alive and its log empty | M3 |
+| `guard_supervise::reap_signals_nothing_for_a_record_it_cannot_verify` | forged start and a group the process does not lead, forged against live trapping children: logs empty, refusal in the report; positive control reaps a good record and sees `TERM, TERM` and `Gone` | M2 |
+| `guard_supervise::reap_refuses_a_record_whose_group_the_process_does_not_lead` | forged record on a live bystander in the test's own group: report is `GroupMismatch`, bystander alive. No group of that number exists to signal, so the report is the observable; the old "no call recorded" Oracle is not reproducible with real processes | M1 |
+| `guard_container_guard::b14_hook_error_logged_ladder_continues` | trapping child logs `TERM, TERM` and ends with `Signal(9)` after a failing hook | M3 |
+| `guard_container_stop::stop_asks_the_daemon_and_falls_back_to_the_client` | the client stub logs the `TERM` it catches on the rows that fall back to the client, nothing on the rows that do not (deadline raised to 1500 ms: it bounds the behaviour, nothing syncs on it) | M6 |
+| `guard_protocol_client::every_failure_path_of_an_evaluator_is_accounted_for`, `a_deadline_beats_an_answer_that_is_already_waiting` | each stub (all 7 got a `TERM` trap) logs to `signals` in its cwd; non-empty exactly when the row stops; absent for the deadline-wins row | M4, M6 |
+| `guard_engine::dependencies_and_applies_to_decide_what_is_sent` | no `process.stop_step` other than `sweep` is reported | M7 |
+| `guard_job_runtime::b32_sigterm_seals_killed` | both children caught `TERM` twice, i.e. they went through the ladder, and are gone. The old "no signal went to a group the body did not spawn" Oracle is unobservable with real signals and is dropped | M5 (red by a 60 s hang on a child that is never stopped) |
+
+Mutations (transient, reverted by `git checkout`): M1 `reap.rs` `GroupMismatch` branch made unreachable; M2 `platform.rs::alive` ignores the start time; M3 `stop.rs::terminate` sends KILL instead of TERM; M4 `evaluation/client/session.rs::settle` does not request a stop after the grace; M5 `support/job_runtime.rs` drops the children instead of `child.stop()`; M6 `stop.rs::signal_of` maps `Term` to KILL; M7 `settle` requests a stop at once. M3 reported `FAIL + LEAK` on the ladder guard (the killed child's `sleep` grandchild), which is the mutation's own residue. `guard_container_stop` is not red under M3 (its rows go through `signal_of`, not `terminate`) but is under M6.
+
+### Docker: per file path taken
+
+| File | Path |
+|---|---|
+| `candler-core/tests/it/guard_container_e2e/container_stop_e2e.rs` | product guard: `ContainerGuard::over_docker`; the whole file guards the product's destroy, so the allowlist is dropped (a test only reaches containers carrying its own `candler.job` label) |
+| `.../supervision_gates_e2e.rs` recovery (`:365`) | product guard: `recover_job_dir_with(&dir, ContainerGuard::over_docker)` |
+| `.../supervision_gates_e2e.rs` rig cleanup (`:118`) | stand-in `candler_test_core::fakes::docker::CleanupDestroyer` under `AllowlistDriver` |
+| `.../container_run_e2e.rs`, `gateway_e2e.rs`, `create_e2e.rs`, `mcp_tools_e2e.rs` | stand-in `CleanupDestroyer` (they clean what they created; the destroy under test is the guard's decisions, not the docker verbs) |
+| `candler/tests/it/guard_cli_e2e.rs::destroy_made` | stand-in `CleanupDestroyer` |
+
+`CleanupDestroyer` lives once in `candler-test-core/src/fakes/docker.rs` and runs `docker container stop/rm` and `network rm` as real processes. None of the 7 docker e2e guards was run (see Unverified).
+
+### Unresolved: `run_in`
+
+`guard_trace_context_start` drives `ControlWorld` with script `c2` and reads `trace.jsonl` and the gateway stream from the work dir. The public `ControlRunner::run` returns only `Measures` and removes its work dir; the `graded_trace_e2e` rig uses model `g1` with real harness images in the `candler` crate. Rewriting through a real run would need another script and image set, not a mechanical change, and the only alternative is widening `pub`. `run_in` and its `cfg(any(test, feature))` gate stay: the B1/B3 gate is not met for it. The coordinator rules at depth 2.
 
 ## Risks and spec defects to rule on
 
-- **`secret_hex` (spec defect in R04).** R04 says "the guard reads the secret where the product
+- **`secret_hex` (spec defect in R04, accepted by the coordinator).** R04 says "the guard reads the secret where the product
   writes it". The product writes the secret nowhere: `GatewayHandle::secret` is read from
   `/dev/urandom` in `new` (`model.rs:470`), used only by `run_tag` (`:518`) and redacted in `Debug`
   (`:451`). The e2e scan for it in agent files and logs is true by construction. The invariant it
@@ -50,8 +69,9 @@ comment that says who calls it and why, and `pub use signal::Signaller` in `supe
   appear in no haystack. Proposed rewrite: scan for that foreign tag through `assert_clean`, so the
   Oracle becomes a derived value rather than the secret itself. The Docker guard cannot be seen red
   here unless the daemon is free (`docker info` answers: client 29.9.2); a mutation would be a
-  gateway that logs a tag of a run it was not asked for.
-- **`run_in` (reach).** The only public path, `ControlRunner::run`, returns `Measures` and removes
+  gateway that logs a tag of a run it was not asked for. Done: `gateway_e2e` scans for
+  `run_tag(&run_key(77))`, a run the agent was not given; the guard was not run (Unverified).
+- **`run_in` (reach, now unresolved above).** The only public path, `ControlRunner::run`, returns `Measures` and removes
   its work dir, so the guard cannot read the stored trace through it. The proposed rewrite drives
   the production run loop, the way `guard_cli_e2e::graded_trace_e2e` does (real `candler` run
   against the fake model, trace read from the job's store), and reads the stored trace and the
@@ -61,11 +81,17 @@ comment that says who calls it and why, and `pub use signal::Signaller` in `supe
   at `:132`), so the `[[file]]` of `crates/candler-core/src/supervise/mod.rs` leaves
   `platform_inventory.toml` (`:30-33`), and the "21 files" count in `architecture.md` follows.
   `README.md:21-26` and `Cargo.toml:12-15` list `kill_all`/`holds_group`; I update both lines.
-- `DockerDestroyer`'s own code is no longer reached by the e2e guards (they destroy through the
-  test-local driver); the real binary's `candler kill` e2e (`guard_cli_e2e::kill_e2e`) and the
-  recovery path still reach it.
-- Depth 2: `Guard::signal_all` (no caller once `kill_all` goes); `supervise::signal` visibility;
-  the `test-support` feature and its README paragraph.
+- `DockerDestroyer`'s own code is reached by `container_stop_e2e` and the recovery e2e through
+  `over_docker`; the other e2e guards clean up through the stand-in.
+
+## Depth-2 list
+
+- `Guard::signal_all` (`signal.rs:411`): no caller since `kill_all` went; delete with the sibling leaf.
+- `supervise::signal` is `pub` under the `test-support` feature (`mod.rs:33-36`); depth 2 makes it `pub(crate)` and deletes the feature, its `Cargo.toml` comment and the README line.
+- `Supervisor::guard()` is `pub` and used by tests (`container_stop_e2e` signals through it): rule at depth 2.
+- `DockerControlRunner::run_in` (`controls.rs:604`, `cfg(any(test, feature))`) and its one guard.
+- `jobs::runtime::session::recover_job_dir_with`: takes a guard-building closure so that tests can inject one; with `over_docker` as its only caller in this tree, its product caller is `recover_job_dir`; check the closure parameter at depth 2.
+- The B3 lines in `signal.rs:289-391` and `sweep.rs:86` are the sibling leaf's.
 
 ## Searches (raw)
 
@@ -117,3 +143,14 @@ blocks of ordinary types); the seams above do not rank, which is the reason B3 (
 
 `supervise/mod.rs:17,35,37,130,136,145`; `docker.rs:557`; `model.rs:529`; `controls.rs:604`.
 (`signal.rs` and `sweep.rs` lines belong to the sibling leaf.)
+
+## Tip checks (after the rewrite)
+
+- `COLGREP_BYPASS=1 rg -n 'holds_group|kill_all\b|with_signaller|destroyer_for_tests|secret_hex' crates __design__`: 0 hits after the comment in `stop.rs:866` was reworded (it was the only hit). Second shape: colgrep "supervisor forcibly kills every process group it holds": no unit but `Child::stop` and `Supervisor::reap`.
+- B3 pattern over `crates/*/src`: hits are `signal.rs:289,298,300,310,390,391` and `sweep.rs:86` (sibling leaf), `evaluation/client/deadline.rs:3` (`Clock`, kept, product callers), and doc lines of the test crates (not the product set). None is a row of this leaf.
+- B1 over my files: `supervise/mod.rs:33,35` (the `signal` module pair, depth 2) and `controls.rs:604` (`run_in`, unresolved). `docker.rs` and `model.rs` have none.
+- Gates run: nextest filter 55/55 green; `cargo clippy -p candler-core -p candler --all-targets -- -D warnings` clean; `cargo check --workspace --all-targets` and `--target x86_64-unknown-linux-gnu` compile.
+
+## Unverified
+
+The seven docker e2e guards and `gateway_e2e`'s foreign-tag scan were compiled, not run (each needs the testagent image build and the daemon for minutes; `docker info` answers). They are not claimed red or green. `.config/e2e-guards.txt` is unchanged: no e2e guard was renamed or removed.

@@ -172,7 +172,7 @@ and the Python helper stay portable.
 
 A native Windows port is a milestone of its own, after M7. It starts from the committed inventory
 `crates/candler-core/tests/vectors/platform_inventory.toml`, which lists every file that calls a
-unix-only API (`std::os::unix`, `rustix`, `libc`): 21 at the time of writing, each with what it uses
+unix-only API (`std::os::unix`, `rustix`, `libc`): 20 at the time of writing, each with what it uses
 and its Windows counterpart. A guard fails when a file outside the list starts to use one, so new
 code goes through the existing seams (`Signaller`, `Supervisor`, the job lock and the slots) or
 extends the list deliberately. The counterparts:
@@ -544,10 +544,11 @@ the gateway, the reader, the trace's gateway signals, collection, input leak, th
   refuses a pid or group of 1 or less, its own pid and its own process group, since `kill(-1)`
   signals every process the user owns. A group read back from disk (`reap`, the stray sweep, a
   container census by marker) passes the same re-verification; a mismatch is refused and
-  reported, never signalled. Delivery sits behind a `Signaller` seam: the guard and the
-  escalation logic are tested against a recording fake, and real-signal tests only check end to
-  end that spawned children die. The guard also signals two kinds of process this supervisor did
-  not spawn, the class of call behind the `kill(-1)` incident, so their rules are stricter:
+  reported, never signalled. Delivery sits behind a crate-internal `Signaller` seam. The
+  decision to signal is a function of facts, tested in `supervise/signal/tests.rs`; the guards
+  of delivery and of the escalation signal real children that log the signals they receive.
+  The guard also signals two kinds of process this supervisor did not spawn, the class of call
+  behind the `kill(-1)` incident, so their rules are stricter:
   - a host stray found by the marker scan (`signal_marked`), and an orphan the subreaper adopted
     (`signal_adopted`, its parent is this process);
   - right before the signal, the guard re-verifies the target's pid, its `start` and the run

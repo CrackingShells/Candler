@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
@@ -13,7 +14,6 @@ use std::time::{Duration, Instant};
 use candler_core::supervise::http::is_loopback;
 use candler_core::supervise::platform::{Liveness, liveness, process_start};
 use candler_core::supervise::reap::ReapRefusal;
-use candler_core::supervise::signal::Signaller;
 use candler_core::supervise::spawn::{OutputSpec, SpawnRequest, SpawnRequestBuilder};
 use candler_core::supervise::stop::{Ended, StraySweeper};
 use candler_core::supervise::{EventSink, Supervisor};
@@ -24,7 +24,6 @@ use candler_schemas::primitives::{JobId, Marker, Timestamp};
 use candler_schemas::process::{ChildRecord, ExitStatus, ProcessStart};
 use candler_schemas::raw::StreamName;
 use candler_test_std::wait::{HANG, until};
-use rustix::io::Errno;
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 
@@ -33,6 +32,7 @@ use candler_test_core::fixtures::ids::run_key;
 
 use crate::support;
 use crate::support::job_runtime::{all_gone, gone, read_tree};
+use crate::support::process::{KillGroups, KillPids, await_trap, caught, trapping_argv};
 
 /// The marker every test child receives.
 const MARKER: &str = "m1-supervisor-guard";
@@ -56,17 +56,6 @@ fn request(argv: &[&str], records: &Path) -> SpawnRequestBuilder {
         .env(vec![("PATH".to_owned(), "/usr/bin:/bin".to_owned())])
         .marker(marker())
         .record_dir(records.to_path_buf())
-}
-
-/// Kills every child its supervisor still holds when it goes out of scope, so a failed assertion
-/// leaves no process. The kill goes through the supervisor's guard, which signals only groups the
-/// supervisor spawned and re-verified.
-struct KillAll<'a>(&'a Supervisor);
-
-impl Drop for KillAll<'_> {
-    fn drop(&mut self) {
-        self.0.kill_all();
-    }
 }
 
 /// The value at `path` in `value`, or `Null`.
@@ -110,7 +99,7 @@ async fn a_waited_child_leaves_no_record() {
                 .expect("a request"),
         )
         .expect("a child");
-    let _cleanup = KillAll(&supervisor);
+    let _cleanup = KillGroups::in_dir(records.path());
     let path = records
         .path()
         .join(format!("{}.json", child.record().pid()));
@@ -135,7 +124,7 @@ async fn a_forged_record_does_not_read_alive() {
                 .expect("a request"),
         )
         .expect("a child");
-    let _cleanup = KillAll(&supervisor);
+    let _cleanup = KillGroups::in_dir(records.path());
     let (_, json, record) = only_record(records.path());
     assert_eq!(liveness(&record), Liveness::Alive);
 
@@ -191,8 +180,7 @@ async fn a_forged_record_does_not_read_alive() {
     }
     assert_eq!(liveness(&record), Liveness::Alive);
 
-    supervisor.kill_all();
-    drop(child);
+    child.stop().await.expect("an exit");
     let mut waited = Duration::ZERO;
     while liveness(&record) == Liveness::Alive && waited < HANG {
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -301,7 +289,7 @@ async fn a_stopped_child_reports_each_step_in_order() {
                 .expect("a request"),
         )
         .expect("a child");
-    let _cleanup = KillAll(&supervisor);
+    let _cleanup = KillGroups::in_dir(records.path());
     settle("the child to become ready", HANG, exists(&ready)).await;
     let record_json = serde_json::to_value(child.record()).expect("JSON");
     let pid = child.record().pid();
@@ -394,7 +382,7 @@ async fn a_secret_in_the_environment_is_written_nowhere() {
     let built = with_canary(&["sleep", "30"]).build().expect("a request");
     let mut debug = format!("{built:?}\n{supervisor:?}\n");
     let child = supervisor.spawn(built).expect("a child");
-    let _cleanup = KillAll(&supervisor);
+    let _cleanup = KillGroups::in_dir(records.path());
     writeln!(debug, "{child:?}\n{:?}", child.record()).expect("a write");
     // The record is read while it is on disk: the wait removes it.
     support::assert_clean(records.path(), CANARY);
@@ -437,7 +425,7 @@ async fn a_grandchild_holding_the_pipe_does_not_hold_wait() {
                 .expect("a request"),
         )
         .expect("a child");
-    let _cleanup = KillAll(&supervisor);
+    let _cleanup = KillGroups::in_dir(records.path());
     let exit = child.wait().await.expect("an exit");
     assert_eq!(exit.ended, Ended::Deadline);
     let pid: u32 = fs::read_to_string(&pidfile)
@@ -469,7 +457,7 @@ async fn stop_after_failed_pre_stop(action: Action) -> candler_core::supervise::
                 .expect("a request"),
         )
         .expect("a child");
-    let _cleanup = KillAll(&supervisor);
+    let _cleanup = KillGroups::in_dir(records.path());
     settle("the child to become ready", HANG, exists(&ready)).await;
     child.stop().await.expect("an exit")
 }
@@ -631,7 +619,7 @@ async fn only_loopback_urls_are_called() {
                 .expect("a request"),
         )
         .expect("a child");
-    let _cleanup = KillAll(&supervisor);
+    let _cleanup = KillGroups::in_dir(records.path());
     let exit = child.stop().await.expect("an exit");
     let said = exit.steps.first().map(|step| step.outcome.as_str());
     assert_eq!(said, Some("http 204"));
@@ -659,7 +647,7 @@ async fn only_loopback_urls_are_called() {
                 .expect("a request"),
         )
         .expect("a child");
-    let _cleanup = KillAll(&supervisor);
+    let _cleanup = KillGroups::in_dir(records.path());
     let exit = child.stop().await.expect("an exit");
     let said = exit.steps.first().map(|step| step.outcome.as_str());
     assert_eq!(said, Some("refused: not loopback"));
@@ -667,37 +655,17 @@ async fn only_loopback_urls_are_called() {
     assert!(listener.accept().is_err(), "a connection arrived");
 }
 
-/// Records each group it is asked to signal and signals nothing.
-#[derive(Default)]
-struct Recording {
-    calls: Mutex<Vec<(i32, i32)>>,
-}
-
-impl Signaller for Recording {
-    fn signal_group(&self, group: Pid, signal: Signal) -> Result<(), Errno> {
-        self.calls
-            .lock()
-            .expect("a lock")
-            .push((group.as_raw_nonzero().get(), signal.as_raw()));
-        Ok(())
-    }
-}
-
-/// Guards: I22 — the core never signals a process group or pid it did not spawn and re-verify. Oracle: the fake's call log against the pid of the child the test spawned; the ladder of R01 §escalation (`TERM`, `TERM`, `KILL`). The fake signals nothing, so the children are `sleep` commands that end on their own.
+/// Guards: I22 — the core signals the group it spawned and no other, by the ladder of R01 §escalation. A child that is stopped and one that reaches its deadline each catch `TERM` twice and end by `KILL`; a child that exits by itself is never signalled; a bystander the test spawned in a group of its own catches nothing and lives. Oracle: the log each child writes for every `TERM` it catches (the ladder of R01 §escalation: `TERM`, `TERM`, then `KILL`), the status the supervisor reports for each child (`KILL`, or code 0), and the bystander's empty log and liveness. Bite: send the second `TERM` as `KILL`, drop the `KILL`, or signal a group other than the child's, such as the bystander's.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_ladder_signals_exactly_the_group_it_spawned() {
-    let recording = Arc::new(Recording::default());
-    // TRAIT_OBJECT: the supervisor takes its signaller as a trait object
-    // BORROW: .clone() shares the log between the supervisor and the test
-    let signaller: Arc<dyn Signaller> = recording.clone();
-    let recorder = Arc::new(Recorder::default());
-    // TRAIT_OBJECT: the supervisor takes its sink as a trait object
-    // BORROW: .clone() shares the recorder between the supervisor and the test
-    let sink: Arc<dyn EventSink> = recorder.clone();
-    let supervisor = Supervisor::new(sink).with_signaller(signaller);
     let records = tempfile::tempdir().expect("a temp dir");
-    let spawn = |argv: &[&str], deadline: Option<Duration>| {
-        let mut builder = request(argv, records.path()).stop(stop_spec(None, 200));
+    let work = tempfile::tempdir().expect("a temp dir");
+    let (supervisor, _events) = supervisor();
+    let _cleanup = KillGroups::in_dir(records.path());
+    let spawn = |log: &Path, deadline: Option<Duration>| {
+        let argv = trapping_argv(log);
+        let words: Vec<&str> = argv.iter().map(String::as_str).collect(); // BORROW: .as_str() borrows each word for the request
+        let mut builder = request(&words, records.path()).stop(stop_spec(None, 500));
         if let Some(limit) = deadline {
             builder = builder.deadline(limit);
         }
@@ -705,37 +673,52 @@ async fn the_ladder_signals_exactly_the_group_it_spawned() {
             .spawn(builder.build().expect("a request"))
             .expect("a child")
     };
-    let asked = spawn(&["sleep", "8"], None);
-    let late = spawn(&["sleep", "8"], Some(Duration::from_millis(300)));
-    let natural = spawn(&["sh", "-c", "exit 0"], None);
-    let (asked_pid, late_pid, natural_pid) = (
-        i32::try_from(asked.record().pid()).expect("a pid"),
-        i32::try_from(late.record().pid()).expect("a pid"),
-        i32::try_from(natural.record().pid()).expect("a pid"),
+    let (asked_log, late_log, other_log) = (
+        work.path().join("asked"),
+        work.path().join("late"),
+        work.path().join("other"),
     );
-    // The fake delivers nothing, so the two long children outlive the ladder and the waits end
-    // in an error; what is checked is what the guard let through.
-    let (_asked, _late, natural_exit) = tokio::join!(asked.stop(), late.wait(), natural.wait());
+    let asked = spawn(&asked_log, None);
+    let late = spawn(&late_log, Some(Duration::from_millis(1500)));
+    let natural = supervisor
+        .spawn(
+            request(&["sh", "-c", "exit 0"], records.path())
+                .build()
+                .expect("a request"),
+        )
+        .expect("a child");
+    // A child the supervisor did not spawn, in a group of its own.
+    let argv = trapping_argv(&other_log);
+    let mut bystander = Command::new("sh")
+        .args(argv.iter().skip(1))
+        .process_group(0)
+        .spawn()
+        .expect("a bystander");
+    await_trap(&asked_log);
+    await_trap(&other_log);
+    let (asked_exit, late_exit, natural_exit) =
+        tokio::join!(asked.stop(), late.wait(), natural.wait());
+    let kill = ExitStatus::Signal {
+        signal: Signal::KILL.as_raw(),
+    };
+    for (label, exit, log) in [
+        ("stopped", asked_exit, &asked_log),
+        ("deadline", late_exit, &late_log),
+    ] {
+        assert_eq!(exit.expect("an exit").status, kill, "{label}");
+        assert_eq!(caught(log), ["TERM", "TERM"], "{label}");
+    }
     assert_eq!(
         natural_exit.expect("an exit").status,
         ExitStatus::Code { code: 0 }
     );
-
-    let calls = recording.calls.lock().expect("a lock").clone(); // BORROW: .clone() copies the log out of the lock
-    let (term, kill) = (Signal::TERM.as_raw(), Signal::KILL.as_raw());
-    for (label, pid) in [("stopped", asked_pid), ("deadline", late_pid)] {
-        let own: Vec<(i32, i32)> = calls.iter().copied().filter(|(g, _)| *g == pid).collect();
-        assert_eq!(
-            own,
-            [(pid, term), (pid, term), (pid, kill)],
-            "{label}: {calls:?}"
-        );
-    }
-    assert!(
-        calls.iter().all(|(g, _)| [asked_pid, late_pid].contains(g)),
-        "a group the test did not spawn, or a child that exited by itself, was signalled: {calls:?} (natural child {natural_pid})"
-    );
-    assert_eq!(calls.len(), 6, "{calls:?}");
+    let alive = bystander.try_wait().expect("a status").is_none();
+    let heard = caught(&other_log);
+    // EXPLICIT: handle kill of this test's own unreaped child; no pid or group number is passed
+    let _ = bystander.kill();
+    let _ = bystander.wait();
+    assert!(alive, "the bystander was ended");
+    assert!(heard.is_empty(), "the bystander caught {heard:?}");
 }
 
 /// A sweeper that finds nothing and notes the marker of every sweep.
@@ -754,22 +737,35 @@ impl StraySweeper for Counting {
     }
 }
 
-/// Guards: I22 — `reap` reads the record's leader from the operating system again and sends no signal for a record it cannot verify. Oracle: the fake's call log, empty for a forged start, a group the record does not lead, the test process's own id and process 1, and exactly `TERM`, `TERM`, `KILL` to the child's group for a true record (the positive control); POSIX kill(2) for pid <= 1.
+/// Guards: I22 — `reap` reads the record's leader from the operating system again and signals nothing for a record it cannot verify. Oracle: the log each of two live children the test spawned writes for every `TERM` it catches, empty for a forged start and for a record whose group the process does not lead (the group it names is the other child's), and exactly `TERM`, `TERM` then death for the true record (the positive control); the sweep steps in the report.
+/// Bite: skip the start check of the record, or skip the check that the process leads the group.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reap_signals_nothing_for_a_record_it_cannot_verify() {
-    let records = tempfile::tempdir().expect("a temp dir");
+    let (records, others) = (
+        tempfile::tempdir().expect("a temp dir"),
+        tempfile::tempdir().expect("a temp dir"),
+    );
+    let work = tempfile::tempdir().expect("a temp dir");
     let (spawner, _events) = supervisor();
-    let child = spawner
-        .spawn(
-            request(&["sleep", "30"], records.path())
-                .build()
-                .expect("a request"),
-        )
-        .expect("a child");
-    let _cleanup = KillAll(&spawner);
+    let (log, other_log) = (work.path().join("target"), work.path().join("other"));
+    let spawn = |log: &Path, dir: &Path| {
+        let argv = trapping_argv(log);
+        let words: Vec<&str> = argv.iter().map(String::as_str).collect(); // BORROW: .as_str() borrows each word for the request
+        spawner
+            .spawn(request(&words, dir).build().expect("a request"))
+            .expect("a child")
+    };
+    let child = spawn(&log, records.path());
+    let _other = spawn(&other_log, others.path());
+    let (_cleanup, _others_cleanup) = (
+        KillGroups::in_dir(records.path()),
+        KillGroups::in_dir(others.path()),
+    );
+    await_trap(&log);
+    await_trap(&other_log);
     let (_, json, record) = only_record(records.path());
+    let (_, _, other_record) = only_record(others.path());
     let pid = record.pid();
-    let me = std::process::id();
     let with = |edits: &[(&str, Value)]| -> ChildRecord {
         let mut forged = json.clone(); // BORROW: .clone() forges a copy and leaves the true record alone
         if let Some(map) = forged.as_object_mut() {
@@ -779,7 +775,6 @@ async fn reap_signals_nothing_for_a_record_it_cannot_verify() {
         }
         serde_json::from_value(forged).expect("a forged record")
     };
-    let start_of = |pid: u32| serde_json::to_value(process_start(pid)).expect("JSON");
     let wrong_start = {
         let mut start = at(&json, &["start"]).clone(); // BORROW: .clone() copies the true start
         let field = if at(&start, &["kind"]).as_str() == Some("darwin") {
@@ -799,56 +794,37 @@ async fn reap_signals_nothing_for_a_record_it_cannot_verify() {
         start
     };
     // Each row: a record the supervisor must not signal for, and whether the leader reads alive.
-    let table: [(&str, ChildRecord, Option<bool>); 4] = [
-        ("forged start", with(&[("start", wrong_start)]), Some(false)),
+    // The second row names the group of the other child, which the process does not lead.
+    let table: [(&str, ChildRecord, bool); 2] = [
+        ("forged start", with(&[("start", wrong_start)]), false),
         (
             "a group the process does not lead",
-            with(&[("pgid", json!(1))]),
-            Some(true),
-        ),
-        (
-            "the test process itself",
-            with(&[
-                ("pid", json!(me)),
-                ("pgid", json!(me)),
-                ("start", start_of(me)),
-            ]),
-            Some(true),
-        ),
-        (
-            "process 1",
-            with(&[
-                ("pid", json!(1)),
-                ("pgid", json!(1)),
-                ("start", start_of(1)),
-            ]),
-            None,
+            with(&[("pgid", json!(other_record.pid()))]),
+            true,
         ),
     ];
     for (label, forged, alive) in &table {
-        let recording = Arc::new(Recording::default());
         let sweeper = Arc::new(Counting::default());
-        // TRAIT_OBJECT: the supervisor takes its signaller and sweeper as trait objects
-        // BORROW: .clone() shares the log and the sweeper with the test
-        let (signaller, sweeping): (Arc<dyn Signaller>, Arc<dyn StraySweeper>) =
-            (recording.clone(), sweeper.clone());
+        // TRAIT_OBJECT: the supervisor takes its sweeper as a trait object
+        // BORROW: .clone() shares the sweeper with the test
+        let sweeping: Arc<dyn StraySweeper> = sweeper.clone();
         let recorder = Arc::new(Recorder::default());
         // TRAIT_OBJECT: the supervisor takes its sink as a trait object
         // BORROW: .clone() shares the recorder with the supervisor
         let sink: Arc<dyn EventSink> = recorder.clone();
-        let reaper = Supervisor::new(sink)
-            .with_signaller(signaller)
-            .with_sweeper(sweeping);
+        let reaper = Supervisor::new(sink).with_sweeper(sweeping);
         let report = reaper
             .reap(Some(&run_key(1)), forged, &stop_spec(None, 200))
             .await
             .expect("a report");
-        let calls = recording.calls.lock().expect("a lock").clone(); // BORROW: .clone() copies the log out of the lock
-        assert_eq!(calls, Vec::<(i32, i32)>::new(), "{label} was signalled");
+        assert_eq!(caught(&log), Vec::<String>::new(), "{label} was signalled");
+        assert_eq!(
+            caught(&other_log),
+            Vec::<String>::new(),
+            "{label} signalled the other group"
+        );
         assert!(report.refusal.is_some(), "{label}: {report:?}");
-        if let Some(expected) = alive {
-            assert_eq!(report.was_alive, *expected, "{label}");
-        }
+        assert_eq!(report.was_alive, *alive, "{label}");
         let names: Vec<String> = report
             .steps
             .iter()
@@ -861,33 +837,27 @@ async fn reap_signals_nothing_for_a_record_it_cannot_verify() {
             "{label}: the sweep did not run once"
         );
     }
+    assert_eq!(liveness(&record), Liveness::Alive, "the child was ended");
+    assert_eq!(liveness(&other_record), Liveness::Alive);
 
-    // The positive control: the true record is signalled, exactly in the group of the child.
-    let recording = Arc::new(Recording::default());
-    // TRAIT_OBJECT: the supervisor takes its signaller as a trait object
-    // BORROW: .clone() shares the log with the supervisor
-    let signaller: Arc<dyn Signaller> = recording.clone();
+    // The positive control: the true record is signalled, by the ladder, in the child's group.
     let recorder = Arc::new(Recorder::default());
     // TRAIT_OBJECT: the supervisor takes its sink as a trait object
     // BORROW: .clone() shares the recorder with the supervisor
     let sink: Arc<dyn EventSink> = recorder.clone();
-    let reaper = Supervisor::new(sink).with_signaller(signaller);
+    let reaper = Supervisor::new(sink);
     let report = reaper
-        .reap(None, &record, &stop_spec(None, 200))
+        .reap(None, &record, &stop_spec(None, 500))
         .await
         .expect("a report");
-    let group = i32::try_from(pid).expect("a pid");
-    let calls = recording.calls.lock().expect("a lock").clone(); // BORROW: .clone() copies the log out of the lock
-    assert_eq!(
-        calls,
-        [
-            (group, Signal::TERM.as_raw()),
-            (group, Signal::TERM.as_raw()),
-            (group, Signal::KILL.as_raw())
-        ]
-    );
     assert!(report.was_alive);
     assert_eq!(report.refusal, None);
+    assert_eq!(caught(&log), ["TERM", "TERM"]);
+    assert_eq!(caught(&other_log), Vec::<String>::new());
+    until("the reaped child to be gone", HANG, || {
+        liveness(&record) == Liveness::Gone
+    });
+    assert_eq!(pid, record.pid());
     drop(child);
 }
 
@@ -912,30 +882,6 @@ fn tree_request(pidfile: &Path, records: &Path) -> SpawnRequestBuilder {
     request(&parts, records)
 }
 
-/// Kills, when it goes out of scope, each process that still has the start time it was noted
-/// with, so a failed assertion leaves no process. It signals one process id at a time, never a
-/// group, and never 0, 1 or the test process.
-struct KillPids(Vec<(u32, ProcessStart)>);
-
-impl Drop for KillPids {
-    fn drop(&mut self) {
-        for (pid, start) in &self.0 {
-            let own = std::process::id();
-            let target = i32::try_from(*pid).ok().and_then(Pid::from_raw);
-            if let Some(target) = target
-                && *pid > 1
-                && *pid != own
-                // An unreadable start equals any other unreadable start, so it identifies nothing.
-                && *start != ProcessStart::Unavailable
-                && process_start(*pid) == *start
-            {
-                // EXPLICIT: single-pid kill of a process this test spawned, re-verified by its start time
-                let _ = kill_process(target, Signal::KILL);
-            }
-        }
-    }
-}
-
 /// Guards: R01 §escalation (no survivor in the group) — after `Child::stop` of a tree that ignores `TERM`, and after `reap` of a second such tree from its record alone, every process that was in the group at spawn is gone, and the group is empty. Oracle: `kill(pid, 0)` answering `ESRCH` or the OS start time of the pid differing from the one read at spawn, polled for 5 s; the process ids are those `tree.sh` wrote.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stopped_and_a_reaped_tree_leave_no_survivor() {
@@ -953,7 +899,7 @@ async fn a_stopped_and_a_reaped_tree_leave_no_survivor() {
                 .expect("a request"),
         )
         .expect("a child");
-    let _cleanup = KillAll(&stopper);
+    let _cleanup = KillGroups::in_dir(records.path());
     let tree = read_tree(&pidfile).await;
     let starts = tree.starts();
     let _detached = KillPids(vec![(tree.detached, process_start(tree.detached))]);
@@ -984,7 +930,7 @@ async fn a_stopped_and_a_reaped_tree_leave_no_survivor() {
                 .expect("a request"),
         )
         .expect("a child");
-    let _spawner_cleanup = KillAll(&spawner);
+    let _spawner_cleanup = KillGroups::in_dir(records.path());
     let tree = read_tree(&pidfile).await;
     let _detached = KillPids(vec![(tree.detached, process_start(tree.detached))]);
     let in_group: Vec<(u32, ProcessStart)> = tree
@@ -1077,7 +1023,7 @@ async fn the_sweeper_is_called_once_after_kill_group_and_run_stray_names_its_kil
                 .expect("a request"),
         )
         .expect("a child");
-    let _cleanup = KillAll(&supervisor);
+    let _cleanup = KillGroups::in_dir(records.path());
     let tree = read_tree(&pidfile).await;
     let detached = (tree.detached, process_start(tree.detached));
     *killer.noted.lock().expect("a lock") = Some(detached.clone()); // BORROW: .clone() gives the sweeper its own copy
@@ -1172,7 +1118,7 @@ async fn a_failed_spawn_leaves_no_frame_file() {
                 .expect("a request"),
         )
         .expect("a child");
-    let _cleanup = KillAll(&supervisor);
+    let _cleanup = KillGroups::in_dir(records.path());
     child.wait().await.expect("an exit");
     assert_eq!(names(), ["stdout.jsonl.gz"]);
 }
@@ -1203,7 +1149,7 @@ async fn the_deadline_counts_from_the_spawn() {
             .expect("a request"),
         )
         .expect("a child");
-    let _cleanup = KillAll(&supervisor);
+    let _cleanup = KillGroups::in_dir(records.path());
     // Taken after the spawn returns: the child's deadline counts from within it, so the deadline
     // is past once this clock says so.
     let spawned = Instant::now();
@@ -1263,7 +1209,7 @@ async fn a_sweeper_that_overruns_the_grace_is_not_waited_for() {
                 .expect("a request"),
         )
         .expect("a child");
-    let _cleanup = KillAll(&supervisor);
+    let _cleanup = KillGroups::in_dir(records.path());
     let exit = child.stop().await.expect("an exit");
     // The sweeper is still blocked here: only now does the test let it go.
     release.send(()).expect("the sweeper holds its latch");
@@ -1296,7 +1242,7 @@ async fn a_pre_stop_command_leaves_nothing_in_its_group() {
                 .expect("a request"),
         )
         .expect("a child");
-    let _cleanup = KillAll(&supervisor);
+    let _cleanup = KillGroups::in_dir(records.path());
     settle("the child to become ready", HANG, exists(&ready)).await;
     child.stop().await.expect("an exit");
     let pid: u32 = fs::read_to_string(&left)
@@ -1377,7 +1323,7 @@ async fn the_parents_environment_reaches_neither_the_child_nor_its_pre_stop() {
                 .expect("a request"),
         )
         .expect("a child");
-    let _cleanup = KillAll(&supervisor);
+    let _cleanup = KillGroups::in_dir(records.path());
     settle("the child to become ready", HANG, exists(&ready)).await;
     child.stop().await.expect("an exit");
     assert_eq!(
@@ -1386,7 +1332,8 @@ async fn the_parents_environment_reaches_neither_the_child_nor_its_pre_stop() {
     );
 }
 
-/// Guards: I22 — `reap` refuses a record whose process the operating system puts in another group than the record names, though the pid and the start time verify. Oracle: the fake's call log is empty, the report names `GroupMismatch`, and the child, which is in the test's own group, is alive after the reap; getpgid(2) for the group of a process that never called setpgid.
+/// Guards: I22 — `reap` refuses a record whose process the operating system puts in another group than the record names, though the pid and the start time verify. Oracle: the report names `GroupMismatch`, and the child, which is in the test's own group, is alive after the reap; getpgid(2) for the group of a process that never called setpgid. No group of that number exists to signal, so the refusal in the report is what shows the check.
+/// Bite: skip the check that the process leads the group the record names.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reap_refuses_a_record_whose_group_the_process_does_not_lead() {
     let records = tempfile::tempdir().expect("a temp dir");
@@ -1398,7 +1345,7 @@ async fn reap_refuses_a_record_whose_group_the_process_does_not_lead() {
                 .expect("a request"),
         )
         .expect("a child");
-    let _cleanup = KillAll(&spawner);
+    let _cleanup = KillGroups::in_dir(records.path());
     let (_, json, _) = only_record(records.path());
     // A child that stays in the test's own group, with a record that says it leads its own.
     let mut bystander = Command::new("sleep").arg("30").spawn().expect("a child");
@@ -1414,25 +1361,19 @@ async fn reap_refuses_a_record_whose_group_the_process_does_not_lead() {
     }
     let record: ChildRecord = serde_json::from_value(forged).expect("a forged record");
 
-    let recording = Arc::new(Recording::default());
-    // TRAIT_OBJECT: the supervisor takes its signaller as a trait object
-    // BORROW: .clone() shares the log with the supervisor
-    let signaller: Arc<dyn Signaller> = recording.clone();
     let recorder = Arc::new(Recorder::default());
     // TRAIT_OBJECT: the supervisor takes its sink as a trait object
     // BORROW: .clone() shares the recorder with the supervisor
     let sink: Arc<dyn EventSink> = recorder.clone();
-    let reaper = Supervisor::new(sink).with_signaller(signaller);
+    let reaper = Supervisor::new(sink);
     let report = reaper
         .reap(None, &record, &stop_spec(None, 200))
         .await
         .expect("a report");
-    let calls = recording.calls.lock().expect("a lock").clone(); // BORROW: .clone() copies the log out of the lock
     let alive_after = bystander.try_wait().expect("a status").is_none();
     // EXPLICIT: handle kill of this test's own unreaped child; no pid or group number is passed
     let _ = bystander.kill();
     let _ = bystander.wait();
-    assert_eq!(calls, Vec::<(i32, i32)>::new(), "a signal was sent");
     assert_eq!(report.refusal, Some(ReapRefusal::GroupMismatch));
     assert!(alive_after, "the bystander was ended");
     drop(template);
@@ -1452,7 +1393,7 @@ async fn a_child_that_exits_by_itself_reports_spawn_sweep_exit() {
                 .expect("a request"),
         )
         .expect("a child");
-    let _cleanup = KillAll(&supervisor);
+    let _cleanup = KillGroups::in_dir(records.path());
     let exit = child.wait().await.expect("an exit");
     assert_eq!(exit.ended, Ended::Exited);
     let all = envelopes(&recorder);

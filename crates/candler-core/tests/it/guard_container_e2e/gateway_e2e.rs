@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use candler_core::isolation::container::guard::ContainerGuard;
-use candler_core::isolation::docker::{ClientEnv, DockerCli as DockerClient, DockerDestroyer};
+use candler_core::isolation::docker::{ClientEnv, DockerCli as DockerClient};
 use candler_core::isolation::driver::{DestroyDriver, DockerDriver};
 use candler_core::isolation::gateway::{
     ChildRecorder, DockerGateway, Gateway, GatewaySignal, GatewayStart, SecretError, SecretSource,
@@ -27,7 +27,7 @@ use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::container::{ContainerRecord, ContainerRole};
 use candler_schemas::primitives::{Digest, JobId, RunKey};
 use candler_schemas::trace::EventKind;
-use candler_test_core::fakes::docker::{AllowlistDriver, FakeJobView};
+use candler_test_core::fakes::docker::{AllowlistDriver, CleanupDestroyer, FakeJobView};
 use candler_test_core::fakes::events::Silent;
 use candler_test_std::oracle::assert_clean;
 
@@ -84,7 +84,7 @@ struct Rig {
     dir: tempfile::TempDir,
     sup: Arc<Supervisor>,
     cli: Arc<DockerClient>,
-    destroyer: Arc<AllowlistDriver<DockerDestroyer>>,
+    destroyer: Arc<AllowlistDriver<CleanupDestroyer>>,
     /// What the gateway's `start` recorded: the job directory's children.
     recorder: Recorder,
     /// The test agent's image, removed after the rig's teardown when this test built it.
@@ -109,7 +109,7 @@ impl Rig {
             dir.path().join("control"),
         )
         .expect("a docker client");
-        let destroyer = Arc::new(AllowlistDriver::new(cli.destroyer_for_tests()));
+        let destroyer = Arc::new(AllowlistDriver::new(CleanupDestroyer));
         Self {
             job: random_job(),
             run: run_key(1),
@@ -558,7 +558,7 @@ print(h.getresponse().status)\n";
 /// received, every labelled container's `docker inspect` and the gateway logs, while the upstream
 /// echoes the credential in a body, an error page, `X-Echo-Auth`, `Set-Cookie` and `Location`, and
 /// the canary demonstrably reached the upstream. A call with another key is refused with 401.
-/// The same scan looks for the hex of the job's tag secret.
+/// The same scan looks for the tag of a run key the agent was not given.
 /// Bite: put the real token in a second agent variable, `-e AGENT_NOTE`.
 async fn b17_canary_absent() {
     let rig = Rig::new();
@@ -788,9 +788,12 @@ exec sleep 600
     if let Err(leak) = assert_clean(&token, &haystacks) {
         panic!("the real token leaked: {leak:?}");
     }
-    // The job's tag secret is nowhere an agent or a log can read it either.
-    if let Err(leak) = assert_clean(&handle.secret_hex(), &haystacks) {
-        panic!("the tag secret leaked: {leak:?}");
+    // The tag of a run the agent was not given is nowhere an agent or a log can read it either:
+    // without the job's secret, the agent cannot name it.
+    let foreign = run_key(77);
+    assert_ne!(foreign, run, "the foreign run is not the agent's");
+    if let Err(leak) = assert_clean(&handle.run_tag(&foreign), &haystacks) {
+        panic!("the tag of a run the agent was not given leaked: {leak:?}");
     }
 }
 

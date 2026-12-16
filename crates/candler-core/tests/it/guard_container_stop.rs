@@ -12,7 +12,6 @@ use candler_core::isolation::driver::{DestroyDriver, DockerDriver};
 use candler_core::isolation::model::ContainerOutcome;
 use candler_core::runner::exec::spawn::RunStopper;
 use candler_core::supervise::hook::{HookError, StopHook, StopHookCtx};
-use candler_core::supervise::signal::Signaller;
 use candler_core::supervise::spawn::SpawnRequest;
 use candler_core::supervise::stop::Ended;
 use candler_core::supervise::{EventSink, Supervisor};
@@ -22,24 +21,8 @@ use candler_test_core::fakes::docker::{FakeJobView, RecordingDestroyer, Recordin
 use candler_test_core::fakes::events::Silent;
 use candler_test_core::fixtures::ids::run_key;
 use futures::future::BoxFuture;
-use rustix::io::Errno;
-use rustix::process::{Pid, Signal, kill_process_group};
 
-/// Records each signal and delivers it, so a client the ladder ends really ends.
-#[derive(Default)]
-struct DeliveringSignaller {
-    calls: Mutex<Vec<(i32, i32)>>,
-}
-
-impl Signaller for DeliveringSignaller {
-    fn signal_group(&self, group: Pid, signal: Signal) -> Result<(), Errno> {
-        self.calls
-            .lock()
-            .expect("a lock")
-            .push((group.as_raw_nonzero().get(), signal.as_raw()));
-        kill_process_group(group, signal)
-    }
-}
+use crate::support::process::{KillGroups, await_trap, caught};
 
 /// The hook of a run whose `pre_stop` is the daemon's stop, as the container hook is.
 struct DaemonHook(Arc<FakeDaemon>);
@@ -96,16 +79,16 @@ impl EndFacts for FakeDaemon {
 }
 
 /// Stops a client that waits for `leave` to exist, through a [`RunStopper`] over a daemon that
-/// answers as told. Returns how the run ended, the signals the client received, and how often the
-/// daemon was asked.
-async fn stop_run(answer: Daemon, deadline: bool) -> (Option<Ended>, Vec<(i32, i32)>, usize) {
+/// answers as told. Returns how the run ended, the signals the client caught (it logs each `TERM`
+/// and leaves), and how often the daemon was asked.
+async fn stop_run(answer: Daemon, deadline: bool) -> (Option<Ended>, Vec<String>, usize) {
     let records = tempfile::tempdir().expect("a temp dir");
     let leave = records.path().join("leave");
-    let signals = Arc::new(DeliveringSignaller::default());
-    let signaller: Arc<dyn Signaller> = signals.clone(); // BORROW: .clone() shares the log; TRAIT_OBJECT: the supervisor takes a trait object
+    let log = records.path().join("caught");
     let sink: Arc<dyn EventSink> = Arc::new(Silent);
-    let supervisor = Supervisor::new(sink).with_signaller(signaller);
-    let waits = "while [ ! -e \"$1\" ]; do sleep 0.05; done";
+    let supervisor = Supervisor::new(sink);
+    let _cleanup = KillGroups::in_dir(records.path());
+    let waits = "trap 'echo TERM >> \"$2\"; exit 143' TERM; : > \"$2.ready\"; while [ ! -e \"$1\" ]; do sleep 0.05; done";
     let facts = Arc::new(FakeDaemon {
         answer,
         leave: leave.clone(), // BORROW: the facts own their path
@@ -118,6 +101,7 @@ async fn stop_run(answer: Daemon, deadline: bool) -> (Option<Ended>, Vec<(i32, i
             waits.to_owned(), // BORROW: .to_owned() gives the argument its own text
             "sh".to_owned(),  // BORROW: .to_owned() gives the argument its own text
             leave.to_string_lossy().into_owned(),
+            log.to_string_lossy().into_owned(),
         ])
         .env(vec![("PATH".to_owned(), "/usr/bin:/bin".to_owned())]) // BORROW: .to_owned() gives the variable its own text
         .marker("stop-via-daemon".parse().expect("a marker"))
@@ -130,7 +114,9 @@ async fn stop_run(answer: Daemon, deadline: bool) -> (Option<Ended>, Vec<(i32, i
         .record_dir(records.path().to_path_buf());
     if deadline {
         let hook: Arc<dyn StopHook> = Arc::new(DaemonHook(facts.clone())); // BORROW: .clone() shares the facts; TRAIT_OBJECT: the request takes a trait object
-        builder = builder.stop_hook(hook).deadline(Duration::from_millis(300));
+        builder = builder
+            .stop_hook(hook)
+            .deadline(Duration::from_millis(1500));
     }
     let request = builder.build().expect("a request");
     let child = supervisor.spawn(request).expect("a child");
@@ -140,6 +126,7 @@ async fn stop_run(answer: Daemon, deadline: bool) -> (Option<Ended>, Vec<(i32, i
         run_key(7),
         Duration::from_millis(300),
     );
+    await_trap(&log);
     if !deadline {
         stopper.request();
     }
@@ -149,7 +136,7 @@ async fn stop_run(answer: Daemon, deadline: bool) -> (Option<Ended>, Vec<(i32, i
         .ok()
         .and_then(Result::ok)
         .map(|exit| exit.ended);
-    let calls = signals.calls.lock().expect("a lock").clone(); // BORROW: .clone() copies the log out of the lock
+    let calls = caught(&log);
     let asked = *facts.asked.lock().expect("a lock");
     (ended, calls, asked)
 }
@@ -157,8 +144,8 @@ async fn stop_run(answer: Daemon, deadline: bool) -> (Option<Ended>, Vec<(i32, i
 /// Guards: the stop path (D8) — a stop asks the daemon to stop the container and leaves the
 /// attached client alone while the daemon answers; the supervisor ends the client only when the
 /// daemon cannot be asked or the client outlives the container.
-/// Oracle: the groups the recording signaller was asked to signal and how the run ended, read
-/// from the supervisor, with the three daemon answers the ruling's probe table distinguishes.
+/// Oracle: the signals the client caught (it logs each `TERM` it receives) and how the run ended,
+/// read from the supervisor, with the three daemon answers the ruling's probe table distinguishes.
 /// The deadline rows are the supervisor's own stop, whose hook is the daemon's stop.
 /// Bite: the ladder signalling right after `pre_stop` (the deadline and stopper rows with a
 /// working daemon are signalled); the fallback removed from `RunStopper::stop` (the handle is never requested): the
@@ -213,7 +200,7 @@ async fn stop_asks_the_daemon_and_falls_back_to_the_client() {
             assert_eq!(ended, Some(left), "{case}: the client was ended");
             assert_eq!(
                 calls,
-                Vec::<(i32, i32)>::new(),
+                Vec::<String>::new(),
                 "{case}: the client was signalled"
             );
         }

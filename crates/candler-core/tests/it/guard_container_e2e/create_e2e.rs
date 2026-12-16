@@ -35,7 +35,7 @@ use candler_harness::spec::{CommandSpec, Framing, Workspace};
 use candler_schemas::execution::JobState;
 use candler_schemas::primitives::{ContainerId, Digest, JobId, Marker, RunKey};
 use candler_schemas::process::ExitStatus;
-use candler_test_core::fakes::docker::AllowlistDriver;
+use candler_test_core::fakes::docker::{AllowlistDriver, CleanupDestroyer};
 use candler_test_core::fakes::events::Silent;
 use candler_test_std::wait::until;
 use tokio::io::AsyncWriteExt as _;
@@ -83,7 +83,7 @@ struct World {
     network: NetworkName,
     isolation: DockerIsolation,
     supervisor: Supervisor,
-    destroy: Arc<AllowlistDriver<candler_core::isolation::docker::DockerDestroyer>>,
+    destroy: Arc<AllowlistDriver<CleanupDestroyer>>,
     plan: ContainerPlan,
 }
 
@@ -134,7 +134,7 @@ impl World {
             root.join("records"),
         )
         .expect("a docker client");
-        let destroy = Arc::new(AllowlistDriver::new(cli.destroyer_for_tests()));
+        let destroy = Arc::new(AllowlistDriver::new(CleanupDestroyer));
         let kill: Arc<dyn DestroyDriver> = destroy.clone(); // BORROW: the test allows ids in the same driver; TRAIT_OBJECT: the guard holds a trait object
         let read: Arc<dyn DockerDriver> = Arc::new(cli); // TRAIT_OBJECT: the isolation reads through the driver trait
         let view: Arc<dyn JobView> = Arc::new(dir.clone()); // BORROW: the view owns its directory handle; TRAIT_OBJECT: the guard reads records through a trait object
