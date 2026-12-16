@@ -24,10 +24,10 @@ No guard of the session runner, the stop ladder, the evaluator slots, the ingest
 ## Status
 ```mermaid
 graph TD
-    known_truth_layers[Known truth by layer]:::planned
+    known_truth_layers[Known truth by layer]:::inprogress
     session_timing[Session timing]:::planned
-    stop_timing[Stop timing]:::planned
-    e2e_tier[E2e tier]:::planned
+    stop_timing[Stop timing]:::inprogress
+    e2e_tier[E2e tier]:::inprogress
     close[Close]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -39,10 +39,10 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `known_truth_layers.md` | 📄 Leaf Task | ⬜ Planned |
+| `known_truth_layers.md` | 📄 Leaf Task | 🔄 In Progress |
 | `session_timing.md` | 📄 Leaf Task | ⬜ Planned |
-| `stop_timing.md` | 📄 Leaf Task | ⬜ Planned |
-| `e2e_tier.md` | 📄 Leaf Task | ⬜ Planned |
+| `stop_timing.md` | 📄 Leaf Task | 🔄 In Progress |
+| `e2e_tier.md` | 📄 Leaf Task | 🔄 In Progress |
 | `close/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log

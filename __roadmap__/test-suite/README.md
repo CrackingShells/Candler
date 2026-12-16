@@ -114,7 +114,7 @@ graph TD
     suite_rules[Suite rules]:::done
     controls_verdict[Controls verdict]:::inprogress
     support_foundation[Support foundation]:::done
-    level1[Level 1]:::planned
+    level1[Level 1]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -128,7 +128,7 @@ graph TD
 | `suite_rules.md` | 📄 Leaf Task | ✅ Done |
 | `controls_verdict.md` | 📄 Leaf Task | 🔄 In Progress |
 | `support_foundation.md` | 📄 Leaf Task | ✅ Done |
-| `level1/` | 📁 Directory | ⬜ Planned |
+| `level1/` | 📁 Directory | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
