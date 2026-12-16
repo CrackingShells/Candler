@@ -25,7 +25,7 @@ No guard of the session runner, the stop ladder, the evaluator slots, the ingest
 ```mermaid
 graph TD
     known_truth_layers[Known truth by layer]:::done
-    session_timing[Session timing]:::inprogress
+    session_timing[Session timing]:::done
     stop_timing[Stop timing]:::inprogress
     e2e_tier[E2e tier]:::inprogress
     close[Close]:::planned
@@ -40,7 +40,7 @@ graph TD
 | Node | Type | Status |
 |:-----|:-----|:-------|
 | `known_truth_layers.md` | 📄 Leaf Task | ✅ Done |
-| `session_timing.md` | 📄 Leaf Task | 🔄 In Progress |
+| `session_timing.md` | 📄 Leaf Task | ✅ Done |
 | `stop_timing.md` | 📄 Leaf Task | 🔄 In Progress |
 | `e2e_tier.md` | 📄 Leaf Task | 🔄 In Progress |
 | `close/` | 📁 Directory | ⬜ Planned |
@@ -53,3 +53,4 @@ graph TD
 | Node | Branch | Commits | Notes |
 |:-----|:-------|:--------|:------|
 | `known_truth_layers.md` | `test/test-suite-known-truth` | 7 | Probe: binary trial 41.5 ms in assembly vs 1.9 µs in `test_blocked`, so split by layer; filter 24 s; one verifier pass (merge), two cosmetic fixups; `rand_chacha` dropped as unused; `testing::analysis` added |
+| `session_timing.md` | `test/test-suite-session` | 4 | Filter 2.4 s (baseline slowest 20.6 s); one Rust review pass (merge), one fixup round; the "closes twice" Bite is not attainable (closing drops stdin once), the order assertion guards a second `eof`; the wired `idle_s = none` row and three wall rows keep a 1 s wall, which is their fact |
