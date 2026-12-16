@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0](https://github.com/CrackingShells/Candler/compare/v0.22.0...v0.23.0) - 2026-12-16
+
+### Fixes
+
+- *(orchestrator)* [**breaking**] judge the session controls by events, not clocks
+
 ## [0.22.0](https://github.com/CrackingShells/Candler/compare/v0.21.0...v0.22.0) - 2026-12-07
 
 ### Fixes
