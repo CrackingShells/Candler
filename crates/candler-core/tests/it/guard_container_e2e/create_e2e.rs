@@ -37,6 +37,7 @@ use candler_harness::spec::{CommandSpec, Framing, Workspace};
 use candler_schemas::execution::JobState;
 use candler_schemas::primitives::{ContainerId, Digest, JobId, Marker, RunKey};
 use candler_schemas::process::ExitStatus;
+use candler_testkit::until;
 use tokio::io::AsyncWriteExt as _;
 
 use crate::support::container_stop::{container_ref, inspect, labels};
@@ -323,18 +324,6 @@ impl World {
             .expect("docker run ends")
     }
 
-    /// Waits until the container `id` is running.
-    fn until_running(id: &ContainerId) {
-        let began = Instant::now();
-        loop {
-            if Self::running(id) {
-                return;
-            }
-            assert!(began.elapsed() < PATIENCE, "the container never ran");
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    }
-
     /// Whether the container `id` is running.
     fn running(id: &ContainerId) -> bool {
         let out = docker(&["inspect", "--format", "{{.State.Running}}", id.as_str()]); // BORROW: explicit .as_str()
@@ -444,7 +433,7 @@ async fn agent_create_then_attach() {
         let world = World::new(&image, false);
         let (request, id, facts) = world.made_stoppable("term-echo").await;
         let child = world.supervisor.spawn(request).expect("the client starts");
-        World::until_running(&id);
+        until("the container to run", PATIENCE, || World::running(&id));
         RunStopper::new(
             child.stop_handle(),
             facts,
@@ -487,7 +476,7 @@ async fn agent_create_then_attach() {
         )
         .expect("a request");
         let child = world.supervisor.spawn(bare).expect("the client starts");
-        World::until_running(&id);
+        until("the container to run", PATIENCE, || World::running(&id));
         let exit = child.stop().await.expect("the stop ends");
         // The client leaves at once on the signal and may not print the agent's last words; the
         // container's own log and exit code say whether the signal reached the agent's process.

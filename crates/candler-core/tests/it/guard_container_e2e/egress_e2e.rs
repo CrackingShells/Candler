@@ -26,6 +26,7 @@ use candler_core::supervise::{EventSink, Supervisor};
 use candler_core::testing::fakes::Silent;
 use candler_schemas::container::ContainerRecord;
 use candler_schemas::primitives::{Digest, RunKey};
+use candler_testkit::until;
 use serde_json::json;
 
 use crate::support::gateway::{
@@ -309,14 +310,6 @@ fn sink(made: &mut Made, dir: &Path, net: &str, aliases: &[&str], specs: &[&str]
     cid
 }
 
-fn wait_for(what: &str, mut check: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while !check() {
-        assert!(Instant::now() < deadline, "timed out: {what}");
-        std::thread::sleep(Duration::from_millis(250));
-    }
-}
-
 /// A host listener that counts the bytes any peer sends it.
 struct HostListener {
     label: &'static str,
@@ -552,7 +545,7 @@ async fn egress_allowlist_holds_on_a_real_daemon() {
             let probe = format!(
                 "import socket; socket.create_connection(('127.0.0.1', {UPSTREAM_PORT}), 2)"
             );
-            wait_for("the upstream fake", || {
+            until("the upstream fake", Duration::from_secs(60), || {
                 docker(&["exec", &cid, "python3", "-c", &probe]).ok()
             });
             cid

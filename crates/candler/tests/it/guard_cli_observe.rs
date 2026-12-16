@@ -4,6 +4,7 @@
 //! real one, run from a directory outside the project with the PATH-fake docker client of
 //! `support/cli_run.rs`.
 #![cfg(test)]
+use candler_testkit::poll;
 
 use crate::support::cli_run;
 use candler_testkit::copy_tree;
@@ -49,7 +50,7 @@ use candler_schemas::process::ProcessStart;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use cli_run::{SECRET_NAME, World, wait_for, world};
+use cli_run::{SECRET_NAME, World, world};
 
 /// The value the fixture secret holds in the worlds of this file.
 const TOKEN: &str = "fixture-token-0123456789";
@@ -952,7 +953,7 @@ fn o3_launched_job_spec_json_holds_no_secret_value() {
     let dir = JobDir::open(&StoreLayout::new(&world.store()), &id).unwrap();
     let spec = dir.path().join(SPEC_FILE);
     assert!(
-        wait_for(Duration::from_secs(60), || spec.is_file()),
+        poll(Duration::from_secs(60), || spec.is_file()),
         "no spec.json in {}",
         dir.path().display()
     );
@@ -966,7 +967,7 @@ fn o3_launched_job_spec_json_holds_no_secret_value() {
     let parsed: Result<JobSpec, _> = serde_json::from_slice(&bytes);
     assert!(parsed.is_ok(), "spec.json is the spec the launcher sent");
     let events = dir.path().join("events.jsonl");
-    let ended = wait_for(Duration::from_secs(90), || {
+    let ended = poll(Duration::from_secs(90), || {
         fs::read_to_string(&events).is_ok_and(|log| log.contains("job.ended"))
             && JobLock::probe(&dir).unwrap() == LockState::Free
     });

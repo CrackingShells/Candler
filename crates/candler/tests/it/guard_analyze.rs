@@ -1295,7 +1295,8 @@ mod factor_shapes {
     use serde_json::{Value, json};
 
     use super::{EVALUATOR, analyze, record, request};
-    use crate::support::cli_run::{World, wait_for, world};
+    use crate::support::cli_run::{World, world};
+    use candler_testkit::until;
 
     /// The world's file with its `model.id` factor replaced by `blocks`, and `fixed` added to
     /// its `[fixed]` table.
@@ -1320,7 +1321,9 @@ mod factor_shapes {
             "the run was refused: {}",
             String::from_utf8_lossy(&out.stderr)
         );
-        wait_for(Duration::from_secs(90), || world.sealed_runs() >= runs);
+        until("the sealed runs", Duration::from_secs(90), || {
+            world.sealed_runs() >= runs
+        });
         world.assert_sealed(runs);
         let store = Store::open(&world.store()).expect("the store opens");
         let evaluator: NameVersion = EVALUATOR.parse().expect("name@version");

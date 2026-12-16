@@ -6,7 +6,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use candler_core::jobs::model::{JobCause, JobControl, JobOutcome, JobSpec};
 use candler_core::jobs::runtime::JobServices;
@@ -174,20 +174,6 @@ impl Drop for HeldChild {
     }
 }
 
-/// Waits up to `limit` for `path` to exist and returns its text.
-pub fn wait_for(path: &Path, limit: Duration) -> Option<String> {
-    let until = Instant::now() + limit;
-    loop {
-        if let Ok(text) = fs::read_to_string(path) {
-            return Some(text);
-        }
-        if Instant::now() >= until {
-            return None;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
 /// Whether the process `pid` is gone, as the system answers a signal-0 probe, or is another
 /// process than the one that started at `before`, or is a zombie: a process that has exited and
 /// waits for a parent to reap it. A zombie answers the probe and keeps its start time, and under a
@@ -246,18 +232,9 @@ pub fn marked_tree(dir: &Path, marker: &str) -> PathBuf {
     path
 }
 
-/// Waits up to `limit` for every process of `starts` to be gone.
-pub fn all_gone(starts: &[(u32, ProcessStart)], limit: Duration) -> bool {
-    let until = Instant::now() + limit;
-    loop {
-        if starts.iter().all(|(pid, before)| gone(*pid, before)) {
-            return true;
-        }
-        if Instant::now() >= until {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+/// Whether every process of `starts` is gone now.
+pub fn all_gone(starts: &[(u32, ProcessStart)]) -> bool {
+    starts.iter().all(|(pid, before)| gone(*pid, before))
 }
 
 /// The body of the supervisor child of B32: it starts two `sleep` children through a supervisor

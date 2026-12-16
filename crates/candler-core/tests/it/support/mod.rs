@@ -2,6 +2,7 @@
 //!
 //! Every scan guard calls [`assert_clean`], so a scan that silently reads nothing cannot pass.
 pub mod container_stop;
+pub mod driver;
 pub mod gateway;
 pub mod harness_facts;
 pub mod job_evaluate;

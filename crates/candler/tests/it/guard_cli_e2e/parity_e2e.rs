@@ -7,6 +7,7 @@
 //! under the name the request offers for it). The fake model is reached through the machine
 //! setting `[gateway] upstream_ca`. One experiment file is written once; the line `[harness]`
 //! names is the only thing that differs between the two runs.
+use candler_testkit::{poll, until};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -16,7 +17,7 @@ use serde_json::{Value, json};
 
 use super::i8_e2e::{Made, fake_host, must};
 use super::{docker, real_docker};
-use crate::support::cli_run::{World, wait_for, world};
+use crate::support::cli_run::{World, world};
 use crate::support::seam::entries_under;
 
 /// The credential the fake model demands and the experiment's secret supplies.
@@ -112,8 +113,10 @@ pub(super) fn start_fake(real: &Path, made: &mut Made, label: &str, env: &[Strin
         .and_then(|line| line.rsplit(':').next())
         .expect("a host port")
         .to_owned();
-    assert!(
-        wait_for(Duration::from_secs(30), || {
+    until(
+        "the fake model to be ready",
+        Duration::from_secs(30),
+        || {
             docker(real, &["exec", &fake, "test", "-f", "/tmp/fake/ca.pem"])
                 .status
                 .success()
@@ -121,8 +124,7 @@ pub(super) fn start_fake(real: &Path, made: &mut Made, label: &str, env: &[Strin
                     .stdout
                     .windows(5)
                     .any(|w| w == b"ready")
-        }),
-        "the fake model is ready"
+        },
     );
     let dir = tempfile::tempdir().unwrap();
     let ca = dir.path().join("ca.pem");
@@ -253,7 +255,7 @@ pub(super) fn run_job(
     made.jobs.push(job.clone()); // BORROW: the cleanup owns the job id
     let store = world.store();
     let events = store.join("jobs").join(&job).join("events.jsonl");
-    let ended = wait_for(Duration::from_secs(600), || {
+    let ended = poll(Duration::from_secs(600), || {
         fs::read_to_string(&events).is_ok_and(|log| log.contains("job.ended"))
     });
     let log = fs::read_to_string(&events).unwrap_or_default()

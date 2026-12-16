@@ -1,5 +1,6 @@
 //! `candler run` starts a detached supervisor and returns; nothing marked outlives the job.
 #![cfg(test)]
+use candler_testkit::{poll, until};
 
 use crate::support::cli_run;
 
@@ -12,7 +13,7 @@ use candler_core::store::layout::StoreLayout;
 use candler_core::supervise::platform::process_start;
 use candler_schemas::primitives::JobId;
 
-use cli_run::{World, wait_for, world};
+use cli_run::{World, world};
 
 /// The word of a docker call that removes a container, built from parts.
 fn remove_verb() -> String {
@@ -59,7 +60,7 @@ fn b35_run_returns_supervisor_outlives() {
 
     // The job ends, and the lock is released last.
     let events = dir.path().join("events.jsonl");
-    let ended = wait_for(Duration::from_secs(90), || {
+    let ended = poll(Duration::from_secs(90), || {
         fs::read_to_string(&events).is_ok_and(|text| text.contains("job.ended"))
             && JobLock::probe(&dir).unwrap() == LockState::Free
     });
@@ -121,7 +122,7 @@ fn finish(world: &World, out: &std::process::Output) -> JobId {
     let id: JobId = stdout.trim().parse().unwrap();
     let dir = JobDir::open(&StoreLayout::new(&world.store()), &id).unwrap();
     let events = dir.path().join("events.jsonl");
-    let ended = wait_for(Duration::from_secs(90), || {
+    let ended = poll(Duration::from_secs(90), || {
         fs::read_to_string(&events).is_ok_and(|text| text.contains("job.ended"))
             && JobLock::probe(&dir).unwrap() == LockState::Free
     });
@@ -496,7 +497,9 @@ fn run_two_instruction_cells(world: &World) {
     let out = world.launch();
     let stderr = stderr_of(&out);
     assert!(out.status.success(), "the launcher exits 0\n{stderr}");
-    wait_for(Duration::from_secs(90), || world.sealed_runs() >= 2);
+    until("two sealed runs", Duration::from_secs(90), || {
+        world.sealed_runs() >= 2
+    });
     world.assert_sealed(2);
     let layout = StoreLayout::new(&world.store());
     let manifests = manifests_under(&layout.runs_dir());
@@ -542,7 +545,9 @@ fn a_reference_factor_crossed_with_models_is_recorded_level_by_level() {
         "the launcher exits 0\n{}",
         stderr_of(&out)
     );
-    wait_for(Duration::from_secs(120), || world.sealed_runs() >= 4);
+    until("four sealed runs", Duration::from_secs(120), || {
+        world.sealed_runs() >= 4
+    });
     world.assert_sealed(4);
     let layout = StoreLayout::new(&world.store());
     let mut pairs = std::collections::BTreeSet::new();

@@ -48,7 +48,7 @@ use candler_schemas::trace::EndedBy;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use support::container_stop::{container_ref, inspect, labels};
-use support::job_orchestrate::{FakeAgent, FakeHost, Rig, spec};
+use support::job_orchestrate::{FakeAgent, FakeHost, Rig, Until, spec};
 use support::job_store::job_record;
 use support::run_plan::{Facts, Run, fresh_store, manifest};
 use tokio::sync::watch;
@@ -553,7 +553,7 @@ fn job_close_destroys_an_agent_whose_run_rm_failed_as_recorded() {
     fs::write(rig.canned().join("container-rm.once"), "").expect("a one-shot refusal");
     let host = rig.host_with_agent(FakeAgent {
         cid: id.clone(), // BORROW: the agent owns its id
-        sleep_s: 1,
+        until: Until::After(1),
         sweeper: None,
         stdout: String::new(),
     });
@@ -666,7 +666,7 @@ fn stopped_run_has_its_agent_recorded_before_the_hook_sweeps() {
     let hook_sweeper: Arc<dyn ContainerSweeper> = sweeper.clone(); // BORROW: the test reads the sweeper after the job; TRAIT_OBJECT: the hook sweeps through a trait object
     let host = rig.host_with_agent(FakeAgent {
         cid: id.clone(), // BORROW: the agent owns its id
-        sleep_s: 30,
+        until: Until::Release(String::from("agent.release")),
         sweeper: Some(hook_sweeper),
         stdout: String::new(),
     });
@@ -742,7 +742,7 @@ fn harness_census_and_end_come_from_the_drivers_live_reader() {
     script_agent(&rig, &id, &key);
     let host = rig.host_with_agent(FakeAgent {
         cid: id.clone(), // BORROW: the agent owns its id
-        sleep_s: 0,
+        until: Until::Exit,
         sweeper: None,
         stdout: agent_stream(),
     });
@@ -830,7 +830,7 @@ fn stop_that_races_the_clients_own_exit_is_still_a_stop() {
         let children = children_dir(&rig);
         let host = rig.host_with_agent(FakeAgent {
             cid: id.clone(), // BORROW: the agent owns its id
-            sleep_s: 2,
+            until: Until::After(2),
             sweeper: None,
             stdout: String::new(),
         });
@@ -971,7 +971,7 @@ fn agent_container_is_destroyed_when_its_client_cannot_start() {
     script_agent(&rig, &id, &key);
     let host = rig.host_with_agent(FakeAgent {
         cid: id.clone(), // BORROW: the agent owns its id
-        sleep_s: 0,
+        until: Until::Exit,
         sweeper: None,
         stdout: String::new(),
     });
@@ -1314,7 +1314,7 @@ mod unstarted_destroy {
             rig,
             isolation,
             &values,
-            support::session_rig::Driver::new(true),
+            support::driver::Graced::session(true),
             None,
             None,
         )

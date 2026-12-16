@@ -23,6 +23,7 @@ use candler_schemas::execution::{Envelope, StrayProcess};
 use candler_schemas::primitives::{JobId, Marker, Timestamp};
 use candler_schemas::process::{ChildRecord, ExitStatus, ProcessStart};
 use candler_schemas::raw::StreamName;
+use candler_testkit::until;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal, kill_process, test_kill_process};
 use serde_json::{Value, json};
@@ -219,13 +220,18 @@ fn stubborn(ready: &str) -> [&str; 5] {
     ]
 }
 
-/// Waits until `path` exists, for at most 10 s.
-async fn until_ready(path: &Path) {
-    let until = Instant::now() + Duration::from_secs(10);
-    while !path.exists() {
-        assert!(Instant::now() < until, "the child never became ready");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+/// The wait of [`candler_testkit::until`], run off the runtime: the runtime's own signal driver
+/// reaps the children a check looks for, so it must not be blocked while the check polls.
+async fn settle(what: &'static str, limit: Duration, check: impl FnMut() -> bool + Send + 'static) {
+    tokio::task::spawn_blocking(move || until(what, limit, check))
+        .await
+        .expect("the wait");
+}
+
+/// A check that holds once `path` exists.
+fn exists(path: &Path) -> impl FnMut() -> bool + Send + 'static {
+    let path = path.to_path_buf();
+    move || path.exists()
 }
 
 fn stop_spec(pre_stop: Option<Action>, grace_ms: u64) -> StopSpec {
@@ -295,7 +301,12 @@ async fn a_stopped_child_reports_each_step_in_order() {
         )
         .expect("a child");
     let _cleanup = KillAll(&supervisor);
-    until_ready(&ready).await;
+    settle(
+        "the child to become ready",
+        Duration::from_secs(10),
+        exists(&ready),
+    )
+    .await;
     let record_json = serde_json::to_value(child.record()).expect("JSON");
     let pid = child.record().pid();
     let exit = child.stop().await.expect("an exit");
@@ -452,7 +463,12 @@ async fn stop_after_failed_pre_stop(action: Action) -> candler_core::supervise::
         )
         .expect("a child");
     let _cleanup = KillAll(&supervisor);
-    until_ready(&ready).await;
+    settle(
+        "the child to become ready",
+        Duration::from_secs(10),
+        exists(&ready),
+    )
+    .await;
     child.stop().await.expect("an exit")
 }
 
@@ -953,18 +969,10 @@ fn gone(pid: u32, before: &ProcessStart) -> bool {
     }
 }
 
-/// Waits up to 5 s for every process of `starts` to be gone.
-async fn all_gone(starts: &[(u32, ProcessStart)]) -> bool {
-    let until = Instant::now() + Duration::from_secs(5);
-    loop {
-        if starts.iter().all(|(pid, before)| gone(*pid, before)) {
-            return true;
-        }
-        if Instant::now() >= until {
-            return false;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+/// A check that holds once every process of `starts` is gone.
+fn all_gone(starts: &[(u32, ProcessStart)]) -> impl FnMut() -> bool + Send + 'static {
+    let starts = starts.to_vec();
+    move || starts.iter().all(|(pid, before)| gone(*pid, before))
 }
 
 /// Kills, when it goes out of scope, each process that still has the start time it was noted
@@ -1021,10 +1029,12 @@ async fn a_stopped_and_a_reaped_tree_leave_no_survivor() {
     let exit = child.stop().await.expect("an exit");
     assert_eq!(exit.ended, Ended::Stopped);
     assert!(exit.group_empty, "the group still has members");
-    assert!(
-        all_gone(&in_group).await,
-        "a process of the group survived the stop"
-    );
+    settle(
+        "the process group to be gone after the stop",
+        Duration::from_secs(5),
+        all_gone(&in_group),
+    )
+    .await;
 
     // Reaped from its record alone: the handle is dropped, as it would be after a crash.
     let records = tempfile::tempdir().expect("a temp dir");
@@ -1055,10 +1065,12 @@ async fn a_stopped_and_a_reaped_tree_leave_no_survivor() {
     assert!(report.was_alive);
     assert_eq!(report.refusal, None);
     assert!(report.group_empty, "the group still has members");
-    assert!(
-        all_gone(&in_group).await,
-        "a process of the group survived the reap"
-    );
+    settle(
+        "a process of the group survived the reap",
+        Duration::from_secs(5),
+        all_gone(&in_group),
+    )
+    .await;
 }
 
 /// A sweeper that kills the process `tree.sh` wrote as `detached`, if it still has the start time
@@ -1141,7 +1153,12 @@ async fn the_sweeper_is_called_once_after_kill_group_and_run_stray_names_its_kil
         [MARKER.to_owned()],
         "the sweeper was not called once with the marker"
     );
-    assert!(all_gone(&[detached]).await, "the detached process survived");
+    settle(
+        "the detached process to be gone",
+        Duration::from_secs(5),
+        all_gone(&[detached]),
+    )
+    .await;
     let all = envelopes(&recorder);
     assert_eq!(
         shape(&all),
@@ -1328,7 +1345,12 @@ async fn a_pre_stop_command_leaves_nothing_in_its_group() {
         )
         .expect("a child");
     let _cleanup = KillAll(&supervisor);
-    until_ready(&ready).await;
+    settle(
+        "the child to become ready",
+        Duration::from_secs(10),
+        exists(&ready),
+    )
+    .await;
     child.stop().await.expect("an exit");
     let pid: u32 = fs::read_to_string(&left)
         .expect("the command wrote a pid")
@@ -1337,10 +1359,12 @@ async fn a_pre_stop_command_leaves_nothing_in_its_group() {
         .expect("a pid");
     let start = process_start(pid);
     let _left = KillPids(vec![(pid, start.clone())]); // BORROW: .clone() gives the cleanup its own start
-    assert!(
-        all_gone(&[(pid, start)]).await,
-        "what the pre-stop command left survived the stop"
-    );
+    settle(
+        "what the pre-stop command left to be gone",
+        Duration::from_secs(5),
+        all_gone(&[(pid, start)]),
+    )
+    .await;
 }
 
 /// Guards: Cond 2 and I22 (the child's environment is exactly the request's) — a child started with only `PATH` and a canary does not see the parent's `HOME`, sees the canary and the marker, and a pre-stop command sees the child's environment and not the parent's. Oracle: what the children print themselves; the test process's own `HOME`, asserted present so that the absence means something.
@@ -1408,7 +1432,12 @@ async fn the_parents_environment_reaches_neither_the_child_nor_its_pre_stop() {
         )
         .expect("a child");
     let _cleanup = KillAll(&supervisor);
-    until_ready(&ready).await;
+    settle(
+        "the child to become ready",
+        Duration::from_secs(10),
+        exists(&ready),
+    )
+    .await;
     child.stop().await.expect("an exit");
     assert_eq!(
         fs::read_to_string(&printed).expect("the command printed"),

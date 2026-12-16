@@ -6,6 +6,7 @@
 //! The expected values are literals, the recorded session fixtures of the Claude Code crate, or
 //! counts made by hand.
 
+use crate::support::driver::Graced;
 use candler_testkit::file_list;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -892,13 +893,7 @@ fn c1_script() -> Vec<serde_json::Value> {
 async fn session_close_wired_through_the_run_loop() {
     let values = rig::cell_values(&[]);
     // Row 1: one turn, nothing pending.
-    let one = rig::run(
-        &c2_script(Vec::new()),
-        &values,
-        rig::Driver::new(true),
-        None,
-    )
-    .await;
+    let one = rig::run(&c2_script(Vec::new()), &values, Graced::session(true), None).await;
     let _ = one.outcome();
     let result = one.last_at("out", "result").expect("a result");
     let eof = one.at("eof", "").expect("the input closed");
@@ -912,7 +907,7 @@ async fn session_close_wired_through_the_run_loop() {
     let two = rig::run(
         &c2_script(vec![rig::sleep(0.6), rig::out(stray, "stray")]),
         &values,
-        rig::Driver::new(true),
+        Graced::session(true),
         None,
     )
     .await;
@@ -924,7 +919,7 @@ async fn session_close_wired_through_the_run_loop() {
         eof - result
     );
     // Row 3: a task is pending after the first turn and its notification starts a second turn.
-    let three = rig::run(&c1_script(), &values, rig::Driver::new(true), None).await;
+    let three = rig::run(&c1_script(), &values, Graced::session(true), None).await;
     let results: Vec<f64> = three
         .trace
         .iter()
@@ -950,7 +945,7 @@ async fn session_close_wired_through_the_run_loop() {
         ("runner.idle_s", serde_json::json!("none")),
         ("budget.per_run.wall_s", serde_json::json!(3)),
     ]);
-    let four = rig::run(&c2_script(Vec::new()), &never, rig::Driver::new(true), None).await;
+    let four = rig::run(&c2_script(Vec::new()), &never, Graced::session(true), None).await;
     assert!(
         four.at("eof", "").is_none(),
         "row 4: the input never closed"
@@ -1221,7 +1216,7 @@ async fn session_measures_by_how_the_session_ended() {
     ];
     assert!(rows.len() >= 7, "the table is not empty");
     for (name, steps, cell, cancel, expect) in rows {
-        let ran = rig::run(&steps, cell, rig::Driver::new(true), cancel).await;
+        let ran = rig::run(&steps, cell, Graced::session(true), cancel).await;
         let outcome = ran.outcome();
         assert_eq!(
             ran.measured("run.ended_by"),
@@ -1453,8 +1448,8 @@ async fn session_hooks_leave_the_run_as_it_is() {
         bare_steps.len() < hooked_steps.len(),
         "the hooked script has hook lines"
     );
-    let hooked = rig::run(&hooked_steps, &cell, rig::Driver::new(true), None).await;
-    let bare = rig::run(&bare_steps, &cell, rig::Driver::new(false), None).await;
+    let hooked = rig::run(&hooked_steps, &cell, Graced::session(true), None).await;
+    let bare = rig::run(&bare_steps, &cell, Graced::session(false), None).await;
     let _ = (hooked.outcome(), bare.outcome());
     for path in ["run.tool_calls", "session.turns", "run.num_turns"] {
         assert_eq!(
@@ -1515,7 +1510,7 @@ async fn session_census_names_the_instruction_files_the_hooks_saw() {
     let mut steps = loaded;
     steps.extend(rig::replay_of("c1", &BTreeMap::new()));
     steps.push(rig::wait_eof(None));
-    let ran = rig::run(&steps, &cell, rig::Driver::new(true), None).await;
+    let ran = rig::run(&steps, &cell, Graced::session(true), None).await;
     let _ = ran.outcome();
     assert_eq!(
         ran.measured("census.instructions"),
@@ -1558,7 +1553,7 @@ async fn census_of_a_refused_log(refusing: Vec<serde_json::Value>) -> rig::Ran {
         ("runner.idle_s", j!("none")),
         ("budget.per_run.wall_s", j!(4)),
     ]);
-    let ran = rig::run(&steps, &cell, rig::Driver::new(true), None).await;
+    let ran = rig::run(&steps, &cell, Graced::session(true), None).await;
     let _ = ran.outcome();
     ran
 }

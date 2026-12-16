@@ -1,5 +1,6 @@
 //! The pieces of the input-seam guard: the two input trees, the fixture plug-in set up beside a
 //! [`World`], an environment for the plug-in, an independent sha256, and the scans for a canary.
+use candler_testkit::poll;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -16,7 +17,7 @@ use candler_core::testing::env::evaluator_env;
 use candler_schemas::primitives::JobId;
 use serde_json::Value;
 
-use super::cli_run::{World, wait_for};
+use super::cli_run::World;
 
 /// The bytes only the evaluators may see: the content of `answer.txt` of the `truth` input.
 pub const CANARY_BYTES: &str = "canary-bytes-7f3a9c41e2d8";
@@ -209,7 +210,7 @@ pub fn finish(world: &World, out: &Output) -> JobId {
     let id: JobId = stdout.trim().parse().unwrap();
     let dir = JobDir::open(&StoreLayout::new(&world.store()), &id).unwrap();
     let events = dir.path().join("events.jsonl");
-    let ended = wait_for(Duration::from_secs(90), || {
+    let ended = poll(Duration::from_secs(90), || {
         fs::read_to_string(&events).is_ok_and(|text| text.contains("job.ended"))
             && JobLock::probe(&dir).unwrap() == LockState::Free
     });

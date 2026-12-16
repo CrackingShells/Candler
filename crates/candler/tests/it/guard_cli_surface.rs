@@ -5,6 +5,7 @@
 //! a copy of the binary runs outside its source tree, and `show` and `diff` take a bare version.
 //! The binary is the real one; the verbs and options are read from its `--help`, so a verb or an
 //! option added later is found without editing the guards.
+use candler_testkit::poll;
 
 use crate::support::cli_run;
 use candler_testkit::snapshot;
@@ -37,7 +38,7 @@ use candler_schemas::primitives::{JobId, NameVersion, RequestId, RunKey};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use cli_run::{SECRET_NAME, World, wait_for, world};
+use cli_run::{SECRET_NAME, World, world};
 
 /// How long a job that has all it needs may take to end.
 const JOB_LIMIT: Duration = Duration::from_secs(90);
@@ -236,7 +237,7 @@ impl Env {
         let id: JobId = stdout.trim().parse().expect("a job id on stdout");
         let dir = JobDir::open(&StoreLayout::new(&self.store()), &id).expect("the job");
         let events = dir.path().join("events.jsonl");
-        let ended = wait_for(JOB_LIMIT, || {
+        let ended = poll(JOB_LIMIT, || {
             fs::read_to_string(&events).is_ok_and(|text| text.contains("job.ended"))
                 && JobLock::probe(&dir).is_ok_and(|state| state == LockState::Free)
         });
@@ -840,7 +841,7 @@ fn row_evaluate(env: &Env) {
     );
     let dir = JobDir::open(&StoreLayout::new(&env.store()), &id).expect("the job");
     assert!(
-        wait_for(JOB_LIMIT, || JobLock::probe(&dir)
+        poll(JOB_LIMIT, || JobLock::probe(&dir)
             .is_ok_and(|state| state == LockState::Free)),
         "the job's supervisor has gone"
     );
