@@ -559,7 +559,7 @@ fn job_close_destroys_an_agent_whose_run_rm_failed_as_recorded() {
     let facts = Facts::bare();
     let key = planned_key(&facts);
     let id = cid(0xabc);
-    let rig = Rig::new(0);
+    let rig = Rig::new();
     script_agent(&rig, &id, &key);
     fs::write(rig.canned().join("container-rm.once"), "").expect("a one-shot refusal");
     let host = rig.host_with_agent(FakeAgent {
@@ -673,7 +673,7 @@ fn stopped_run_has_its_agent_recorded_before_the_hook_sweeps() {
     let facts = Facts::bare();
     let key = planned_key(&facts);
     let id = cid(0xabc);
-    let rig = Rig::new(0);
+    let rig = Rig::new();
     script_agent(&rig, &id, &key);
     let children = children_dir(&rig);
     let sweeper = Arc::new(CheckingSweeper {
@@ -747,7 +747,7 @@ fn harness_census_and_end_come_from_the_drivers_live_reader() {
     let facts = Facts::bare();
     let key = planned_key(&facts);
     let id = cid(0xabc);
-    let rig = Rig::new(0);
+    let rig = Rig::new();
     script_agent(&rig, &id, &key);
     let host = rig.host_with_agent(FakeAgent {
         cid: id.clone(), // BORROW: the agent owns its id
@@ -834,7 +834,7 @@ fn stop_that_races_the_clients_own_exit_is_still_a_stop() {
         let facts = Facts::bare();
         let key = planned_key(&facts);
         let id = cid(0xabc);
-        let rig = Rig::new(0);
+        let rig = Rig::new();
         script_agent(&rig, &id, &key);
         let children = children_dir(&rig);
         let host = rig.host_with_agent(FakeAgent {
@@ -974,7 +974,7 @@ fn agent_container_is_destroyed_when_its_client_cannot_start() {
     let facts = Facts::bare();
     let key = planned_key(&facts);
     let id = cid(0xabc);
-    let rig = Rig::new(0);
+    let rig = Rig::new();
     script_agent(&rig, &id, &key);
     let host = rig.host_with_agent(FakeAgent {
         cid: id.clone(), // BORROW: the agent owns its id
@@ -1305,7 +1305,7 @@ mod unstarted_destroy {
     /// log is empty.
     #[tokio::test]
     async fn unstarted_destroy_session_start() {
-        let rig = support::job_orchestrate::Rig::new(0);
+        let rig = support::job_orchestrate::Rig::new();
         let dir = rig.dir.path().join("stub");
         fs::create_dir_all(&dir).expect("a directory");
         fs::write(dir.join("stub.py"), "import time\ntime.sleep(30)\n").expect("a stub");

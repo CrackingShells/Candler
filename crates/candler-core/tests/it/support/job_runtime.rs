@@ -6,7 +6,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use candler_core::jobs::model::{JobCause, JobControl, JobOutcome, JobSpec};
 use candler_core::jobs::runtime::JobServices;
@@ -21,6 +21,7 @@ use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_schemas::execution::JobEnd;
 use candler_schemas::primitives::Marker;
 use candler_schemas::process::ProcessStart;
+use candler_testkit::HANG;
 use futures::future::BoxFuture;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal, kill_process, kill_process_group, test_kill_process};
@@ -235,6 +236,45 @@ pub fn marked_tree(dir: &Path, marker: &str) -> PathBuf {
 /// Whether every process of `starts` is gone now.
 pub fn all_gone(starts: &[(u32, ProcessStart)]) -> bool {
     starts.iter().all(|(pid, before)| gone(*pid, before))
+}
+
+/// The processes of `tests/fixtures/supervise/tree.sh`, as it wrote them.
+pub struct Tree {
+    pub leader: u32,
+    pub group: u32,
+    pub detached: u32,
+}
+
+impl Tree {
+    /// Every process of the tree with its start time as the system reports it now.
+    pub fn starts(&self) -> Vec<(u32, ProcessStart)> {
+        [self.leader, self.group, self.detached]
+            .into_iter()
+            .map(|pid| (pid, process_start(pid)))
+            .collect()
+    }
+}
+
+/// Waits for the `ready` line of the tree and reads its process ids, for at most `HANG`.
+pub async fn read_tree(pidfile: &Path) -> Tree {
+    let until = Instant::now() + HANG;
+    loop {
+        let text = fs::read_to_string(pidfile).unwrap_or_default();
+        if text.lines().any(|line| line == "ready") {
+            let pid_of = |label: &str| -> u32 {
+                text.lines()
+                    .find_map(|line| line.strip_prefix(label)?.trim().parse().ok())
+                    .unwrap_or_else(|| panic!("no {label} line in {text:?}"))
+            };
+            return Tree {
+                leader: pid_of("leader "),
+                group: pid_of("group "),
+                detached: pid_of("detached "),
+            };
+        }
+        assert!(Instant::now() < until, "the tree never became ready");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }
 
 /// The body of the supervisor child of B32: it starts two `sleep` children through a supervisor

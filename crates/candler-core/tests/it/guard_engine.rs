@@ -31,6 +31,7 @@ use candler_core::testing::env::evaluator_env;
 use candler_schemas::execution::EventPayload;
 use candler_schemas::outcome::{Cause, OutcomeRecord, Status};
 use candler_schemas::primitives::{NameVersion, RunKey};
+use candler_testkit::{HANG, until};
 use legacy_import::mini_copy_into;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal};
@@ -1114,9 +1115,12 @@ async fn e1_engine_emits_one_outcome_event_per_committed_record() {
     let sink: Arc<dyn EventSink> = events.clone();
     let grading = evaluate_reporting(request, Arc::clone(&rig.supervisor), cancel, sink);
     let cancelling = async {
-        while !marks.exists() {
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
+        let marks = marks.clone();
+        tokio::task::spawn_blocking(move || {
+            until("the evaluator to start", HANG, || marks.exists());
+        })
+        .await
+        .expect("the wait");
         cancel_tx.send(true).expect("a receiver");
     };
     let (report, ()) = tokio::join!(grading, cancelling);

@@ -5,7 +5,7 @@
 //! a copy of the binary runs outside its source tree, and `show` and `diff` take a bare version.
 //! The binary is the real one; the verbs and options are read from its `--help`, so a verb or an
 //! option added later is found without editing the guards.
-use candler_testkit::poll;
+use candler_testkit::{poll, until};
 
 use crate::support::cli_run;
 use candler_testkit::snapshot;
@@ -29,7 +29,7 @@ use candler_core::jobs::lock::{JobLock, LockState};
 use candler_core::store::Store;
 use candler_core::store::layout::StoreLayout;
 use candler_core::store::outcome::OutcomeWriter;
-use candler_core::testing::ids::digest_text;
+use candler_core::testing::ids::{digest_text, request};
 use candler_core::testing::manifest::{CellSpec, RunSpec, clean_provenance, treatment};
 use candler_core::testing::store::seal;
 use candler_schemas::execution::RunManifest;
@@ -380,9 +380,7 @@ fn seed(root: &Path, rows: &[(&str, &[(&str, &str)])]) -> RunKey {
     let run = manifest.run().clone(); // BORROW: the key is used after the manifest moves
     seal(&store, &manifest);
     for (n, (evaluator, graded)) in rows.iter().enumerate() {
-        let request: RequestId = format!("01926b3a-7c3e-7a1b-8c4d-{:012x}", n + 1)
-            .parse()
-            .expect("a request id");
+        let request = request(n + 1);
         let name: NameVersion = evaluator.parse().expect("name@version");
         let mut writer = OutcomeWriter::create(&store, &run, &name, &request).expect("a writer");
         for (expectation, status) in *graded {
@@ -840,11 +838,9 @@ fn row_evaluate(env: &Env) {
         "the run just run was graded: {report}"
     );
     let dir = JobDir::open(&StoreLayout::new(&env.store()), &id).expect("the job");
-    assert!(
-        poll(JOB_LIMIT, || JobLock::probe(&dir)
-            .is_ok_and(|state| state == LockState::Free)),
-        "the job's supervisor has gone"
-    );
+    until("the job's supervisor to be gone", JOB_LIMIT, || {
+        JobLock::probe(&dir).is_ok_and(|state| state == LockState::Free)
+    });
 }
 
 fn row_show(env: &Env) {

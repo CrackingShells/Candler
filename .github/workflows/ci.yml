@@ -113,6 +113,10 @@ jobs:
         run: |
           set -eu
           filter=$(sed -n 's/^# filter: //p' .config/e2e-guards.txt)
+          grep -qF "filter = \"$filter\"" .config/nextest.toml || {
+            echo "::error::the serial group of .config/nextest.toml does not use the filter of .config/e2e-guards.txt"
+            exit 1
+          }
           { grep '^#' .config/e2e-guards.txt
             cargo nextest list -p candler-core -p candler --test it --run-ignored only \
               -E "$filter" --message-format oneline

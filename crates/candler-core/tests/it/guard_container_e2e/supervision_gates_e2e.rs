@@ -13,6 +13,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use candler_testkit::HANG;
+
 use candler_core::isolation::container::guard::{ContainerGuard, LostProof};
 use candler_core::isolation::docker::{ClientEnv, DockerCli, DockerDestroyer};
 use candler_core::isolation::driver::{DestroyDriver, DockerDriver};
@@ -46,9 +48,6 @@ use support::test_image::{SIDECAR_CONTEXT, TESTAGENT_CONTEXT, TestImage};
 
 /// How long the supervisor child may take to start the gateway and the agent.
 const READY_LIMIT: Duration = Duration::from_secs(120);
-
-/// How long a recovered job's marked host processes may take to be seen gone.
-const GONE_LIMIT: Duration = Duration::from_secs(15);
 
 /// The re-exec entry of the supervisor child that B36 starts; it guards nothing itself. It does
 /// nothing unless `CANDLER_TEST_GATES_JOB` names a job: run on its own it is an empty test.
@@ -394,7 +393,7 @@ async fn b36_supervisor_sigkill_nothing_left() {
         assert!(!network_exists(&net), "{} remains", net.as_str()); // BORROW: .as_str() names the network
     }
     // I20: no host process is marked for the job's run.
-    let until = Instant::now() + GONE_LIMIT;
+    let until = Instant::now() + HANG;
     while !marked(&marker, &known)
         .expect("the process listing")
         .is_empty()

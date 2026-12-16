@@ -134,7 +134,7 @@ impl ControlWorld {
         .trim()
         .to_owned();
 
-        let rig = Rig::new(0);
+        let rig = Rig::new();
         let sink: Arc<dyn EventSink> = Arc::new(Silent);
         let supervisor = Arc::new(Supervisor::new(Arc::clone(&sink)));
         let records = rig.dir.path().join("records");
