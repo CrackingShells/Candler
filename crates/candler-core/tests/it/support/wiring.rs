@@ -6,6 +6,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use candler_core::isolation::container::DockerIsolation;
 use candler_core::isolation::container::sweeper::{ContainerSweeper, SweepError};
@@ -236,6 +237,8 @@ pub struct Scenario {
     pub log: String,
     /// How long the agent lives.
     pub until: Until,
+    /// The grace after the stop signal; the driver's own when `None`.
+    pub grace: Option<Duration>,
 }
 
 impl Scenario {
@@ -247,7 +250,15 @@ impl Scenario {
             export: Some(recorded(case, "export.json")),
             log: census_log(),
             until: Until::Exit,
+            grace: None,
         }
+    }
+
+    /// This scenario, with a driver that stops with `grace`.
+    #[must_use]
+    pub const fn with_grace(mut self, grace: Duration) -> Self {
+        self.grace = Some(grace);
+        self
     }
 }
 
@@ -417,7 +428,11 @@ pub fn run(scenario: &Scenario, during: impl FnOnce(&Rig, &JobControl) + Send) -
     // TRAIT_OBJECT: the job takes its sink as a trait object
     let events: Arc<dyn EventSink> = sink.clone(); // BORROW: the test reads the sink after the job
     let mut runtime = rig.runtime_with_sink(events);
-    runtime.driver = Arc::new(Graced::planning(plan));
+    let driver = Graced::planning(plan);
+    runtime.driver = Arc::new(match scenario.grace {
+        Some(grace) => driver.with_grace(grace),
+        None => driver,
+    });
     let tokio = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()

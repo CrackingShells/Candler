@@ -120,13 +120,14 @@ impl EndFacts for NoContainer {
     }
 }
 
+/// The name, in the canned directory, of the file whose existence lets a fake agent exit by itself.
+pub const AGENT_RELEASE: &str = "agent.release";
+
 /// How long the fake client's agent lives.
 #[derive(Clone, Debug)]
 pub enum Until {
     /// The agent exits at once.
     Exit,
-    /// The agent exits after this many seconds.
-    After(u32),
     /// The agent stays up until the file of this name, in the canned directory, exists; it exits at
     /// once when it is stopped.
     Release(String),
@@ -661,9 +662,6 @@ impl Rig {
         fs::write(canned.join("start.early"), &agent.stdout).expect("a start answer");
         match &agent.until {
             Until::Exit => {}
-            Until::After(seconds) => {
-                fs::write(canned.join("start.delay"), seconds.to_string()).expect("a delay");
-            }
             Until::Release(name) => {
                 let gate = canned.join(name);
                 fs::write(
@@ -685,6 +683,11 @@ impl Rig {
     #[must_use]
     pub fn canned(&self) -> PathBuf {
         self.dir.path().join("canned")
+    }
+
+    /// Lets the agent that waits on [`Until::Release`] of `name` exit by itself.
+    pub fn release(&self, name: &str) {
+        fs::write(self.canned().join(name), "").expect("a release");
     }
 
     /// The host of the job over this world, whose clock reads `ticks` milliseconds from zero

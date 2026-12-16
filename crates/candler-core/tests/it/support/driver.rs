@@ -57,6 +57,15 @@ impl Graced<OpenCodeDriver> {
     }
 }
 
+impl<D> Graced<D> {
+    /// This driver, stopping with `grace` after the stop signal in place of its inner driver's.
+    #[must_use]
+    pub const fn with_grace(mut self, grace: Duration) -> Self {
+        self.grace = Some(grace);
+        self
+    }
+}
+
 impl<D: HarnessDriver> HarnessDriver for Graced<D> {
     fn config_check(&self, plan: &Plan) -> Option<CommandSpec> {
         self.inner.config_check(plan)

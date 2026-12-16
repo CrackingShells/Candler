@@ -1,0 +1,16 @@
+schema = "suite/1"
+
+[[expectations]]
+id = "I1"
+role = "gate"
+kind = "rendezvous"
+depends_on = []
+
+[expectations.evaluator]
+name = "pool"
+range = "^0.1"
+
+[expectations.params]
+file = "@FILE@"
+peers = @PEERS@
+hold_s = @HOLD@

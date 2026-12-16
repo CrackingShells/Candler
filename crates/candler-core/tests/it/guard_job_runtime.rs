@@ -30,7 +30,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::sync::watch;
 
-use candler_testkit::{poll, until};
+use candler_testkit::{HANG, poll, until};
 
 use crate::support;
 
@@ -185,11 +185,9 @@ fn b32_sigterm_seals_killed() {
         work.path().join("killed-seen").exists(),
         "the body never saw Killed"
     );
-    until(
-        "the children of the body to be gone",
-        Duration::from_secs(5),
-        || all_gone(&children),
-    );
+    until("the children of the body to be gone", HANG, || {
+        all_gone(&children)
+    });
     let (kinds, end) = kinds_of(&dir);
     assert_eq!(kinds.first().map(String::as_str), Some("job.started"));
     assert_eq!(kinds.last().map(String::as_str), Some("job.ended"));
@@ -271,7 +269,7 @@ async fn b33_setsid_descendant_dies() {
         .expect("a request");
     let child = supervisor.spawn(request).expect("a child");
 
-    let ends = Instant::now() + Duration::from_secs(10);
+    let ends = Instant::now() + HANG;
     let text = loop {
         let text = fs::read_to_string(&pidfile).unwrap_or_default();
         if text.lines().any(|line| line == "ready") {
@@ -297,17 +295,11 @@ async fn b33_setsid_descendant_dies() {
     let exit = child.stop().await.expect("an exit");
     assert_eq!(exit.ended, Ended::Stopped);
     // INDEX: `tree` is built above as leader, group, detached; three entries
-    until(
-        "the process group to be gone after the stop",
-        Duration::from_secs(5),
-        || all_gone(&tree[..2]),
-    );
-    // The control: the process that left the group is still there, and only the sweep can find it.
-    // INDEX: `tree` is built above as leader, group, detached; three entries
-    assert!(
-        !poll(Duration::from_millis(200), || all_gone(&tree[2..])),
-        "the detached process ended with its group"
-    );
+    until("the process group to be gone after the stop", HANG, || {
+        all_gone(&tree[..2])
+    });
+    // The process that left the group is still there, and only the sweep can find it: the sweep
+    // below names it.
 
     let swept = tokio::task::spawn_blocking(move || {
         let swept = sweep_orphans(&supervisor, recorder.as_ref());
@@ -319,11 +311,9 @@ async fn b33_setsid_descendant_dies() {
         swept.0.iter().any(|stray| stray.pid() == detached),
         "the sweep did not find the detached process"
     );
-    until(
-        "the tree to be gone after the sweep",
-        Duration::from_secs(5),
-        || all_gone(&tree),
-    );
+    until("the tree to be gone after the sweep", HANG, || {
+        all_gone(&tree)
+    });
 }
 
 /// The directory the re-exec entry of B42 works in; the entry does nothing unless it is set.

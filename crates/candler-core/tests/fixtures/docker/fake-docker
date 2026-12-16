@@ -8,7 +8,9 @@
 #   FAKE_DOCKER_DIR   canned answers: <verb>.out (stdout), <verb>.code (exit code, default 0),
 #                     <verb>.early (stdout printed before the delay),
 #                     <verb>.delay (seconds to sleep first), <verb>.release (a path: the call
-#                     waits until that file exists, and exits at once on TERM). <verb> is argv[1],
+#                     waits until that file exists, and exits at once on TERM; it gives up after
+#                     120 s, so that no call outlives a test that died before releasing it).
+#                     <verb> is argv[1],
 #                     or "<argv1>-<argv2>" for the grouped commands image, network and container
 #                     (image-inspect).
 # A `run` of a control container (`candler.role=control`) that runs `--print-logs` is the harness
@@ -40,9 +42,11 @@ esac
 if [ -f "$FAKE_DOCKER_DIR/$verb.release" ]; then
   gate=$(cat "$FAKE_DOCKER_DIR/$verb.release")
   trap 'exit 0' TERM
-  while [ ! -e "$gate" ]; do
+  ticks=0
+  while [ ! -e "$gate" ] && [ "$ticks" -lt 1200 ]; do
     sleep 0.1 &
     wait $!
+    ticks=$((ticks + 1))
   done
 fi
 

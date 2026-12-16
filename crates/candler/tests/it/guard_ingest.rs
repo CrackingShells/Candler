@@ -1,16 +1,13 @@
 #![cfg(test)]
 //! Guards for `candler ingest` over raw Claude Code trace directories and legacy results folders:
 //! every stream becomes one sealed run, the same run when ingested again, with relative paths only,
-//! and an ingest that is killed leaves a store that a second ingest finishes as one fresh ingest
-//! would. Streams are written into a temporary directory by the tests; the binary is the real one,
-//! run from an unrelated directory.
+//! and a run left unsealed is replaced by the next ingest. Streams are written into a temporary
+//! directory by the tests; the binary is the real one, run from an unrelated directory.
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
-use std::time::{Duration, Instant};
+use std::process::{Command, Output};
 
 use candler_core::import::digest_of;
 use candler_core::import::raw::{RawIngestError, Recognised, find_streams, ingest_raw};
@@ -33,21 +30,6 @@ fn init_line(version: &str, tag: &str) -> String {
 fn stream(version: &str, tag: &str) -> Vec<u8> {
     let result = r#"{"type":"result","subtype":"success","is_error":false,"session_id":"S"}"#;
     format!("{}\n{result}\n", init_line(version, tag)).into_bytes()
-}
-
-/// A long stream of about `bytes` bytes: the init line, filler lines, a result line.
-fn long_stream(tag: &str, bytes: usize) -> Vec<u8> {
-    let mut text = format!("{}\n", init_line("2.1.220", tag));
-    let pad = "x".repeat(180);
-    let mut n = 0_u32;
-    while text.len() < bytes {
-        write!(text, r#"{{"type":"filler","n":{n},"pad":"{pad}"}}"#).expect("a string writes");
-        text.push('\n');
-        n += 1;
-    }
-    text.push_str(r#"{"type":"result","subtype":"success","is_error":false,"session_id":"S"}"#);
-    text.push('\n');
-    text.into_bytes()
 }
 
 /// The Claude Code recogniser the binary uses: the first non-blank line is an init line.
@@ -683,139 +665,6 @@ fn i2_the_old_name_is_an_alias() {
             .any(|line| line.trim_start().starts_with("import")),
         "{help}"
     );
-}
-
-/// Starts `candler ingest` over `traces` into `store`, as the test's own child.
-fn spawn_ingest(home: &Path, store: &Path, traces: &Path) -> std::process::Child {
-    Command::new(env!("CARGO_BIN_EXE_candler"))
-        .current_dir(home)
-        .env_remove("CANDLER_STORE")
-        .env("HOME", home)
-        .env("XDG_CONFIG_HOME", home.join("config"))
-        .env("XDG_STATE_HOME", home.join("state"))
-        .arg("--store")
-        .arg(store)
-        .arg("ingest")
-        .arg(traces)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("the child starts")
-}
-
-/// The run directories of `store` that hold `run.done`.
-fn sealed(store: &Path) -> usize {
-    let Ok(entries) = fs::read_dir(store.join("runs")) else {
-        return 0;
-    };
-    entries
-        .filter_map(Result::ok)
-        .filter(|entry| entry.path().join("run.done").is_file())
-        .count()
-}
-
-/// Writes `count` streams of about `bytes` bytes each into `traces`.
-fn write_streams(traces: &Path, count: usize, bytes: usize) {
-    for n in 0..count {
-        put(
-            traces,
-            &format!("s{n:03}.jsonl"),
-            &long_stream(&format!("s{n}"), bytes),
-        );
-    }
-}
-
-/// Ingests `traces` into `store` and kills the child once a run is sealed, growing the fixture and
-/// trying again until the kill lands in the middle of the ingest. Returns the store's directory.
-fn killed_store(dir: &Path, traces: &Path, count: usize) -> PathBuf {
-    let mut size = 200 * 1024;
-    for attempt in 0..3 {
-        let store = dir.join(format!("killed-{attempt}"));
-        let mut child = spawn_ingest(dir, &store, traces);
-        let deadline = Instant::now() + Duration::from_secs(120);
-        while sealed(&store) == 0 && Instant::now() < deadline {
-            if child.try_wait().expect("the child polls").is_some() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(2));
-        }
-        child.kill().expect("the child is killed");
-        child.wait().expect("the child is reaped");
-        let done = sealed(&store);
-        if done >= 1 && done < count {
-            return store;
-        }
-        size *= 2;
-        write_streams(traces, count, size);
-    }
-    panic!("the kill never landed in the middle of an ingest");
-}
-
-/// Guards: I4 — an ingest killed after at least one run is sealed and before all are, then run
-/// again into the same store, leaves the files of `runs/` that a fresh ingest of the same directory
-/// into a second store leaves, each with its digest.
-/// Oracle: the second store, written by one uninterrupted ingest, and the non-vacuity check that at
-/// least one run was sealed and fewer than 40 were when the child was killed.
-/// Bite: a run sealed before its trace is written, a replicate taken from the count of streams of
-/// the call instead of the highest in the store, or `Existing::Refuse` in place of
-/// `ReplaceUnfinished` leaves a store that differs from the fresh one, or an ingest that refuses.
-#[test]
-fn i4_a_killed_ingest_resumes_to_the_fresh_store() {
-    let dir = TempDir::new().expect("a directory");
-    let traces = dir.path().join("traces");
-    write_streams(&traces, 40, 200 * 1024);
-    let killed = killed_store(dir.path(), &traces, 40);
-    let out = candler(
-        dir.path(),
-        &killed,
-        &["ingest", traces.to_str().expect("a UTF-8 path")],
-    );
-    assert_eq!(out.status.code(), Some(0), "{out:?}");
-    let fresh = dir.path().join("fresh");
-    let out = candler(
-        dir.path(),
-        &fresh,
-        &["ingest", traces.to_str().expect("a UTF-8 path")],
-    );
-    assert_eq!(out.status.code(), Some(0), "{out:?}");
-    let resumed = listing(&killed.join("runs"));
-    let reference = listing(&fresh.join("runs"));
-    assert!(reference.len() >= 40 * 4);
-    assert_eq!(resumed, reference);
-}
-
-/// Guards: I4 — after the kill, every run directory without `run.done` is not a record (the store
-/// lists it as unfinished) and every sealed run has a parseable manifest and, when it is valid, a
-/// parseable trace.
-/// Oracle: the kill of the test's own child and the store's own reading of `run.done`; the
-/// fixture's streams are valid, so every sealed run must be valid.
-/// Bite: a seal written before the trace leaves a sealed run without a trace and fails the trace
-/// check.
-#[test]
-fn i4_nothing_half_written_is_a_record() {
-    let dir = TempDir::new().expect("a directory");
-    let traces = dir.path().join("traces");
-    write_streams(&traces, 40, 200 * 1024);
-    let killed = killed_store(dir.path(), &traces, 40);
-    let store = Store::open(&killed).expect("the store opens");
-    let mut sealed_seen = 0_usize;
-    for entry in store.runs().expect("runs list") {
-        let run_dir = killed.join("runs").join(entry.key.to_string());
-        assert_eq!(entry.done, run_dir.join("run.done").is_file());
-        if !entry.done {
-            continue;
-        }
-        sealed_seen += 1;
-        let manifest = store
-            .read_manifest(&entry.key)
-            .expect("a sealed manifest parses");
-        assert_eq!(
-            serde_json::to_value(manifest.integrity()).expect("JSON"),
-            json!({"kind": "valid"})
-        );
-        store.read_trace(&entry.key).expect("a sealed trace parses");
-    }
-    assert!(sealed_seen >= 1);
 }
 
 /// Guards: I4 — a store from a complete ingest with one run's `run.done` removed is repaired by

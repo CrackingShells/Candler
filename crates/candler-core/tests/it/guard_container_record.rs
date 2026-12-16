@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use candler_core::isolation::container::DockerIsolation;
 use candler_core::isolation::container::guard::ContainerGuard;
@@ -45,10 +45,11 @@ use candler_schemas::execution::{EventPayload, InvalidReason, JobState};
 use candler_schemas::primitives::{ContainerId, JobId, Marker, RunKey, Timestamp};
 use candler_schemas::process::ExitStatus;
 use candler_schemas::trace::EndedBy;
+use candler_testkit::{HANG, poll};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use support::container_stop::{container_ref, inspect, labels};
-use support::job_orchestrate::{FakeAgent, FakeHost, Rig, Until, spec};
+use support::job_orchestrate::{AGENT_RELEASE, FakeAgent, FakeHost, Rig, Until, spec};
 use support::job_store::job_record;
 use support::run_plan::{Facts, Run, fresh_store, manifest};
 use tokio::sync::watch;
@@ -500,6 +501,16 @@ fn record_name(id: &ContainerId) -> String {
     format!("container-{}.json", &id.as_str()[..12]) // INDEX: the id is 64 hex digits
 }
 
+/// Waits for the container record `record` of a live run. When it does not appear, the run is
+/// stopped with `cause` first, so that the job ends and the failure is reported, and the test
+/// fails.
+fn await_record(ctl: &JobControl, record: &Path, cause: JobCause) {
+    if !poll(HANG, || record.is_file()) {
+        let _ = ctl.cancel.send(Some(cause));
+        panic!("{cause:?}: the record did not appear while the run was live");
+    }
+}
+
 /// Runs the job of `rig` over the one-cell experiment on `host`, to its end, reporting to
 /// `sink`; `during` runs on another thread with the job's control while the job runs.
 fn run_job(
@@ -553,13 +564,19 @@ fn job_close_destroys_an_agent_whose_run_rm_failed_as_recorded() {
     fs::write(rig.canned().join("container-rm.once"), "").expect("a one-shot refusal");
     let host = rig.host_with_agent(FakeAgent {
         cid: id.clone(), // BORROW: the agent owns its id
-        until: Until::After(1),
+        until: Until::Release(String::from(AGENT_RELEASE)),
         sweeper: None,
         stdout: String::new(),
     });
     let sink = Arc::new(Recorder::default());
 
-    let outcome = run_job(&rig, host, Arc::clone(&sink), |_ctl| {}); // BORROW: the test reads the sink after the job
+    // The client leaves by itself once its container is recorded.
+    let record = children_dir(&rig).join(record_name(&id));
+    // BORROW: the test reads the sink after the job
+    let outcome = run_job(&rig, host, Arc::clone(&sink), |ctl| {
+        await_record(ctl, &record, JobCause::Killed);
+        rig.release(AGENT_RELEASE);
+    });
     assert_eq!(outcome.runs.len(), 1, "the run ended");
 
     let events = sink.events();
@@ -666,7 +683,7 @@ fn stopped_run_has_its_agent_recorded_before_the_hook_sweeps() {
     let hook_sweeper: Arc<dyn ContainerSweeper> = sweeper.clone(); // BORROW: the test reads the sweeper after the job; TRAIT_OBJECT: the hook sweeps through a trait object
     let host = rig.host_with_agent(FakeAgent {
         cid: id.clone(), // BORROW: the agent owns its id
-        until: Until::Release(String::from("agent.release")),
+        until: Until::Release(String::from(AGENT_RELEASE)),
         sweeper: Some(hook_sweeper),
         stdout: String::new(),
     });
@@ -675,15 +692,7 @@ fn stopped_run_has_its_agent_recorded_before_the_hook_sweeps() {
     let outcome = run_job(&rig, host, sink, |ctl| {
         // The stop is sent only once the record exists, so the run is live when it is recorded.
         let record = children.join(record_name(&id));
-        let began = Instant::now();
-        while !record.is_file() {
-            if began.elapsed() >= Duration::from_secs(10) {
-                // Stop the run first, so the job ends and the failure is reported.
-                let _ = ctl.cancel.send(Some(JobCause::Killed));
-                panic!("the record did not appear while the run was live");
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        await_record(ctl, &record, JobCause::Killed);
         let _ = ctl.cancel.send(Some(JobCause::Killed));
     });
     assert_eq!(outcome.runs.len(), 1, "the run ended");
@@ -806,9 +815,9 @@ fn harness_census_and_end_come_from_the_drivers_live_reader() {
 /// (`budget_stop` for a cap, `killed` for a cancel) even when the attached client returns by
 /// itself with the container's exit code before the supervisor's ladder ends it.
 /// Oracle: the end the job's own stop causes name (`JobCause::BudgetStop` is `budget_stop`,
-/// `JobCause::Killed` is `killed`), and a fake client that exits 0 by itself two seconds after the
-/// cancel, inside the five seconds the harness gives the client to leave: the rows are written
-/// from the docs of the two causes, not from `classify_end`.
+/// `JobCause::Killed` is `killed`), and a fake client that exits 0 by itself when the test writes
+/// its release right after the cancel, inside the five seconds the harness gives the client to
+/// leave: the rows are written from the docs of the two causes, not from `classify_end`.
 /// Bite: count only `Ended::Stopped` as a stop in `drive` (the stop given to `classify_end` is
 /// dropped when the client exited by itself), so the run is not a stop.
 #[test]
@@ -830,18 +839,16 @@ fn stop_that_races_the_clients_own_exit_is_still_a_stop() {
         let children = children_dir(&rig);
         let host = rig.host_with_agent(FakeAgent {
             cid: id.clone(), // BORROW: the agent owns its id
-            until: Until::After(2),
+            until: Until::Release(String::from(AGENT_RELEASE)),
             sweeper: None,
             stdout: String::new(),
         });
         let sink = Arc::new(Recorder::default());
         let outcome = run_job(&rig, host, sink, |ctl| {
             let record = children.join(record_name(&id));
-            let began = Instant::now();
-            while !record.is_file() && began.elapsed() < Duration::from_secs(10) {
-                std::thread::sleep(Duration::from_millis(20));
-            }
+            await_record(ctl, &record, cause);
             let _ = ctl.cancel.send(Some(cause));
+            rig.release(AGENT_RELEASE);
         });
         assert_eq!(outcome.runs.len(), 1, "{cause:?}: the run ended");
         let run = &outcome.runs[0]; // INDEX: the length was asserted
