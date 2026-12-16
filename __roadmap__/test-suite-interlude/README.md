@@ -50,8 +50,8 @@ No test feature, test-gated item or test tooling outside `cfg(test)` is left in 
 ## Status
 ```mermaid
 graph TD
-    test_std_and_core[Test std and core crates]:::planned
-    test_driver[Test driver crate]:::planned
+    test_std_and_core[Test std and core crates]:::inprogress
+    test_driver[Test driver crate]:::inprogress
     level1[Seams and inventory]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -63,8 +63,8 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `test_std_and_core.md` | 📄 Leaf Task | ⬜ Planned |
-| `test_driver.md` | 📄 Leaf Task | ⬜ Planned |
+| `test_std_and_core.md` | 📄 Leaf Task | 🔄 In Progress |
+| `test_driver.md` | 📄 Leaf Task | 🔄 In Progress |
 | `level1/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
