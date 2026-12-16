@@ -37,13 +37,14 @@ use candler_core::runner::exec::apply_harness_env;
 use candler_core::runner::plan::{Force, PlanMode, plan_runs};
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_core::testing::fakes::Silent;
+use candler_core::testing::ids::digest_of;
 use candler_harness::driver::HarnessDriver;
 use candler_harness::reader::{FrameIn, TraceReader};
 use candler_harness::spec::{Cell, CommandSpec, Workspace};
 use candler_harness_claude_code::ClaudeCodeReader;
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_schemas::execution::ExperimentFile;
-use candler_schemas::primitives::{Digest, FieldPath, JobId, RunKey};
+use candler_schemas::primitives::{FieldPath, JobId, RunKey};
 use candler_schemas::raw::{FrameData, RawFrame, RawRef};
 use candler_schemas::trace::EndedBy;
 use candler_schemas::values::{JsonValue, ResolvedValue};
@@ -208,13 +209,6 @@ pub struct Scene {
     pub plan: ContainerPlan,
     /// The run's key.
     pub key: RunKey,
-}
-
-/// The digest of `c` repeated.
-pub fn digest_of(c: char) -> Digest {
-    format!("sha256:{}", String::from(c).repeat(64))
-        .parse()
-        .expect("a digest")
 }
 
 /// A plan of the shape `DockerIsolation::plan` makes, over directories made under `dir`.
