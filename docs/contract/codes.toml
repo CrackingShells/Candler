@@ -1590,6 +1590,10 @@ reason = "only the container record's builder raises it, on a missing field"
 enum = "SchemaFileError"
 reason = "only the schema drift test and the bless step raise it"
 
+[internal."candler_schemas::generate::drift::SchemaFileError"]
+enum = "SchemaFileError"
+reason = "only the schema drift check and its bless step raise it, inside the crate's own tests"
+
 [internal."candler_schemas::process::ProcessError"]
 enum = "ProcessError"
 reason = "only the process record's builder raises it, on a missing field or a zero process id"
