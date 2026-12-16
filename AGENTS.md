@@ -74,8 +74,10 @@ repository adds and where each is held.
   red under its Bite before it passed. A confirm goes once its guard passes; a probe's answer goes in
   a report, not in a test.
 - No test asserts on elapsed time or sleeps to synchronise. A guard asserts an event or an ordering,
-  or drives an injected clock (`CloseRule`, `Scheduler::with_clock`). A hang deadline
-  (`candler_testkit::until`, at least 30 s) and the product's own bounded waits are not oracles.
+  or drives an injected clock (`CloseRule`, `Scheduler::with_clock`). A fake that must outlive an
+  action waits on a release the test writes (`Until::Release`, `Rig::release`), and a stop under
+  test runs on a short grace (`Graced::with_grace`). A hang deadline (`candler_testkit::until`
+  with `HANG`, never under 30 s) and the product's own bounded waits are not oracles.
 - Stored state comes from Candler's producers: `candler_core::testing` builds it over
   `RunManifest::builder`, `RunWriter` and `seal_run` (see [What sane work means](#what-sane-work-means-in-candler)).
 - Search the support homes before writing a helper: the crate's `tests/it/support/`,
