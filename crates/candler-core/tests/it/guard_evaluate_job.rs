@@ -130,7 +130,7 @@ fn pool_outcomes(store: &Store) -> (Vec<String>, Vec<Value>) {
 /// first outcome.
 #[tokio::test]
 async fn e1_the_evaluate_job_ends_with_one_outcome_event_per_committed_record() {
-    let rig = EvalRig::new().await;
+    let rig = EvalRig::new();
     let suite = rig.suite("suite_pool_ok.toml", &[]);
     let spec = rig.spec(&suite, RunSelection::Glob("*-r{6,12}-a1".to_owned()));
     let (job, dir) = rig.job(1);
@@ -218,7 +218,7 @@ async fn e1_the_evaluate_job_ends_with_one_outcome_event_per_committed_record() 
 /// Bite: leave the digest unchecked; read the zero as the default pool.
 #[tokio::test]
 async fn e1_the_evaluate_job_refuses_a_changed_suite_and_zero_slots() {
-    let rig = EvalRig::new().await;
+    let rig = EvalRig::new();
     let suite = rig.suite("suite_pool_ok.toml", &[]);
 
     // A suite edited after the spec was written.
@@ -305,7 +305,7 @@ use support::job_runtime::{all_gone, gone, wait_for};
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn e3_a_setsid_term_ignoring_stray_of_an_evaluator_is_dead_by_job_ended() {
-    let rig = EvalRig::new().await;
+    let rig = EvalRig::new();
     let pidfile = rig.work.join("stray.pids");
     let suite = rig.suite(
         "suite_pool_stray.toml",
@@ -361,7 +361,7 @@ async fn e3_a_setsid_term_ignoring_stray_of_an_evaluator_is_dead_by_job_ended() 
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn e3_a_lost_evaluate_job_is_recovered_and_its_evaluator_is_reaped() {
-    let rig = EvalRig::new().await;
+    let rig = EvalRig::new();
     let marks = rig.work.join("interval.log");
     let suite = rig.suite(
         "suite_pool_interval.toml",

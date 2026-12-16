@@ -10,6 +10,7 @@ use candler_core::import::ImportError;
 use candler_core::import::assemble::import;
 use candler_core::import::report::ImportReport;
 use candler_core::store::Store;
+use candler_core::testing::template::{binary_key, keyed_dir, tree_key};
 use candler_harness::reader::TraceReader;
 use candler_harness_claude_code::ClaudeCodeReader;
 use serde_json::Value;
@@ -28,6 +29,40 @@ pub const V6: &str = "20260806-035940_v0.2.6_claude-haiku-4-5_model-claude-haiku
 #[must_use]
 pub fn mini() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mini-corpus")
+}
+
+/// Copies the import of the mini-corpus into `dest`, an empty directory, and opens it as a store.
+/// The import runs once for each build of the tests, into a template that is keyed by the test
+/// binary and by the corpus; every later test copies it.
+///
+/// # Panics
+///
+/// Panics when the template cannot be built or copied.
+pub fn mini_copy_into(dest: &Path) -> Store {
+    let key = format!("{}{}", binary_key(), tree_key(&mini()));
+    let template = keyed_dir(
+        Path::new(env!("CARGO_TARGET_TMPDIR")),
+        "mini-store",
+        &key,
+        |dir| {
+            let store = Store::init(dir).expect("the store initialises");
+            import_with_reader(&mini(), &store).expect("the corpus imports");
+        },
+    );
+    copy_tree(&template, dest);
+    Store::open(dest).expect("the copied store opens")
+}
+
+/// A store that holds the import of the mini-corpus, and the directory that keeps it alive.
+///
+/// # Panics
+///
+/// As [`mini_copy_into`].
+#[must_use]
+pub fn mini_copy() -> (tempfile::TempDir, Store) {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let store = mini_copy_into(dir.path());
+    (dir, store)
 }
 
 /// The cell directory that holds run `replicate` in the mini-corpus, written down after listing

@@ -12,7 +12,9 @@
     reason = "a test builder that fails to build what a guard asked for panics with the input"
 )]
 
+pub mod env;
 pub mod fakes;
 pub mod ids;
 pub mod manifest;
 pub mod store;
+pub mod template;

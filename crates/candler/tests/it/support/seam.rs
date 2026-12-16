@@ -9,10 +9,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
-use candler_core::evaluation::registry::EnvironmentKey;
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::lock::{JobLock, LockState};
 use candler_core::store::layout::StoreLayout;
+use candler_core::testing::env::evaluator_env;
 use candler_schemas::primitives::JobId;
 use serde_json::Value;
 
@@ -111,7 +111,7 @@ pub fn list_digest(files: &BTreeMap<String, String>) -> String {
 }
 
 /// The helper's `uv` project, from which the fixture plug-in runs.
-fn helper() -> PathBuf {
+pub fn helper() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../python/candler-evaluator")
 }
 
@@ -141,29 +141,18 @@ pub fn plugin(world: &World, fixture: &Path) -> PathBuf {
     path
 }
 
-/// Builds the helper's environment under the world's state home and marks it `ready`, where
-/// `candler evaluate` looks for it.
+/// Makes the shared environment of the helper's project the environments directory at
+/// `env_root`, where `candler evaluate` looks for it. The environment is built once for each build
+/// of the tests, by the production preflight step.
+pub fn link_environment(env_root: &Path) {
+    let shared = evaluator_env(&helper(), Path::new(env!("CARGO_TARGET_TMPDIR")));
+    fs::create_dir_all(env_root.parent().unwrap()).unwrap();
+    symlink(shared, env_root).unwrap();
+}
+
+/// Links the shared environment under the world's state home, where `candler evaluate` looks.
 pub fn sync_environment(world: &World) {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let key = runtime
-        .block_on(EnvironmentKey::of_files(
-            &helper().join("uv.lock"),
-            &helper().join("pyproject.toml"),
-        ))
-        .unwrap();
-    let dir = key.dir(&world.state.join("candler").join("environments"));
-    fs::create_dir_all(&dir).unwrap();
-    let synced = Command::new("uv")
-        .args(["sync", "--frozen"])
-        .env("UV_PROJECT_ENVIRONMENT", dir.join(".venv"))
-        .current_dir(helper())
-        .status()
-        .unwrap();
-    assert!(synced.success(), "uv sync built the helper's environment");
-    fs::write(dir.join("ready"), key.digest()).unwrap();
+    link_environment(&world.state.join("candler").join("environments"));
 }
 
 /// Runs `candler evaluate` over the store of the world with `suite`, from a project directory

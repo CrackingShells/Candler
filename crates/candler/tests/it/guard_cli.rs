@@ -3,6 +3,7 @@
 //! seeded by hand. The expected key sets are the hand-written literal in
 //! `fixtures/cli/diff_keys.json`.
 
+use crate::support::seam::link_environment;
 use candler_testkit::file_paths;
 use std::collections::BTreeSet;
 use std::fs;
@@ -10,7 +11,6 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use candler_core::evaluation::registry::EnvironmentKey;
 use candler_core::store::Store;
 use candler_core::store::outcome::OutcomeWriter;
 use candler_core::testing::ids::digest_text;
@@ -406,30 +406,6 @@ fn plugin_of(parent: &Path, version: &str) -> PathBuf {
     path
 }
 
-/// Builds the helper's environment under `env_root` and marks it `ready`, as the engine guard does.
-fn sync_environment(env_root: &Path) {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("a runtime");
-    let key = runtime
-        .block_on(EnvironmentKey::of_files(
-            &helper().join("uv.lock"),
-            &helper().join("pyproject.toml"),
-        ))
-        .expect("the environment key");
-    let dir = key.dir(env_root);
-    fs::create_dir_all(&dir).expect("an environment directory");
-    let synced = Command::new("uv")
-        .args(["sync", "--frozen"])
-        .env("UV_PROJECT_ENVIRONMENT", dir.join(".venv"))
-        .current_dir(helper())
-        .status()
-        .expect("uv runs");
-    assert!(synced.success(), "uv sync built the helper's environment");
-    fs::write(dir.join("ready"), key.digest()).expect("the ready marker writes");
-}
-
 /// Guards: CLI2 stage two (`evaluate`, then `diff` and `show` over what it wrote) — the engine
 /// fixture's plug-in graded over the imported runs under two manifest versions with identical
 /// kinds: each `evaluate` reports the verdicts of the fixture suite, `show` lists both versions,
@@ -456,7 +432,7 @@ fn evaluate_diff_and_show_over_two_plugin_versions_follow_the_fixture_verdicts()
     assert_eq!(out.status.code(), Some(0), "{out:?}");
 
     // `candler` points the state home at `<dir>/state`, where the environments live.
-    sync_environment(&dir.path().join("state/candler/environments"));
+    link_environment(&dir.path().join("state/candler/environments"));
     let suite = engine_fixtures().join("suite_dependencies.toml");
     let suite_arg = suite.to_str().expect("a UTF-8 path");
     let verdicts = json!({"blocked": 1, "fail": 1, "not_applicable": 1, "pass": 2});

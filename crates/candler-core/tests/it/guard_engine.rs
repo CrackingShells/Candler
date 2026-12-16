@@ -14,7 +14,6 @@ use std::fs;
 use std::num::NonZeroU32;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -22,17 +21,17 @@ use std::time::Duration;
 use candler_core::evaluation::engine::{
     EvaluateReport, EvaluateRequest, EvaluatorSlots, RunSelection, evaluate, evaluate_reporting,
 };
-use candler_core::evaluation::registry::EnvironmentKey;
 use candler_core::evaluation::selection::select::select;
 use candler_core::jobs::slots::{Holder, Slots, default_evaluator_slots, evaluator_slots_dir};
 use candler_core::store::Store;
 use candler_core::store::outcome::OutcomeWriter;
 use candler_core::supervise::signal::Signaller;
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::env::evaluator_env;
 use candler_schemas::execution::EventPayload;
 use candler_schemas::outcome::{Cause, OutcomeRecord, Status};
 use candler_schemas::primitives::{NameVersion, RunKey};
-use legacy_import::{import_with_reader, mini};
+use legacy_import::mini_copy_into;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal};
 use serde_json::Value;
@@ -90,17 +89,16 @@ struct Rig {
 
 /// Builds the rig: the import of the mini-corpus, the manifest with its paths filled in, and the
 /// environment of the helper, synced by `uv` and marked `ready`.
-async fn rig() -> Rig {
-    rig_of("plugin.toml").await
+fn rig() -> Rig {
+    rig_of("plugin.toml")
 }
 
 /// The same rig, with the manifest template `manifest_name` of the fixtures.
-async fn rig_of(manifest_name: &str) -> Rig {
+fn rig_of(manifest_name: &str) -> Rig {
     let tmp = tempfile::tempdir().expect("a scratch directory");
     let store_dir = tmp.path().join("store");
     fs::create_dir(&store_dir).expect("a store directory");
-    let store = Store::init(&store_dir).expect("the store initialises");
-    import_with_reader(&mini(), &store).expect("the corpus imports");
+    mini_copy_into(&store_dir);
 
     // The plug-in directory holds the manifest and a link to the helper's project, which is the
     // `uv` project the manifest names.
@@ -117,20 +115,7 @@ async fn rig_of(manifest_name: &str) -> Rig {
     let plugin = plugin_dir.join("plugin.toml");
     fs::write(&plugin, manifest).expect("the manifest writes");
 
-    let env_root = tmp.path().join("envs");
-    let key = EnvironmentKey::of_files(&helper().join("uv.lock"), &helper().join("pyproject.toml"))
-        .await
-        .expect("the environment key");
-    let dir = key.dir(&env_root);
-    fs::create_dir_all(&dir).expect("an environment directory");
-    let synced = Command::new("uv")
-        .args(["sync", "--frozen"])
-        .env("UV_PROJECT_ENVIRONMENT", dir.join(".venv"))
-        .current_dir(helper())
-        .status()
-        .expect("uv runs");
-    assert!(synced.success(), "uv sync built the helper's environment");
-    fs::write(dir.join("ready"), key.digest()).expect("the ready marker writes");
+    let env_root = evaluator_env(&helper(), Path::new(env!("CARGO_TARGET_TMPDIR")));
 
     let suites = tmp.path().join("suites");
     fs::create_dir(&suites).expect("a suite directory");
@@ -341,7 +326,7 @@ async fn dependencies_and_applies_to_decide_what_is_sent() {
 /// `not_applicable` N1, so it is `blocked` by N1 and not sent; D1 is listed before its dependency
 /// P3 and is sent after it, so P3 is the only item D1 sees before it.
 async fn order_and_blocking_verdicts() {
-    let rig = rig().await;
+    let rig = rig();
     let report = rig
         .grade("suite_order.toml", "*-r6-a1", Path::new("unused"))
         .await;
@@ -373,7 +358,7 @@ async fn order_and_blocking_verdicts() {
 
 /// Grades run 6 with `suite` under the manifest template `manifest` and checks the verdicts.
 async fn dependency_verdicts(manifest: &str, suite: &str) {
-    let rig = rig_of(manifest).await;
+    let rig = rig_of(manifest);
     let report = rig.grade(suite, "*-r6-a1", Path::new("unused")).await;
     assert!(
         report.failed_requests.is_empty(),
@@ -452,7 +437,7 @@ async fn dependency_verdicts(manifest: &str, suite: &str) {
 /// below, read from the outcome files.
 #[tokio::test]
 async fn independent_entries_of_one_evaluator_share_one_request() {
-    let rig = rig().await;
+    let rig = rig();
     let second = rig.plugin.with_file_name("plugin_second.toml");
     let manifest = fs::read_to_string(fixtures().join("plugin_second.toml"))
         .expect("the second manifest template reads")
@@ -502,7 +487,7 @@ async fn the_request_deadline_is_the_sum_of_the_item_deadlines_plus_the_margin()
         (None, Duration::from_secs(75)),
         (Some(Duration::from_secs(12)), Duration::from_secs(12)),
     ] {
-        let rig = rig().await;
+        let rig = rig();
         let report = rig
             .grade_within(
                 std::slice::from_ref(&rig.plugin),
@@ -551,7 +536,7 @@ fn live_vectors() -> toml::Table {
 /// of the three real runs. Oracle: `live_context_runs.toml`, written by `gen_live_context.py`.
 #[tokio::test]
 async fn the_persisted_context_digest_is_the_digest_of_what_the_plugin_received() {
-    let rig = rig().await;
+    let rig = rig();
     let report = rig
         .grade("suite_echo.toml", "*-r{6,12,17}-a1", Path::new("unused"))
         .await;
@@ -615,7 +600,7 @@ async fn the_persisted_context_digest_is_the_digest_of_what_the_plugin_received(
 /// built leaves the record with the fallback code `candler.internal`.
 #[tokio::test]
 async fn a_kinds_refusal_ignores_the_kinds_beside_it() {
-    let sealed = rig().await;
+    let sealed = rig();
     let template = sealed.run_of(6);
     let bare = {
         let store = Store::open(&sealed.store).expect("the store opens");
@@ -670,7 +655,7 @@ async fn a_kinds_refusal_ignores_the_kinds_beside_it() {
 async fn a_kinds_reuse_key_ignores_the_kinds_beside_it() {
     let mut digests = Vec::new();
     for suite in ["suite_needs_alone.toml", "suite_needs_beside.toml"] {
-        let fresh = rig().await;
+        let fresh = rig();
         let report = fresh.grade(suite, "*-r6-a1", Path::new("unused")).await;
         assert!(
             report.failed_requests.is_empty(),
@@ -691,7 +676,7 @@ async fn a_kinds_reuse_key_ignores_the_kinds_beside_it() {
 /// it. Oracle: the hand literals: the counter reads 1, then 2.
 #[tokio::test]
 async fn a_regrade_that_changes_a_value_is_an_i4_violation() {
-    let rig = rig().await;
+    let rig = rig();
     let count = rig.suites.join("count");
     let first = rig.grade("suite_counter.toml", "*-r6-a1", &count).await;
     let second = rig.grade("suite_counter.toml", "*-r6-a1", &count).await;
@@ -776,7 +761,7 @@ fn overlap(spans: &[(f64, f64)]) -> bool {
 #[tokio::test]
 async fn e2_one_evaluator_slot_serialises_requests_and_two_overlap() {
     for (count, overlaps) in [(1_u32, false), (2, true)] {
-        let rig = rig_of("plugin_pool.toml").await;
+        let rig = rig_of("plugin_pool.toml");
         let marks = rig.suites.join("interval.log");
         let suite = rig.suite_file(
             "suite_pool_interval.toml",
@@ -845,7 +830,7 @@ async fn e2_one_evaluator_slot_serialises_requests_and_two_overlap() {
 /// Bite: draw the evaluators from the agent pool: the held slots stall the call until the timeout.
 #[tokio::test]
 async fn e2_agent_slots_held_by_a_job_do_not_delay_an_evaluator() {
-    let rig = rig_of("plugin_pool.toml").await;
+    let rig = rig_of("plugin_pool.toml");
     let state = rig.suites.join("state");
     let agent_dir = state.join("candler").join("slots");
     let agents = Slots::open(&agent_dir, 2).expect("the agent pool opens");
@@ -984,7 +969,7 @@ impl EventSink for Events {
 /// Bite: commit records and send no event; send the event before the commit.
 #[tokio::test]
 async fn e1_engine_emits_one_outcome_event_per_committed_record() {
-    let rig = rig().await;
+    let rig = rig();
     let events = Events::new(&rig.store);
     let suite = rig.suite_file("suite_dependencies.toml", &[]);
     let request = rig.request(
@@ -1069,7 +1054,7 @@ async fn e1_engine_emits_one_outcome_event_per_committed_record() {
     assert!(planned_at < first_outcome, "the plan comes first");
 
     // A call cancelled before it starts reports nothing and commits nothing.
-    let rig = rig_of("plugin_pool.toml").await;
+    let rig = rig_of("plugin_pool.toml");
     let events = Events::new(&rig.store);
     let marks = rig.suites.join("never.log");
     let suite = rig.suite_file(
@@ -1167,7 +1152,7 @@ fn done_runs(rig: &Rig) -> Vec<RunKey> {
 /// Bite: `Pending` selecting every run; `Pending` counting a file of another evaluator version.
 #[tokio::test]
 async fn e1_selection_keys_and_pending_pick_the_runs_they_name() {
-    let rig = rig_of("plugin_pool.toml").await;
+    let rig = rig_of("plugin_pool.toml");
     let suite = rig.suite_file("suite_pool_ok.toml", &[]);
     let runs = done_runs(&rig);
     assert!(runs.len() >= 4, "the mini corpus has runs to choose among");
@@ -1200,7 +1185,7 @@ async fn e1_selection_keys_and_pending_pick_the_runs_they_name() {
     }
 
     // Keep one run for the Glob call: start from a clean set of results for the others.
-    let rig2 = rig_of("plugin_pool.toml").await;
+    let rig2 = rig_of("plugin_pool.toml");
     let suite2 = rig2.suite_file("suite_pool_ok.toml", &[]);
     let call = |selection: RunSelection| {
         let request = rig2.request(
@@ -1291,7 +1276,7 @@ impl EventSink for Spawned {
 /// Bite: the constant marker back (two requests share it).
 #[tokio::test]
 async fn e3_each_request_carries_its_own_marker() {
-    let rig = rig_of("plugin_pool.toml").await;
+    let rig = rig_of("plugin_pool.toml");
     let suite = rig.suite_file("suite_pool_ok.toml", &[]);
     let request = rig.request(
         std::slice::from_ref(&rig.plugin),
