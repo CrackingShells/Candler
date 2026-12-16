@@ -28,7 +28,7 @@ graph TD
     session_timing[Session timing]:::done
     stop_timing[Stop timing]:::done
     e2e_tier[E2e tier]:::done
-    close[Close]:::planned
+    close[Close]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -43,7 +43,7 @@ graph TD
 | `session_timing.md` | 📄 Leaf Task | ✅ Done |
 | `stop_timing.md` | 📄 Leaf Task | ✅ Done |
 | `e2e_tier.md` | 📄 Leaf Task | ✅ Done |
-| `close/` | 📁 Directory | ⬜ Planned |
+| `close/` | 📁 Directory | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

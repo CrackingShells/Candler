@@ -20,7 +20,7 @@ The campaign's effect is measured against the baseline, its lessons are written 
 ## Status
 ```mermaid
 graph TD
-    measure_and_transfer[Measure and transfer]:::planned
+    measure_and_transfer[Measure and transfer]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -31,7 +31,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `measure_and_transfer.md` | 📄 Leaf Task | ⬜ Planned |
+| `measure_and_transfer.md` | 📄 Leaf Task | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
@@ -40,3 +40,4 @@ graph TD
 ## Progress
 | Node | Branch | Commits | Notes |
 |:-----|:-------|:--------|:------|
+| `measure_and_transfer.md` | `test/test-suite` | the close commit | written by the coordinator on the campaign branch, no worktree; CI from #93 runs 49767841381 and 49767841278; open: the oracle gate (S2–S6, S9) and cleanup after the merge |

@@ -6,10 +6,10 @@
 **Pre-conditions**:
 - [ ] `[cmd]` the campaign pull request's Gates and container-e2e runs have finished
 **Success Gates**:
-- ⬜ `__reports__/test_suite_review/03-knowledge_transfer_campaign1_v0.md` gives, from CI: the Gates Test step, the 10 slowest tests and the container-e2e step against R01, as evidence and never as a gate
-- ⬜ It lists every remaining `sleep(`, `elapsed()` and `Instant::now` hit in `crates/*/tests` and `python/candler-evaluator/tests` with its kind (hang deadline, product input, stub script behaviour), found by colgrep, and none is an oracle
-- ⬜ It gives the spend per agent, measured from transcripts, against the estimates in the leaf files
-- ⬜ It proposes campaign 2's scope from R02's "Camp. 2" rows and this campaign's lessons, as a plan for Eliott, not a roadmap
+- ✅ `__reports__/test_suite_review/03-knowledge_transfer_campaign1_v0.md` gives, from CI: the Gates Test step, the 10 slowest tests and the container-e2e step against R01, as evidence and never as a gate
+- ⬜ It lists every remaining `sleep(`, `elapsed()` and `Instant::now` hit in `crates/*/tests` and `python/candler-evaluator/tests` with its kind (hang deadline, product input, stub script behaviour), found by colgrep, and none is an oracle — not met: 8 hits (S2–S6) and S9 remain synchronisation, deferred to campaign 2 at the depth-1 seam; the report lists them
+- ✅ It gives the spend per agent, measured from transcripts, against the estimates in the leaf files
+- ✅ It proposes campaign 2's scope from R02's "Camp. 2" rows and this campaign's lessons, as a plan for Eliott, not a roadmap
 - ⬜ Every worktree, leaf branch and build directory the campaign made is removed
 **References**: [R01](../../../../__reports__/test_suite_review/00-findings_suite_review_v0.md) — the baseline; [R02](../../../../__reports__/test_suite_review/01-findings_per_test_verdicts_v0.md) — the campaign-2 rows; the `writing-reports` skill, knowledge-transfer type
 

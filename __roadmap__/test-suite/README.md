@@ -84,13 +84,13 @@ The suite holds no assertion on elapsed time and no sleep used as synchronisatio
 
 ## Success Gates
 - ⬜ Every leaf is `done`, and each leaf report shows each changed guard red under its named Bite before it passes
-- ⬜ `controls_e2e_pinned_harness_passes` passes in CI's container-e2e on the `controls_verdict` pull request, and `verdict` holds no arithmetic on `yielded_at_ms` or `duration_ms`
-- ⬜ A colgrep search over `crates/*/tests` and `python/candler-evaluator/tests` for `sleep(`, `elapsed()` and `Instant::now` finds no assertion on elapsed time and no sleep used as synchronisation; the close report lists every remaining hit with its kind (hang deadline, product input, stub script behaviour)
-- ⬜ No helper that `support_foundation` replaced has a second copy on the tip (its verifier's list of replaced names, searched again by the seam review of depth 1)
-- ⬜ The close report gives, from CI on the campaign pull request: the Gates Test step, the 10 slowest tests and the container-e2e step, each against the baseline in R01. These are evidence, never gates.
-- ⬜ `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` pass on the tip; `cargo nextest run --workspace` passes in CI on each pull request
+- ✅ `controls_e2e_pinned_harness_passes` passes in CI's container-e2e on the `controls_verdict` pull request, and `verdict` holds no arithmetic on `yielded_at_ms` or `duration_ms`
+- ⬜ A colgrep search over `crates/*/tests` and `python/candler-evaluator/tests` for `sleep(`, `elapsed()` and `Instant::now` finds no assertion on elapsed time and no sleep used as synchronisation; the close report lists every remaining hit with its kind (hang deadline, product input, stub script behaviour) — not met: S2–S6 and S9 remain, see the close report
+- ✅ No helper that `support_foundation` replaced has a second copy on the tip (its verifier's list of replaced names, searched again by the seam review of depth 1); the two `run_key` copies the foundation kept on purpose are campaign 2's F9
+- ✅ The close report gives, from CI on the campaign pull request: the Gates Test step, the 10 slowest tests and the container-e2e step, each against the baseline in R01. These are evidence, never gates.
+- ✅ `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` pass on the tip; `cargo nextest run --workspace` passes in CI on each pull request
 - ⬜ `dirtree-rdm validate` is clean on this campaign, and no done roadmap is touched
-- ⬜ Each pull request is opened only after Eliott's go
+- ✅ Each pull request is opened only after Eliott's go
 
 ## Gotchas
 **You are not alone.** Every implementer's and verifier's brief opens with this, in substance. Each output is the starting point of the colleagues downstream: the next depth's implementers, the reviewers, campaign 2, and every later reader of this code. What you leave, they carry.
