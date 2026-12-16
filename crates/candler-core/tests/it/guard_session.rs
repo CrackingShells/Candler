@@ -1447,16 +1447,10 @@ fn session_hooks_never_decide_whatever_the_log_does() {
 /// hooked run's measures differ (a hook that alters the stream).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn session_hooks_leave_the_run_as_it_is() {
-    let cell = rig::cell_values(&[
-        ("runner.idle_s", j!("none")),
-        ("budget.per_run.wall_s", j!(4)),
-    ]);
-    let hooked_steps = {
-        let mut steps = rig::replay_of("c1", &BTreeMap::new());
-        steps.push(rig::wait_eof(None));
-        steps
-    };
-    let bare_steps: Vec<serde_json::Value> = hooked_steps
+    let cell = rig::cell_values(&[("runner.idle_s", j!("none"))]);
+    let mut hooked_steps = rig::replay_of("c1", &BTreeMap::new());
+    hooked_steps.push(rig::exit(0));
+    let bare_steps: Vec<Value> = hooked_steps
         .iter()
         .filter(|step| step.get("hook").is_none())
         .cloned() // BORROW: the run owns its script
@@ -1511,22 +1505,11 @@ async fn session_hooks_leave_the_run_as_it_is() {
 /// Bite: skip collecting the log, or record the scope of the workspace file as `user`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn session_census_names_the_instruction_files_the_hooks_saw() {
-    let log = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../candler-harness-claude-code/tests/fixtures/instructions/hooks.jsonl");
-    let loaded: Vec<serde_json::Value> = std::fs::read_to_string(log)
-        .expect("the recorded hook log")
-        .lines()
-        .filter(|line| line.contains("\"hook_event_name\":\"InstructionsLoaded\""))
-        .flat_map(|line| [rig::hook(line), rig::sleep(0.01)])
-        .collect();
-    assert_eq!(loaded.len(), 6, "three loaded lines, each then a pause");
-    let cell = rig::cell_values(&[
-        ("runner.idle_s", j!("none")),
-        ("budget.per_run.wall_s", j!(4)),
-    ]);
-    let mut steps = loaded;
+    let mut steps = loaded_hook_lines();
+    assert_eq!(steps.len(), 3, "three loaded lines");
     steps.extend(rig::replay_of("c1", &BTreeMap::new()));
-    steps.push(rig::wait_eof(None));
+    steps.push(rig::exit(0));
+    let cell = rig::cell_values(&[("runner.idle_s", j!("none"))]);
     let ran = rig::run(&steps, &cell, Graced::session(true), None).await;
     let _ = ran.outcome();
     assert_eq!(
@@ -1552,54 +1535,54 @@ async fn session_census_names_the_instruction_files_the_hooks_saw() {
     );
 }
 
-/// The census run of the recorded log, with `refusing` steps that make the hook log one the core
-/// refuses; the log's valid lines follow, so a read that took the file would show them.
-async fn census_of_a_refused_log(refusing: Vec<serde_json::Value>) -> rig::Ran {
+/// The stub steps that write the `InstructionsLoaded` lines of the recorded hook log.
+fn loaded_hook_lines() -> Vec<Value> {
     let log = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../candler-harness-claude-code/tests/fixtures/instructions/hooks.jsonl");
-    let mut steps: Vec<serde_json::Value> = std::fs::read_to_string(log)
+    std::fs::read_to_string(log)
         .expect("the recorded hook log")
         .lines()
         .filter(|line| line.contains("\"hook_event_name\":\"InstructionsLoaded\""))
-        .flat_map(|line| [rig::hook(line), rig::sleep(0.01)])
-        .collect();
-    steps.splice(0..0, refusing);
-    steps.extend(rig::replay_of("c1", &BTreeMap::new()));
-    steps.push(rig::wait_eof(None));
-    let cell = rig::cell_values(&[
-        ("runner.idle_s", j!("none")),
-        ("budget.per_run.wall_s", j!(4)),
-    ]);
-    let ran = rig::run(&steps, &cell, Graced::session(true), None).await;
-    let _ = ran.outcome();
-    ran
+        .map(rig::hook)
+        .collect()
 }
 
-/// Guards: invariant 7 — a hook log the agent made a link is not read: its target's lines reach
-/// neither the archive nor the census.
-/// Oracle: the target holds `InstructionsLoaded` lines that a followed link would list.
-/// Bite: open the log by following links.
+/// Guards: invariant 7 — a hook log the core refuses is neither archived nor read for the census,
+/// though valid `InstructionsLoaded` lines follow the refused part: a log the agent made a link
+/// is not read, and nor is a log longer than the limit.
+/// Oracle: the link's target holds the recorded `InstructionsLoaded` lines that a followed link
+/// would list; the oversized log holds those lines after more bytes than the limit.
+/// Bite: open the log by following links (the link row), or read the log whatever its length (the
+/// oversized row).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_linked_hook_log_is_not_archived() {
-    let target = std::env::temp_dir().join(format!("candler-hook-target-{}", std::process::id()));
-    std::fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../candler-harness-claude-code/tests/fixtures/instructions/hooks.jsonl"),
+async fn a_refused_hook_log_is_not_archived() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let target = dir.path().join("target.jsonl");
+    std::fs::write(
         &target,
+        loaded_hook_lines()
+            .iter()
+            .filter_map(|step| step["hook"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
     )
     .expect("a target");
-    let ran = census_of_a_refused_log(vec![rig::link(&target)]).await;
-    let _ = std::fs::remove_file(&target);
-    assert_eq!(ran.measured("census.instructions"), None);
-    assert!(!ran.run_dir.join("raw/hooks.jsonl.gz").exists());
-}
-
-/// Guards: invariant 7 — a hook log longer than the limit is not archived and records no census.
-/// Oracle: the log holds valid `InstructionsLoaded` lines, then more bytes than the limit.
-/// Bite: read the log whatever its length.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_oversized_hook_log_is_not_archived() {
-    let ran = census_of_a_refused_log(vec![rig::fill(5 * 1024 * 1024)]).await;
-    assert_eq!(ran.measured("census.instructions"), None);
-    assert!(!ran.run_dir.join("raw/hooks.jsonl.gz").exists());
+    let rows = [
+        ("a linked log", rig::link(&target)),
+        ("an oversized log", rig::fill(5 * 1024 * 1024)),
+    ];
+    for (name, refusing) in rows {
+        let mut steps = vec![refusing];
+        steps.extend(loaded_hook_lines());
+        steps.extend(rig::replay_of("c1", &BTreeMap::new()));
+        steps.push(rig::exit(0));
+        let cell = rig::cell_values(&[("runner.idle_s", j!("none"))]);
+        let ran = rig::run(&steps, &cell, Graced::session(true), None).await;
+        let _ = ran.outcome();
+        assert_eq!(ran.measured("census.instructions"), None, "{name}");
+        assert!(
+            !ran.run_dir.join("raw/hooks.jsonl.gz").exists(),
+            "{name}: no archive"
+        );
+    }
 }
