@@ -9,11 +9,10 @@ Environment:
     FAKE_DIR     where the certificates and the records go (default /tmp/fake).
     FAKE_OUT_TOKENS  output tokens each answer reports (default 20).
     FAKE_G1_COMMANDS  a JSON list of two or more shell commands, the script of model g1 (default: none).
-    FAKE_DELAY_SECS  how long the answer to a c3 request is held, after it is recorded (default 0,
-                 at most 120).
 
 The server exits when the file FAKE_DIR/done exists, so that whoever started it can end it
-with a `docker exec` and no destroy verb.
+with a `docker exec` and no destroy verb. The answer to a c3 request is held, after it is
+recorded, until the file FAKE_DIR/release exists.
 
 At start it makes a certificate authority and a server certificate for FAKE_HOST under FAKE_DIR.
 The authority is FAKE_DIR/ca.pem: hand it to the gateway sidecar at /run/gw/ca.pem. Every request
@@ -40,8 +39,8 @@ The script is chosen by the model id of a /v1/messages request:
         (`Bash` for Claude Code, `shell` for OpenCode) that echoes `hook-not-blocked`, so that a
         hook which blocks the call shows as an error answer and none as that text. Anything else
         is answered with text.
-    c3  must be slow. Every request is answered "hello" after FAKE_DELAY_SECS seconds, so that a
-        run is live and its agent is mid-turn for that long.
+    c3  must be slow. Every request is answered "hello" once FAKE_DIR/release exists, so that a
+        run is live and its agent is mid-turn until whoever started the server releases it.
 
 Any other model id (the harness's small model, for titles and the like) gets a short harmless
 text. Every path other than /v1/messages is answered 200 with a small JSON body, and an unknown
@@ -63,7 +62,6 @@ HOST = os.environ.get("FAKE_HOST", "fake-anthropic.test")
 PORT = int(os.environ.get("FAKE_PORT", "8443"))
 DIR = os.environ.get("FAKE_DIR", "/tmp/fake")
 OUT_TOKENS = int(os.environ.get("FAKE_OUT_TOKENS", "20"))
-DELAY_SECS = max(0, min(int(os.environ.get("FAKE_DELAY_SECS", "0")), 120))
 PARITY_TOOLS = ("mcp__parity__stamp", "parity_stamp")
 JOB_COMMAND = "sleep 20 && date +%s%N > /work/job.done && echo job-finished"
 LOCK = threading.Lock()
@@ -305,7 +303,7 @@ class Handler(BaseHTTPRequestHandler):
                 out.write(json.dumps(record) + "\n")
             print(json.dumps({k: v for k, v in record.items() if k != "body"}), flush=True)
         if decision.startswith("c3-slow"):
-            time.sleep(DELAY_SECS)
+            wait_for_file("release")
         if status == 401:
             self.send_json(401, {"type": "error", "error": {"type": "authentication_error",
                                                             "message": "invalid credentials"}})
@@ -326,11 +324,16 @@ class Handler(BaseHTTPRequestHandler):
     do_HEAD = handle_any
 
 
+def wait_for_file(name):
+    """Returns once FAKE_DIR/<name> exists."""
+    path = os.path.join(DIR, name)
+    while not os.path.exists(path):
+        time.sleep(0.2)
+
+
 def exit_on_done_file():
     """Exits the process once FAKE_DIR/done exists."""
-    done = os.path.join(DIR, "done")
-    while not os.path.exists(done):
-        time.sleep(0.2)
+    wait_for_file("done")
     os._exit(0)
 
 
