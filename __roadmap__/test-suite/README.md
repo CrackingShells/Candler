@@ -113,7 +113,7 @@ Other traps:
 graph TD
     suite_rules[Suite rules]:::done
     controls_verdict[Controls verdict]:::inprogress
-    support_foundation[Support foundation]:::inprogress
+    support_foundation[Support foundation]:::done
     level1[Level 1]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -127,7 +127,7 @@ graph TD
 |:-----|:-----|:-------|
 | `suite_rules.md` | 📄 Leaf Task | ✅ Done |
 | `controls_verdict.md` | 📄 Leaf Task | 🔄 In Progress |
-| `support_foundation.md` | 📄 Leaf Task | 🔄 In Progress |
+| `support_foundation.md` | 📄 Leaf Task | ✅ Done |
 | `level1/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
@@ -138,3 +138,4 @@ graph TD
 | Node | Branch | Commits | Notes |
 |:-----|:-------|:--------|:------|
 | `suite_rules.md` | `docs/test-suite-rules` | 1 | AGENTS.md §Tests; written by the coordinator |
+| `support_foundation.md` | `test/test-suite-support` | 5 | One verifier pass, one fix round (a Linux-only compile error, id copies, hand-built job record, trace header and outcome); `mini_copy` in core support and `poll` beside `until` by the coordinator's rulings |
