@@ -1574,6 +1574,10 @@ reason = "the command builder is used by drivers, so its invariants are the driv
 enum = "Failure"
 reason = "a failed check of the shared driver suite is a driver author's test result, raised only under the conformance feature, never a refusal of an input"
 
+[internal."candler_test_driver::conformance::Failure"]
+enum = "Failure"
+reason = "a failed check of the shared driver suite is a driver author's test result, raised only by the driver test crate, never a refusal of an input"
+
 [internal."candler_core::analysis::error::StatsError"]
 enum = "StatsError"
 reason = "its inputs are counts the store holds, so no variant is an author's to fix"
