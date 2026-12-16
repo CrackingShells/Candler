@@ -3,8 +3,9 @@
 //!
 //! The run is the product's own: real Claude Code in the agent base image, behind the production
 //! gateway sidecar, against the scripted fake model (`assets/docker/fakemodel`, model `c3`, which
-//! holds its answer so that the run stays live). The fake model is reached through the machine
-//! setting `[gateway] upstream_ca`, as a user would reach a private upstream. The experiment
+//! holds its answer until the test releases it, so that the run stays live). The fake model is
+//! reached through the machine setting `[gateway] upstream_ca`, as a user would reach a private
+//! upstream. The experiment
 //! declares an agent input (`servers`) and an evaluator-only input (`truth`) carrying the canary.
 //!
 //! Checkpoints: one inspect of the agent container's config and its image history before anything
@@ -19,7 +20,7 @@ use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use candler_core::jobs::dir::JobDir;
 use candler_core::store::layout::StoreLayout;
@@ -31,8 +32,6 @@ use crate::support::seam::{CANARY_BYTES, CANARY_NAME, declare_inputs, occurrence
 
 /// The credential the fake model demands and the experiment's secret supplies.
 const TOKEN: &str = "i8-fixture-token-0123456789";
-/// How long the fake model holds its answer, in seconds.
-const DELAY_SECS: u64 = 100;
 
 /// The name or address the fake model's certificate is for and the job's containers reach it by:
 /// `host.docker.internal` on Docker Desktop, the default bridge's gateway address on a Linux
@@ -245,14 +244,14 @@ fn candler(env: &[(&str, PathBuf)], work: &Path, args: &[&str]) -> String {
 /// support), looked for by the testagent's seeker as the agent's user and by plain substring on
 /// everything else; never read back from Candler's code.
 ///
-/// Bite: flip the audience filter in `mount_inputs` (the canary file is in the seeker's report), or
-/// add the input to the agent's environment (`/proc/1/environ`), or disable the D9 step with the
-/// canary copied into the experiment's agent input `servers`; the same canary in the build
-/// context is refused at resolve, before any container exists.
+/// Bite: mount the evaluator-only input as an agent one in `resolve_inputs` (its file name is in
+/// the agent's inspect), or add the canary to the agent's environment (the agent's inspect and
+/// `/proc/1/environ`), or disable the ground-truth step with the canary copied into the
+/// experiment's agent input `servers` (the start seeker finds the file); the same canary in the
+/// build context is refused at resolve, before any container exists.
 #[test]
 #[ignore = "needs Docker; run with --run-ignored only"]
 fn i8_canary_never_reaches_the_agent() {
-    let started = Instant::now();
     let real = real_docker();
     let host = fake_host(&real);
     let publish = format!(
@@ -263,7 +262,6 @@ fn i8_canary_never_reaches_the_agent() {
             "127.0.0.1"
         }
     );
-    let before = must(&real, &["ps", "-aq"]);
     let mut made = Made::default();
     made.real.clone_from(&real); // BORROW: the cleanup owns its client path
 
@@ -299,8 +297,6 @@ fn i8_canary_never_reaches_the_agent() {
             &format!("FAKE_TOKEN={TOKEN}"),
             "-e",
             &format!("FAKE_HOST={host}"),
-            "-e",
-            &format!("FAKE_DELAY_SECS={DELAY_SECS}"),
             &tag,
         ],
     );
@@ -442,7 +438,6 @@ fn i8_canary_never_reaches_the_agent() {
         Duration::from_secs(300),
         || c3_arrived(&real, &fake),
     );
-    let arrived = Instant::now();
     let reported = seek(&real, &agent, "turn", &canary_pattern());
     assert_seen_nothing("turn", &reported);
     for args in [vec!["ps"], vec!["show"], vec!["inspect", &job]] {
@@ -455,12 +450,8 @@ fn i8_canary_never_reaches_the_agent() {
             &candler(&env, &world.work, &full),
         );
     }
-    assert!(
-        arrived.elapsed() < Duration::from_secs(DELAY_SECS - 5),
-        "the slow reply is still held after the turn's seeker ({:?} of {DELAY_SECS}s)",
-        arrived.elapsed()
-    );
     assert_seen_nothing("end", &seek(&real, &agent, "end", &canary_pattern()));
+    must(&real, &["exec", &fake, "touch", "/tmp/fake/release"]);
 
     // the run ends by the normal path
     let events = dir.path().join("events.jsonl");
@@ -494,14 +485,22 @@ fn i8_canary_never_reaches_the_agent() {
         );
     }
 
-    // give back what the test made, by exact id, and compare
+    // give back what the test made, by exact id, and look for what is left by its own label
+    // and id: the machine's other containers are not this guard's to count
     drop(made);
-    assert_eq!(
-        must(&real, &["ps", "-aq"]),
-        before,
-        "no container is left behind"
-    );
-    eprintln!("i8: {:?} wall", started.elapsed());
+    let fake_id = format!("id={fake}");
+    let lists: [&[&str]; 3] = [
+        &["ps", "-aq", "--filter", &filter],
+        &["ps", "-aq", "--filter", &fake_id],
+        &["network", "ls", "-q", "--filter", &filter],
+    ];
+    for args in lists {
+        assert_eq!(
+            must(&real, args),
+            "",
+            "docker {args:?} lists what the test left behind"
+        );
+    }
 }
 
 /// Inspects every container of the job that `seen` does not hold yet: those with the job's label

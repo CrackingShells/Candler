@@ -15,8 +15,8 @@ use std::time::Instant;
 
 use serde_json::Value;
 
+use super::graded_trace_e2e::{Fake, Ran, TOKEN, answers_to, records, run_job, start_fake};
 use super::i8_e2e::{Made, must};
-use super::parity_e2e::{Fake, Ran, TOKEN, answers_to, records, run_job, start_fake};
 use super::real_docker;
 use crate::support::cli_run::world;
 
