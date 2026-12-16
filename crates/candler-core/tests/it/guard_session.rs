@@ -869,92 +869,78 @@ fn session_close_follows_the_turns() {
     }
 }
 
-/// The stub's script for c1 with a 2.5 s pause where the background job runs, then end of input,
-/// then exit 0. A pause is inserted before the notification's first line (line 9).
-fn c1_script() -> Vec<serde_json::Value> {
+/// The stub's script for c1: the first turn leaves a background task pending, the stub waits up to
+/// half a second for the input to close (it must not) while the task runs, and the notification
+/// starts a second turn; then end of input, then exit 0. The wait comes before the notification's
+/// first line (line 9).
+fn c1_script() -> Vec<Value> {
     let mut between = BTreeMap::new();
-    between.insert(9, vec![rig::sleep(2.5)]);
+    between.insert(9, vec![rig::wait_eof(Some(0.5))]);
     let mut steps = rig::replay_of("c1", &between);
     steps.push(rig::wait_eof(None));
     steps.push(rig::exit(0));
     steps
 }
 
+/// The turn ends and the close the stub saw, in the order it saw them: `result` for a turn's end,
+/// `eof` for the end of its input.
+fn heard(ran: &rig::Ran) -> Vec<&str> {
+    ran.trace
+        .iter()
+        .filter_map(|(_, kind, detail)| match (kind.as_str(), detail.as_str()) {
+            ("out", "result") => Some("result"),
+            ("eof", _) => Some("eof"),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Guards: R01 §Session runner, M4 D2 — through the run loop (a stub harness replaying the
-/// recorded sessions over a fake isolation), the harness's stdin stays open until the agent has
-/// yielded with nothing pending and `idle_s` has passed since the turn's end: the end of input
-/// reaches the harness `idle_s` after the last turn's `result` (not after a later stray frame),
-/// not while a background task is pending, not during a turn; `idle_s = none` never closes it.
-/// Oracle: the stub's own trace of when it wrote each line and when its stdin ended, on one
-/// monotonic clock; the expected delay is `idle_s` plus at most the runner's polling slack.
-/// Bite: count the idle from the last frame (stray-frame row 2 closes 0.6 s late), close at the
-/// first turn end (row 3 closes with a task pending), or never close.
+/// recorded sessions over a fake isolation), the harness's stdin closes once, after the last
+/// turn's `result` and never before it: not while a background task is pending, and never under
+/// `idle_s = none`. When the close falls `idle_s` after the turn's end is the rule's own guard,
+/// `session_close_follows_the_turns`.
+/// Oracle: the stub's own trace of its output and of its stdin's end, in the order the stub saw
+/// them; c1 leaves a task pending after its first result and the stub holds the second turn back
+/// until the input closes or half a second has passed.
+/// Bite: close at the first turn's end whatever is pending (the c1 row hears `eof` between the
+/// results) or close under `none` (the third row hears `eof`).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn session_close_wired_through_the_run_loop() {
-    let values = rig::cell_values(&[]);
-    // Row 1: one turn, nothing pending.
-    let one = rig::run(&c2_script(Vec::new()), &values, Graced::session(true), None).await;
-    let _ = one.outcome();
-    let result = one.last_at("out", "result").expect("a result");
-    let eof = one.at("eof", "").expect("the input closed");
-    assert!(
-        (1.0..1.4).contains(&(eof - result)),
-        "row 1: the input closed {:.3} s after the result",
-        eof - result
-    );
-    // Row 2: a stray frame 0.6 s after the turn's end.
-    let stray = r#"{"type":"system","subtype":"task_updated","session_id":"s"}"#;
-    let two = rig::run(
-        &c2_script(vec![rig::sleep(0.6), rig::out(stray, "stray")]),
-        &values,
-        Graced::session(true),
-        None,
-    )
-    .await;
-    let result = two.last_at("out", "result").expect("a result");
-    let eof = two.at("eof", "").expect("the input closed");
-    assert!(
-        (1.0..1.4).contains(&(eof - result)),
-        "row 2: the input closed {:.3} s after the result, with a frame at 0.6 s",
-        eof - result
-    );
-    // Row 3: a task is pending after the first turn and its notification starts a second turn.
-    let three = rig::run(&c1_script(), &values, Graced::session(true), None).await;
-    let results: Vec<f64> = three
-        .trace
-        .iter()
-        .filter(|(_, kind, detail)| kind == "out" && detail == "result")
-        .map(|(at, _, _)| *at)
-        .collect();
-    assert_eq!(results.len(), 2, "row 3: two turns ended");
-    let eofs = three
-        .trace
-        .iter()
-        .filter(|(_, kind, _)| kind == "eof")
-        .count();
-    assert_eq!(eofs, 1, "row 3: the input closed once");
-    let eof = three.at("eof", "").expect("the input closed");
-    assert!(
-        eof > results[1] && (1.0..1.4).contains(&(eof - results[1])),
-        "row 3: the input closed {:.3} s after the second result (first at {:.3}, closed at {eof:.3})",
-        eof - results[1],
-        results[0]
-    );
-    // Row 4: idle_s = none runs to the wall.
+    let closing = rig::cell_values(&[("runner.idle_s", j!(0))]);
     let never = rig::cell_values(&[
-        ("runner.idle_s", serde_json::json!("none")),
-        ("budget.per_run.wall_s", serde_json::json!(3)),
+        ("runner.idle_s", j!("none")),
+        ("budget.per_run.wall_s", j!(1)),
     ]);
-    let four = rig::run(&c2_script(Vec::new()), &never, Graced::session(true), None).await;
-    assert!(
-        four.at("eof", "").is_none(),
-        "row 4: the input never closed"
-    );
-    assert_eq!(
-        four.measured("run.ended_by"),
-        Some(serde_json::json!({"kind": "cap", "cap": "wall"})),
-        "row 4: the wall ended the run"
-    );
+    let rows = [
+        (
+            "one turn, nothing pending",
+            c2_script(Vec::new()),
+            &closing,
+            j!({"kind": "completed"}),
+            vec!["result", "eof"],
+        ),
+        (
+            "a task pending after the first turn",
+            c1_script(),
+            &closing,
+            j!({"kind": "completed"}),
+            vec!["result", "result", "eof"],
+        ),
+        (
+            "idle_s none",
+            c2_script(Vec::new()),
+            &never,
+            j!({"kind": "cap", "cap": "wall"}),
+            vec!["result"],
+        ),
+    ];
+    for (name, steps, values, ended_by, order) in rows {
+        let ran = rig::run(&steps, values, Graced::session(true), None).await;
+        let _ = ran.outcome();
+        assert_eq!(heard(&ran), order, "{name}: what the stub heard, in order");
+        assert_eq!(ran.measured("run.ended_by"), Some(ended_by), "{name}");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
