@@ -25,7 +25,7 @@ No guard of the session runner, the stop ladder, the evaluator slots, the ingest
 ```mermaid
 graph TD
     known_truth_layers[Known truth by layer]:::inprogress
-    session_timing[Session timing]:::planned
+    session_timing[Session timing]:::inprogress
     stop_timing[Stop timing]:::inprogress
     e2e_tier[E2e tier]:::inprogress
     close[Close]:::planned
@@ -40,7 +40,7 @@ graph TD
 | Node | Type | Status |
 |:-----|:-----|:-------|
 | `known_truth_layers.md` | 📄 Leaf Task | 🔄 In Progress |
-| `session_timing.md` | 📄 Leaf Task | ⬜ Planned |
+| `session_timing.md` | 📄 Leaf Task | 🔄 In Progress |
 | `stop_timing.md` | 📄 Leaf Task | 🔄 In Progress |
 | `e2e_tier.md` | 📄 Leaf Task | 🔄 In Progress |
 | `close/` | 📁 Directory | ⬜ Planned |
