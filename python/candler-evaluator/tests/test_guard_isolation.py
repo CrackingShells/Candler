@@ -113,22 +113,30 @@ def test_one_fault_costs_one_item(vectors, run_helper):
 
 
 def test_an_outcome_written_before_the_reap_is_not_lost(monkeypatch):
-    """Guards: R6 — an item whose child wrote its outcome and exited while the parent's select timed out is reported with that outcome, never as exited without one. Oracle: a hand literal."""
-    import time
+    """Guards: R6 — an item whose child wrote its outcome and exited while the parent's select timed out is reported with that outcome, never as exited without one. Oracle: a hand literal. Bite: drop the `_drain` after the reap and the outcome is reported as exited without one."""
+    import os
 
     from candler_evaluator import isolate
 
-    real = isolate.select.select
+    real_select = isolate.select.select
+    real_waitpid = os.waitpid
     calls = []
 
     def late_select(read, write, err, timeout):
-        # The first wait ends empty-handed after the child has written and left.
+        # The first wait ends empty-handed, as if the child had not written yet.
         if not calls:
             calls.append(1)
-            time.sleep(0.5)
             return [], [], []
-        return real(read, write, err, timeout)
+        return real_select(read, write, err, timeout)
+
+    def waitpid_after_exit(pid, flags):
+        # The reap that follows finds the child gone: it waits for the child's exit, so the
+        # child has written its outcome and left by the time the parent looks.
+        if flags == os.WNOHANG:
+            return real_waitpid(pid, 0)
+        return real_waitpid(pid, flags)
 
     monkeypatch.setattr(isolate.select, "select", late_select)
+    monkeypatch.setattr(isolate.os, "waitpid", waitpid_after_exit)
     result = isolate.ForkRunner().run(lambda: {"status": "pass"}, 10.0)
     assert result == isolate.Done({"status": "pass", "evidence": []})
