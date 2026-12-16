@@ -3,6 +3,7 @@
 //! seeded by hand. The expected key sets are the hand-written literal in
 //! `fixtures/cli/diff_keys.json`.
 
+use crate::support::seam::link_environment;
 use candler_testkit::file_paths;
 use std::collections::BTreeSet;
 use std::fs;
@@ -10,11 +11,11 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use candler_core::evaluation::registry::EnvironmentKey;
 use candler_core::store::Store;
 use candler_core::store::outcome::OutcomeWriter;
-use candler_core::store::run::{Existing, RunWriter};
-use candler_schemas::execution::RunManifest;
+use candler_core::testing::ids::digest_text;
+use candler_core::testing::manifest::plain;
+use candler_core::testing::store::seal;
 use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{NameVersion, RequestId, RunKey};
 use serde_json::{Value, json};
@@ -22,40 +23,6 @@ use tempfile::TempDir;
 
 const OLD: &str = "old-eval@1.0.0";
 const NEW: &str = "new-eval@2.0.0";
-
-fn digest_text(c: char) -> String {
-    format!("sha256:{}", String::from(c).repeat(64))
-}
-
-/// The manifest of a one-cell run, whose key carries the cell's real digest.
-fn manifest() -> RunManifest {
-    let body = |cell: &str| {
-        json!({
-            "schema": "run-manifest/2",
-            "run": {"cell": cell, "replicate": 1, "attempt": 1},
-            "experiment": digest_text('0'),
-            "treatment": [],
-            "comparable": {
-                "values": [{"path": "plan.a", "value": 1}],
-                "harness": {"name": "h", "version": "1.0.0"},
-                "snapshots": [],
-                "inputs": [],
-                "environments": []
-            },
-            "sources": [
-                {"path": "plan.a", "source": {"kind": "experiment_file"}},
-                {"path": "harness", "source": {"kind": "experiment_file"}}
-            ],
-            "secrets": [],
-            "measured": [],
-            "deviations": [],
-            "integrity": {"kind": "valid"}
-        })
-    };
-    let probe: RunManifest = serde_json::from_value(body(&digest_text('f'))).expect("a manifest");
-    let cell = probe.cell_digest().to_string();
-    serde_json::from_value(body(cell.as_str())).expect("a manifest") // BORROW: explicit .as_str()
-}
 
 /// One outcome record: `expectation` graded `status` (`pass` or `fail`) by `evaluator`.
 fn record(
@@ -85,12 +52,9 @@ fn record(
 /// A store of one run holding, per evaluator, the rows `(expectation, status)` in one request.
 fn seed(root: &Path, rows: &[(&str, &[(&str, &str)])]) -> RunKey {
     let store = Store::init(root).expect("the store initialises");
-    let manifest = manifest();
+    let manifest = plain();
     let run = manifest.run().clone(); // BORROW: the key is used after the manifest moves
-    RunWriter::create(&store, &manifest, Existing::Refuse)
-        .expect("the run starts")
-        .done()
-        .expect("the run seals");
+    seal(&store, &manifest);
     for (n, (evaluator, graded)) in rows.iter().enumerate() {
         let request: RequestId = format!("01926b3a-7c3e-7a1b-8c4d-{:012x}", n + 1)
             .parse()
@@ -442,30 +406,6 @@ fn plugin_of(parent: &Path, version: &str) -> PathBuf {
     path
 }
 
-/// Builds the helper's environment under `env_root` and marks it `ready`, as the engine guard does.
-fn sync_environment(env_root: &Path) {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("a runtime");
-    let key = runtime
-        .block_on(EnvironmentKey::of_files(
-            &helper().join("uv.lock"),
-            &helper().join("pyproject.toml"),
-        ))
-        .expect("the environment key");
-    let dir = key.dir(env_root);
-    fs::create_dir_all(&dir).expect("an environment directory");
-    let synced = Command::new("uv")
-        .args(["sync", "--frozen"])
-        .env("UV_PROJECT_ENVIRONMENT", dir.join(".venv"))
-        .current_dir(helper())
-        .status()
-        .expect("uv runs");
-    assert!(synced.success(), "uv sync built the helper's environment");
-    fs::write(dir.join("ready"), key.digest()).expect("the ready marker writes");
-}
-
 /// Guards: CLI2 stage two (`evaluate`, then `diff` and `show` over what it wrote) — the engine
 /// fixture's plug-in graded over the imported runs under two manifest versions with identical
 /// kinds: each `evaluate` reports the verdicts of the fixture suite, `show` lists both versions,
@@ -492,7 +432,7 @@ fn evaluate_diff_and_show_over_two_plugin_versions_follow_the_fixture_verdicts()
     assert_eq!(out.status.code(), Some(0), "{out:?}");
 
     // `candler` points the state home at `<dir>/state`, where the environments live.
-    sync_environment(&dir.path().join("state/candler/environments"));
+    link_environment(&dir.path().join("state/candler/environments"));
     let suite = engine_fixtures().join("suite_dependencies.toml");
     let suite_arg = suite.to_str().expect("a UTF-8 path");
     let verdicts = json!({"blocked": 1, "fail": 1, "not_applicable": 1, "pass": 2});

@@ -23,9 +23,10 @@ use candler_core::isolation::gateway::{
 use candler_core::isolation::model::NetworkName;
 use candler_core::resolve::steps::egress::settle;
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::fakes::Silent;
 use candler_schemas::container::ContainerRecord;
-use candler_schemas::execution::EventPayload;
 use candler_schemas::primitives::{Digest, RunKey};
+use candler_testkit::until;
 use serde_json::json;
 
 use crate::support::gateway::{
@@ -188,12 +189,6 @@ impl Drop for Made {
     }
 }
 
-struct NullSink;
-
-impl EventSink for NullSink {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
-
 #[derive(Default)]
 struct Recorder;
 
@@ -313,14 +308,6 @@ fn sink(made: &mut Made, dir: &Path, net: &str, aliases: &[&str], specs: &[&str]
     made.containers.push(cid.clone());
     must(&["start", &cid], "starting a sink");
     cid
-}
-
-fn wait_for(what: &str, mut check: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while !check() {
-        assert!(Instant::now() < deadline, "timed out: {what}");
-        std::thread::sleep(Duration::from_millis(250));
-    }
 }
 
 /// A host listener that counts the bytes any peer sends it.
@@ -496,7 +483,7 @@ async fn egress_allowlist_holds_on_a_real_daemon() {
     let rig = made.labels[0].clone();
     let experiment: Digest = EXPERIMENT.parse().expect("a digest");
     let run: RunKey = format!("{CELL_HEX}-r1-a1").parse().expect("a run key");
-    let sink_events: Arc<dyn EventSink> = Arc::new(NullSink);
+    let sink_events: Arc<dyn EventSink> = Arc::new(Silent);
     let sup = Arc::new(Supervisor::new(sink_events));
     let cli = DockerClient::new(Arc::clone(&sup), ClientEnv::from_process(), dir.clone())
         .expect("a docker client");
@@ -558,7 +545,7 @@ async fn egress_allowlist_holds_on_a_real_daemon() {
             let probe = format!(
                 "import socket; socket.create_connection(('127.0.0.1', {UPSTREAM_PORT}), 2)"
             );
-            wait_for("the upstream fake", || {
+            until("the upstream fake", Duration::from_secs(60), || {
                 docker(&["exec", &cid, "python3", "-c", &probe]).ok()
             });
             cid

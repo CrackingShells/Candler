@@ -6,6 +6,11 @@
 //! The agent is a fake that prints a recorded live stream, the docker client is the PATH-fake
 //! that logs every call and answers a collect with a recorded export; no model, no docker.
 
+use std::time::Duration;
+
+use candler_testkit::until;
+
+use crate::support::job_orchestrate::Until;
 use crate::support::wiring;
 
 use std::fs;
@@ -13,7 +18,7 @@ use std::fs;
 use serde_json::{Value, json};
 use wiring::{
     CONFIG_PATH, CONFIG_TEXT, LITERAL_CANARY, Scenario, agent_cid, docker_calls, planned_key,
-    recorded, run, session_of, wait_for,
+    recorded, run, session_of,
 };
 
 /// The index of the first logged call that `wanted` accepts.
@@ -200,7 +205,7 @@ fn wiring_stop_execs_in_the_container_with_the_observed_id() {
     for (case, stdout, exec_code, outcome, execs) in rows {
         let mut scenario = Scenario::exited("completed_o1");
         scenario.stdout = stdout.clone(); // BORROW: the scenario owns the text
-        scenario.sleep_s = 30;
+        scenario.until = Until::Release(String::from("agent.release"));
         let observed = !stdout.is_empty();
         let ran = run(&scenario, |rig, ctl| {
             fs::write(rig.canned().join("exec.code"), exec_code).expect("an exit code");
@@ -211,7 +216,9 @@ fn wiring_stop_execs_in_the_container_with_the_observed_id() {
                 .job_dir(&rig.job)
                 .join("children")
                 .join(format!("container-{}.json", &agent_cid().as_str()[..12])); // INDEX: the id is 64 hex digits
-            wait_for(&record);
+            until("the container record", Duration::from_secs(10), || {
+                record.exists()
+            });
             if observed {
                 // The live frames are flushed: the stream file holds the id before the stop.
                 let frames = rig

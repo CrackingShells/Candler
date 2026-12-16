@@ -13,13 +13,14 @@ use std::time::Duration;
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::lost::{JobLiveness, classify};
 use candler_core::jobs::slots::{Holder, Slots};
+use candler_core::testing::ids::job as job_id;
 use candler_schemas::execution::{JobEnd, JobState};
 use rustix::fs::{FlockOperation, flock};
-use support::job_store::{job_id, job_record};
+use support::job_store::job_record;
 use tempfile::TempDir;
 
 /// A fresh job directory whose `job.json` says `running`, whatever the lock and the log say.
-fn fresh_job(n: u64) -> (TempDir, JobDir, String) {
+fn fresh_job(n: u32) -> (TempDir, JobDir, String) {
     let root = TempDir::new().expect("a store root");
     let layout = candler_core::store::layout::StoreLayout::new(root.path());
     let id = job_id(n);

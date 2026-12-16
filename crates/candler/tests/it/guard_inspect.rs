@@ -14,7 +14,9 @@ use candler_core::jobs::dir::JobDir;
 use candler_core::store::Store;
 use candler_core::store::layout::StoreLayout;
 use candler_core::store::outcome::OutcomeWriter;
-use candler_core::store::run::{Existing, RunWriter};
+use candler_core::testing::ids::{digest_text, request};
+use candler_core::testing::manifest::{CellSpec, RunSpec};
+use candler_core::testing::store::seal;
 use candler_schemas::execution::{JobRecord, RunManifest};
 use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{JobId, NameVersion, RequestId, RunKey};
@@ -29,48 +31,22 @@ const JOB: &str = "018f2b3c-4d5e-7a6b-8c7d-000000000001";
 /// A job the seeded store holds whose supervisor was lost.
 const LOST_JOB: &str = "018f2b3c-4d5e-7a6b-8c7d-000000000002";
 
-fn digest_text(c: char) -> String {
-    format!("sha256:{}", String::from(c).repeat(64))
-}
-
 /// The manifest of a one-cell run: `plan_a` sets the cell, `replicate` the key, `job` the job it
 /// names, `integrity` whether it counts. Its key carries the cell's real digest.
 fn manifest(plan_a: u32, replicate: u32, job: Option<&str>, integrity: &Value) -> RunManifest {
-    let body = |cell: &str| {
-        let mut doc = json!({
-            "schema": "run-manifest/2",
-            "run": {"cell": cell, "replicate": replicate, "attempt": 1},
-            "experiment": digest_text('0'),
-            "treatment": [],
-            "comparable": {
-                "values": [{"path": "plan.a", "value": plan_a}],
-                "harness": {"name": "h", "version": "1.0.0"},
-                "snapshots": [],
-                "inputs": [],
-                "environments": []
-            },
-            "sources": [
-                {"path": "plan.a", "source": {"kind": "experiment_file"}},
-                {"path": "harness", "source": {"kind": "experiment_file"}}
-            ],
-            "secrets": [],
-            "measured": [
-                {"path": "provenance.sandbox_contract", "value": "v5",
-                 "source": {"kind": "experiment_file"}},
-                {"path": "tokens.input", "value": 7, "source": {"kind": "core_default"}}
-            ],
-            "deviations": [],
-            "host": "host-1",
-            "integrity": integrity,
-        });
-        if let Some(job) = job {
-            doc["job"] = json!(job);
-        }
-        doc
-    };
-    let probe: RunManifest = serde_json::from_value(body(&digest_text('f'))).expect("a manifest");
-    let cell = probe.cell_digest().to_string();
-    serde_json::from_value(body(cell.as_str())).expect("a manifest") // BORROW: explicit .as_str()
+    RunSpec {
+        replicate,
+        measured: vec![
+            json!({"path": "provenance.sandbox_contract", "value": "v5",
+                   "source": {"kind": "experiment_file"}}),
+            json!({"path": "tokens.input", "value": 7, "source": {"kind": "core_default"}}),
+        ],
+        integrity: integrity.clone(), // BORROW: the spec owns its integrity
+        job: job.map(|job| job.parse().expect("a job id")),
+        host: Some("host-1".to_owned()),
+        ..RunSpec::new(CellSpec::of(&[("plan.a", json!(plan_a))]))
+    }
+    .manifest()
 }
 
 /// The rows of an outcome file: `(expectation, status, evidence note)`.
@@ -101,20 +77,10 @@ fn record(
     .expect("an outcome record")
 }
 
-/// The id of request number `n`.
-fn request(n: u32) -> RequestId {
-    format!("01926b3a-7c3e-7a1b-8c4d-{n:012x}")
-        .parse()
-        .expect("a request id")
-}
-
 /// Seals the run of `manifest`, then writes one outcome file per `(request number, rows)`.
 fn seed_run(store: &Store, manifest: &RunManifest, files: &[(u32, Rows<'_>)]) -> RunKey {
     let run = manifest.run().clone(); // BORROW: the key is used after the manifest moves
-    RunWriter::create(store, manifest, Existing::Refuse)
-        .expect("the run starts")
-        .done()
-        .expect("the run seals");
+    seal(store, manifest);
     let evaluator: NameVersion = EVALUATOR.parse().expect("name@version");
     for (n, rows) in files {
         let id = request(*n);

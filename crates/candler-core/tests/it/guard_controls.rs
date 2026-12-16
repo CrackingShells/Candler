@@ -7,6 +7,7 @@
 //! `e2e/controls_e2e.rs`.
 
 use crate::support;
+use crate::support::driver::Graced;
 use crate::support::session_rig as rig;
 
 use std::collections::BTreeMap;
@@ -512,7 +513,7 @@ async fn controls_recorded_on_the_session_run() {
     let with = rig::run_controlled(
         &c2_script(),
         &values,
-        rig::Driver::new(true),
+        Graced::session(true),
         None,
         Some(reference.clone()),
     )
@@ -523,7 +524,7 @@ async fn controls_recorded_on_the_session_run() {
         Some(json!({"path": reference.path, "digest": DIGEST_B})),
         "the run names its record"
     );
-    let without = rig::run(&c2_script(), &values, rig::Driver::new(true), None).await;
+    let without = rig::run(&c2_script(), &values, Graced::session(true), None).await;
     without.outcome();
     assert_eq!(
         without.measured("session.control"),

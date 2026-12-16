@@ -15,7 +15,8 @@ use candler_schemas::execution::JobState;
 
 use crate::support;
 
-use support::job_store::{job_id, job_record};
+use candler_core::testing::ids::job as job_id;
+use support::job_store::job_record;
 
 /// The variable that tells the evaluate re-exec entry which store and job to supervise.
 const ENV_EVAL: &str = "CANDLER_TEST_SPEC_FILE_EVAL";

@@ -6,7 +6,6 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::time::{Duration, Instant};
 
 /// The fake docker client. Its state and log are found from the script's own path, because the
 /// client gives its child no variable of the test. Every call is logged, one per line.
@@ -487,20 +486,6 @@ impl Drop for World {
     /// Removes the world's directory, so a guard that fails leaves no world behind.
     fn drop(&mut self) {
         self.remove();
-    }
-}
-
-/// Polls `done` every 50 ms until it holds or `limit` passes; returns whether it held.
-pub fn wait_for(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
-    let end = Instant::now() + limit;
-    loop {
-        if done() {
-            return true;
-        }
-        if Instant::now() >= end {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(50));
     }
 }
 

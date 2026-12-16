@@ -18,10 +18,10 @@ use candler_core::isolation::model::{
 };
 use candler_core::jobs::orchestrate::controls::fake_spec;
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::fakes::Silent;
 use candler_harness::driver::HarnessDriver as _;
 use candler_harness::spec::{CommandSpec, EnvEntry};
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
-use candler_schemas::execution::EventPayload;
 use candler_schemas::primitives::{Digest, RunKey};
 use candler_schemas::primitives::{JobId, SecretName};
 
@@ -309,13 +309,6 @@ fn control_kind_flags_and_limits() {
     }
 }
 
-/// A sink that keeps no event.
-struct Quiet;
-
-impl EventSink for Quiet {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
-
 /// The names `/usr/bin/env` printed, one per line of `dump`.
 fn names_in(dump: &str) -> Vec<String> {
     dump.lines()
@@ -356,7 +349,7 @@ async fn client_env_is_the_allowlist_on_every_spawn() {
     ]
     .map(|(name, value)| (name.to_owned(), value.to_owned()))
     .to_vec();
-    let sink: Arc<dyn EventSink> = Arc::new(Quiet);
+    let sink: Arc<dyn EventSink> = Arc::new(Silent);
     let supervisor = Arc::new(Supervisor::new(sink));
     let cli = DockerCli::with_binary(
         Arc::clone(&supervisor),

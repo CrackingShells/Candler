@@ -23,9 +23,8 @@ use candler_core::resolve::reference::PinStore;
 use candler_core::runner::Runtime;
 use candler_core::runner::evidence::provenance::EvalInfra;
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::fakes::Silent;
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
-use candler_schemas::execution::EventPayload;
-use candler_schemas::primitives::RunKey;
 use serde_json::{Value, json};
 
 use crate::support::gateway as gateway_support;
@@ -34,13 +33,6 @@ use crate::support::job_orchestrate::{Rig, spec};
 use crate::support::run_plan::Facts;
 use crate::support::test_image::{SIDECAR_CONTEXT, TestImage};
 use gateway_support::docker;
-
-/// Discards every event.
-struct NullSink;
-
-impl EventSink for NullSink {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
 
 /// The id of the image `reference`, when docker holds it.
 pub(super) fn image_id(reference: &str) -> Option<String> {
@@ -56,7 +48,7 @@ async fn base_image(
 ) -> ImageRef {
     let tmp = tempfile::tempdir().expect("a scratch directory");
     // TRAIT_OBJECT: the supervisor takes its sink as a trait object
-    let sink: Arc<dyn EventSink> = Arc::new(NullSink);
+    let sink: Arc<dyn EventSink> = Arc::new(Silent);
     let supervisor = Arc::new(Supervisor::new(sink));
     let env = ClientEnv::from_process();
     let cli = DockerCli::new(
@@ -143,7 +135,7 @@ impl ControlWorld {
         .to_owned();
 
         let rig = Rig::new(0);
-        let sink: Arc<dyn EventSink> = Arc::new(NullSink);
+        let sink: Arc<dyn EventSink> = Arc::new(Silent);
         let supervisor = Arc::new(Supervisor::new(Arc::clone(&sink)));
         let records = rig.dir.path().join("records");
         std::fs::create_dir_all(&records).expect("a directory");

@@ -16,21 +16,14 @@ use candler_core::isolation::model::{
     ContainerPlan, ImageRef, Labels, Limits, NetworkName, UserSpec,
 };
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::fakes::Silent;
 use candler_harness::driver::HarnessDriver as _;
 use candler_harness::spec::CommandSpec;
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
-use candler_schemas::execution::EventPayload;
-use candler_schemas::primitives::{JobId, RunKey};
+use candler_schemas::primitives::JobId;
 
 use super::controls_e2e_runs::image_id;
 use crate::support::gateway::docker;
-
-/// Drops every event.
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
 
 /// The command `argv`, as the control containers take one.
 fn command(argv: &[&str]) -> CommandSpec {

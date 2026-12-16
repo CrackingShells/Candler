@@ -17,10 +17,10 @@ use candler_core::evaluation::registry::{
 use candler_core::resolve::config::{Config, UserConfig};
 use candler_core::resolve::layers::ResolveInput;
 use candler_core::resolve::preflight::Resolver;
-use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::supervise::Supervisor;
+use candler_core::testing::fakes::Silent;
 use candler_schemas::evaluation::{DescribeResult, SuiteFile};
-use candler_schemas::execution::EventPayload;
-use candler_schemas::primitives::{Name, RunKey};
+use candler_schemas::primitives::Name;
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/registry");
 
@@ -126,13 +126,6 @@ fn the_registry_refuses_what_the_spec_refuses() {
     }
 }
 
-/// An event sink that drops what it is told.
-struct Quiet;
-
-impl EventSink for Quiet {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
-
 /// A directory with a `uv` script that appends one line to `counter` and succeeds.
 fn stub_uv(dir: &Path, counter: &Path) {
     let script = dir.join("uv");
@@ -172,7 +165,7 @@ async fn a_second_preflight_under_one_digest_spawns_nothing() {
     assert_eq!(env_root, root.join("state/candler/environments"));
     let registry = Registry::load(&[plugin_dir.join("plugin.toml")]).expect("loads");
     let plugin = registry.plugins().values().next().expect("one plug-in");
-    let supervisor = Arc::new(Supervisor::new(Arc::new(Quiet)));
+    let supervisor = Arc::new(Supervisor::new(Arc::new(Silent)));
     let path = format!("{}:/usr/bin:/bin", bin.display());
 
     let preflight = || async {

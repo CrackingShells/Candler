@@ -2,8 +2,8 @@
 //!
 //! The world of a job here is a store in a temporary directory, a PATH-fake docker client behind a
 //! wrapper script, a gateway that serves nothing, and a harness that describes a command and
-//! reads nothing. The fake client's `run` verb is the agent container: it sleeps for the time its
-//! `run.delay` file names.
+//! reads nothing. The fake client's `run` verb is the agent container: it lives for the time its
+//! `run.delay` file names, or until the file its `run.release` names exists.
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
@@ -40,13 +40,14 @@ use candler_core::store::Store;
 use candler_core::supervise::spawn::SpawnRequest;
 use candler_core::supervise::stop::Exit;
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::fakes::Silent;
 use candler_harness::driver::{DriverError, HarnessDriver, Plan};
 use candler_harness::reader::TraceReader;
 use candler_harness::spec::{
     AgentSetting, Answer, Cell, CollectSpec, CommandSpec, DriverFact, GatewayEnv, HarnessId,
     Observed, Prepared, ProcessExit, StopSignal, StopSpec, Workspace,
 };
-use candler_schemas::execution::{Budget, EventPayload, ExperimentFile, JobState};
+use candler_schemas::execution::{Budget, ExperimentFile, JobState};
 use candler_schemas::primitives::{ContainerId, JobId, Marker, RunKey};
 use candler_schemas::raw::StreamName;
 use candler_schemas::trace::{EndedBy, Session};
@@ -55,18 +56,12 @@ use serde_json::json;
 use tempfile::TempDir;
 use tokio::sync::watch;
 
-use super::job_store::{job_id, job_record};
+use super::job_store::job_record;
 use super::run_plan::{Facts, fresh_store, resolution};
+use candler_core::testing::ids::job as job_id;
 
 /// The container id the fake gateway reports: twelve lowercase hex digits.
 const GATEWAY_CID: &str = "0123456789ab";
-
-/// Drops every event.
-pub struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
 
 /// A gateway that starts instantly, serves, and saw nothing of any run.
 pub struct FakeGateway;
@@ -125,14 +120,26 @@ impl EndFacts for NoContainer {
     }
 }
 
+/// How long the fake client's agent lives.
+#[derive(Clone, Debug)]
+pub enum Until {
+    /// The agent exits at once.
+    Exit,
+    /// The agent exits after this many seconds.
+    After(u32),
+    /// The agent stays up until the file of this name, in the canned directory, exists; it exits at
+    /// once when it is stopped.
+    Release(String),
+}
+
 /// An agent container the fake client creates: its `create` prints `cid`, and its `start -a`
-/// prints `stdout` and exits after `sleep_s` seconds. The container exists only in the scripted
+/// prints `stdout` and exits when `until` says. The container exists only in the scripted
 /// answers of the fake client.
 pub struct FakeAgent {
     /// The id the fake client's `create` prints.
     pub cid: ContainerId,
-    /// How long the run lives, in seconds.
-    pub sleep_s: u32,
+    /// How long the run lives.
+    pub until: Until,
     /// The sweeper the run's stop hook sweeps through; no hook is attached when `None`.
     // TRAIT_OBJECT: the sweeper is a recording fake in tests
     pub sweeper: Option<Arc<dyn ContainerSweeper>>,
@@ -652,8 +659,19 @@ impl Rig {
         let canned = self.canned();
         fs::write(canned.join("create.out"), agent.cid.as_str()).expect("a create answer");
         fs::write(canned.join("start.early"), &agent.stdout).expect("a start answer");
-        if agent.sleep_s > 0 {
-            fs::write(canned.join("start.delay"), agent.sleep_s.to_string()).expect("a delay");
+        match &agent.until {
+            Until::Exit => {}
+            Until::After(seconds) => {
+                fs::write(canned.join("start.delay"), seconds.to_string()).expect("a delay");
+            }
+            Until::Release(name) => {
+                let gate = canned.join(name);
+                fs::write(
+                    canned.join("start.release"),
+                    gate.to_string_lossy().as_bytes(),
+                )
+                .expect("a release gate");
+            }
         }
         Arc::new(FakeHost {
             reads: None,

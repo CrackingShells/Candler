@@ -25,21 +25,15 @@ use candler_core::runner::plan::RunPlan;
 use candler_core::runner::{JobMeter, RunControl, RunOutcome};
 use candler_core::supervise::spawn::{SpawnRequest, StdinSpec};
 use candler_core::supervise::stop::Exit;
-use candler_harness::driver::{DriverError, HarnessDriver, Plan};
-use candler_harness::reader::TraceReader;
-use candler_harness::spec::{
-    AgentSetting, Answer, Cell, CollectSpec, CommandSpec, DriverFact, GatewayEnv, HarnessId,
-    LoadedFile, Observed, ProcessExit, SessionTracker, StatePath, StopSpec, Workspace,
-};
+use candler_harness::spec::{Cell, CommandSpec, Workspace};
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_schemas::execution::Comparable;
 use candler_schemas::primitives::{ContainerId, Digest, Marker, RunKey};
-use candler_schemas::raw::StreamName;
-use candler_schemas::trace::{EndedBy, Session};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
+use crate::support::driver::Graced;
 use crate::support::job_orchestrate::Rig;
 
 /// The stub harness.
@@ -205,134 +199,6 @@ fn comparable_of(values: &[(String, Value)]) -> Comparable {
         "environments": [],
     }))
     .expect("a comparable")
-}
-
-/// The Claude Code driver with a short grace, and with its session hooks dropped when asked.
-pub struct Driver {
-    inner: ClaudeCodeDriver,
-    grace: Duration,
-    hooks: bool,
-}
-
-impl Driver {
-    /// The driver with a grace of one second past a closed input.
-    pub fn new(hooks: bool) -> Self {
-        Self {
-            inner: ClaudeCodeDriver::new(),
-            grace: Duration::from_secs(1),
-            hooks,
-        }
-    }
-}
-
-impl HarnessDriver for Driver {
-    fn config_check(
-        &self,
-        plan: &candler_harness::driver::Plan,
-    ) -> Option<candler_harness::spec::CommandSpec> {
-        self.inner.config_check(plan)
-    }
-
-    fn read_config_check(&self, output: &[u8]) -> candler_harness::spec::CheckVerdict {
-        self.inner.read_config_check(output)
-    }
-
-    fn workspace_instruction_file(&self) -> &'static str {
-        self.inner.workspace_instruction_file()
-    }
-    fn layout(
-        &self,
-        path: &candler_schemas::primitives::FieldPath,
-    ) -> Option<candler_harness::driver::Target> {
-        candler_harness::layout::HarnessLayout::new(
-            "fake",
-            ".claude/skills",
-            "AGENTS.md",
-            "AGENTS.md",
-        )
-        .target(path)
-    }
-
-    fn base_image(&self) -> candler_harness::spec::BaseImage {
-        candler_harness::spec::BaseImage::new("base", Vec::new())
-    }
-
-    fn detect(&self, _sample: &[u8]) -> Option<semver::Version> {
-        None
-    }
-
-    fn id(&self) -> HarnessId {
-        self.inner.id()
-    }
-    fn supported(&self) -> semver::VersionReq {
-        self.inner.supported()
-    }
-    fn version_probe(&self) -> CommandSpec {
-        self.inner.version_probe()
-    }
-    fn parse_version(&self, output: &[u8]) -> Result<semver::Version, DriverError> {
-        self.inner.parse_version(output)
-    }
-    fn answer(&self, setting: AgentSetting) -> Answer {
-        self.inner.answer(setting)
-    }
-
-    fn fact(&self, fact: DriverFact) -> Answer {
-        self.inner.fact(fact)
-    }
-    fn plan(&self, cell: &Cell<'_>, workspace: &Workspace<'_>) -> Result<Plan, DriverError> {
-        let mut plan = self.inner.plan(cell, workspace)?;
-        if !self.hooks {
-            if let Some(found) = plan.session.as_mut() {
-                found.hooks = None;
-            }
-            // The observers' settings file is part of the hooks.
-            plan.prepared
-                .files
-                .retain(|file| file.path.as_str() != ".candler/settings.json");
-        }
-        Ok(plan)
-    }
-    fn gateway(&self) -> Option<GatewayEnv> {
-        self.inner.gateway()
-    }
-    fn state_paths(&self) -> Vec<StatePath> {
-        self.inner.state_paths()
-    }
-    fn session_tracker(&self) -> Option<Box<dyn SessionTracker>> {
-        self.inner.session_tracker()
-    }
-    fn stop(&self) -> StopSpec {
-        let real = self.inner.stop();
-        StopSpec::new(real.pre_stop, real.signal, self.grace)
-    }
-    fn live_reader(&self) -> Option<Box<dyn TraceReader>> {
-        self.inner.live_reader()
-    }
-    fn offline_reader(
-        &self,
-        stream: &StreamName,
-        servers: &[String],
-    ) -> Option<Box<dyn TraceReader>> {
-        self.inner.offline_reader(stream, servers)
-    }
-    fn classify_exit(&self, exit: &ProcessExit, sessions: &[Session]) -> EndedBy {
-        self.inner.classify_exit(exit, sessions)
-    }
-    fn classify_end(
-        &self,
-        exit: &ProcessExit,
-        sessions: &[Session],
-        observed: &Observed,
-    ) -> EndedBy {
-        self.inner.classify_end(exit, sessions, observed)
-    }
-    fn collect(&self, workspace: &Workspace<'_>, observed: &Observed) -> Vec<CollectSpec> {
-        self.inner.collect(workspace, observed)
-    }
-    fn loaded_instructions(&self, stream: &StreamName, bytes: &[u8]) -> Vec<LoadedFile> {
-        self.inner.loaded_instructions(stream, bytes)
-    }
 }
 
 /// What the run left of the container: an exited one that reports exit code 0.
@@ -529,7 +395,7 @@ impl Ran {
 pub async fn run(
     steps: &[Value],
     values: &[(String, Value)],
-    driver: Driver,
+    driver: Graced<ClaudeCodeDriver>,
     cancel: Option<(JobCause, f64)>,
 ) -> Ran {
     run_controlled(steps, values, driver, cancel, None).await
@@ -539,7 +405,7 @@ pub async fn run(
 pub async fn run_controlled(
     steps: &[Value],
     values: &[(String, Value)],
-    driver: Driver,
+    driver: Graced<ClaudeCodeDriver>,
     cancel: Option<(JobCause, f64)>,
     control: Option<ControlRef>,
 ) -> Ran {
@@ -591,7 +457,7 @@ pub async fn execute_controlled(
     rig: Rig,
     isolation: Arc<dyn Isolation>,
     values: &[(String, Value)],
-    driver: Driver,
+    driver: Graced<ClaudeCodeDriver>,
     cancel: Option<(JobCause, f64, PathBuf)>,
     control: Option<ControlRef>,
 ) -> Executed {

@@ -40,20 +40,22 @@ use candler_core::resolve::preflight::Resolver;
 use candler_core::store::Store;
 use candler_core::supervise::spawn::OutputSpec;
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::fakes::Silent;
 use candler_harness::driver::HarnessDriver as _;
 use candler_harness::spec::{Cell, CommandSpec, Framing, Workspace};
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
-use candler_schemas::execution::{EventPayload, ExperimentFile};
+use candler_schemas::execution::ExperimentFile;
 use candler_schemas::primitives::{Digest, JobId, RunKey};
 use candler_schemas::process::ExitStatus;
 use candler_schemas::raw::FrameData;
 use serde_json::{Value, json};
 use sha2::Digest as _;
 
-use crate::support::container_stop::{cid, container_ref, inspect, labels};
+use crate::support::container_stop::{container_ref, inspect, labels};
 use crate::support::job_orchestrate::quiet_gateway;
 use crate::support::job_store::job_record;
 use crate::support::run_plan::fresh_store;
+use candler_core::testing::ids::cid;
 
 /// The label every container and network of this test carries.
 const TEST_LABEL: &str = "candler.test=mcp_tools";
@@ -102,13 +104,6 @@ fn unique() -> u64 {
             % u128::from(u64::MAX),
     )
     .expect("fits")
-}
-
-/// Drops every event.
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
 }
 
 /// What the test created in docker. Nothing outside these lists is ever removed.

@@ -7,8 +7,10 @@
 #   FAKE_DOCKER_LOG   file; one JSON array of argv per call is appended (a single write).
 #   FAKE_DOCKER_DIR   canned answers: <verb>.out (stdout), <verb>.code (exit code, default 0),
 #                     <verb>.early (stdout printed before the delay),
-#                     <verb>.delay (seconds to sleep first). <verb> is argv[1], or "<argv1>-<argv2>"
-#                     for the grouped commands image, network and container (image-inspect).
+#                     <verb>.delay (seconds to sleep first), <verb>.release (a path: the call
+#                     waits until that file exists, and exits at once on TERM). <verb> is argv[1],
+#                     or "<argv1>-<argv2>" for the grouped commands image, network and container
+#                     (image-inspect).
 # A `run` of a control container (`candler.role=control`) that runs `--print-logs` is the harness
 #   check and is answered from run-check.out, so run.out stays the answer of every other run.
 # State (D20): `build -t <tag>` creates $FAKE_DOCKER_DIR/built-<tag> (tag with / and : as _).
@@ -35,6 +37,14 @@ esac
 
 [ -f "$FAKE_DOCKER_DIR/$verb.early" ] && cat "$FAKE_DOCKER_DIR/$verb.early"
 [ -f "$FAKE_DOCKER_DIR/$verb.delay" ] && sleep "$(cat "$FAKE_DOCKER_DIR/$verb.delay")"
+if [ -f "$FAKE_DOCKER_DIR/$verb.release" ]; then
+  gate=$(cat "$FAKE_DOCKER_DIR/$verb.release")
+  trap 'exit 0' TERM
+  while [ ! -e "$gate" ]; do
+    sleep 0.1 &
+    wait $!
+  done
+fi
 
 code=0
 [ -f "$FAKE_DOCKER_DIR/$verb.code" ] && code=$(cat "$FAKE_DOCKER_DIR/$verb.code")

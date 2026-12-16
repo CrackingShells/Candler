@@ -25,27 +25,18 @@ use candler_core::supervise::hook::{StopHook, StopHookCtx};
 use candler_core::supervise::spawn::SpawnRequest;
 use candler_core::supervise::stop::Ended;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_schemas::execution::EventPayload;
+use candler_core::testing::fakes::Silent;
 use candler_schemas::primitives::{JobId, Marker, RunKey};
 use candler_schemas::process::ExitStatus;
 use futures::FutureExt as _;
 use rustix::process::Signal;
 
-use crate::support::container_stop as stop_support;
-
-use stop_support::{job, run_key};
+use candler_core::testing::ids::{job, run_key};
 
 use crate::support::test_image::{TESTAGENT_CONTEXT, TestImage};
 
 /// How long a sweep may take in these tests.
 const SWEEP_LIMIT: Duration = Duration::from_secs(90);
-
-/// Drops every event.
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
 
 /// The real client, its allowlisted destroy half, and the directory its calls leave records in.
 struct Rig {

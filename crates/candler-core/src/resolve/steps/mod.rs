@@ -38,6 +38,22 @@ pub struct M2bServices {
     pub session_capable: bool,
 }
 
+/// Registers the two steps that read the references of a file, in the order `candler run` has
+/// them: the reference pins, then the ground truth over the same pin store.
+///
+/// # Errors
+/// [`ResolveError`] when a step name is already registered, or a step name is malformed.
+pub fn register_reference_steps(
+    resolver: Resolver,
+    pins: &Arc<PinStore>,
+    ground_truth: ground_truth::GroundTruthStep,
+) -> Result<Resolver, ResolveError> {
+    let reference_pin = ReferencePinStep::new(Arc::clone(pins))?;
+    resolver
+        .register(Box::new(reference_pin))? // TRAIT_OBJECT: steps of different types are registered side by side
+        .register(Box::new(ground_truth)) // TRAIT_OBJECT: steps of different types are registered side by side
+}
+
 /// Registers the preflight steps on `resolver`, in the order their values depend on one another:
 /// the reference pins, then the ground truth (a gate: an image that would hold evaluator-only bytes is never
 /// built), then the image, then the harness (it reads the image), then the session mode, then the
@@ -57,16 +73,13 @@ pub fn register_m2b_steps(
     ground_truth: ground_truth::GroundTruthStep,
 ) -> Result<Resolver, ResolveError> {
     let image = ImageIdStep::new(Arc::clone(&services.images), Arc::clone(&services.pins))?;
-    let reference_pin = ReferencePinStep::new(Arc::clone(&services.pins))?;
     let harness = HarnessIdentityStep::new(
         Arc::clone(&services.images),
         services.harness_supported.clone(), // BORROW: the step owns its requirement
     )?;
     let session = SessionModeStep::new(services.session_capable)?;
     let egress = EgressStep::new()?;
-    resolver
-        .register(Box::new(reference_pin))? // TRAIT_OBJECT: steps of different types are registered side by side
-        .register(Box::new(ground_truth))? // TRAIT_OBJECT: steps of different types are registered side by side
+    register_reference_steps(resolver, &services.pins, ground_truth)?
         .register(Box::new(image))? // TRAIT_OBJECT: steps of different types are registered side by side
         .register(Box::new(harness))? // TRAIT_OBJECT: steps of different types are registered side by side
         .register(Box::new(session))? // TRAIT_OBJECT: steps of different types are registered side by side

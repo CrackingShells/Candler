@@ -5,6 +5,7 @@
 //! are one file layer, resolved by the image step, then `plan_runs`.
 
 use crate::support;
+use candler_core::testing::fakes::Silent;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -22,8 +23,8 @@ use candler_core::resolve::preflight::{
 use candler_core::resolve::steps::image::ImageIdStep;
 use candler_core::runner::plan::{Force, PlanError, PlanMode, plan_runs};
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_schemas::execution::{Comparable, EventPayload, ExperimentFile};
-use candler_schemas::primitives::{FieldPath, NameToken, RunKey};
+use candler_schemas::execution::{Comparable, ExperimentFile};
+use candler_schemas::primitives::{FieldPath, NameToken};
 use candler_schemas::values::JsonValue;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
@@ -35,13 +36,6 @@ fn fp(text: &str) -> FieldPath {
 
 fn js(value: Value) -> JsonValue {
     JsonValue::new(value).expect("a JSON value")
-}
-
-/// Drops every event.
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
 }
 
 /// What the image step asked the image service for.

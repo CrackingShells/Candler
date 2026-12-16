@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 use candler_core::store::Store;
 use candler_core::store::outcome::OutcomeWriter;
 use candler_core::store::run::{Existing, RunWriter};
+use candler_core::testing::ids::{digest_text, request};
+use candler_core::testing::manifest::{CellSpec, RunSpec};
 use candler_schemas::execution::{RunManifest, RunTree};
 use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{Digest, NameVersion, RequestId, RunKey};
@@ -30,48 +32,15 @@ use tempfile::TempDir;
 
 const EVALUATOR: &str = "htn-creator-eval@0.4.2";
 
-fn digest_text(c: char) -> String {
-    format!("sha256:{}", String::from(c).repeat(64))
-}
-
-/// A request id: a version 7 UUID, lowercase and hyphenated, numbered by `n`.
-fn request(n: u64) -> RequestId {
-    format!("01926b3a-7c3e-7a1b-8c4d-{n:012x}")
-        .parse()
-        .expect("a request id")
-}
-
-fn manifest_json(cell: &str, value: i64, replicate: u32, attempt: u32) -> Value {
-    json!({
-        "schema": "run-manifest/2",
-        "run": {"cell": cell, "replicate": replicate, "attempt": attempt},
-        "experiment": digest_text('0'),
-        "treatment": [],
-        "comparable": {
-            "values": [{"path": "plan.a", "value": value}],
-            "harness": {"name": "h", "version": "1.0.0"},
-            "snapshots": [],
-            "inputs": [],
-            "environments": []
-        },
-        "sources": [
-            {"path": "plan.a", "source": {"kind": "experiment_file"}},
-            {"path": "harness", "source": {"kind": "experiment_file"}}
-        ],
-        "secrets": [],
-        "measured": [],
-        "deviations": [],
-        "integrity": {"kind": "valid"}
-    })
-}
-
 /// A manifest of the cell whose one value is `value`, as replicate `replicate` and attempt
 /// `attempt`; the run key carries the cell's real digest.
 fn manifest_of(value: i64, replicate: u32, attempt: u32) -> RunManifest {
-    let probe: RunManifest =
-        serde_json::from_value(manifest_json(&digest_text('f'), value, 1, 1)).expect("a manifest");
-    let cell = probe.cell_digest().to_string();
-    serde_json::from_value(manifest_json(&cell, value, replicate, attempt)).expect("a manifest")
+    RunSpec {
+        replicate,
+        attempt,
+        ..RunSpec::new(CellSpec::of(&[("plan.a", json!(value))]))
+    }
+    .manifest()
 }
 
 fn manifest(attempt: u32) -> RunManifest {

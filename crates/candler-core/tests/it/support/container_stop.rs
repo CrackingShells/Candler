@@ -10,29 +10,10 @@ use candler_core::isolation::model::{
     NetworkInfo, NetworkName,
 };
 use candler_core::isolation::testing::RecordingDestroyer;
+use candler_core::testing::ids::digest;
 use candler_schemas::container::{ContainerLabels, ContainerRecord, ContainerRole};
-use candler_schemas::primitives::{ContainerId, Digest, JobId, Marker, RunKey, Timestamp};
+use candler_schemas::primitives::{ContainerId, JobId, Marker, RunKey, Timestamp};
 use futures::future::BoxFuture;
-
-/// A job id that is a valid `UUIDv7`, distinct for each `n`.
-pub fn job(n: u32) -> JobId {
-    JobId::from_str(&format!("{n:08x}-0000-7000-8000-{n:012x}")).expect("a UUIDv7")
-}
-
-/// A full container id, distinct for each `n`.
-pub fn cid(n: u32) -> ContainerId {
-    ContainerId::from_str(&format!("{n:064x}")).expect("64 hex digits")
-}
-
-/// A digest, distinct for each `n`.
-pub fn digest(n: u32) -> Digest {
-    Digest::from_hex(&format!("{n:064x}")).expect("64 hex digits")
-}
-
-/// A run key of the cell `n`, first replicate, first attempt.
-pub fn run_key(n: u32) -> RunKey {
-    RunKey::new(digest(n), 1, 1).expect("a run key")
-}
 
 /// A fixed creation time.
 pub fn created() -> Timestamp {

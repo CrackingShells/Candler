@@ -14,18 +14,10 @@ use candler_core::isolation::docker::{ClientEnv, DockerCli};
 use candler_core::isolation::image::{DockerImageService, ImageAssets, ImageService};
 use candler_core::isolation::model::{ImageId, ImageRef};
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::fakes::Silent;
 use candler_harness::driver::HarnessDriver;
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_harness_opencode::driver::OpenCodeDriver;
-use candler_schemas::execution::EventPayload;
-use candler_schemas::primitives::RunKey;
-
-/// Drops every event.
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
 
 /// One base image: its build context under `assets/docker`, the tag it is built under, the
 /// driver that probes it, the binary the oracle runs and the version the image carries.

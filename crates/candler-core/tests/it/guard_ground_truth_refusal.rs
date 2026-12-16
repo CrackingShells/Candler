@@ -7,6 +7,7 @@
 //! expectations are digests worked by hand with `shasum -a 256` and the messages the author reads.
 
 use crate::support;
+use candler_core::testing::fakes::Silent;
 
 use std::fs;
 use std::path::PathBuf;
@@ -20,8 +21,7 @@ use candler_core::resolve::reference::PinStore;
 use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep, TruthFile};
 use candler_core::resolve::steps::reference_pin::ReferencePinStep;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_schemas::execution::EventPayload;
-use candler_schemas::primitives::{Digest, FieldPath, RunKey};
+use candler_schemas::primitives::{Digest, FieldPath};
 use candler_schemas::refusal::Refusal;
 use candler_schemas::values::JsonValue;
 use serde_json::{Value, json};
@@ -38,12 +38,6 @@ fn fp(text: &str) -> FieldPath {
 
 fn js(value: Value) -> JsonValue {
     JsonValue::new(value).expect("a JSON value")
-}
-
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
 }
 
 /// The tree the experiment is resolved over.

@@ -30,14 +30,18 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::sync::watch;
 
+use candler_testkit::{poll, until};
+
 use crate::support;
 
-use support::job_orchestrate::{QuietDriver, Rig, Silent};
+use candler_core::testing::fakes::Silent;
+use candler_core::testing::ids::job as job_id;
+use support::job_orchestrate::{QuietDriver, Rig};
 use support::job_runtime::{
     ENV_JOB, ENV_STORE, ENV_WORK, HeldChild, all_gone, job_spec, killed_body, read_log, services,
-    stub_docker, term_child, wait_for,
+    stub_docker, term_child,
 };
-use support::job_store::{job_id, job_record};
+use support::job_store::job_record;
 
 /// The re-exec entry of the supervisor child that B32 and B33 start; it guards nothing itself. It
 /// does nothing unless `CANDLER_TEST_SUPERVISOR_JOB` names a job: run on its own it is an empty
@@ -132,7 +136,11 @@ fn b32_sigterm_seals_killed() {
     );
     let supervisor = child.id();
 
-    let pids = wait_for(&work.path().join("children.pids"), Duration::from_secs(30));
+    let pids_file = work.path().join("children.pids");
+    let pids = poll(Duration::from_secs(30), || {
+        fs::read_to_string(&pids_file).is_ok()
+    })
+    .then(|| fs::read_to_string(&pids_file).expect("the pids"));
     let Some(pids) = pids else {
         child.kill().expect("the supervisor is ours to end");
         child.wait().expect("a status");
@@ -155,12 +163,12 @@ fn b32_sigterm_seals_killed() {
     assert!(!work.path().join("killed-seen").exists());
 
     term_child(&child);
-    let until = Instant::now() + Duration::from_secs(30);
+    let ends = Instant::now() + Duration::from_secs(30);
     let status = loop {
         if let Some(status) = child.try_wait().expect("a wait") {
             break status;
         }
-        if Instant::now() >= until {
+        if Instant::now() >= ends {
             child.kill().expect("the supervisor is ours to end");
             child.wait().expect("a status");
             panic!("the supervisor did not end after SIGTERM");
@@ -177,9 +185,10 @@ fn b32_sigterm_seals_killed() {
         work.path().join("killed-seen").exists(),
         "the body never saw Killed"
     );
-    assert!(
-        all_gone(&children, Duration::from_secs(5)),
-        "a child of the body survived"
+    until(
+        "the children of the body to be gone",
+        Duration::from_secs(5),
+        || all_gone(&children),
     );
     let (kinds, end) = kinds_of(&dir);
     assert_eq!(kinds.first().map(String::as_str), Some("job.started"));
@@ -227,8 +236,9 @@ async fn b33_setsid_descendant_dies() {
     use candler_core::supervise::spawn::SpawnRequest;
     use candler_core::supervise::stop::Ended;
     use candler_core::supervise::{EventSink, Supervisor};
+    use candler_core::testing::fakes::Recorder;
     use candler_harness::spec::{StopSignal, StopSpec};
-    use support::job_runtime::{Recorder, marked_tree};
+    use support::job_runtime::marked_tree;
 
     /// The marker the orphan of the tree carries.
     const MARKER: &str = "b33-orphan";
@@ -261,13 +271,13 @@ async fn b33_setsid_descendant_dies() {
         .expect("a request");
     let child = supervisor.spawn(request).expect("a child");
 
-    let until = Instant::now() + Duration::from_secs(10);
+    let ends = Instant::now() + Duration::from_secs(10);
     let text = loop {
         let text = fs::read_to_string(&pidfile).unwrap_or_default();
         if text.lines().any(|line| line == "ready") {
             break text;
         }
-        assert!(Instant::now() < until, "the tree never became ready");
+        assert!(Instant::now() < ends, "the tree never became ready");
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
     let pid_of = |label: &str| -> u32 {
@@ -287,14 +297,15 @@ async fn b33_setsid_descendant_dies() {
     let exit = child.stop().await.expect("an exit");
     assert_eq!(exit.ended, Ended::Stopped);
     // INDEX: `tree` is built above as leader, group, detached; three entries
-    assert!(
-        all_gone(&tree[..2], Duration::from_secs(5)),
-        "a process of the group survived the stop"
+    until(
+        "the process group to be gone after the stop",
+        Duration::from_secs(5),
+        || all_gone(&tree[..2]),
     );
     // The control: the process that left the group is still there, and only the sweep can find it.
     // INDEX: `tree` is built above as leader, group, detached; three entries
     assert!(
-        !all_gone(&tree[2..], Duration::from_millis(200)),
+        !poll(Duration::from_millis(200), || all_gone(&tree[2..])),
         "the detached process ended with its group"
     );
 
@@ -308,9 +319,10 @@ async fn b33_setsid_descendant_dies() {
         swept.0.iter().any(|stray| stray.pid() == detached),
         "the sweep did not find the detached process"
     );
-    assert!(
-        all_gone(&tree, Duration::from_secs(5)),
-        "a process of the tree survived the sweep"
+    until(
+        "the tree to be gone after the sweep",
+        Duration::from_secs(5),
+        || all_gone(&tree),
     );
 }
 

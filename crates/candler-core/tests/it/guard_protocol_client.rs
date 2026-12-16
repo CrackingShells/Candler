@@ -9,20 +9,12 @@ use std::time::Duration;
 use candler_core::evaluation::client::{Client, ClientError, EvaluatorCommand, ItemOutcome};
 use candler_core::supervise::signal::Signaller;
 use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::testing::fakes::Silent;
 use candler_schemas::evaluation::EvaluateParams;
-use candler_schemas::execution::EventPayload;
-use candler_schemas::primitives::RunKey;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal};
 use serde_json::json;
 use tokio::sync::watch;
-
-/// Takes the supervisor's events and drops them.
-struct Quiet;
-
-impl EventSink for Quiet {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
 
 /// Records each (group, signal) it is asked to send and sends none.
 #[derive(Default)]
@@ -88,7 +80,7 @@ fn recording_supervisor() -> (Supervisor, Arc<Recording>) {
     // TRAIT_OBJECT: the supervisor takes its signaller as a trait object
     // BORROW: .clone() shares the log between the supervisor and the test
     let signaller: Arc<dyn Signaller> = recording.clone();
-    let sink: Arc<dyn EventSink> = Arc::new(Quiet);
+    let sink: Arc<dyn EventSink> = Arc::new(Silent);
     (Supervisor::new(sink).with_signaller(signaller), recording)
 }
 

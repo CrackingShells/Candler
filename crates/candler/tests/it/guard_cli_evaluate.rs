@@ -3,9 +3,11 @@
 //! one of `candler run` (a PATH-fake docker client), with the `pool` plug-in of the engine guards.
 #![cfg(test)]
 #![cfg(unix)]
+use candler_testkit::{poll, until};
 
 use crate::support::cli_run;
 use crate::support::seam;
+use candler_core::testing::fakes::Silent;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -29,7 +31,7 @@ use candler_schemas::primitives::{JobId, Marker, RunKey, Timestamp};
 use candler_schemas::process::ChildRecord;
 use serde_json::{Value, json};
 
-use cli_run::{World, ps_with_environment, run_keys, wait_for, world};
+use cli_run::{World, ps_with_environment, run_keys, world};
 use seam::{entries_under, finish, occurrences, sync_environment};
 
 /// How long a job that has all it needs may take to end.
@@ -394,13 +396,6 @@ fn evaluator_gone(pid: u32, start: &candler_schemas::process::ProcessStart) -> b
     })
 }
 
-/// An event sink that keeps nothing: the test's own supervisor reports nowhere.
-struct Quiet;
-
-impl EventSink for Quiet {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
-
 /// Sends SIGINT to `pid`, a process the test spawned as the leader of its own group, through the
 /// guarded stop (`Supervisor::reap`, which checks the identity against the operating system
 /// before it signals). The stop waits for the process to exit, so it runs on a thread of its own.
@@ -420,7 +415,7 @@ fn interrupt(pid: u32, job: &JobId) -> std::thread::JoinHandle<()> {
             .unwrap();
         let stop = StopSpec::new(None, StopSignal::Int, TEARDOWN_BOUND);
         // TRAIT_OBJECT: the supervisor takes its sink as a trait object
-        let sink: Arc<dyn EventSink> = Arc::new(Quiet);
+        let sink: Arc<dyn EventSink> = Arc::new(Silent);
         let reaped = runtime.block_on(Supervisor::new(sink).reap(None, &record, &stop));
         assert!(reaped.is_ok(), "the guarded stop ran: {reaped:?}");
     })
@@ -461,7 +456,7 @@ fn e1_ctrl_c_ends_the_evaluate_job_killed() {
         .stderr(fs::File::create(&err_path).unwrap())
         .spawn()
         .unwrap();
-    let started = wait_for(JOB_LIMIT, || {
+    let started = poll(JOB_LIMIT, || {
         child.try_wait().unwrap().is_some()
             || fs::read_to_string(&marks).is_ok_and(|text| text.contains(" start "))
     });
@@ -520,12 +515,10 @@ fn e1_ctrl_c_ends_the_evaluate_job_killed() {
         LockState::Free,
         "the lock is free"
     );
-    assert!(
-        wait_for(Duration::from_secs(30), || evaluator_gone(
-            evaluator,
-            &evaluator_start
-        )),
-        "the evaluator is gone, or its pid is another process's"
+    until(
+        "the evaluator to be gone, or its pid to be another process's",
+        Duration::from_secs(30),
+        || evaluator_gone(evaluator, &evaluator_start),
     );
     world.remove();
 }
@@ -719,7 +712,7 @@ fn e5_a_variable_planted_in_the_caller_does_not_reach_a_run_job() {
         .parse()
         .unwrap();
     let mut seen_supervisor = false;
-    let ended = wait_for(JOB_LIMIT, || {
+    let ended = poll(JOB_LIMIT, || {
         for environment in supervisor_environments() {
             seen_supervisor |= environment.contains("CANDLER_STORE_ROOT=");
             assert!(
@@ -931,7 +924,7 @@ fn e1_a_lost_evaluate_job_is_recovered_with_no_docker_on_the_path() {
         .stderr(fs::File::create(&err_path).unwrap())
         .spawn()
         .unwrap();
-    let started = wait_for(JOB_LIMIT, || {
+    let started = poll(JOB_LIMIT, || {
         child.try_wait().unwrap().is_some()
             || fs::read_to_string(&marks).is_ok_and(|text| text.contains(" start "))
     });
@@ -960,11 +953,10 @@ fn e1_a_lost_evaluate_job_is_recovered_with_no_docker_on_the_path() {
     assert!(killed.success(), "the supervisor was killed");
     child.kill().unwrap();
     child.wait().unwrap();
-    assert!(
-        wait_for(Duration::from_secs(30), || {
-            JobLock::probe(&dir).unwrap() == LockState::Free
-        }),
-        "the job is lost: nobody holds its lock"
+    until(
+        "the lock of the lost job to be free",
+        Duration::from_secs(30),
+        || JobLock::probe(&dir).unwrap() == LockState::Free,
     );
     assert_eq!(
         process_start(evaluator),
@@ -992,11 +984,10 @@ fn e1_a_lost_evaluate_job_is_recovered_with_no_docker_on_the_path() {
         !text.contains("docker call is not available"),
         "no docker was asked for: {text}"
     );
-    assert!(
-        wait_for(Duration::from_secs(30), || {
-            evaluator_gone(evaluator, &evaluator_start)
-        }),
-        "the evaluator is gone, or its pid is another process's"
+    until(
+        "the evaluator to be gone, or its pid to be another process's",
+        Duration::from_secs(30),
+        || evaluator_gone(evaluator, &evaluator_start),
     );
     let ends = events_of(&world, &job)
         .into_iter()
@@ -1173,7 +1164,7 @@ fn e1_evaluate_says_when_its_job_was_lost() {
         .stderr(fs::File::create(&err_path).unwrap())
         .spawn()
         .unwrap();
-    let started = wait_for(JOB_LIMIT, || {
+    let started = poll(JOB_LIMIT, || {
         child.try_wait().unwrap().is_some()
             || fs::read_to_string(&marks).is_ok_and(|text| text.contains(" start "))
     });
@@ -1219,12 +1210,10 @@ fn e1_evaluate_says_when_its_job_was_lost() {
         .filter(|event| matches!(event, EventPayload::JobEnded { .. }))
         .count();
     assert_eq!(ends, 1, "one job.ended");
-    assert!(
-        wait_for(Duration::from_secs(30), || evaluator_gone(
-            evaluator,
-            &evaluator_start
-        )),
-        "the evaluator is gone, or its pid is another process's"
+    until(
+        "the evaluator to be gone, or its pid to be another process's",
+        Duration::from_secs(30),
+        || evaluator_gone(evaluator, &evaluator_start),
     );
     world.remove();
 }

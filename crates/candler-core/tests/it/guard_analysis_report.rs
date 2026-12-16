@@ -15,8 +15,10 @@ use candler_core::analysis::report::{
 };
 use candler_core::analysis::tally::{Omitted, RunFacts};
 use candler_core::evaluation::selection::select::{Selection, select};
+use candler_core::testing::ids::{digest_text, request};
+use candler_core::testing::manifest::{CellSpec, RunSpec, treatments};
 use candler_schemas::execution::{RunManifest, TreatmentEntry};
-use candler_schemas::outcome::{OutcomeRecord, Role};
+use candler_schemas::outcome::{Cause, OutcomeRecord, Role, Weight};
 use candler_schemas::primitives::{FieldPath, NameVersion};
 use candler_schemas::refusal::Refusal as _;
 use serde::Deserialize;
@@ -24,10 +26,6 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 const EVALUATOR: &str = "suite-eval@1.0.0";
-
-fn digest_text(c: char) -> String {
-    format!("sha256:{}", String::from(c).repeat(64))
-}
 
 /// What one fabricated run holds besides its model.
 #[derive(Clone)]
@@ -74,34 +72,21 @@ impl Spec {
 /// The manifest of one run, whose key carries the cell's real digest. Every run carries the clean
 /// provenance block that a verdict needs, unless its spec overrides a part of it.
 fn manifest(spec: &Spec) -> RunManifest {
-    let mut values = vec![json!({"path": "plan.model", "value": spec.model})];
-    for (path, value) in &spec.extra {
-        values.push(json!({"path": path, "value": value}));
-    }
-    for path in &spec.unrecorded {
-        values.push(json!({"path": path}));
-    }
-    values.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
-    let mut sources: Vec<Value> = values
+    let mut values: Vec<(&str, Value)> = vec![("plan.model", json!(spec.model))];
+    values.extend(
+        spec.extra
+            .iter()
+            .map(|(path, value)| (*path, value.clone())),
+    );
+    let mut cell = CellSpec::of(&values);
+    cell.unrecorded = spec
+        .unrecorded
         .iter()
-        .map(|v| {
-            let kind = if v.get("value").is_some() {
-                "experiment_file"
-            } else {
-                "unrecorded"
-            };
-            json!({"path": v["path"], "source": {"kind": kind}})
-        })
+        .map(|path| (*path).to_owned())
         .collect();
-    sources.push(json!({"path": "harness", "source": {"kind": "experiment_file"}}));
-    for (path, held) in [
-        ("inputs", &spec.inputs),
-        ("environments", &spec.environments),
-    ] {
-        if held != &json!([]) {
-            sources.push(json!({"path": path, "source": {"kind": "experiment_file"}}));
-        }
-    }
+    cell.inputs = spec.inputs.as_array().cloned().unwrap_or_default();
+    cell.environments = spec.environments.as_array().cloned().unwrap_or_default();
+    cell.snapshots = Some(Vec::new());
     let mut block: Vec<(String, Value)> = vec![
         ("eval_infra.commit".to_owned(), json!("abc1234")),
         ("eval_infra.dirty".to_owned(), json!(false)),
@@ -128,33 +113,29 @@ fn manifest(spec: &Spec) -> RunManifest {
         .factors
         .iter()
         .map(|factor| {
-            let level: Vec<&Value> = values.iter().filter(|v| v["path"] == *factor).collect();
+            let level: Vec<Value> = values
+                .iter()
+                .filter(|(path, _)| path == factor)
+                .map(|(path, value)| json!({"path": path, "value": value}))
+                .chain(
+                    spec.unrecorded
+                        .iter()
+                        .filter(|path| *path == factor)
+                        .map(|path| json!({"path": path})),
+                )
+                .collect();
             json!({"factor": factor, "owns": [factor], "level": level})
         })
         .collect();
-    let body = |cell: &str| {
-        json!({
-            "schema": "run-manifest/2",
-            "run": {"cell": cell, "replicate": spec.replicate, "attempt": 1},
-            "experiment": digest_text(spec.experiment),
-            "treatment": record,
-            "comparable": {
-                "values": values,
-                "harness": {"name": "h", "version": "1.0.0"},
-                "snapshots": [],
-                "inputs": spec.inputs,
-                "environments": spec.environments
-            },
-            "sources": sources,
-            "secrets": [],
-            "measured": measured,
-            "deviations": [],
-            "integrity": spec.integrity
-        })
-    };
-    let probe: RunManifest = serde_json::from_value(body(&digest_text('f'))).expect("a manifest");
-    let cell = probe.cell_digest().to_string();
-    serde_json::from_value(body(cell.as_str())).expect("a manifest") // BORROW: explicit .as_str()
+    RunSpec {
+        replicate: spec.replicate,
+        experiment: digest_text(spec.experiment).parse().expect("a digest"),
+        treatment: treatments(&record),
+        measured,
+        integrity: spec.integrity.clone(), // BORROW: the run spec owns its integrity
+        ..RunSpec::new(cell)
+    }
+    .manifest()
 }
 
 pub(super) fn view(spec: &Spec) -> RunView {
@@ -192,25 +173,22 @@ fn record_by(
     cause: Option<&str>,
 ) -> OutcomeRecord {
     let key = run.manifest.run();
-    let mut doc = json!({
-        "run": {"cell": key.cell().to_string(), "replicate": key.replicate(), "attempt": key.attempt()},
-        "expectation_id": expectation,
-        "role": role,
-        "evaluator": evaluator,
-        "instruments": [],
-        "suite_entry_digest": digest_text('1'),
-        "context_digest": digest_text('2'),
-        "request_id": format!("01926b3a-7c3e-7a1b-8c4d-{n:012x}"),
-        "status": status,
-        "evidence": [],
-    });
+    let mut builder = OutcomeRecord::builder()
+        .run(key.clone()) // BORROW: the record owns its key
+        .expectation_id(expectation.parse().expect("an expectation id"))
+        .role(serde_json::from_value(json!(role)).expect("a role"))
+        .evaluator(evaluator.parse().expect("an evaluator"))
+        .suite_entry_digest(digest_text('1').parse().expect("a digest"))
+        .context_digest(digest_text('2').parse().expect("a digest"))
+        .request_id(request(n))
+        .status(serde_json::from_value(json!(status)).expect("a status"));
     if let Some((num, den)) = weight {
-        doc["weight"] = json!({"num": num, "den": den});
+        builder = builder.weight(Weight::new(u64::from(num), u64::from(den)).expect("a weight"));
     }
     if let Some(reason) = cause {
-        doc["cause"] = json!({"reason": reason});
+        builder = builder.cause(Cause::Reason(reason.parse().expect("a reason code")));
     }
-    serde_json::from_value(doc).expect("an outcome record")
+    builder.build().expect("an outcome record")
 }
 
 /// A graded row of one run: `(status, cause)`.

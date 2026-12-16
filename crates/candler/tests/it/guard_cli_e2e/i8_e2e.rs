@@ -13,6 +13,7 @@
 //! `/proc/*/environ` including `/proc/1/environ`, and the mounts); `candler ps`, `show` and
 //! `inspect` while the run is live; and, once it ended, the fake model's request log (what
 //! the gateway forwarded), the run and job directories, and every container the job made.
+use candler_testkit::{poll, until};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write as _;
@@ -25,7 +26,7 @@ use candler_core::store::layout::StoreLayout;
 use serde_json::Value;
 
 use super::{docker, real_docker};
-use crate::support::cli_run::{wait_for, world};
+use crate::support::cli_run::world;
 use crate::support::seam::{CANARY_BYTES, CANARY_NAME, declare_inputs, occurrences, servers_tree};
 
 /// The credential the fake model demands and the experiment's secret supplies.
@@ -310,8 +311,10 @@ fn i8_canary_never_reaches_the_agent() {
         .and_then(|line| line.rsplit(':').next())
         .expect("a host port")
         .to_owned();
-    assert!(
-        wait_for(Duration::from_secs(30), || {
+    until(
+        "the fake model to be ready",
+        Duration::from_secs(30),
+        || {
             docker(&real, &["exec", &fake, "test", "-f", "/tmp/fake/ca.pem"])
                 .status
                 .success()
@@ -319,8 +322,7 @@ fn i8_canary_never_reaches_the_agent() {
                     .stdout
                     .windows(5)
                     .any(|w| w == b"ready")
-        }),
-        "the fake model is ready"
+        },
     );
 
     // the world: the machine setting that trusts the fake's authority, the inputs
@@ -384,7 +386,7 @@ fn i8_canary_never_reaches_the_agent() {
     let filter = format!("label=candler.job={job}");
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
     let mut agent: Option<String> = None;
-    let found = wait_for(Duration::from_secs(600), || {
+    let found = poll(Duration::from_secs(600), || {
         gather(&real, &dir, &filter, &mut seen);
         agent = seen.keys().find(|id| events_name_agent(&dir, id)).cloned(); // BORROW: the test owns the agent's id
         agent.is_some()
@@ -435,9 +437,10 @@ fn i8_canary_never_reaches_the_agent() {
 
     // live: the start, then mid-turn once the fake model holds the agent's request
     assert_seen_nothing("start", &seek(&real, &agent, "start", &canary_pattern()));
-    assert!(
-        wait_for(Duration::from_secs(300), || c3_arrived(&real, &fake)),
-        "the agent's request reached the fake model"
+    until(
+        "the agent's request to reach the fake model",
+        Duration::from_secs(300),
+        || c3_arrived(&real, &fake),
     );
     let arrived = Instant::now();
     let reported = seek(&real, &agent, "turn", &canary_pattern());
@@ -461,13 +464,10 @@ fn i8_canary_never_reaches_the_agent() {
 
     // the run ends by the normal path
     let events = dir.path().join("events.jsonl");
-    assert!(
-        wait_for(Duration::from_secs(300), || {
-            gather(&real, &dir, &filter, &mut seen); // the collect step's container comes after the agent's
-            fs::read_to_string(&events).is_ok_and(|log| log.contains("job.ended"))
-        }),
-        "the job ends"
-    );
+    until("the job to end", Duration::from_secs(300), || {
+        gather(&real, &dir, &filter, &mut seen); // the collect step's container comes after the agent's
+        fs::read_to_string(&events).is_ok_and(|log| log.contains("job.ended"))
+    });
     gather(&real, &dir, &filter, &mut seen);
     eprintln!("i8: inspected {} job containers", seen.len());
     for (id, inspected) in &seen {
