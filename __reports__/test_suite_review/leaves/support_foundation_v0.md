@@ -100,3 +100,86 @@ also the step's own directory name, so a changed lock or `pyproject.toml` is a n
 ## Go
 
 Recorded by the coordinator below.
+
+The coordinator answered "Go for Steps 2-4". Rulings, each with its reason:
+- Fast-forward to `test/test-suite`: the four missing commits were docs only.
+- `guard_seams` and `guard_comparability` keep their own manifest imports: the first is fed by a
+  gold vector, the second by the fixture table of `verdicts.json`, which includes malformed arms
+  that no producer can write.
+- `mini_copy` lives in core `support/legacy_import.rs`; the keyed, locked template is one function
+  in `candler_core::testing`. The function and `evaluator_env` take the scratch directory.
+- `Graced` has an optional grace, an optional fixed plan and a hooks switch.
+- `guard_job_runtime.rs:297` keeps its 200 ms negative check, now `!poll(200ms, ..)`; named here for `stop_timing`. The three callers
+  that ignored their wait now fail on a hang: `guard_cli_run` (two waits) and `guard_analyze`.
+- `Facts::bare()` lives in `support/run_plan.rs` (all five copies are in core).
+- Depth-1-owned files get setup-only migration; the e2e files are compile-checked, never run.
+- A guard that counts files after a move to `seal_run` is reported, never edited.
+
+## Result of Steps 2-4
+
+Only setup changed in every file below; no assertion, timing or scope of a guard changed.
+- Step 2, core: `guard_store`, `guard_known_truth`, `guard_analysis_report`, `guard_run_exec`,
+  `guard_reference_plan`, `guard_comparability` (only `digest_text`), `guard_container_stop`,
+  `guard_server_check`, `guard_config_check`, `guard_job_orchestrate`, `guard_container_record`,
+  `guard_supervise`, `guard_job_runtime`, `guard_image`, `guard_registry`, `guard_reference_pin`,
+  `guard_container_run`, `guard_ref_context`, `guard_ground_truth_refusal`,
+  `guard_settings_out_of_cell`, `guard_engine`, `guard_declared_inputs`, `guard_protocol_client`,
+  the nine e2e files and `support/{run_plan,pins,sealed_run,job_store,container_stop,job_runtime,
+  wiring,job_orchestrate,harness_facts,test_image}`. Candler: `guard_cli`, `guard_inspect`,
+  `guard_analyze`, `guard_cli_surface`, `guard_golden_design`, `guard_cli_observe`,
+  `guard_cli_evaluate`, `guard_cli_e2e`.
+- Step 3: core `guard_run_context`, `guard_engine`, `support/job_evaluate`, `support/legacy_import`;
+  candler `guard_cli`, `support/seam`.
+- Step 4: core `guard_session`, `guard_controls`, `guard_container_record`, `guard_wiring`,
+  `guard_job_runtime`, `guard_evaluate_job`, `guard_supervise`, `guard_container_e2e/{create,egress}`;
+  candler `guard_cli_run`, `guard_registry`, `guard_analyze`, `guard_cli_surface`,
+  `guard_cli_evaluate`, `guard_cli_observe`, `guard_cli_e2e/{i8,parity}`, `support/{seam,cli_run}`.
+
+Exceptions and deviations:
+- `guard_run_context` `seal_with_inputs` stays on the writer: `guard_engine::a_kinds_refusal_ignores_the_kinds_beside_it`
+  needs a sealed run with no trace, and `seal` writes an empty one.
+- Production items: the gated `pub mod testing` in `lib.rs` and the new `testing/**`; the new
+  `resolve::steps::register_reference_steps`, called by `register_m2b_steps` (a small refactor, not
+  only a visibility change: the pin step and the ground-truth step are registered in one place).
+- `testkit` has `poll` (a bool) beside `until` (panics): callers that report the outcome with a
+  runtime diagnostic, and the 200 ms negative check (`guard_job_runtime:297`, which is `!poll(200ms, ..)` over a plain `all_gone`), use `poll`. No other `wait_for` copy remains.
+- `Until` has a third variant `After(seconds)` for the old `sleep_s` runs of one to two seconds; the
+  two 30 s runs are `Release`. Nothing releases a gate: they end on the stop, so there is no
+  `release` helper. The async waits of `guard_supervise` go through `spawn_blocking`, so the
+  runtime that reaps the children is not blocked.
+- `guard_evaluate_job` sites are Linux-only and could not be compiled on this machine.
+- `guard_test_templates` is the evidence for the template keying: a second call copies, a new key
+  rebuilds and removes the old directory, and the tree key follows bytes, paths and new files; the
+  environment key is the production `EnvironmentKey` digest over lock and `pyproject.toml`.
+- Spec defects: `facts()` missing from R03; counts differ from R02 (14 hand manifests, 27 dropping
+  sinks, 2 recorders); `mini_copy` cannot live in the lib; `CARGO_TARGET_TMPDIR` is compile-time
+  only; a panicking `until` cannot express a negative wait.
+
+## Fix round after review
+
+The review is `reviews/support_foundation_v0.md`. Rulings and what was done:
+1. The local `until` of `guard_evaluate_job` (Linux only) is renamed `ends`; `cargo check --target
+   x86_64-unknown-linux-gnu -p candler-core -p candler --tests` is clean.
+2. `ids::request` and `ids::digest_of` are added; the copies in `guard_store`, `guard_diff`,
+   `guard_selection`, `guard_stats`, candler `guard_analyze`, `guard_golden_design`, `guard_inspect`
+   and `job_store::job_id` (now `ids::job`, imported as `job_id`) and `guard_supervise::run_key` are
+   gone. Left on purpose: `supervision_gates::run_key` and `gateway_e2e::run_key(attempt)`, which
+   build `{CELL_HEX}-r1-a{n}` from the cell digest the container guards also match in labels and
+   urls, so the text is not free.
+3. Plain `assert!(poll(..), "msg")` sites are `until` now (`guard_cli_evaluate` x4, `i8_e2e` x3,
+   `parity_e2e`). `poll` stays where the caller acts before failing or checks a negative, as its doc
+   says; `let ended = poll(..)` sites that add runtime diagnostics to the message also stay.
+4. Inline wait loops left for depth 1: `guard_job_runtime:165,270`, `guard_container_record:676,842`,
+   `guard_wiring:235`, `guard_job_orchestrate:201`, `guard_supervise:554,946`,
+   `support/job_evaluate::wait_exit`, `supervision_gates:104`.
+5. `store::sealed` and `unsealed` take one `RunSpec` (their only caller passes one run). No other
+   remaining seeder fits: `seal_with_inputs` needs a trace-less run, `guard_seams` a gold vector.
+   `seal_files` and `Graced::planning` keep one external caller each.
+6. `job_record` uses `JobRecord::builder()`, the empty trace `TraceFile::new`, and
+   `guard_analysis_report::record_by` `OutcomeRecord::builder()`.
+7. `unsealed` stops the producer after the manifest step (`seal_run_observed`), not before the seal
+   call; accepted. `RunSpec` has `kinds` so run_plan's turns source is `project_config` again.
+8. The environment is built in its final keyed directory under the lock (`built_in_place`), done
+   when the step's own `ready` exists; the store template still renames. `prune` removes
+   `*.partial-<pid>` and `*.stub-<pid>` directories of dead processes. `guard_test_templates` covers it.
+9. `CellSpec::of` lost its `# Panics`; `EvalRig::new` and `guard_engine::rig_of` are not async.
