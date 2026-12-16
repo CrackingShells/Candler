@@ -406,7 +406,7 @@ pub fn docker_calls(rig: &Rig) -> Vec<Vec<String>> {
 pub fn run(scenario: &Scenario, during: impl FnOnce(&Rig, &JobControl) + Send) -> Ran {
     let facts = Facts::bare();
     let key = planned_key();
-    let rig = Rig::new(0);
+    let rig = Rig::new();
     script(&rig, &key, scenario.export.as_deref());
     let inner = rig.host_with_agent(FakeAgent {
         cid: agent_cid(),

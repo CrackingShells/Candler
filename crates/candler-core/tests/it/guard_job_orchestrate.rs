@@ -162,10 +162,17 @@ const TABLE: [&str; 6] = ["m1", "m2", "m3", "m4", "m5", "m6"];
 )]
 fn b34_cap_stops_live_runs_only() {
     // The literal table: m1 and m2 are sealed valid before the job; two of m3 to m6 are in flight,
-    // because `max_parallel` is 2 and the fake `run` sleeps; the other two are pending. The planned
+    // because `max_parallel` is 2 and the fake `run` is held; the other two are pending. The planned
     // order, from `run_order`, says which two.
     let facts = Facts::bare();
-    let rig = Rig::new(30);
+    let rig = Rig::new();
+    let canned = rig.canned();
+    // The fake `run` stays alive until the job stops it: the gate it waits on is never released.
+    fs::write(
+        canned.join("run.release"),
+        canned.join("never").to_string_lossy().as_bytes(),
+    )
+    .expect("a release gate");
     let root = rig.store.layout().root().to_path_buf();
     for model in ["m1", "m2"] {
         write_run(&rig.store, &row(model, &facts));
@@ -189,7 +196,7 @@ fn b34_cap_stops_live_runs_only() {
 
     // wall_s crossed: the job's cap is one second on a clock that stays at zero until both runs
     // are live. The fake client logs a `run` call only once its run is in flight, so the clock
-    // moves past the cap only after m3 and m4 are both live; the fake `run` sleeps thirty seconds.
+    // moves past the cap only after m3 and m4 are both live; the fake `run` is held on a gate the test never releases.
     let ticks = Arc::new(AtomicU64::new(0));
     let outcome = std::thread::scope(|scope| {
         let job = scope.spawn(|| run_job_on(&rig, &TABLE, 1, rig.host_on(&ticks)));
@@ -275,7 +282,7 @@ fn b34_cap_stops_live_runs_only() {
     );
 
     // A control job under its cap changes nothing: every planned run starts and ends by itself.
-    let control = Rig::new(0);
+    let control = Rig::new();
     let control_root = control.store.layout().root().to_path_buf();
     for model in ["m1", "m2"] {
         write_run(&control.store, &row(model, &facts));

@@ -335,7 +335,7 @@ async fn each_cell_is_staged_with_its_own_instruction_file() {
         "\"prompt.template\" = \"say hello\"\n\"model.endpoint\" = \"http://127.0.0.1:9\"\n\"model.id\" = \"m\"\n",
         TEXTS,
     );
-    let rig = Rig::new(0);
+    let rig = Rig::new();
     let mut rt = rig.runtime();
     rt.driver = Arc::new(ClaudeCodeDriver::new());
     let outcome = plan(&file, dir.path(), &rt.pins).await.expect("a plan");

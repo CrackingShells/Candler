@@ -2,8 +2,8 @@
 //!
 //! The world of a job here is a store in a temporary directory, a PATH-fake docker client behind a
 //! wrapper script, a gateway that serves nothing, and a harness that describes a command and
-//! reads nothing. The fake client's `run` verb is the agent container: it lives for the time its
-//! `run.delay` file names, or until the file its `run.release` names exists.
+//! reads nothing. The fake client's `run` verb is the agent container: it exits at once, or lives
+//! until the file its `run.release` names exists.
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
@@ -592,16 +592,13 @@ fn write_script(path: &Path, text: &str) {
 }
 
 impl Rig {
-    /// A world whose fake `run` sleeps `delay_s` seconds before it exits; not at all when 0.
-    pub fn new(delay_s: u32) -> Self {
+    /// A world whose fake `run` exits at once.
+    pub fn new() -> Self {
         let (dir, store, _lock) = fresh_store();
         let canned = dir.path().join("canned");
         let bin = dir.path().join("bin");
         for sub in [&canned, &bin] {
             fs::create_dir_all(sub).expect("a directory");
-        }
-        if delay_s > 0 {
-            fs::write(canned.join("run.delay"), delay_s.to_string()).expect("a delay");
         }
         let log = dir.path().join("fake.log");
         let docker = bin.join("docker");

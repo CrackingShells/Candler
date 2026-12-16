@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use candler_testkit::HANG;
+
 use candler_core::isolation::model::{
     ContainerOutcome, ContainerPlan, ImageId, ImageRef, Inspect, InspectState, Labels, Limits,
     NetworkName, UserSpec,
@@ -400,7 +402,7 @@ pub async fn run_controlled(
     cancel: Option<(JobCause, &str)>,
     control: Option<ControlRef>,
 ) -> Ran {
-    let rig = Rig::new(0);
+    let rig = Rig::new();
     let dir = rig.dir.path().join("stub");
     fs::create_dir_all(&dir).expect("a directory");
     fs::write(dir.join("stub.py"), STUB).expect("the stub");
@@ -511,10 +513,7 @@ pub async fn execute_controlled(
                         .is_some_and(|(_, entry)| entry == marker)
                 })
             }) {
-                assert!(
-                    began.elapsed() < Duration::from_secs(20),
-                    "the stub never wrote `{marker}`"
-                );
+                assert!(began.elapsed() < HANG, "the stub never wrote `{marker}`");
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
             tx.send_replace(Some(cause));

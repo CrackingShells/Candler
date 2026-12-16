@@ -78,7 +78,7 @@ fn run(
     eof_exits: Vec<String>,
     needs: Vec<String>,
 ) -> (JobOutcome, Vec<Vec<String>>, usize) {
-    let rig = Rig::new(0);
+    let rig = Rig::new();
     let mut host = Probed::new(rig.host());
     host.answers = answers;
     host.eof_exits = eof_exits;

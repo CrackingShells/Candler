@@ -209,7 +209,7 @@ fn cell(mode: &str, model: &str, idle: bool) -> CellRun {
 
 /// A job whose cells are `cells`, over a fresh store.
 fn job(cells: Vec<CellRun>) -> (Rig, Runtime, JobSpec) {
-    let rig = Rig::new(0);
+    let rig = Rig::new();
     let mut rt = rig.runtime();
     rt.cells = cells
         .into_iter()

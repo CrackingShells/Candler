@@ -258,7 +258,7 @@ fn sealed_with(record: Option<&[&str]>) -> (Value, Vec<Vec<String>>) {
         held,
         ..FakeReads::default()
     });
-    let rig = Rig::new(0);
+    let rig = Rig::new();
     let facts = Facts {
         secrets: Vec::new(),
         ..Facts::base()

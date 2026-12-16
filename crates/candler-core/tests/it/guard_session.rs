@@ -1270,10 +1270,7 @@ async fn session_ends_when_the_harness_leaves_first() {
 async fn session_close_is_forced_on_a_harness_that_outlives_its_grace() {
     let mut steps = rig::replay_of("c2", &BTreeMap::new());
     steps.extend([rig::wait_eof(None), rig::sleep(30.0)]);
-    let driver = Graced {
-        grace: Some(Duration::from_millis(300)),
-        ..Graced::session(true)
-    };
+    let driver = Graced::session(true).with_grace(Duration::from_millis(300));
     let _ = ended(
         "c2",
         &steps,

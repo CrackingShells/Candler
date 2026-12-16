@@ -25,13 +25,14 @@ use candler_schemas::process::{ChildRecord, ExitStatus, ProcessStart};
 use candler_schemas::raw::StreamName;
 use candler_testkit::{HANG, until};
 use rustix::io::Errno;
-use rustix::process::{Pid, Signal, kill_process, test_kill_process};
+use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 
 use candler_core::testing::fakes::Recorder;
 use candler_core::testing::ids::run_key;
 
 use crate::support;
+use crate::support::job_runtime::{all_gone, gone, read_tree};
 
 /// The marker every test child receives.
 const MARKER: &str = "m1-supervisor-guard";
@@ -896,23 +897,6 @@ async fn reap_signals_nothing_for_a_record_it_cannot_verify() {
     drop(child);
 }
 
-/// The processes of `tests/fixtures/supervise/tree.sh`, as it wrote them.
-struct Tree {
-    leader: u32,
-    group: u32,
-    detached: u32,
-}
-
-impl Tree {
-    /// Every process of the tree with its start time as the system reports it now.
-    fn starts(&self) -> Vec<(u32, ProcessStart)> {
-        [self.leader, self.group, self.detached]
-            .into_iter()
-            .map(|pid| (pid, process_start(pid)))
-            .collect()
-    }
-}
-
 /// The argv that runs `tree.sh`, writing its process ids to `pidfile`.
 fn tree_argv(pidfile: &Path) -> Vec<String> {
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -932,46 +916,6 @@ fn tree_request(pidfile: &Path, records: &Path) -> SpawnRequestBuilder {
     let argv = tree_argv(pidfile);
     let parts: Vec<&str> = argv.iter().map(String::as_str).collect();
     request(&parts, records)
-}
-
-/// Waits for the `ready` line of the tree and reads its process ids, for at most `HANG`.
-async fn read_tree(pidfile: &Path) -> Tree {
-    let until = Instant::now() + HANG;
-    loop {
-        let text = fs::read_to_string(pidfile).unwrap_or_default();
-        if text.lines().any(|line| line == "ready") {
-            let pid_of = |label: &str| -> u32 {
-                text.lines()
-                    .find_map(|line| line.strip_prefix(label)?.trim().parse().ok())
-                    .unwrap_or_else(|| panic!("no {label} line in {text:?}"))
-            };
-            return Tree {
-                leader: pid_of("leader "),
-                group: pid_of("group "),
-                detached: pid_of("detached "),
-            };
-        }
-        assert!(Instant::now() < until, "the tree never became ready");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-}
-
-/// Whether the process `pid` is gone, as the system answers a signal-0 probe, or is another
-/// process than the one that started at `before`.
-fn gone(pid: u32, before: &ProcessStart) -> bool {
-    let Some(target) = i32::try_from(pid).ok().and_then(Pid::from_raw) else {
-        return true;
-    };
-    match test_kill_process(target) {
-        Ok(()) => process_start(pid) != *before,
-        Err(error) => error == Errno::SRCH,
-    }
-}
-
-/// A check that holds once every process of `starts` is gone.
-fn all_gone(starts: &[(u32, ProcessStart)]) -> impl FnMut() -> bool + Send + 'static {
-    let starts = starts.to_vec();
-    move || starts.iter().all(|(pid, before)| gone(*pid, before))
 }
 
 /// Kills, when it goes out of scope, each process that still has the start time it was noted
@@ -1031,7 +975,7 @@ async fn a_stopped_and_a_reaped_tree_leave_no_survivor() {
     settle(
         "the process group to be gone after the stop",
         HANG,
-        all_gone(&in_group),
+        move || all_gone(&in_group),
     )
     .await;
 
@@ -1067,7 +1011,7 @@ async fn a_stopped_and_a_reaped_tree_leave_no_survivor() {
     settle(
         "a process of the group survived the reap",
         HANG,
-        all_gone(&in_group),
+        move || all_gone(&in_group),
     )
     .await;
 }
@@ -1152,11 +1096,10 @@ async fn the_sweeper_is_called_once_after_kill_group_and_run_stray_names_its_kil
         [MARKER.to_owned()],
         "the sweeper was not called once with the marker"
     );
-    settle(
-        "the detached process to be gone",
-        HANG,
-        all_gone(&[detached]),
-    )
+    settle("the detached process to be gone", HANG, {
+        let detached = [detached];
+        move || all_gone(&detached)
+    })
     .await;
     let all = envelopes(&recorder);
     assert_eq!(
@@ -1369,11 +1312,10 @@ async fn a_pre_stop_command_leaves_nothing_in_its_group() {
         .expect("a pid");
     let start = process_start(pid);
     let _left = KillPids(vec![(pid, start.clone())]); // BORROW: .clone() gives the cleanup its own start
-    settle(
-        "what the pre-stop command left to be gone",
-        HANG,
-        all_gone(&[(pid, start)]),
-    )
+    settle("what the pre-stop command left to be gone", HANG, {
+        let left = [(pid, start)];
+        move || all_gone(&left)
+    })
     .await;
 }
 

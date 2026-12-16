@@ -4,7 +4,7 @@
 //! real one, run from a directory outside the project with the PATH-fake docker client of
 //! `support/cli_run.rs`.
 #![cfg(test)]
-use candler_testkit::poll;
+use candler_testkit::{poll, until};
 
 use crate::support::cli_run;
 use candler_testkit::copy_tree;
@@ -952,10 +952,10 @@ fn o3_launched_job_spec_json_holds_no_secret_value() {
     let id: JobId = text(&out.stdout).trim().parse().unwrap();
     let dir = JobDir::open(&StoreLayout::new(&world.store()), &id).unwrap();
     let spec = dir.path().join(SPEC_FILE);
-    assert!(
-        poll(Duration::from_secs(60), || spec.is_file()),
-        "no spec.json in {}",
-        dir.path().display()
+    until(
+        &format!("a spec.json in {}", dir.path().display()),
+        Duration::from_secs(60),
+        || spec.is_file(),
     );
     let bytes = fs::read(&spec).unwrap();
     let body = text(&bytes);

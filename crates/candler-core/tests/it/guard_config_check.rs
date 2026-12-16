@@ -281,7 +281,7 @@ struct Ran {
 
 /// Runs `job` under `driver` to its end, over a host `script` has set up.
 fn run_with(job: JobSpec, driver: Checking, script: impl FnOnce(&mut Probed)) -> Ran {
-    let rig = Rig::new(0);
+    let rig = Rig::new();
     let mut host = Probed::new(rig.host());
     script(&mut host);
     let host = Arc::new(host);

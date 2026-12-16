@@ -236,7 +236,7 @@ async fn b33_setsid_descendant_dies() {
     use candler_core::supervise::{EventSink, Supervisor};
     use candler_core::testing::fakes::Recorder;
     use candler_harness::spec::{StopSignal, StopSpec};
-    use support::job_runtime::marked_tree;
+    use support::job_runtime::{marked_tree, read_tree};
 
     /// The marker the orphan of the tree carries.
     const MARKER: &str = "b33-orphan";
@@ -269,25 +269,9 @@ async fn b33_setsid_descendant_dies() {
         .expect("a request");
     let child = supervisor.spawn(request).expect("a child");
 
-    let ends = Instant::now() + HANG;
-    let text = loop {
-        let text = fs::read_to_string(&pidfile).unwrap_or_default();
-        if text.lines().any(|line| line == "ready") {
-            break text;
-        }
-        assert!(Instant::now() < ends, "the tree never became ready");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    };
-    let pid_of = |label: &str| -> u32 {
-        text.lines()
-            .find_map(|line| line.strip_prefix(label)?.trim().parse().ok())
-            .unwrap_or_else(|| panic!("no {label} line in {text:?}"))
-    };
-    let (leader, group, detached) = (pid_of("leader "), pid_of("group "), pid_of("detached "));
-    let tree: Vec<(u32, ProcessStart)> = [leader, group, detached]
-        .into_iter()
-        .map(|pid| (pid, process_start(pid)))
-        .collect();
+    let tree = read_tree(&pidfile).await;
+    let detached = tree.detached;
+    let tree = tree.starts();
 
     // The tick the supervisor runs for the life of its job: it waits for the exited processes it
     // adopted, so that a group whose members were reparented to it can read as empty.
@@ -420,7 +404,7 @@ fn reap_child() {
 /// Bite: remove the `own` filter in `reap_lost_jobs`, or the `cancelled` check in its loop.
 #[test]
 fn b42_reap_lost_jobs_spares_own_and_stops_on_cancel() {
-    let rig = Rig::new(0);
+    let rig = Rig::new();
     let work = rig.dir.path();
     let own = rig.job.clone(); // BORROW: the test keeps the id to read the job back
     let layout = rig.store.layout();

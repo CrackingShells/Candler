@@ -13,7 +13,7 @@ use std::process::{Command, Output};
 
 use candler_core::store::Store;
 use candler_core::store::outcome::OutcomeWriter;
-use candler_core::testing::ids::digest_text;
+use candler_core::testing::ids::{digest_text, request};
 use candler_core::testing::manifest::plain;
 use candler_core::testing::store::seal;
 use candler_schemas::outcome::OutcomeRecord;
@@ -56,9 +56,7 @@ fn seed(root: &Path, rows: &[(&str, &[(&str, &str)])]) -> RunKey {
     let run = manifest.run().clone(); // BORROW: the key is used after the manifest moves
     seal(&store, &manifest);
     for (n, (evaluator, graded)) in rows.iter().enumerate() {
-        let request: RequestId = format!("01926b3a-7c3e-7a1b-8c4d-{:012x}", n + 1)
-            .parse()
-            .expect("a request id");
+        let request = request(n + 1);
         let name: NameVersion = evaluator.parse().expect("name@version");
         let mut writer = OutcomeWriter::create(&store, &run, &name, &request).expect("a writer");
         for (expectation, status) in *graded {
