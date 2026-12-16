@@ -9,7 +9,9 @@ use candler_core::evaluation::selection::select::select;
 use candler_schemas::outcome::OutcomeRecord;
 use serde_json::json;
 
-use super::guard_analysis_report::{Spec, evaluator, record, view};
+use candler_core::testing::analysis::{Spec, view};
+
+use super::guard_analysis_report::{evaluator, record};
 
 /// The key that names one expectation of one comparison: its comparability class, factor, levels and id.
 fn key_of(comparison: &Comparison, id: &str) -> String {
