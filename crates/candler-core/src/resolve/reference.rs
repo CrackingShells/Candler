@@ -64,7 +64,7 @@ impl From<PinError> for PreflightError {
     fn from(error: PinError) -> Self {
         match error {
             PinError::NotLocal { source } => failed(format!(
-                "the source `{source}` is not a local directory: Candler fetches nothing; clone it and give its local directory as `source`"
+                "the source `{source}` is not a local directory: Candler fetches nothing; clone it, give its local directory as `source` and name a `commit` or a `tag`, so the record says which commit another clone must check out"
             )),
             PinError::Failed(inner) => inner,
         }

@@ -60,7 +60,7 @@ impl ReferenceRefusal {
     pub(crate) fn not_local(path: &FieldPath, source: &str) -> Self {
         Self::NotLocal {
             detail: format!(
-                "the reference at `{path}` names the source `{source}`, which is not a local directory: Candler fetches nothing; clone it and give its local directory as `source`"
+                "the reference at `{path}` names the source `{source}`, which is not a local directory: Candler fetches nothing; clone it, give its local directory as `source` and name a `commit` or a `tag`, so the record says which commit another clone must check out"
             ),
         }
     }
