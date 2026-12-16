@@ -24,7 +24,7 @@ No guard of the session runner, the stop ladder, the evaluator slots, the ingest
 ## Status
 ```mermaid
 graph TD
-    known_truth_layers[Known truth by layer]:::inprogress
+    known_truth_layers[Known truth by layer]:::done
     session_timing[Session timing]:::inprogress
     stop_timing[Stop timing]:::inprogress
     e2e_tier[E2e tier]:::inprogress
@@ -39,7 +39,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `known_truth_layers.md` | 📄 Leaf Task | 🔄 In Progress |
+| `known_truth_layers.md` | 📄 Leaf Task | ✅ Done |
 | `session_timing.md` | 📄 Leaf Task | 🔄 In Progress |
 | `stop_timing.md` | 📄 Leaf Task | 🔄 In Progress |
 | `e2e_tier.md` | 📄 Leaf Task | 🔄 In Progress |
@@ -52,3 +52,4 @@ graph TD
 ## Progress
 | Node | Branch | Commits | Notes |
 |:-----|:-------|:--------|:------|
+| `known_truth_layers.md` | `test/test-suite-known-truth` | 7 | Probe: binary trial 41.5 ms in assembly vs 1.9 µs in `test_blocked`, so split by layer; filter 24 s; one verifier pass (merge), two cosmetic fixups; `rand_chacha` dropped as unused; `testing::analysis` added |
