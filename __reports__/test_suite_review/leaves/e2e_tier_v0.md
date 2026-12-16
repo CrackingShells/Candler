@@ -31,7 +31,7 @@ removed before the check.
 
 `.config/nextest.toml` has two groups. nextest applies the first override that matches, so the
 narrow one comes first: `container-e2e-parallel` (3 threads) holds `b08` and `b09`;
-`container-e2e-serial` (1 thread, 60 s x 5) holds every other e2e guard, the four real-harness
+`container-e2e-serial` (1 thread, hang ceiling 60 s x 12 = 720 s, the old i8 ceiling, so a cold runner can build the harness images in whichever real-harness guard runs first) holds every other e2e guard, the four real-harness
 guards among them.
 
 Finding: a first try with 3 threads for every non-harness guard (the harness override was
@@ -45,7 +45,7 @@ safe in parallel today. Letting more guards run together needs the found-or-buil
 by no guard (or prebuilt by the job) and unique labels: a follow-up, not this leaf.
 
 `.config/e2e-guards.txt` is the Linux listing: 25 guards, `b09_host_uid_sealable` included (it
-exists on Linux only; a Mac lists 24). The header holds the command. The Gates step
+exists on Linux only; a Mac lists 24). The header holds the command and the one `# filter:` line both workflows read, so a filter edited in one place only fails Gates. The header says the `b09` line is Linux-only and is kept when regenerating on a Mac. The Gates step
 `Check the real-Docker guard list` runs `{ grep '^#' list; <command>; } | diff - list`.
 `container-e2e.yml` loses the PASS-grep step and its hand list, gains the rust cache the way Gates
 has it (`save-if` on `main`), and keeps `--no-tests=fail`.
