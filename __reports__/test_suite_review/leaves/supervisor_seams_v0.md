@@ -144,12 +144,45 @@ blocks of ordinary types); the seams above do not rank, which is the reason B3 (
 `supervise/mod.rs:17,35,37,130,136,145`; `docker.rs:557`; `model.rs:529`; `controls.rs:604`.
 (`signal.rs` and `sweep.rs` lines belong to the sibling leaf.)
 
+## Commit scope
+
+The cog hook rejected scope `supervisor`; Step 2 is committed with scope `orchestrator`, as
+instructed. No scope was added.
+
 ## Tip checks (after the rewrite)
 
 - `COLGREP_BYPASS=1 rg -n 'holds_group|kill_all\b|with_signaller|destroyer_for_tests|secret_hex' crates __design__`: 0 hits after the comment in `stop.rs:866` was reworded (it was the only hit). Second shape: colgrep "supervisor forcibly kills every process group it holds": no unit but `Child::stop` and `Supervisor::reap`.
 - B3 pattern over `crates/*/src`: hits are `signal.rs:289,298,300,310,390,391` and `sweep.rs:86` (sibling leaf), `evaluation/client/deadline.rs:3` (`Clock`, kept, product callers), and doc lines of the test crates (not the product set). None is a row of this leaf.
 - B1 over my files: `supervise/mod.rs:33,35` (the `signal` module pair, depth 2) and `controls.rs:604` (`run_in`, unresolved). `docker.rs` and `model.rs` have none.
 - Gates run: nextest filter 55/55 green; `cargo clippy -p candler-core -p candler --all-targets -- -D warnings` clean; `cargo check --workspace --all-targets` and `--target x86_64-unknown-linux-gnu` compile.
+
+## S2/S3 probe: the paused clock for the spawn deadline
+
+Probe branch `probe/interlude-s3` (off this branch, deleted, never merged). tokio `test-util` as a
+dev-dependency of `candler-core`; a variant of `the_deadline_counts_from_the_spawn` on
+`#[tokio::test(flavor = "current_thread", start_paused = true)]` that advances the clock by the
+deadline after the spawn, then calls `wait` while the gate is released after the first poll.
+The deadline is a `tokio::time::Instant` (`spawn.rs:665`, `stop.rs:45`), so the paused clock does govern it.
+Context7 (`/tokio-rs/tokio`): a paused clock auto-advances to the next timer whenever the runtime
+has no ready work and parks.
+
+| Run | Result |
+|---|---|
+| paused variant, `--stress-count 20` | 20/20 green (0.4 s in all) |
+| paused variant, spawned without `.deadline(..)` | red (`Exited`) |
+| deadline counted late (`sleep_until(at + 1 s)` in `Child::wait`), paused variant | **green** |
+| the same mutant, real-clock guard | red (`Exited`, 1.06 s) |
+
+Verdict: the paused clock does not work for this guard. The child is a real process, so the
+runtime parks while it waits for the child, the clock auto-advances to the next timer, and the
+deadline fires whether it was counted from the spawn or from the wait; the variant sees only a
+missing deadline, not the property the guard states. Campaign 2a.1 should not use `start_paused`
+here. It should give the supervisor an injectable clock: `Supervisor::with_clock` over a
+`deadline::Clock`-style trait (today `deadline::Clock` serves the evaluator client only;
+`Supervisor` has no clock seam), read in `spawn` (deadline instant) and in `wait` (`sleep_until`),
+so that a test sets "now" at the spawn and reads the verdict without elapsed time. Until then the
+real-clock guard (1 s, bounded by `HANG`, no assertion on elapsed time) is the one that bites.
+S2 and S3 themselves are unchanged.
 
 ## Unverified
 
