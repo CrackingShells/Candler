@@ -26,7 +26,7 @@ use candler_core::supervise::{EventSink, Supervisor};
 use candler_core::testing::fakes::Silent;
 use candler_schemas::container::ContainerRecord;
 use candler_schemas::primitives::{Digest, RunKey};
-use candler_testkit::until;
+use candler_testkit::{HANG, until};
 use serde_json::json;
 
 use crate::support::gateway::{
@@ -1044,7 +1044,13 @@ async fn egress_allowlist_holds_on_a_real_daemon() {
         ),
     )
     .expect("the flipped map");
-    std::thread::sleep(Duration::from_secs(3));
+    // The proxy has taken the flipped answer once a request for `rebind.test` no longer reaches the
+    // decoy; the probes run outside any row, so no row counts them.
+    until("the proxy to resolve rebind.test anew", HANG, || {
+        let before = rx(&denied);
+        attempt(&agent, "rebind.test", 7003, PLAIN);
+        rx(&denied) == before
+    });
     row(
         "10 loopback, link-local and rebound to link-local",
         &[],

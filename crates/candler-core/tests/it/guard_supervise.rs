@@ -645,11 +645,7 @@ async fn only_loopback_urls_are_called() {
     // A refused URL is not called, even though its text names the listener's address.
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let port = listener.local_addr().expect("an address").port();
-    let watcher = std::thread::spawn(move || {
-        listener.set_nonblocking(true).expect("nonblocking");
-        std::thread::sleep(Duration::from_millis(1500));
-        listener.accept().is_ok()
-    });
+    listener.set_nonblocking(true).expect("nonblocking");
     let call = Action::http(
         HttpMethod::Get,
         format!("http://evil.com@127.0.0.1:{port}/"),
@@ -667,10 +663,8 @@ async fn only_loopback_urls_are_called() {
     let exit = child.stop().await.expect("an exit");
     let said = exit.steps.first().map(|step| step.outcome.as_str());
     assert_eq!(said, Some("refused: not loopback"));
-    assert!(
-        !watcher.join().expect("the watcher thread"),
-        "a connection arrived"
-    );
+    // `stop` returned after the call was decided, so a connection it made is already queued.
+    assert!(listener.accept().is_err(), "a connection arrived");
 }
 
 /// Records each group it is asked to signal and signals nothing.
