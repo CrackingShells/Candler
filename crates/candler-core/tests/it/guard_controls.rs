@@ -63,25 +63,39 @@ impl Fake {
     }
 }
 
-/// The measures of a working harness running `control`: the script's turns, the last turn ending
-/// after the C1 job, and the close `idle_s` plus 0.3 s after it.
+/// How long the container takes to exist, in milliseconds: it passes between the run's
+/// preparation (where `session.yielded_at_ms` starts counting) and the attempt's start (where
+/// `run.duration_ms` starts), and here it is longer than the harness takes to exit.
+const CREATION_MS: u64 = 4_000;
+
+/// How long a working harness takes to exit after the end of input, in milliseconds.
+const EXIT_MS: u64 = 300;
+
+/// The measures of a working harness running `control`, read the way the runner reads a sealed
+/// manifest: the script's turns, the last turn ending (after the C1 job) with the clocks of a
+/// real run, `session.yielded_at_ms` counted from preparation and `run.duration_ms` from the
+/// attempt, and the harness exiting `EXIT_MS` after the end of input at `idle_s`.
 fn working(control: Control) -> Measures {
-    let yielded = if control == Control::C1 {
+    let turn_end = if control == Control::C1 {
         20_500
     } else {
         1_100
     };
-    Measures {
-        valid: true,
-        completed: true,
-        idle_s: Some(control.idle_s()),
-        turns: Some(control.turns()),
-        nothing_pending: Some(true),
-        end: Some("closed".to_owned()),
-        close_forced: Some(false),
-        yielded_at_ms: Some(yielded),
-        duration_ms: Some(yielded + control.idle_s() * 1000 + 300),
-    }
+    let measured = [
+        ("run.ended_by", json!({"kind": "completed"})),
+        ("session.idle_s", json!(control.idle_s())),
+        ("session.turns", json!(control.turns())),
+        ("session.pending_at_end", json!([])),
+        ("session.end", json!("closed")),
+        ("session.close_forced", json!(false)),
+        ("session.yielded_at_ms", json!(CREATION_MS + turn_end)),
+        (
+            "run.duration_ms",
+            json!(turn_end + control.idle_s() * 1000 + EXIT_MS),
+        ),
+    ]
+    .map(|(path, value)| json!({"path": path, "value": value}));
+    Measures::from_manifest(&json!({"measured": measured}), true)
 }
 
 impl ControlRunner for Fake {
@@ -226,37 +240,35 @@ const HARNESS: &str = "claude-code 2.1.0";
 
 /// Guards: R01 §Session runner — a session job whose harness fails a control is refused
 /// for session mode, naming the harness version and the control, and writes no record; a working
-/// harness passes; a job with no session cell, and a session job on a host with no runner, never
-/// touch a control (the second is refused, the first runs).
+/// harness passes, whatever the clocks of its run say (its container takes longer to create than
+/// it takes to exit, so the two clock origins of a run differ by more than the close); a job with
+/// no session cell, and a session job on a host with no runner, never touch a control (the second
+/// is refused, the first runs).
 /// Oracle: the fake model's scripts by hand (c1: two turns, the last after the 20 s job; c2: one
-/// turn) and the close rule (the input closes `idle_s` after the last turn): a harness that
-/// ignores EOF or never delivers a task notification fails the shape its row breaks.
-/// Bite: close the band on one side only (the late and the early rows), skip the turns check (the
-/// notification row), refuse for the model instead of the harness version (every refusal row).
+/// turn) and the close rule (the input closes `idle_s` after the last turn, the harness leaves on
+/// it): a harness that ignores EOF or never delivers a task notification fails the shape its row
+/// breaks. The working run's measures are read from a manifest carrying both clocks as `drive`
+/// counts them.
+/// Bite: skip the turns check (the answers-twice and notification rows), the `end` check (the
+/// turn-cap row), the pending check (the work-pending row), the forced-close check (the
+/// ignores-end-of-input row), judge the close by subtracting `session.yielded_at_ms` from
+/// `run.duration_ms` (the working row, whose clocks start apart), refuse for the model instead of
+/// the harness version (every refusal row).
 #[tokio::test]
 async fn controls_refuse_a_broken_harness_only() {
     let rows: Vec<(&str, Option<Fault>, Option<&str>)> = vec![
         ("a working harness", None, None),
         (
-            "c2 closes 1.5 s late",
-            Some((Control::C2, |m| Measures {
-                duration_ms: m.duration_ms.map(|d| d + 1_200),
-                ..m
-            })),
-            Some("c2"),
-        ),
-        (
-            "c2 closes before idle_s",
-            Some((Control::C2, |m| Measures {
-                duration_ms: m.duration_ms.map(|d| d - 600),
-                ..m
-            })),
-            Some("c2"),
-        ),
-        (
-            "c2 never stops",
+            "c2 answers twice",
             Some((Control::C2, |m| Measures {
                 turns: Some(2),
+                ..m
+            })),
+            Some("c2"),
+        ),
+        (
+            "c2 ends at the turn cap",
+            Some((Control::C2, |m| Measures {
                 end: Some("cap".to_owned()),
                 ..m
             })),
@@ -282,7 +294,13 @@ async fn controls_refuse_a_broken_harness_only() {
             "c1 notifications are never delivered",
             Some((Control::C1, |m| Measures {
                 turns: Some(1),
-                yielded_at_ms: Some(400),
+                ..m
+            })),
+            Some("c1"),
+        ),
+        (
+            "c1 ends with work pending",
+            Some((Control::C1, |m| Measures {
                 nothing_pending: Some(false),
                 ..m
             })),
