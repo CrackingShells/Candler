@@ -246,7 +246,7 @@ def make_holm() -> dict:
     return {"engine": engine(), "rows": rows}
 
 
-# ---- coverage and power -------------------------------------------------------------------
+# ---- coverage ----------------------------------------------------------------------------
 
 
 def make_coverage() -> dict:
@@ -261,19 +261,6 @@ def make_coverage() -> dict:
                     total += float(binom.pmf(k, n, p))
             rows.append({"n": n, "p": p, "coverage": total})
     return {"engine": engine(), "rows": rows}
-
-
-def make_power() -> dict:
-    n, p_a, p_b = 10, 0.2, 0.8
-    power = 0.0
-    for k1 in range(n + 1):
-        for k2 in range(n + 1):
-            if fisher_p(k1, n, k2, n) < ALPHA:
-                power += float(binom.pmf(k1, n, p_a) * binom.pmf(k2, n, p_b))
-    return {
-        "engine": engine(with_tie=True),
-        "rows": [{"n": n, "p_a": p_a, "p_b": p_b, "alpha": ALPHA, "power": power}],
-    }
 
 
 # ---- output -------------------------------------------------------------------------------
@@ -315,7 +302,6 @@ FILES = {
     "newcombe.toml": make_newcombe,
     "holm.toml": make_holm,
     "coverage.toml": make_coverage,
-    "power.toml": make_power,
 }
 
 
