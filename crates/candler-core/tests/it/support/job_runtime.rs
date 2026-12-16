@@ -21,7 +21,7 @@ use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_schemas::execution::JobEnd;
 use candler_schemas::primitives::Marker;
 use candler_schemas::process::ProcessStart;
-use candler_testkit::HANG;
+use candler_test_std::wait::HANG;
 use futures::future::BoxFuture;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal, kill_process, kill_process_group, test_kill_process};

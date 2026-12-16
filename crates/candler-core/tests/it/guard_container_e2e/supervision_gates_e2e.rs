@@ -13,7 +13,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use candler_testkit::HANG;
+use candler_test_std::wait::HANG;
 
 use candler_core::isolation::container::guard::{ContainerGuard, LostProof};
 use candler_core::isolation::docker::{ClientEnv, DockerCli, DockerDestroyer};

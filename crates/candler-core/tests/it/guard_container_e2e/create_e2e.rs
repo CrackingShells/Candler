@@ -37,7 +37,7 @@ use candler_harness::spec::{CommandSpec, Framing, Workspace};
 use candler_schemas::execution::JobState;
 use candler_schemas::primitives::{ContainerId, Digest, JobId, Marker, RunKey};
 use candler_schemas::process::ExitStatus;
-use candler_testkit::until;
+use candler_test_std::wait::until;
 use tokio::io::AsyncWriteExt as _;
 
 use crate::support::container_stop::{container_ref, inspect, labels};

@@ -3,7 +3,7 @@
 //! environment.
 #![cfg(unix)]
 
-use candler_testkit::copy_tree;
+use candler_test_std::oracle::copy_tree;
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};

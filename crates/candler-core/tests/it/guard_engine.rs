@@ -31,7 +31,7 @@ use candler_core::testing::env::evaluator_env;
 use candler_schemas::execution::EventPayload;
 use candler_schemas::outcome::{Cause, OutcomeRecord, Status};
 use candler_schemas::primitives::{NameVersion, RunKey};
-use candler_testkit::{HANG, until};
+use candler_test_std::wait::{HANG, until};
 use legacy_import::mini_copy_into;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal};

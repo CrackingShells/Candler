@@ -1,7 +1,7 @@
 #![cfg(test)]
 //! The Claude Code driver: the agent command and output discovery.
 
-use candler_testkit::file_list;
+use candler_test_std::oracle::file_list;
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};

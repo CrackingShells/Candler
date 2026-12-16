@@ -1,6 +1,6 @@
 //! The pieces of the input-seam guard: the two input trees, the fixture plug-in set up beside a
 //! [`World`], an environment for the plug-in, an independent sha256, and the scans for a canary.
-use candler_testkit::poll;
+use candler_test_std::wait::poll;
 
 use std::collections::BTreeMap;
 use std::fs;

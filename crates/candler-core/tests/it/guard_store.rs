@@ -4,7 +4,7 @@
 //! `serde_json`, never through the store's own readers alone.
 
 use crate::support;
-use candler_testkit::{copy_tree, snapshot};
+use candler_test_std::oracle::{copy_tree, snapshot};
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;

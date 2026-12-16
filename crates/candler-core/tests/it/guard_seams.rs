@@ -5,7 +5,7 @@
 //! vector of `cell_digest.toml`; none comes from the store's own layout.
 
 use crate::support;
-use candler_testkit::file_list;
+use candler_test_std::oracle::file_list;
 
 use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};

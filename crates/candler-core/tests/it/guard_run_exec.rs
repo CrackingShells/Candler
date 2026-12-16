@@ -4,7 +4,7 @@
 //! store's layout nor the experiment paths.
 
 use crate::support;
-use candler_testkit::file_list;
+use candler_test_std::oracle::file_list;
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;

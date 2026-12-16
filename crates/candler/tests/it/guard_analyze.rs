@@ -1157,7 +1157,7 @@ mod factor_shapes {
 
     use super::{EVALUATOR, analyze, record, request};
     use crate::support::cli_run::{World, world};
-    use candler_testkit::until;
+    use candler_test_std::wait::until;
 
     /// The world's file with its `model.id` factor replaced by `blocks`, and `fixed` added to
     /// its `[fixed]` table.

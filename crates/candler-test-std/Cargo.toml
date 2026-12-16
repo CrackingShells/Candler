@@ -1,6 +1,6 @@
 [package]
-name = "candler-testkit"
-description = "Tree and wait helpers shared by the test crates of the workspace; a dev-dependency only"
+name = "candler-test-std"
+description = "Tree walks, leak scan and bounded waits for the test suites of the workspace, on std alone; a dev-dependency only"
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true

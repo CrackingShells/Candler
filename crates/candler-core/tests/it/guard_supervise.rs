@@ -23,7 +23,7 @@ use candler_schemas::execution::{Envelope, StrayProcess};
 use candler_schemas::primitives::{JobId, Marker, Timestamp};
 use candler_schemas::process::{ChildRecord, ExitStatus, ProcessStart};
 use candler_schemas::raw::StreamName;
-use candler_testkit::{HANG, until};
+use candler_test_std::wait::{HANG, until};
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
@@ -221,7 +221,7 @@ fn stubborn(ready: &str) -> [&str; 5] {
     ]
 }
 
-/// The wait of [`candler_testkit::until`], run off the runtime: the runtime's own signal driver
+/// The wait of [`candler_test_std::wait::until`], run off the runtime: the runtime's own signal driver
 /// reaps the children a check looks for, so it must not be blocked while the check polls.
 async fn settle(what: &'static str, limit: Duration, check: impl FnMut() -> bool + Send + 'static) {
     tokio::task::spawn_blocking(move || until(what, limit, check))

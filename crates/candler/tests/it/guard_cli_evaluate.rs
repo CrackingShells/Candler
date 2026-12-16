@@ -3,7 +3,7 @@
 //! one of `candler run` (a PATH-fake docker client), with the `pool` plug-in of the engine guards.
 #![cfg(test)]
 #![cfg(unix)]
-use candler_testkit::{poll, until};
+use candler_test_std::wait::{poll, until};
 
 use crate::support::cli_run;
 use crate::support::seam;

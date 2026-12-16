@@ -1,30 +1,16 @@
-//! Tree and wait helpers for tests: one copy of each walk and of the wait that the test crates
-//! used to carry.
-//!
-//! This crate is a dev-dependency only (`publish = false`, no release line). It depends on `std`
-//! alone, and never on `candler-core`: a guard that checks the production walker or a digest
-//! must keep an expectation that does not come from the code it checks.
+//! The expectations a guard compares against: the tree walks and the leak scan, written in
+//! `std` alone so that none of them comes from the code a guard checks.
 //!
 //! Every walk is recursive and iterative, lists regular files only, and does not follow or list
 //! symbolic links (a link is skipped, so a test that plants one sees it left out). Relative
 //! paths are written with `/`. All helpers panic with the path on an I/O error, which in a test
 //! is a failure.
-//!
-//! [`until`] and [`poll`] are the one wait of the suite: a check that is polled while a process
-//! or a job runs elsewhere, ended by a limit.
 
-// A helper that fails a test panics: that is its error channel, as in the test files it serves.
 #![allow(clippy::panic, reason = "a failed test helper panics")]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
-
-/// How long a wait for something that must happen may last before a test gives up: a limit on a
-/// hang, never an oracle, and far above what any wait takes. A wait that ends by this limit
-/// fails the test; one that must clean up first uses [`poll`] with it.
-pub const HANG: Duration = Duration::from_secs(60);
 
 /// Calls `visit(absolute, relative)` for every regular file under `root`, in no fixed order.
 fn each_file(root: &Path, mut visit: impl FnMut(&Path, String)) {
@@ -126,41 +112,110 @@ pub fn file_paths(root: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// How long [`poll`] sleeps between two checks.
-const TICK: Duration = Duration::from_millis(25);
-
-/// Polls `check` until it holds or `limit` has passed; returns whether it held. The check runs
-/// once more at the limit, so a limit of zero is one plain check.
-///
-/// Use it only where the caller must act before it fails (kill a child, add the child's stderr
-/// to the message); every other wait is [`until`]. A check that stays false for a while proves
-/// nothing about the code under test, so no caller asserts that it did not hold: that is an event
-/// or an order the test observes.
-#[must_use]
-pub fn poll(limit: Duration, mut check: impl FnMut() -> bool) -> bool {
-    let end = Instant::now() + limit;
-    loop {
-        if check() {
-            return true;
-        }
-        if Instant::now() >= end {
-            return false;
-        }
-        std::thread::sleep(TICK);
-    }
+/// A source of a secret found by a scan: which named source held which form of the canary.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Leak {
+    /// The name of the source that held it.
+    pub source: String,
+    /// Which form was found.
+    pub kind: LeakKind,
 }
 
-/// Waits until `check` holds, for at most `limit`.
+/// Which form of the canary a scan found, or that it scanned nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LeakKind {
+    /// The canary itself.
+    Canary,
+    /// The canary in base64.
+    Base64,
+    /// Its first 16 characters.
+    Prefix,
+    /// The source held no bytes at all, so the scan proves nothing.
+    Empty,
+}
+
+/// Scans every named source for the canary, its base64 and its first 16 characters.
 ///
-/// A new caller gives a limit of at least 30 s: a wait that ends early only on a loaded machine
-/// is a flake, and the limit costs nothing when the check holds.
-///
-/// # Panics
-///
-/// Panics with `what` when `check` has not held within `limit`.
-pub fn until(what: &str, limit: Duration, check: impl FnMut() -> bool) {
-    assert!(
-        poll(limit, check),
-        "timed out after {limit:?} waiting for {what}"
-    );
+/// # Errors
+/// A [`Leak`] naming the first source that holds one of them, or that is empty.
+pub fn assert_clean(canary: &str, haystacks: &[(&str, &[u8])]) -> Result<(), Leak> {
+    let encoded = base64(canary.as_bytes());
+    let prefix: String = canary.chars().take(16).collect();
+    for (source, bytes) in haystacks {
+        let leak = |kind| Leak {
+            // BORROW: .to_owned() names the source in the leak
+            source: (*source).to_owned(),
+            kind,
+        };
+        if bytes.is_empty() {
+            return Err(leak(LeakKind::Empty));
+        }
+        let holds = |needle: &str| {
+            let needle = needle.as_bytes();
+            !needle.is_empty() && bytes.windows(needle.len()).any(|window| window == needle)
+        };
+        if holds(canary) {
+            return Err(leak(LeakKind::Canary));
+        }
+        // BORROW: explicit .as_str() instead of Deref coercion
+        if holds(encoded.as_str()) {
+            return Err(leak(LeakKind::Base64));
+        }
+        // BORROW: explicit .as_str() instead of Deref coercion
+        if holds(prefix.as_str()) {
+            return Err(leak(LeakKind::Prefix));
+        }
+    }
+    Ok(())
+}
+
+/// The oracle's own standard-alphabet base64 encoder with padding, independent of the product's:
+/// a leak scan that encoded the secret with the code it checks would agree with it by
+/// construction.
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = String::new();
+    for chunk in bytes.chunks(3) {
+        let mut group = [0_u8; 3];
+        for (slot, byte) in group.iter_mut().zip(chunk) {
+            *slot = *byte;
+        }
+        let [first, second, third] = group;
+        let word = (u32::from(first) << 16) | (u32::from(second) << 8) | u32::from(third);
+        for position in 0..4_usize {
+            if position > chunk.len() {
+                text.push('=');
+            } else {
+                let shift = 18_u32.saturating_sub(6 * u32::try_from(position).unwrap_or(0));
+                let index = usize::try_from((word >> shift) & 0x3f).unwrap_or(0);
+                text.push(char::from(ALPHABET.get(index).copied().unwrap_or(b'A')));
+            }
+        }
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::base64;
+
+    /// Guards: the oracle's encoder against the RFC 4648 section 10 vectors, a whole group, and
+    /// each padded tail.
+    /// Oracle: the RFC 4648 test vectors, written out by hand.
+    /// Bite: an alphabet or padding fault changes one of the encoded strings.
+    #[test]
+    fn guard_base64_rfc4648_vectors() {
+        for (plain, encoded) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(base64(plain.as_bytes()), encoded, "encoding {plain:?}");
+        }
+    }
 }

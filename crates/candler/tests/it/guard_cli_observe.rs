@@ -4,10 +4,10 @@
 //! real one, run from a directory outside the project with the PATH-fake docker client of
 //! `support/cli_run.rs`.
 #![cfg(test)]
-use candler_testkit::{poll, until};
+use candler_test_std::wait::{poll, until};
 
 use crate::support::cli_run;
-use candler_testkit::copy_tree;
+use candler_test_std::oracle::copy_tree;
 
 // The terminal rules are pure and use nothing of the binary, so the guard reads the file itself:
 // the binary's modules are not reachable from a test crate.

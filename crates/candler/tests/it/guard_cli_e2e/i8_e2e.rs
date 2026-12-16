@@ -14,7 +14,7 @@
 //! `/proc/*/environ` including `/proc/1/environ`, and the mounts); `candler ps`, `show` and
 //! `inspect` while the run is live; and, once it ended, the fake model's request log (what
 //! the gateway forwarded), the run and job directories, and every container the job made.
-use candler_testkit::{poll, until};
+use candler_test_std::wait::{poll, until};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write as _;

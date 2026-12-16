@@ -45,7 +45,7 @@ use candler_schemas::execution::{EventPayload, InvalidReason, JobState};
 use candler_schemas::primitives::{ContainerId, JobId, Marker, RunKey, Timestamp};
 use candler_schemas::process::ExitStatus;
 use candler_schemas::trace::EndedBy;
-use candler_testkit::{HANG, poll};
+use candler_test_std::wait::{HANG, poll};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use support::container_stop::{container_ref, inspect, labels};

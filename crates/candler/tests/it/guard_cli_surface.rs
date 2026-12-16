@@ -5,10 +5,10 @@
 //! a copy of the binary runs outside its source tree, and `show` and `diff` take a bare version.
 //! The binary is the real one; the verbs and options are read from its `--help`, so a verb or an
 //! option added later is found without editing the guards.
-use candler_testkit::{poll, until};
+use candler_test_std::wait::{poll, until};
 
 use crate::support::cli_run;
-use candler_testkit::snapshot;
+use candler_test_std::oracle::snapshot;
 
 use crate::support::seam;
 

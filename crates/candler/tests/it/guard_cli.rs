@@ -4,7 +4,7 @@
 //! `fixtures/cli/diff_keys.json`.
 
 use crate::support::seam::link_environment;
-use candler_testkit::file_paths;
+use candler_test_std::oracle::file_paths;
 use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::symlink;

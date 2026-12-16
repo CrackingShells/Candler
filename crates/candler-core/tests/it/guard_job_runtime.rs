@@ -30,7 +30,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::sync::watch;
 
-use candler_testkit::{HANG, poll, until};
+use candler_test_std::wait::{HANG, poll, until};
 
 use crate::support;
 

@@ -1,7 +1,7 @@
 //! What the guards of the legacy import share: the mini-corpus, the reader, the import into a
 //! store, a copy of a folder, a walk of a store and the projection of a stored record to the
 //! oracle's plain strings.
-pub use candler_testkit::copy_tree;
+pub use candler_test_std::oracle::copy_tree;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};

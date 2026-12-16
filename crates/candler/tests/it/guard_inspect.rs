@@ -4,7 +4,7 @@
 //! reading writes nothing. The stores are seeded by hand and the binary is the real one, run from
 //! an unrelated directory.
 
-use candler_testkit::snapshot;
+use candler_test_std::oracle::snapshot;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;

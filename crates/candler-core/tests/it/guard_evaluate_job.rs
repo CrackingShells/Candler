@@ -293,7 +293,7 @@ use candler_core::supervise::platform::process_start;
 use candler_schemas::process::ProcessStart;
 
 #[cfg(target_os = "linux")]
-use candler_testkit::{poll, until};
+use candler_test_std::wait::{poll, until};
 #[cfg(target_os = "linux")]
 use support::job_runtime::{all_gone, gone};
 

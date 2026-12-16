@@ -26,7 +26,7 @@ use candler_core::supervise::{EventSink, Supervisor};
 use candler_core::testing::fakes::Silent;
 use candler_schemas::container::ContainerRecord;
 use candler_schemas::primitives::{Digest, RunKey};
-use candler_testkit::{HANG, until};
+use candler_test_std::wait::{HANG, until};
 use serde_json::json;
 
 use crate::support::gateway::{
