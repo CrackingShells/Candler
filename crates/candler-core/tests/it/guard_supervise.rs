@@ -5,9 +5,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
@@ -32,7 +30,7 @@ use candler_test_core::fixtures::ids::run_key;
 
 use crate::support;
 use crate::support::job_runtime::{all_gone, gone, read_tree};
-use crate::support::process::{KillGroups, KillPids, await_trap, caught, trapping_argv};
+use crate::support::process::{Bystander, KillGroups, KillPids, await_trap, caught, trapping_argv};
 
 /// The marker every test child receives.
 const MARKER: &str = "m1-supervisor-guard";
@@ -688,14 +686,9 @@ async fn the_ladder_signals_exactly_the_group_it_spawned() {
         )
         .expect("a child");
     // A child the supervisor did not spawn, in a group of its own.
-    let argv = trapping_argv(&other_log);
-    let mut bystander = Command::new("sh")
-        .args(argv.iter().skip(1))
-        .process_group(0)
-        .spawn()
-        .expect("a bystander");
+    let mut bystander = Bystander::spawn(&other_log, true);
     await_trap(&asked_log);
-    await_trap(&other_log);
+    await_trap(&late_log);
     let (asked_exit, late_exit, natural_exit) =
         tokio::join!(asked.stop(), late.wait(), natural.wait());
     let kill = ExitStatus::Signal {
@@ -712,12 +705,8 @@ async fn the_ladder_signals_exactly_the_group_it_spawned() {
         natural_exit.expect("an exit").status,
         ExitStatus::Code { code: 0 }
     );
-    let alive = bystander.try_wait().expect("a status").is_none();
-    let heard = caught(&other_log);
-    // EXPLICIT: handle kill of this test's own unreaped child; no pid or group number is passed
-    let _ = bystander.kill();
-    let _ = bystander.wait();
-    assert!(alive, "the bystander was ended");
+    assert!(bystander.alive(), "the bystander was ended");
+    let heard = bystander.caught();
     assert!(heard.is_empty(), "the bystander caught {heard:?}");
 }
 
@@ -1348,8 +1337,9 @@ async fn reap_refuses_a_record_whose_group_the_process_does_not_lead() {
     let _cleanup = KillGroups::in_dir(records.path());
     let (_, json, _) = only_record(records.path());
     // A child that stays in the test's own group, with a record that says it leads its own.
-    let mut bystander = Command::new("sleep").arg("30").spawn().expect("a child");
-    let pid = bystander.id();
+    let work = tempfile::tempdir().expect("a temp dir");
+    let mut bystander = Bystander::spawn(&work.path().join("bystander"), false);
+    let pid = bystander.pid();
     let mut forged = json.clone(); // BORROW: .clone() forges a copy and leaves the true record alone
     if let Some(map) = forged.as_object_mut() {
         map.insert("pid".to_owned(), json!(pid));
@@ -1370,12 +1360,11 @@ async fn reap_refuses_a_record_whose_group_the_process_does_not_lead() {
         .reap(None, &record, &stop_spec(None, 200))
         .await
         .expect("a report");
-    let alive_after = bystander.try_wait().expect("a status").is_none();
-    // EXPLICIT: handle kill of this test's own unreaped child; no pid or group number is passed
-    let _ = bystander.kill();
-    let _ = bystander.wait();
+    let alive_after = bystander.alive();
+    let heard = bystander.caught();
     assert_eq!(report.refusal, Some(ReapRefusal::GroupMismatch));
     assert!(alive_after, "the bystander was ended");
+    assert!(heard.is_empty(), "the bystander caught {heard:?}");
     drop(template);
 }
 

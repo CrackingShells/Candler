@@ -13,7 +13,7 @@ use candler_test_core::fakes::events::Silent;
 use serde_json::json;
 use tokio::sync::watch;
 
-use crate::support::process::KillGroups;
+use crate::support::process::{Bystander, KillGroups};
 
 /// What an item must come to, as a hand literal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +100,9 @@ async fn check(row: Row) {
     let records = tempfile::tempdir().expect("a temp dir");
     let _cleanup = KillGroups::in_dir(records.path());
     let cwd = tempfile::tempdir().expect("a temp dir");
+    // A group the client did not spawn: a stop that names any other group would reach it.
+    let work = tempfile::tempdir().expect("a temp dir");
+    let mut bystander = Bystander::spawn(&work.path().join("bystander"), true);
     let (flip, cancel) = watch::channel(false);
     let command = stub(name, records.path(), cwd.path());
     // Keeps the sender alive when it is not used, so that the watch is not "dropped".
@@ -146,6 +149,12 @@ async fn check(row: Row) {
             _ => {}
         }
     }
+    assert!(
+        bystander.alive(),
+        "{name}: the group of the client's neighbour was ended"
+    );
+    let heard = bystander.caught();
+    assert!(heard.is_empty(), "{name}: the neighbour caught {heard:?}");
     // A stub that catches a `TERM` logs it; a stop that was asked for ends the stub with one.
     let signals = std::fs::read_to_string(cwd.path().join("signals")).unwrap_or_default();
     assert_eq!(
@@ -167,7 +176,7 @@ async fn check(row: Row) {
     }
 }
 
-/// Guards: R6 — a request ends within its deadline with exactly one outcome per item, and every failure path of an evaluator is told apart: an item it never reports is `not_measured {instrument_error}`, an item the request deadline cuts off is `not_measured {deadline}`, a cancel answered with `-32800` needs no stop, a result that arrives after the deadline but inside the cancel grace is discarded, a partial frame is `instrument_error`, 4 MB of stderr does not block the child, and a caller's cancel ends the request in `Cancelled` with a `cancel` line sent, and a stub is stopped (it catches a `TERM`) exactly on the paths that need a stop. Oracle: hand-written expected statuses per stub, and the `TERM`s each stub logs in its own directory; JSON-RPC 2.0 §5.1 for the `-32800` answer and R01's deadline text.
+/// Guards: R6 — a request ends within its deadline with exactly one outcome per item, and every failure path of an evaluator is told apart: an item it never reports is `not_measured {instrument_error}`, an item the request deadline cuts off is `not_measured {deadline}`, a cancel answered with `-32800` needs no stop, a result that arrives after the deadline but inside the cancel grace is discarded, a partial frame is `instrument_error`, 4 MB of stderr does not block the child, and a caller's cancel ends the request in `Cancelled` with a `cancel` line sent, a stub is stopped (it catches a `TERM`) exactly on the paths that need a stop, and a trapping group the client did not spawn hears nothing. Oracle: hand-written expected statuses per stub, and the `TERM`s each stub logs in its own directory; JSON-RPC 2.0 §5.1 for the `-32800` answer and R01's deadline text.
 /// Bite: request a stop on a path that needs none (the `-32800` answer, an exit by itself), or drop the stop of a hung stub.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn every_failure_path_of_an_evaluator_is_accounted_for() {

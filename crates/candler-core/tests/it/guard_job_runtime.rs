@@ -42,7 +42,7 @@ use support::job_runtime::{
     stub_docker, term_child,
 };
 use support::job_store::job_record;
-use support::process::caught;
+use support::process::{Bystander, caught};
 
 /// The re-exec entry of the supervisor child that B32 and B33 start; it guards nothing itself. It
 /// does nothing unless `CANDLER_TEST_SUPERVISOR_JOB` names a job: run on its own it is an empty
@@ -98,7 +98,7 @@ fn kinds_of(dir: &JobDir) -> (Vec<String>, Option<JobEnd>) {
 }
 
 /// Guards: I15, I20 — SIGTERM delivers Killed to the body, its children die through the ladder, job.ended(killed) is last whatever end the body returns, the lock is free.
-/// Oracle: the OS, the literal event kinds, and the `TERM`s each child logs (two, then `KILL`).
+/// Oracle: the OS, the literal event kinds, the `TERM`s each child logs (two, then `KILL`), and the empty logs of a trapping bystander in the test's group and one in a group of its own.
 /// Bite: the SIGTERM handler does not send Killed, or the runtime ends the job with the body's end.
 #[test]
 fn b32_sigterm_seals_killed() {
@@ -155,6 +155,11 @@ fn b32_sigterm_seals_killed() {
         .map(|pid: u32| (pid, process_start(pid)))
         .collect();
     assert_eq!(children.len(), 2);
+    // Reaps the children whatever path the test leaves by.
+    let _reap = support::process::KillPids(children.clone()); // BORROW: .clone() gives the cleanup its own list
+    // Processes the body did not spawn: one in the test's group, one in a group of its own.
+    let mut same_group = Bystander::spawn(&work.path().join("bystander-same"), false);
+    let mut own_group = Bystander::spawn(&work.path().join("bystander-own"), true);
 
     // The control: while the job runs, its lock is held and its log has no `job.ended`.
     assert_eq!(JobLock::probe(&dir).expect("a probe"), LockState::Held);
@@ -198,6 +203,17 @@ fn b32_sigterm_seals_killed() {
         JobLiveness::Ended(JobEnd::Killed)
     );
 
+    for (label, bystander) in [
+        ("test's group", &mut same_group),
+        ("own group", &mut own_group),
+    ] {
+        assert!(bystander.alive(), "the bystander in the {label} was ended");
+        assert_eq!(
+            bystander.caught(),
+            Vec::<String>::new(),
+            "the bystander in the {label} was signalled"
+        );
+    }
     // Each child was stopped through the ladder: it caught `TERM` twice, then `KILL` ended it.
     for index in 0..children.len() {
         assert_eq!(
