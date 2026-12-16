@@ -54,7 +54,7 @@ A scope names the topic of the commit, never the action or a layer (`core`, `mis
 | Surfaces | `library`, `cli`, `mcp` |
 | Wire schemas | `schemas` |
 | Documents | `design`, `readme`, `contributing` |
-| Repository | `repo`, `release`, `deps` |
+| Repository | `repo`, `release`, `deps`, `test-suite` (the test suite as a whole: its rules, support and cost) |
 
 ## Versioning
 
