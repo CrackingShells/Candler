@@ -1,7 +1,10 @@
 # Every real-Docker guard of the `it` test binaries, as the Linux engine runs them.
-# The line `# filter:` below is the one place the e2e filter is written: this file, the Gates job
-# of ci.yml and the container-e2e workflow all read it from here.
-# filter: test(/^guard_container_e2e::/) | test(/^guard_cli_e2e::/)
+# The line `# filter:` below is where the e2e filter is written: this file, the Gates job of ci.yml
+# and the container-e2e workflow read it from here. `.config/nextest.toml` repeats it as the filter
+# of the serial group, since nextest reads no filter from a file; the Gates job checks that the two
+# are the same text. The filter leaves out the fake-docker tests of `guard_cli_e2e::shim_refusals`:
+# they are not real-Docker guards, and they stay out of the serial group.
+# filter: test(/^guard_container_e2e::/) | (test(/^guard_cli_e2e::/) & !test(/^guard_cli_e2e::shim_refusals::/))
 # The other lines are the output of
 #   cargo nextest list -p candler-core -p candler --test it --run-ignored only -E '<filter>' --message-format oneline
 # Regenerate after a guard is added, renamed or removed:
