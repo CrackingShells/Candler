@@ -78,14 +78,14 @@ impl CellRun {
 
     /// The record with the evaluator-only inputs of its experiment.
     #[must_use]
-    pub fn with_evaluation_inputs(mut self, evaluation_inputs: Vec<DigestRef>) -> Self {
+    pub(crate) fn with_evaluation_inputs(mut self, evaluation_inputs: Vec<DigestRef>) -> Self {
         self.evaluation_inputs = evaluation_inputs;
         self
     }
 
     /// The record with the readings of the named packages in its env image.
     #[must_use]
-    pub fn with_packages(mut self, packages: PackageReadings) -> Self {
+    pub(crate) fn with_packages(mut self, packages: PackageReadings) -> Self {
         self.packages = packages;
         self
     }

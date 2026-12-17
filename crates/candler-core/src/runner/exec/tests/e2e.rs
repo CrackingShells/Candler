@@ -3,22 +3,21 @@
 //!
 //! The container carries the label `candler.test=workspace_file` and a name of its own, and is removed by that
 //! name when the test ends.
-#![cfg(test)]
 
 use std::process::Command;
 use std::time::Duration;
 
-use candler_core::isolation::container::mounts::{MountMode, MountSpec};
-use candler_core::isolation::model::{
+use crate::isolation::container::mounts::{MountMode, MountSpec};
+use crate::isolation::model::{
     ContainerPlan, ImageId, ImageRef, Labels, Limits, NetworkName, UserSpec,
 };
-use candler_core::runner::evidence::Inputs;
-use candler_core::runner::exec::{mount_inputs, mounted_inputs};
-use candler_core::store::Store;
+use crate::runner::evidence::Inputs;
+use crate::runner::exec::{mount_inputs, mounted_inputs};
+use crate::store::Store;
 use candler_harness::spec::PreparedFile;
 use candler_schemas::primitives::{JobId, RelPath};
 
-use crate::support::test_image::{TESTAGENT_CONTEXT, TestImage};
+use crate::test_support::test_image::{TESTAGENT_CONTEXT, TestImage};
 
 /// The label of the container this test starts.
 const LABEL: &str = "candler.test=workspace_file";

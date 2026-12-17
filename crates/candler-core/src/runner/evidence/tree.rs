@@ -10,7 +10,7 @@ use super::{Evidence, Inputs};
 /// Why a tree could not be built.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
-pub enum EvidenceError {
+pub(crate) enum EvidenceError {
     /// An output path is not a relative path.
     #[error("output path `{path}` is not a relative path: {detail}")]
     Path {
@@ -47,7 +47,7 @@ fn under(path: &str, root: &str) -> bool {
 /// # Errors
 /// [`EvidenceError::Path`] for an output path that is not relative, and
 /// [`EvidenceError::Tree`] for outputs that repeat a path or nest a path under a file.
-pub fn tree_json(evidence: &Evidence, inputs: &Inputs) -> Result<RunTree, EvidenceError> {
+pub(crate) fn tree_json(evidence: &Evidence, inputs: &Inputs) -> Result<RunTree, EvidenceError> {
     let envs: BTreeSet<&str> = evidence
         .outputs
         .iter()

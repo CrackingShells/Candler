@@ -1303,7 +1303,7 @@ fn check_pins(stored: &Comparable, fresh: &Comparable) -> Vec<Deviation> {
 /// the harness version, the pin of each reference and the digest of each input and
 /// environment, in path order. A deviation holds names and digests, never a secret.
 #[must_use]
-pub fn check_facts(
+pub(crate) fn check_facts(
     stored: &Comparable,
     fresh: &Comparable,
     resolution: &Resolution,
@@ -1344,7 +1344,7 @@ pub fn check_facts(
 /// The deviation of the secrets: one entry at `secrets` that lists, by name, the secrets the
 /// stored attempts saw present and the ones that are still present, when some are gone.
 #[must_use]
-pub fn check_secrets(
+pub(crate) fn check_secrets(
     stored: &[SecretPresence],
     present: &BTreeSet<SecretName>,
 ) -> Option<Deviation> {
