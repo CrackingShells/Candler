@@ -225,15 +225,16 @@ cannot move; the `rigs` leaf narrows them):
 - held: rigs (`job_orchestrate`, `session_rig`, `wiring`, `harness_facts`, `supervision_gates`, `pins`):
   `RunOutputs::new`, `IsolatedRequest::{new, with_container}` (also `guard_container_record`, `create_e2e`,
   `mcp_tools_e2e`), `NetworkName::{for_job, egress_for_job, allow_for, belongs_to}` (also `guard_cli_e2e`,
-  `guard_egress_proxy` on `Rig`/`FakeGateway`, `egress_e2e`), `GatewayHandle::{new, agent_networks, run_tag,
+  `guard_egress_proxy` on `Rig`/`FakeGateway`, `egress_e2e`). Note for `rigs`: `guard_egress_proxy.rs` lines 21-29 call `allow_for` and
+  `belongs_to` with no rig, so splitting those tests into route A would free both methods, `GatewayHandle::{new, agent_networks, run_tag,
   run_base_url}`, `parse_packages` (`guard_run_evidence` on `FakeReads`).
 - held: rigs via T4 (`src/test_support/{container_stop,test_image}.rs` into `tests/it` and `candler-test-core`):
   `ContainerRef::new`, `Inspect::new`, `InspectState::new`, `context_digest`.
 - held: driver crate (the guard links `ClaudeCodeDriver`/`OpenCodeDriver`, a second `candler_core`):
   `PackageProbe`, `PackageProbe::{new, read}` (`guard_image`, `control_e2e`, `env_image_e2e`), `base_tag`,
   `probe_env`, `probe_spec`, `DockerImageService::base` (`control_e2e`, `controls_e2e` on rigs).
-- `HardLimits` and its five fields stay `pub`: C4 through `ControlSpec::new` (`control.rs`, gateway leaf). If that
-  leaf makes `ControlSpec::new` internal, `HardLimits` narrows with it.
+- `HardLimits` and its five fields: narrowed after the rebase onto the merged gateway leaf, whose `ControlSpec::new`
+  is `pub(crate)`; no user outside the module remains (I5 settled: `hardening` is internal, as the README row says).
 `guard_declared_inputs` and `guard_run_exec` (route A in the table) need no move now: their items are the held
 T4 constructors.
 
