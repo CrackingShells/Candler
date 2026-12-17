@@ -246,3 +246,38 @@ Files touched: `experiment/{budget,mod}.rs`, `resolve/**` and `manifest/compare.
 `runner/exec/session.rs`, `crates/candler-core/tests/it/{guard_resolve,guard_resolve_surface,
 guard_ground_truth_refusal,guard_ref_context,guard_reference_pin,guard_reference_plan,support/pins}.rs`,
 the core README, `__design__/architecture.md`.
+
+---
+
+# Joint 2, second pass (coordinator's ordered list)
+
+Commits: `refactor(test-suite): keep Layered and the egress detail private` (Layered),
+`keep EgressRefusal::detail private`, `keep egress settle private`, plus a lint-fix commit.
+
+| row | result |
+|---|---|
+| `EgressRefusal::detail` | private. Route B in the end: the 6 reads in `guard_egress_setting` use `Display` (it is `{detail}`); red under "drop the entry from the detail text": `egress_checked_at_resolve`, `egress_parse_table` |
+| `Layered` (struct, `new`, `resolve`) | private. `the_highest_layer_*` moved (route A) into `resolve/layers/tests.rs`; `guard_resolve`, `guard_run_plan`, `guard_silent_acceptance` go through `Resolver::resolve` with no step, one helper `support::pins::layers`. Red under "file layer outranks explicit": the moved test, `guard_run_plan::set_replicates_is_honoured`, `guard_resolve::job_caps_and_replicates_...` (the first mutation, dropping one `.rev()`, did not bite: it only reorders duplicates inside one layer) |
+| `settle` | private. The parse table `egress_parse_table` moved (route A) into `resolve/steps/egress/tests.rs`; R13, R14, R15, R16 build `HostPort` from hand-sorted data (`support::pins::hostports`, no sort or dedup). Red under "drop `entries.dedup()`": the moved test. R16 `egress_allowlist_holds_on_a_real_daemon` ran green once on Docker under the lock, `--run-ignored only`, 35.7 s test, 53 s wall; it cleans its own objects, none of mine left |
+| `manifest::compare` (7 rows) | **held: support chain (data leaf)**, per the coordinator; not touched |
+
+## Still held, not done (cost cap)
+
+- Concrete steps (`EgressStep`, `HarnessIdentityStep`, `ImageIdStep`, `ReferencePinStep`, `SessionModeStep`, their `new`), `register_reference_steps`, `MODE_SESSION`: need the `register_m2b_steps` rig (or a lib-test move of mixed files that use `ClaudeCodeDriver`, which links a different `candler_core`, so the T4 route does not reach them).
+- `SessionRefusal::check`: `guard_session` asserts the failed check name; no API route shows it besides the variant, so route A means moving the 1585-line file.
+- `Pinned`, `PinStore::held`: the pointer-identity guard in `guard_reference_plan` needs the plan rig.
+
+## Fact asked for: `--max-turns` and `--max-budget-usd`
+
+My joint 2 statement was wrong for the harness crates. `candler-harness-claude-code`
+`driver.rs::argv` (lines 142 to 148) pushes `--max-turns` and `--max-budget-usd` from
+`cap_text(cell, BUDGET_PER_RUN_TURNS / BUDGET_PER_RUN_MAX_COST_USD)`, i.e. from the cell's
+`budget.per_run.*` values; `check_settings` validates them, and `guard_claude_code_driver` names both
+flags. `candler-harness-opencode` builds neither: `prepare.rs` refuses the turn cap
+(`TURNS_REFUSAL`). So the removed `RunCaps::flags` duplicated the Claude Code driver; the expiry is
+still built only in `isolation/container/run.rs`, with no guard.
+
+## Filter on the tip
+
+Same filter: 177 listed (base 177), 176 non-ignored all pass, plus the one ignored guard run on
+Docker. Per file moves change the split (lib `resolve::` tests 5 to 7 where two guards moved in, `it` tests two fewer), not the total. Clippy, `cargo doc -D warnings` and the linux check pass.
