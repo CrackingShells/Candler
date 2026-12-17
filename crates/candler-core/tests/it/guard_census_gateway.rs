@@ -6,15 +6,11 @@
 //! image on requests carrying tool descriptions and schemas, message text and a system prompt
 //! that held canary words, and none of them is in it.
 
-use crate::support;
 use crate::support::wiring;
 
 use candler_core::isolation::gateway::census_of;
-use candler_core::manifest::compare::{ArmView, Verdict, class_verdict};
-use candler_schemas::execution::RunManifest;
-use candler_schemas::primitives::{FieldPath, RunKey};
+use candler_schemas::primitives::RunKey;
 use serde_json::{Value, json};
-use support::run_plan::{Facts, Run, manifest};
 use wiring::{DENIED_RUN, LOG_RUN, LOG_TAG, Scenario, census_log, census_log_deny_shell, run};
 
 /// The run of the recorded log that carried no tools at all.
@@ -219,14 +215,6 @@ fn census_gateway_run_records_the_instruction_files_of_the_first_request_with_to
     );
 }
 
-/// A row of the verdict guard: its name, two arms' census values and the verdict between them.
-type Row<'a> = (
-    &'a str,
-    &'a [(&'a str, Value)],
-    &'a [(&'a str, Value)],
-    Verdict,
-);
-
 /// Guards: amendment A1 and `opencode_settings` — a run of `bypassPermissions` with
 /// `tools.disallowed: ["Bash"]` offers the shell tool in no request: `census.tools` is the twelve
 /// names less `shell`, and no stored line names `shell` or `bash`.
@@ -256,88 +244,5 @@ fn census_gateway_denied_shell_is_offered_in_no_request() {
             !stream.contains(&format!("\"{tool}\"")),
             "{tool} was offered to the model in a denied run: {stream}"
         );
-    }
-}
-
-/// The manifest of an arm: a clean provenance block, and the census values `census` lists.
-fn arm(census: &[(&str, Value)]) -> Result<ArmView, candler_core::manifest::compare::VerdictError> {
-    let facts = Facts {
-        secrets: Vec::new(),
-        ..Facts::base()
-    };
-    let base = manifest(&Run {
-        model: "m1",
-        replicate: 1,
-        attempt: 1,
-        facts: &facts,
-        integrity: json!({"kind": "valid"}),
-        sealed: true,
-        job: None,
-    });
-    let mut doc = serde_json::to_value(&base).expect("manifest JSON");
-    let source = json!({"kind": "experiment_file"});
-    let mut measured = vec![
-        json!({"path": "provenance.eval_infra.commit", "value": "abc1234", "source": source}),
-        json!({"path": "provenance.eval_infra.dirty", "value": false, "source": source}),
-        json!({"path": "provenance.sandbox_contract", "value": "candler-container@1", "source": source}),
-    ];
-    for (path, value) in census {
-        measured.push(json!({"path": path, "value": value, "source": source}));
-    }
-    doc["measured"] = Value::Array(measured); // INDEX: a JSON object member
-    let manifest: RunManifest = serde_json::from_value(doc).expect("a manifest");
-    ArmView::from_manifest(&manifest)
-}
-
-/// Guards: amendment A1 — a tool list the gateway saw never equals a harness's own report, a
-/// collected command's, or none, however alike the names; two gateway lists of the same names
-/// are comparable, and of other names are not.
-/// Oracle: the A1 decision's condition 3, written as one row per pair of arms.
-/// Bite: `census.source` ignored by the verdict (the first three rows pass as comparable), or
-/// compared in place of the names (the control row refuses).
-#[test]
-fn census_gateway_verdict_never_takes_a_gateway_list_for_another_source() {
-    let tools = json!(["Read", "Write"]);
-    let gateway = [
-        ("census.init_tools", tools.clone()),
-        ("census.source", json!("gateway")),
-    ]; // BORROW: the row owns its list
-    let harness = [("census.init_tools", tools.clone())]; // BORROW: the row owns its list
-    let collected = [
-        ("census.init_tools", tools.clone()),
-        ("census.source", json!("collected")),
-    ]; // BORROW: the row owns its list
-    let other = [
-        ("census.init_tools", json!(["Read"])),
-        ("census.source", json!("gateway")),
-    ];
-    let refused = Verdict::Refused(vec![
-        "census.init_tools".parse::<FieldPath>().expect("a path"),
-    ]);
-    let rows: [Row<'_>; 5] = [
-        (
-            "against the harness's own",
-            &gateway,
-            &harness,
-            refused.clone(),
-        ), // BORROW: the row owns its verdict
-        (
-            "against a collected one",
-            &gateway,
-            &collected,
-            refused.clone(),
-        ), // BORROW: the row owns its verdict
-        ("against none", &gateway, &[], refused.clone()), // BORROW: the row owns its verdict
-        ("against other names", &gateway, &other, refused),
-        (
-            "against the same names",
-            &gateway,
-            &gateway,
-            Verdict::Comparable,
-        ),
-    ];
-    for (case, one, two, want) in rows {
-        let verdict = class_verdict(&[arm(one), arm(two)]);
-        assert_eq!(verdict, want, "{case}");
     }
 }

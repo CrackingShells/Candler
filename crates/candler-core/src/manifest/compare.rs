@@ -61,7 +61,7 @@ const TYPED_ROOTS: &[&str] = &["harness", "snapshots", "inputs", "environments"]
 /// Why a verdict could not be reached.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
-pub enum VerdictError {
+pub(crate) enum VerdictError {
     /// An arm whose record cannot be compared; the comparability class has no verdict.
     #[error("malformed arm: {problem} ({path})")]
     Malformed {
@@ -75,7 +75,7 @@ pub enum VerdictError {
 /// Whether the arms of a comparability class are comparable.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Verdict {
+pub(crate) enum Verdict {
     /// The arms differ only in the declared factors.
     Comparable,
     /// The arms differ elsewhere, at these paths, sorted and without duplicates.
@@ -86,7 +86,7 @@ pub enum Verdict {
 
 /// What the comparison reads of one arm.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ArmView {
+pub(crate) struct ArmView {
     comparable: Comparable,
     treatment: Vec<TreatmentEntry>,
     init_tools: Option<JsonValue>,
@@ -115,7 +115,7 @@ impl ArmView {
     /// [`VerdictError::Malformed`] when a value sits at a root the typed fields own, or when
     /// `census.init_tools` is measured twice. The order and uniqueness of the `comparable` lists
     /// are the schema reader's to refuse: a [`Comparable`] cannot be built without it.
-    pub fn from_manifest(manifest: &RunManifest) -> Result<Self, VerdictError> {
+    pub(crate) fn from_manifest(manifest: &RunManifest) -> Result<Self, VerdictError> {
         let comparable = manifest.comparable();
         for value in comparable.values() {
             let root = value.path().segments().next().unwrap_or_default();
@@ -189,7 +189,7 @@ impl ArmView {
 
     /// Whether the run was imported: its manifest holds an import record.
     #[must_use]
-    pub const fn is_imported(&self) -> bool {
+    pub(crate) const fn is_imported(&self) -> bool {
         self.imported
     }
 
@@ -206,27 +206,6 @@ impl ArmView {
         self.init_tools.as_ref()
     }
 }
-
-/// The top-level manifest fields outside the cell hash: the set `hashed_paths.toml` calls
-/// `nuisance`. No `comparable.*` path is in it. The verdict never reads it: it diffs
-/// `comparable` alone, and a test pins this set to the hand-written one.
-pub const NUISANCE_PATHS: &[&str] = &[
-    "schema",
-    "run",
-    "experiment",
-    "treatment",
-    "sources",
-    "secrets",
-    "measured",
-    "deviations",
-    "started_at",
-    "ended_at",
-    "host",
-    "job",
-    "evaluation_inputs",
-    "integrity",
-    "import",
-];
 
 /// The leaves of one arm by path segments; a path two parts both claim holds both leaves.
 type Leaves = BTreeMap<Vec<String>, Vec<Option<Value>>>;
@@ -574,7 +553,7 @@ fn imported_refused(views: &[&ArmView]) -> Vec<FieldPath> {
 /// does not refuse: arms that agree on commit, flag, contract and rules pool, on the assumption
 /// that one legacy launch is one checkout; no declared factor pools arms of two legacy builds.
 #[must_use]
-pub fn class_verdict(arms: &[Result<ArmView, VerdictError>]) -> Verdict {
+pub(crate) fn class_verdict(arms: &[Result<ArmView, VerdictError>]) -> Verdict {
     let errors: Vec<VerdictError> = arms
         .iter()
         .filter_map(|arm| arm.as_ref().err())
@@ -631,3 +610,6 @@ pub fn class_verdict(arms: &[Result<ArmView, VerdictError>]) -> Verdict {
         Verdict::Refused(refused)
     }
 }
+
+#[cfg(test)]
+mod tests;

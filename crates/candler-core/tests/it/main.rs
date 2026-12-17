@@ -12,7 +12,6 @@ mod guard_analysis_report;
 mod guard_analysis_summary;
 mod guard_assert_clean;
 mod guard_census_gateway;
-mod guard_comparability;
 mod guard_config_check;
 mod guard_container_e2e;
 mod guard_container_record;
