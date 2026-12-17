@@ -95,7 +95,7 @@ impl EgressRefusal {
 
     /// What is wrong, for the author of the experiment.
     #[must_use]
-    pub fn detail<'a>(&'a self) -> &'a str {
+    pub(crate) fn detail<'a>(&'a self) -> &'a str {
         match self {
             Self::Invalid { detail } | Self::WithBridge { detail } => detail.as_str(),
         }
