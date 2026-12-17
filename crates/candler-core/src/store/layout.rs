@@ -56,7 +56,7 @@ impl StoreLayout {
 
     /// The marker file `store.json`.
     #[must_use]
-    pub fn marker(&self) -> PathBuf {
+    pub(crate) fn marker(&self) -> PathBuf {
         self.root.join(MARKER)
     }
 
@@ -74,7 +74,7 @@ impl StoreLayout {
 
     /// The directory that receives the unfinished runs a retry moved aside: `runs/.replaced/<key>-<n>`.
     #[must_use]
-    pub fn replaced_dir(&self, run: &RunKey, n: u32) -> PathBuf {
+    pub(crate) fn replaced_dir(&self, run: &RunKey, n: u32) -> PathBuf {
         self.runs_dir().join(".replaced").join(format!("{run}-{n}"))
     }
 
@@ -140,7 +140,7 @@ impl StoreLayout {
 
     /// The directory of one evaluator's outcome files for a run.
     #[must_use]
-    pub fn evaluator_dir(&self, run: &RunKey, evaluator: &NameVersion) -> PathBuf {
+    pub(crate) fn evaluator_dir(&self, run: &RunKey, evaluator: &NameVersion) -> PathBuf {
         self.run_outcomes_dir(run).join(evaluator.as_str()) // BORROW: explicit .as_str() instead of Deref coercion
     }
 

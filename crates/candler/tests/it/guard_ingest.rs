@@ -13,8 +13,8 @@ use candler_core::import::raw::{RawIngestError, Recognised, ingest_raw_with};
 use candler_core::import::streams::ReaderFactory;
 use candler_core::store::Store;
 use candler_harness::reader::TraceReader;
-use candler_schemas::primitives::Digest;
 use candler_harness_claude_code::{ClaudeCodeReader, detect};
+use candler_schemas::primitives::Digest;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -389,7 +389,12 @@ fn i1_a_directory_with_no_stream_is_refused() {
     assert!(matches!(error, RawIngestError::NoStream { .. }), "{error}");
     assert_eq!(store.runs().expect("runs list").len(), 0);
     assert!(matches!(
-        ingest_raw(&store, &traces.join("missing"), &recognise, readers().as_ref()),
+        ingest_raw(
+            &store,
+            &traces.join("missing"),
+            &recognise,
+            readers().as_ref()
+        ),
         Err(RawIngestError::Unreadable { .. })
     ));
 }

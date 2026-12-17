@@ -5,14 +5,13 @@
 //! joined string and the path components sort them in opposite orders), a file link, a directory
 //! link, a non-ASCII name and a hidden file. The literals below were taken from the code as it was
 //! before the walkers were merged, so they are the vector a refactor must keep.
-#![cfg(test)]
 
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
 
-use candler_core::isolation::image::base_tag;
-use candler_core::tree::BuildContext;
+use super::BuildContext;
+use crate::isolation::image::base_tag;
 
 /// The digest of the build inputs of [`write_context`].
 const BUILD_INPUT_DIGEST: &str =
@@ -37,6 +36,7 @@ fn write_context(root: &Path) {
 /// Guards: the build inputs of a context with nested directories, `a-b` and `a/b`, a file link, a
 /// directory link, a non-ASCII name and a hidden file digest to the pinned literal, and its base
 /// tag is the pinned literal. Oracle: the literals, taken from the code before the walkers merged.
+/// Bite: a context walk that skips links instead of recording them changes the digest.
 #[test]
 fn guard_build_context() {
     let dir = tempfile::tempdir().unwrap();
@@ -54,6 +54,7 @@ fn guard_build_context() {
 /// Guards: a staged copy of a listing is the tree its digest covers: the build context read from
 /// the staged copy has the digest of the one it was staged from, links included. Oracle: the
 /// digest of the source, taken before the copy exists.
+/// Bite: a stage that does not make the links again changes the digest of the copy.
 #[test]
 fn a_staged_copy_has_the_digest_of_its_listing() {
     let dir = tempfile::tempdir().unwrap();

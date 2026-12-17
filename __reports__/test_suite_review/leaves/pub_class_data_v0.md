@@ -209,3 +209,82 @@ already documented); README rows `frames`, `trace`, `store` and `import` kept, `
 G-import-mini 7 tests rewritten (B), G-store 1 test moved (A), G-build-context 4 tests moved (A),
 G-ingest 8 call sites, 2 deletions (D2). Each of the 20 or so touched guards seen red once. About
 $3-4 of the $6.
+
+## Joint 2: what was done
+
+Adjudication (coordinator): reading X of D1 with the rule "a README row makes an item API when it names
+it or describes it as something a consumer uses; a row describing steps does not"; D2 delete; D3 yes
+and unused items narrowed too; D4 conditional; D5 route A.
+
+### Commits
+
+- `0e29b2df` `refactor(test-suite): remove the unused import helpers` (D2): `ImportReport::to_json`
+  and `import::raw::ingest_raw` deleted; `ingest_raw`'s doc moved onto `ingest_raw_with`; `guard_ingest`
+  has a local `ingest_raw` helper over `ingest_raw_with`, its `find_streams` check now drives
+  `ingest_raw` on a missing path; `guard_import_mini` and `guard_golden` (ignored, compiled only, not
+  run) serialise with `serde_json`.
+- the narrowing commit `refactor(test-suite): keep only the API of data public`.
+
+### Guards and red runs
+
+| Guard | Route | Red under |
+|---|---|---|
+| `guard_ingest::i1_a_directory_with_no_stream_is_refused` (missing path) | B | `find_streams` returns an empty `Streams` for an unreadable path |
+| `store::run::tests::an_unsealed_run_is_sealed_interrupted_and_the_next_attempt_is_one_higher` (split from `guard_store`'s step-k guard) | A | `next_attempt` returns the highest attempt; `seal_interrupted` writes `Killed`; `seal_interrupted` ignores `run.done` |
+| `store::run::tests::a_finished_run_is_refused_a_seal` | A | `seal_interrupted` ignores `run.done`; `next_attempt` returns the highest |
+| `tree::tests::guard_build_context` (`git mv` from `tests/it/guard_build_context.rs`) | A | `BuildContext::walk` skips links |
+| `tree::tests::a_staged_copy_has_the_digest_of_its_listing` | A | `link` does nothing |
+
+The two moved tree tests had no `Bite:` line; I added one each. A first Bite for the digest (sorting by
+path components) did not turn it red: the digest sorts its own input. The recorded one is the link
+mutation. `guard_store`'s step-k guard keeps its files check and its retry; its sealing lines moved to
+the two unit tests, which seal a run that holds a manifest only (the step-k variants k=1..3 are not
+repeated: the seal reads the manifest alone). `guard_run_exec::b29_ends_table` names `seal_interrupted`
+only in a comment, so it needed no edit: nothing to tell the runner leaf. `guard_ref_context`'s fake
+image builder called `BuildContext::read` for a digest; it now takes `Digest::of_bytes` of the module
+text it already reads (the property, equal trees give one digest, is the same).
+
+### D4
+
+`RawFileInfo` is an input of an API item (`trace::normalise` takes `&RawFileInfo`), so
+`RawFileInfo::new` is API by C4; documented.
+
+### Rows left (not done)
+
+The 13 `import` mapping rows stay `pub`, with `pub mod read`, `manifest`, `grading`, and
+`read::JsonFile`: `map_grading`, `MappedRun`, `map_runs`, `LegacyFolder`, `LegacyRun`, `LegacyCell`,
+`SourceFile`, `LegacyFolder::{read, runs, run}`. The 12 tests of `mod mapping` in `guard_import_mini.rs`
+(about 1000 lines) read the folder and its mapped runs directly (`Imported`), with the oracle and
+`support::legacy_import`. Route B means rebuilding `Imported` over `import` and the store readers, and
+the cell name and run number of a mapped run are known only from the folder; the faults and the
+"every file accounted for" tests observe the typed folder itself. Route A needs the oracle and the
+mini-corpus support inside the lib build. Either is a rewrite of that module, not the narrowing; it
+needs a decision (route, and the budget) and is left as a follow-up. The README `import` row already
+says these are internal steps.
+
+### The unused items narrowed (41, none called outside the crate, not even by a test)
+
+| module | items | verdict, clause |
+|---|---|---|
+| `frames` | `FrameWriter::{frames (deleted, dead), discard}`, `FrameWriter::header` | internal, none |
+| `import::assets` | `ImportedAssets`, `new`, `put_sources`, `import_assets`, `plan_assets` | internal, none |
+| `import::raw` | `Found` (`Recogniser`, `OfflineReaders` stay: C4 of `ingest_raw_with`) | internal, none |
+| `import::read` | `as_str`, `relative` (`SkipReason` stays, re-exported by `report`: C4 of `SkippedEntry`; `JsonFile` stays with the rows left) | internal, none |
+| `import::report` | the three `new` | internal, none |
+| `import::streams` | two `new`, `frame_streams`, `usage_diffs` | internal, none |
+| `store::layout` | `marker`, `replaced_dir`, `evaluator_dir` | internal, none (not documented as a consumer's; the README `layout` row says "every path", a reading the coordinator may prefer) |
+| `store::outcome` | `new` | internal, none |
+| `store::run` | `RunWriter::{key (deleted, dead), output, raw_streams}` | internal, none |
+| `tree` | `Links`, `Names`, `Screen`, `Kind`, `Entry`, `Refusal`, `Walk::{new, screen}`, `Listing::{root (deleted, dead), entries}`, `BuildContext::to_json`, `tree_digest` | internal, none |
+
+### Counts, tip against base
+
+Base 82 (80 run, 2 ignored `guard_golden`). Tip 82 run, 2 ignored. Differences: `store::run::tests` +2
+(the split of the step-k guard), `tree::tests` +4 and `it` -4 (`guard_build_context` moved), the lib
+count 1 to 7; the `it` count 56 to 52; `candler` 23 unchanged. Verified on the tip: filter 82/82 pass,
+`cargo clippy --workspace --all-targets -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc -p
+candler-core --no-deps` and `cargo check --target x86_64-unknown-linux-gnu --workspace --all-targets`.
+No real-Docker guard was edited, so no Docker run.
+
+Other edits: the doc link to `BuildContext` in `isolation::image::context_digest` became plain
+backticks (a private-item link).

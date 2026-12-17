@@ -134,12 +134,6 @@ impl RunWriter {
         })
     }
 
-    /// The key of the run being written.
-    #[must_use]
-    pub const fn key<'a>(&'a self) -> &'a RunKey {
-        &self.key
-    }
-
     /// Replaces the manifest; the run key stays the same.
     ///
     /// # Errors
@@ -173,7 +167,7 @@ impl RunWriter {
     /// # Errors
     /// Returns [`StoreError::DigestMismatch`] when the file's bytes are not those of `sha256`,
     /// and [`StoreError::Io`] when a read or a write fails.
-    pub fn output(&self, path: &Path, sha256: &Digest) -> Result<(), StoreError> {
+    pub(crate) fn output(&self, path: &Path, sha256: &Digest) -> Result<(), StoreError> {
         self.store
             .put_blob_from_path(path, Some(sha256))
             .map(|_| ())
@@ -284,7 +278,7 @@ impl Store {
     ///
     /// # Errors
     /// Returns [`StoreError::Io`] when the runs directory cannot be listed.
-    pub fn next_attempt(&self, cell: &Digest, replicate: u32) -> Result<u32, StoreError> {
+    pub(crate) fn next_attempt(&self, cell: &Digest, replicate: u32) -> Result<u32, StoreError> {
         let highest = self
             .runs()?
             .iter()
@@ -301,7 +295,7 @@ impl Store {
     /// # Errors
     /// Returns [`StoreError::RunSealed`] when the run has `run.done`, [`StoreError::Parse`] when
     /// its manifest is unreadable, and [`StoreError::Io`] when a write fails.
-    pub fn seal_interrupted(&self, key: &RunKey) -> Result<RunManifest, StoreError> {
+    pub(crate) fn seal_interrupted(&self, key: &RunKey) -> Result<RunManifest, StoreError> {
         let layout = self.layout();
         if layout.done(key).exists() {
             return Err(StoreError::RunSealed {
@@ -391,7 +385,7 @@ impl Store {
     /// # Errors
     /// Returns [`StoreError::Io`] when the directory cannot be listed and [`StoreError::Parse`]
     /// when an entry is not a raw file of a stream.
-    pub fn raw_streams(&self, key: &RunKey) -> Result<Vec<StreamName>, StoreError> {
+    pub(crate) fn raw_streams(&self, key: &RunKey) -> Result<Vec<StreamName>, StoreError> {
         let dir = self.layout().raw_dir(key);
         visible_names(&dir)?
             .iter()
@@ -411,3 +405,6 @@ impl Store {
         path.is_file().then_some(path)
     }
 }
+
+#[cfg(test)]
+mod tests;

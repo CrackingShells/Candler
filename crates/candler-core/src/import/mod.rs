@@ -12,7 +12,7 @@ pub mod report;
 pub mod rules;
 pub mod streams;
 
-pub use read::digest_of;
+pub(crate) use read::digest_of;
 
 use candler_schemas::primitives::FormatError;
 

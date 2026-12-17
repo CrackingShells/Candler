@@ -61,7 +61,7 @@ pub enum SkipReason {
 impl SkipReason {
     /// The spelling of the reason: `apple_double`, `finder_metadata`, `archive_metadata` or `shared_inputs`.
     #[must_use]
-    pub const fn as_str(self) -> &'static str {
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::AppleDouble => "apple_double",
             Self::FinderMetadata => "finder_metadata",
@@ -141,7 +141,7 @@ pub struct LegacyCell {
 impl LegacyCell {
     /// The path of `path` relative to the cell's directory, or `None` if the path is outside it.
     #[must_use]
-    pub fn relative<'a>(&'a self, path: &'a RelPath) -> Option<&'a str> {
+    pub(crate) fn relative<'a>(&'a self, path: &'a RelPath) -> Option<&'a str> {
         // BORROW: explicit .as_str() instead of Deref coercion
         let rest = path.as_str().strip_prefix(self.name.as_str())?;
         rest.strip_prefix('/')
@@ -221,7 +221,11 @@ impl LegacyFolder {
 ///
 /// # Errors
 /// Never: the `Result` is the shape its callers expect.
-pub fn digest_of(bytes: &[u8]) -> Result<Digest, ImportError> {
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the job controls chain it in a `Result`"
+)]
+pub(crate) fn digest_of(bytes: &[u8]) -> Result<Digest, ImportError> {
     Ok(Digest::of_bytes(bytes))
 }
 

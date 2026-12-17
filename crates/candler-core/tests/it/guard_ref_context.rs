@@ -25,7 +25,6 @@ use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep, T
 use candler_core::resolve::steps::image::ImageIdStep;
 use candler_core::resolve::steps::reference_pin::ReferencePinStep;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::tree::BuildContext;
 use candler_schemas::primitives::{Digest, FieldPath};
 use candler_schemas::refusal::Refusal;
 use candler_schemas::values::JsonValue;
@@ -62,10 +61,8 @@ impl ImageService for Fake {
         setting: &'a BuildSetting,
     ) -> BoxFuture<'a, Result<ImageRef, ImageError>> {
         let layer = setting.extension.as_ref().expect("an extension");
-        let inputs =
-            BuildContext::read(&layer.dockerfile, &layer.context).expect("readable inputs");
-        let digest = inputs.digest().expect("a digest");
         let module = fs::read_to_string(layer.context.join("demo/__init__.py")).expect("module");
+        let digest = Digest::of_bytes(module.as_bytes());
         self.0
             .lock()
             .expect("the record")

@@ -13,7 +13,7 @@ use crate::store::Store;
 /// What the artifacts of a run become: its workspace tree and the differences with the outputs the legacy grader collected.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct ImportedAssets {
+pub(crate) struct ImportedAssets {
     /// The run's workspace tree: one entry per file under `outputs/` and one per empty directory.
     pub tree: RunTree,
     /// The names that `outputs/` and the timing file's list of collected outputs do not share, sorted by path.
@@ -35,7 +35,7 @@ pub struct TreeDiff {
 impl TreeDiff {
     /// A tree difference.
     #[must_use]
-    pub const fn new(run: RunKey, path: RelPath, explanation: String) -> Self {
+    pub(crate) const fn new(run: RunKey, path: RelPath, explanation: String) -> Self {
         Self {
             run,
             path,
@@ -58,7 +58,11 @@ fn store_error(run: &str, file: &SourceFile, error: &crate::store::StoreError) -
 /// # Errors
 /// Returns [`ImportError::Store`] naming `run` and the file if the store refuses its blob, which
 /// includes a file whose bytes no longer match the digest it was read with.
-pub fn put_sources(store: &Store, run: &str, files: &[SourceFile]) -> Result<(), ImportError> {
+pub(crate) fn put_sources(
+    store: &Store,
+    run: &str,
+    files: &[SourceFile],
+) -> Result<(), ImportError> {
     for file in files {
         store
             // BORROW: explicit .as_slice()
@@ -113,7 +117,7 @@ fn collected(run: &LegacyRun) -> Result<BTreeSet<String>, ImportError> {
 /// # Errors
 /// Returns [`ImportError::Store`] if the store refuses a blob, and the errors of
 /// [`plan_assets`].
-pub fn import_assets(
+pub(crate) fn import_assets(
     store: &Store,
     run: &LegacyRun,
     key: &RunKey,
@@ -131,7 +135,7 @@ pub fn import_assets(
 /// Returns [`ImportError::Layout`] if the timing file's list is not an object or a path is not
 /// below `outputs/`, [`ImportError::Path`] for a name that is no relative path, and
 /// [`ImportError::Record`] if the entries do not form a valid tree.
-pub fn plan_assets(run: &LegacyRun, key: &RunKey) -> Result<ImportedAssets, ImportError> {
+pub(crate) fn plan_assets(run: &LegacyRun, key: &RunKey) -> Result<ImportedAssets, ImportError> {
     let prefix = outputs_prefix(run)?;
     let below = |path: &RelPath| -> Result<String, ImportError> {
         // BORROW: explicit .as_str()

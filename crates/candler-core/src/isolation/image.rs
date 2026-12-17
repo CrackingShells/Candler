@@ -878,7 +878,7 @@ fn base_tag_of(sources: &str, build_args: &[(String, String)]) -> String {
 }
 
 /// The hex digest of the build context `dir`, whose Dockerfile is `dir/Dockerfile`: the digest of
-/// its [`BuildContext`].
+/// its `BuildContext`.
 ///
 /// # Errors
 /// [`std::io::Error`] when a file of the context cannot be read.

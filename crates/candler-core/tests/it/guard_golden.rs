@@ -218,8 +218,14 @@ fn the_golden_corpus_imports_to_the_oracle_runs() {
     let store = Store::init(store_dir.path()).expect("the store initialises");
     let report = import_with_reader(&corpus, &store).expect("the golden corpus imports");
     if let Ok(target) = env::var("CANDLER_GOLDEN_REPORT") {
-        fs::write(target, format!("{}\n", serde_json::to_string_pretty(&report).expect("the report serializes")))
-            .expect("the report is written");
+        fs::write(
+            target,
+            format!(
+                "{}\n",
+                serde_json::to_string_pretty(&report).expect("the report serializes")
+            ),
+        )
+        .expect("the report is written");
     }
 
     let cells = stored_cells(&store);
