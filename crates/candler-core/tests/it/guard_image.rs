@@ -20,10 +20,10 @@ use candler_core::resolve::layers::{FileValues, ResolveInput};
 use candler_core::resolve::preflight::Resolver;
 use candler_core::resolve::steps::image::ImageIdStep;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::fakes::Silent;
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_schemas::primitives::FieldPath;
 use candler_schemas::values::JsonValue;
+use candler_test_core::fakes::events::Silent;
 use serde_json::json;
 use sha2::Digest as _;
 

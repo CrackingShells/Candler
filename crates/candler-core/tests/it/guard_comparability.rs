@@ -12,10 +12,10 @@ use std::str::FromStr;
 use candler_core::import::assemble::import;
 use candler_core::manifest::compare::{ArmView, Verdict, VerdictError, class_verdict};
 use candler_core::store::Store;
-use candler_core::testing::ids::digest_text;
 use candler_schemas::execution::RunManifest;
 use candler_schemas::primitives::Digest;
 use candler_schemas::primitives::FieldPath;
+use candler_test_core::fixtures::ids::digest_text;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 

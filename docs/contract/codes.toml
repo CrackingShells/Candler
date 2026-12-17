@@ -1574,6 +1574,10 @@ reason = "the command builder is used by drivers, so its invariants are the driv
 enum = "Failure"
 reason = "a failed check of the shared driver suite is a driver author's test result, raised only under the conformance feature, never a refusal of an input"
 
+[internal."candler_test_driver::conformance::Failure"]
+enum = "Failure"
+reason = "a failed check of the shared driver suite is a driver author's test result, raised only by the driver test crate, never a refusal of an input"
+
 [internal."candler_core::analysis::error::StatsError"]
 enum = "StatsError"
 reason = "its inputs are counts the store holds, so no variant is an author's to fix"
@@ -1585,6 +1589,10 @@ reason = "only the container record's builder raises it, on a missing field"
 [internal."candler_schemas::generate::SchemaFileError"]
 enum = "SchemaFileError"
 reason = "only the schema drift test and the bless step raise it"
+
+[internal."candler_schemas::generate::drift::SchemaFileError"]
+enum = "SchemaFileError"
+reason = "only the schema drift check and its bless step raise it, inside the crate's own tests"
 
 [internal."candler_schemas::process::ProcessError"]
 enum = "ProcessError"

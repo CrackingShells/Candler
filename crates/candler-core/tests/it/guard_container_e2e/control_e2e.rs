@@ -17,12 +17,12 @@ use candler_core::isolation::model::{
     ContainerPlan, ImageId, ImageRef, Labels, Limits, NetworkName, UserSpec,
 };
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::fakes::Silent;
 use candler_harness::driver::HarnessDriver;
 use candler_harness::spec::CommandSpec;
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_harness_opencode::driver::OpenCodeDriver;
 use candler_schemas::primitives::JobId;
+use candler_test_core::fakes::events::Silent;
 
 use super::controls_e2e_runs::image_id;
 use crate::support::gateway::docker;

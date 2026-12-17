@@ -247,7 +247,8 @@ dependencies = [
  "candler-harness-claude-code",
  "candler-harness-opencode",
  "candler-schemas",
- "candler-testkit",
+ "candler-test-core",
+ "candler-test-std",
  "clap",
  "proc-macro2",
  "regex",
@@ -265,12 +266,12 @@ dependencies = [
 name = "candler-core"
 version = "0.23.0"
 dependencies = [
- "candler-core",
  "candler-harness",
  "candler-harness-claude-code",
  "candler-harness-opencode",
  "candler-schemas",
- "candler-testkit",
+ "candler-test-core",
+ "candler-test-std",
  "flate2",
  "futures",
  "globset",
@@ -301,6 +302,7 @@ version = "0.23.0"
 dependencies = [
  "candler-core",
  "candler-schemas",
+ "candler-test-driver",
  "semver",
  "serde",
  "serde_json",
@@ -315,7 +317,8 @@ dependencies = [
  "candler-core",
  "candler-harness",
  "candler-schemas",
- "candler-testkit",
+ "candler-test-driver",
+ "candler-test-std",
  "flate2",
  "semver",
  "serde",
@@ -333,6 +336,7 @@ dependencies = [
  "candler-harness",
  "candler-harness-claude-code",
  "candler-schemas",
+ "candler-test-driver",
  "jiff",
  "semver",
  "serde_json",
@@ -361,7 +365,30 @@ dependencies = [
 ]
 
 [[package]]
-name = "candler-testkit"
+name = "candler-test-core"
+version = "0.0.0"
+dependencies = [
+ "candler-core",
+ "candler-harness",
+ "candler-schemas",
+ "futures",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+]
+
+[[package]]
+name = "candler-test-driver"
+version = "0.0.0"
+dependencies = [
+ "candler-harness",
+ "candler-schemas",
+]
+
+[[package]]
+name = "candler-test-std"
 version = "0.0.0"
 
 [[package]]

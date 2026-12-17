@@ -18,7 +18,6 @@ use candler_core::isolation::container::guard::{ContainerGuard, LostProof};
 use candler_core::isolation::docker::{ClientEnv, DockerCli};
 use candler_core::isolation::driver::{DestroyDriver, DockerDriver};
 use candler_core::isolation::model::{LabelSel, NetworkName};
-use candler_core::isolation::testing::{AllowlistDriver, FakeJobView};
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::events::JobEvents;
 use candler_core::jobs::lock::JobLock;
@@ -26,10 +25,11 @@ use candler_core::jobs::lost::{JobLiveness, classify};
 use candler_core::store::Store;
 use candler_core::store::layout::StoreLayout;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::fakes::Silent;
 use candler_schemas::execution::{EventPayload, JobEnd, JobRecord, JobState, SupervisorIdentity};
 use candler_schemas::primitives::{Digest, JobId};
 use candler_schemas::process::ProcessStart;
+use candler_test_core::fakes::docker::{AllowlistDriver, CleanupDestroyer, FakeJobView};
+use candler_test_core::fakes::events::Silent;
 
 use crate::support::test_image::{TESTAGENT_CONTEXT, TestImage};
 
@@ -291,7 +291,7 @@ async fn destroy_made(made: &[Made]) {
         control,
     )
     .expect("a docker client");
-    let destroyer = Arc::new(AllowlistDriver::new(cli.destroyer_for_tests()));
+    let destroyer = Arc::new(AllowlistDriver::new(CleanupDestroyer));
     let mut jobs: BTreeMap<String, JobId> = BTreeMap::new();
     for item in made {
         match item {

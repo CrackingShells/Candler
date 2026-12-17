@@ -11,7 +11,6 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::str::FromStr as _;
 
-use candler_harness::conformance::{Case, ExpectedSession, ReaderSource, Setup, run};
 use candler_harness::spec::{
     Cell, CollectSpec, CommandSpec, ObservedEnd, PreparedFile, ProcessEnd, ProcessExit, Workspace,
 };
@@ -21,6 +20,7 @@ use candler_schemas::process::ExitStatus;
 use candler_schemas::raw::StreamName;
 use candler_schemas::trace::{EndedBy, SessionId, ToolOrigin};
 use candler_schemas::values::{JsonValue, ResolvedValue};
+use candler_test_driver::conformance::{Case, ExpectedSession, ReaderSource, Setup, run};
 use serde_json::json;
 
 // TRAIT_OBJECT: a test returns any error its steps raise; the error is only printed

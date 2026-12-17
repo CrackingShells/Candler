@@ -13,9 +13,8 @@ use std::str::FromStr as _;
 use candler_harness::driver::{DriverError, HarnessDriver};
 use candler_harness::reader::FrameIn;
 use candler_harness::spec::{
-    Action, AgentSetting, Answer, Cell, CheckVerdict, CollectSpec, DriverFact, EffortLevel,
-    FileRoot, GATEWAY_STREAM, InstructionScope, Observed, PermissionMode, ProcessEnd, ProcessExit,
-    StopSignal, Workspace,
+    Action, AgentSetting, Answer, Cell, CheckVerdict, CollectSpec, DriverFact, FileRoot,
+    GATEWAY_STREAM, InstructionScope, Observed, ProcessEnd, ProcessExit, StopSignal, Workspace,
 };
 use candler_harness_opencode::driver::OpenCodeDriver;
 use candler_schemas::primitives::FieldPath;
@@ -97,9 +96,23 @@ fn flatten(prefix: &str, servers: &Value, out: &mut Vec<(String, Value)>) {
 fn key_of(setting: &str, value: &str) -> Option<AgentSetting> {
     match (setting, value) {
         ("permission_mode", mode) => {
-            PermissionMode::from_text(mode).map(AgentSetting::PermissionMode)
+            let cell = values(&[("permission_mode", json!(mode))]).ok()?;
+            let path = FieldPath::from_str("permission_mode").ok()?;
+            Cell::new(&cell)
+                .mode_at(&path)
+                .ok()
+                .flatten()
+                .map(AgentSetting::PermissionMode)
         }
-        ("model.effort", level) => EffortLevel::from_text(level).map(AgentSetting::Effort),
+        ("model.effort", level) => {
+            let cell = values(&[("model.effort", json!(level))]).ok()?;
+            let path = FieldPath::from_str("model.effort").ok()?;
+            Cell::new(&cell)
+                .effort_at(&path)
+                .ok()
+                .flatten()
+                .map(AgentSetting::Effort)
+        }
         ("budget.per_run.turns", _) => Some(AgentSetting::TurnBudget),
         ("budget.per_run.max_cost_usd", _) => Some(AgentSetting::CostBudget),
         _ => None,
@@ -501,7 +514,11 @@ fn opencode_command_line_maps_or_refuses_every_setting() -> Res<()> {
                     continue;
                 }
                 let (code, side, at, message) = unsupported_of_cell(&c.extra)?;
-                assert_eq!(code.as_str(), "experiment.setting_unsupported", "{label}");
+                assert_eq!(
+                    code.to_string(),
+                    "experiment.setting_unsupported",
+                    "{label}"
+                );
                 assert_eq!(side, Side::Experiment, "{label}");
                 assert_eq!(at.as_deref(), Some(*pointer), "{label}");
                 for want in [pointer, needle, &"OpenCode"] {
@@ -789,7 +806,11 @@ fn opencode_export_reader_covers_trace_errors_cache_cost_and_child_sessions() ->
     assert_eq!(seqs, (0..8).collect::<Vec<u64>>());
     assert_eq!(sessions.len(), 1);
     assert_eq!(
-        sessions.first().and_then(Session::model),
+        sessions
+            .first()
+            .and_then(|session| serde_json::to_value(session).ok())
+            .and_then(|written| written["model"].as_str().map(str::to_owned)) // BORROW: .to_owned() makes owned text
+            .as_deref(),
         Some("o1"),
         "the model as OpenCode names it"
     );
@@ -1164,7 +1185,7 @@ fn opencode_stop_terms_after_the_interrupt_and_matches_only_the_server_child() -
     let Some(Action::Exec(filled)) = action.resolve(Some(&sample_id()?)) else {
         return Err("the placeholder does not resolve".into());
     };
-    assert!(!filled.uses_session_id());
+    assert!(!Action::Exec(filled.clone()).uses_session_id()); // BORROW: .clone() wraps the command as an action
     assert_eq!(
         filled.argv().last().map(String::as_str),
         Some("ses_e32c17b4fffe2bjBVM2E3xAaLZ")

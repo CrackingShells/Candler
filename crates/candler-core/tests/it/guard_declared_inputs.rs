@@ -20,10 +20,10 @@ use candler_core::resolve::preflight::Resolver;
 use candler_core::resolve::steps::image::ImageIdStep;
 use candler_core::store::Store;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::fakes::Silent;
 use candler_schemas::execution::{ExperimentInput, InputAudience};
 use candler_schemas::primitives::{FieldPath, Name, RunKey};
 use candler_schemas::values::JsonValue;
+use candler_test_core::fakes::events::Silent;
 use futures::future::BoxFuture;
 use serde_json::json;
 

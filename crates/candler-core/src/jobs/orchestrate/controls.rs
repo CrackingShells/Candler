@@ -596,26 +596,6 @@ impl DockerControlRunner {
         outcome
     }
 
-    /// Runs `scripted` through the harness with its scratch store below `work`. The directory is
-    /// left in place, so that the caller can read what the run stored; the caller removes it.
-    ///
-    /// # Errors
-    /// The step that failed, in words.
-    #[cfg(any(test, feature = "test-support"))]
-    pub async fn run_in(
-        &self,
-        rt: &Runtime,
-        identity: &Identity,
-        harness: &Value,
-        scripted: &Scripted<'_>,
-        cancel: watch::Receiver<Option<JobCause>>,
-        work: PathBuf,
-    ) -> Result<Measures, String> {
-        let mut world = World { work, fake: None };
-        self.drive(rt, identity, harness, scripted, cancel, &mut world)
-            .await
-    }
-
     async fn drive(
         &self,
         rt: &Runtime,
@@ -919,3 +899,6 @@ fn control_cell(
     };
     Ok((run_cell, plan))
 }
+
+#[cfg(test)]
+mod tests;

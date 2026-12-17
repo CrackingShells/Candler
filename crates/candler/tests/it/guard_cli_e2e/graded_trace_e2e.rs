@@ -8,7 +8,7 @@
 //! `needs.artifacts = ["outputs/answer.txt"]`, which the context serves as `answer.txt`. The same
 //! run shows the server installed: among the run's resolved `mcp.*` values and in the file the
 //! harness reads.
-use candler_testkit::{poll, until};
+use candler_test_std::wait::{poll, until};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

@@ -18,12 +18,10 @@ from `candler-schemas`. Layering is [R01 §Workspace](../../__design__/architect
 | `store` | `Store` with `layout` (every path), `blob` (write-once content), `run` (a run written step by step and sealed by `run.done`) and `outcome` (outcome files, never replaced). Unix only. |
 | `import` | `assemble::import` writes a legacy results folder into a store. `read` types the folder, `manifest` maps runs to run manifests, `grading` maps rows to outcome records, `assets` and `streams` import files and traces, `rules` carries the caller's domain names, `report` states every difference. |
 
-## Feature
+## Dev-dependencies
 
-`test-support` exposes the signal guard's `Signaller`, `Supervisor::with_signaller`,
-`Supervisor::kill_all`, `Supervisor::holds_group` and `supervise::http`. It is off by default. The
-crate's own tests turn it on through the dev-dependency on itself; no other crate enables it.
-`candler-harness-claude-code` is a dev-dependency of this crate and reaches the tests only.
+`candler-harness-claude-code` and `candler-harness-opencode` are dev-dependencies of this crate and
+reach the tests only.
 
 ## Guard files
 
@@ -32,7 +30,7 @@ Each file under `tests/` pins one module or seam.
 | File | Pins |
 |---|---|
 | `guard_resolve.rs` | configuration loading, layering and preflight |
-| `guard_signal.rs` | the signal guard; it never spawns a process |
+| `guard_signal.rs` | the `/proc` stat reader and the source scan for shared control markers; it never spawns a process (the signal guard is `src/supervise/signal/tests.rs`) |
 | `guard_supervise.rs` | records, liveness, events, stops and reaping; it spawns |
 | `guard_frames.rs` | the framing property and the literal frame cases |
 | `guard_store.rs` | what a stopped writer leaves, append-only files, the frozen layout |
@@ -61,5 +59,5 @@ CANDLER_GOLDEN_CORPUS=<corpus> CANDLER_GOLDEN_REPORT=<file> \
   cargo nextest run -p candler-core --run-ignored only -E 'test(/^guard_golden::/)'
 ```
 
-`guard_supervise` and `guard_seams` spawn processes. Run `guard_signal` first and only spawn when it
-passes against unmodified `src/`.
+`guard_supervise` and `guard_seams` spawn processes. Run the `supervise::signal` tests of the lib binary first and only spawn when they
+pass against unmodified `src/`.

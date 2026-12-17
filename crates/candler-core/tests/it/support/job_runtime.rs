@@ -1,7 +1,6 @@
 //! Helpers for the guards of the job runtime: builders and fixtures, never expected values.
 use std::fmt::Write as _;
-use std::fs::{self, OpenOptions};
-use std::io::Write as IoWrite;
+use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Child;
@@ -14,18 +13,18 @@ use candler_core::runner::Runtime;
 use candler_core::runner::evidence::provenance::EvalInfra;
 use candler_core::supervise::Supervisor;
 use candler_core::supervise::platform::process_start;
-use candler_core::supervise::signal::Signaller;
 use candler_core::supervise::spawn::SpawnRequest;
 use candler_harness::spec::{StopSignal, StopSpec};
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_schemas::execution::JobEnd;
 use candler_schemas::primitives::Marker;
 use candler_schemas::process::ProcessStart;
-use candler_testkit::HANG;
+use candler_test_std::wait::HANG;
 use futures::future::BoxFuture;
 use rustix::io::Errno;
-use rustix::process::{Pid, Signal, kill_process, kill_process_group, test_kill_process};
+use rustix::process::{Pid, Signal, kill_process, test_kill_process};
 
+use super::process::{await_trap, trapping_argv};
 use super::run_plan::{Facts, experiment, resolution};
 
 /// The names of the variables the re-executed supervisor reads its work from.
@@ -74,56 +73,10 @@ pub fn stub_docker(dir: &Path) -> PathBuf {
     dir.to_path_buf()
 }
 
-/// A signaller that writes each `(kind, target, signal)` to a file, one line, before it delivers
-/// the signal. It is a test-side wrapper: the guard has already approved the target when it is
-/// called.
-pub struct LoggingSignaller {
-    path: PathBuf,
-}
-
-impl LoggingSignaller {
-    /// A signaller that logs to `path`.
-    pub fn new(path: PathBuf) -> Self {
-        Self { path }
-    }
-
-    /// Appends one `kind target signal` line to the signal log.
-    fn log(&self, kind: &str, target: i32, signal: i32) {
-        let mut file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.path)
-            .expect("the signal log");
-        writeln!(file, "{kind} {target} {signal}").expect("a log line");
-    }
-}
-
-impl Signaller for LoggingSignaller {
-    fn signal_group(&self, group: Pid, signal: Signal) -> Result<(), Errno> {
-        self.log("group", group.as_raw_nonzero().get(), signal.as_raw());
-        kill_process_group(group, signal)
-    }
-
-    fn signal_process(&self, pid: Pid, signal: Signal) -> Result<(), Errno> {
-        self.log("process", pid.as_raw_nonzero().get(), signal.as_raw());
-        kill_process(pid, signal)
-    }
-}
-
-/// The `(kind, target, signal)` lines of a signal log; none when the file is not there.
-pub fn read_log(path: &Path) -> Vec<(String, i32, i32)> {
-    fs::read_to_string(path)
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|line| {
-            let mut parts = line.split(' ');
-            // BORROW: the entry owns its kind
-            let kind = parts.next()?.to_owned();
-            let target = parts.next()?.parse().ok()?;
-            let signal = parts.next()?.parse().ok()?;
-            Some((kind, target, signal))
-        })
-        .collect()
+/// The file the child number `index` of [`killed_body`] logs the signals it catches to.
+#[must_use]
+pub fn child_log(work: &Path, index: usize) -> PathBuf {
+    work.join(format!("child-{index}.log"))
 }
 
 /// Sends SIGTERM to the process `child` is, and to nothing else: the pid is read from the handle
@@ -277,8 +230,8 @@ pub async fn read_tree(pidfile: &Path) -> Tree {
     }
 }
 
-/// The body of the supervisor child of B32: it starts two `sleep` children through a supervisor
-/// that signals through the logging signaller, writes their pids, waits for `Killed`, writes
+/// The body of the supervisor child of B32: it starts two children that log each `TERM` they catch
+/// ([`child_log`]), writes their pids once their traps are set, waits for `Killed`, writes
 /// `killed-seen`, stops the children and returns `JobEnd::Completed`: the runtime decides the end.
 pub fn killed_body(
     rt: Runtime,
@@ -287,17 +240,16 @@ pub fn killed_body(
 ) -> BoxFuture<'static, JobOutcome> {
     Box::pin(async move {
         let work = PathBuf::from(std::env::var_os(ENV_WORK).expect("a work directory"));
-        let logging = Arc::new(LoggingSignaller::new(work.join("signals.log")));
         let records = work.join("records");
         fs::create_dir_all(&records).expect("a record directory");
-        let supervisor = Supervisor::new(Arc::clone(&rt.sink)).with_signaller(logging);
+        let supervisor = Supervisor::new(Arc::clone(&rt.sink));
         let marker: Marker = BODY_MARKER.parse().expect("a marker");
         let mut children = Vec::new();
         let mut lines = String::new();
-        for _ in 0..2 {
+        for index in 0..2 {
+            let log = child_log(&work, index);
             let request = SpawnRequest::builder()
-                // BORROW: .to_owned() makes the owned arguments
-                .argv(vec!["sleep".to_owned(), "20".to_owned()])
+                .argv(trapping_argv(&log))
                 // BORROW: .to_owned() makes the owned name and value
                 .env(vec![("PATH".to_owned(), "/usr/bin:/bin".to_owned())])
                 .marker(marker.clone()) // BORROW: each request owns its marker
@@ -311,6 +263,7 @@ pub fn killed_body(
                 .expect("a request");
             let child = supervisor.spawn(request).expect("a child");
             writeln!(lines, "child {}", child.record().pid()).expect("a string");
+            await_trap(&log);
             children.push(child);
         }
         // The test reads the pid file as soon as it exists: it appears whole, by a rename.

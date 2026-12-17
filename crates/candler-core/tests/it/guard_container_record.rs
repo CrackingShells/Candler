@@ -2,7 +2,7 @@
 //! Guards for the record of a run's agent container: the isolation creates the container and
 //! writes its record through the job's recorder before the start is spawned, and every destroy
 //! path then finds the container recorded.
-//! The docker half is the recording fake of `test-support`; no test reaches docker.
+//! The docker half is the recording fake of `candler-test-core`; no test reaches docker.
 
 use crate::support;
 
@@ -25,7 +25,6 @@ use candler_core::isolation::model::{
     ContainerOutcome, ContainerPlan, ContainerSweep, GatewayHandle, ImageId, ImageRef, Inspect,
     InspectState, Labels, Limits, NetworkName, SweepScope, UserSpec,
 };
-use candler_core::isolation::testing::{RecordingDestroyer, RecordingDocker};
 use candler_core::isolation::{IsolatedRequest, Isolation, IsolationError, RunOutputs};
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::model::{JobCause, JobControl, JobOutcome, JobSpec};
@@ -37,15 +36,16 @@ use candler_core::runner::Runtime;
 use candler_core::supervise::spawn::{OutputSpec, SpawnRequest};
 use candler_core::supervise::stop::{Ended, Exit};
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::fakes::Recorder;
-use candler_core::testing::ids::{cid, digest, job, run_key};
 use candler_harness::spec::{Cell, CommandSpec, Framing, Workspace};
 use candler_schemas::container::{ContainerFound, ContainerRole};
 use candler_schemas::execution::{EventPayload, InvalidReason, JobState};
 use candler_schemas::primitives::{ContainerId, JobId, Marker, RunKey, Timestamp};
 use candler_schemas::process::ExitStatus;
 use candler_schemas::trace::EndedBy;
-use candler_testkit::{HANG, poll};
+use candler_test_core::fakes::docker::{RecordingDestroyer, RecordingDocker};
+use candler_test_core::fakes::events::Recorder;
+use candler_test_core::fixtures::ids::{cid, digest, job, run_key};
+use candler_test_std::wait::{HANG, poll};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use support::container_stop::{container_ref, inspect, labels};
@@ -1050,7 +1050,7 @@ fn env_reaches_the_harness_process() {
 mod unstarted_destroy {
     //! Guards for a container that was created and never ran: the run's creator destroys it by the id
     //! `docker create` returned, through the guard in the run's scope, and reports its own error.
-    //! The docker half is the recording fake of `test-support`; no test reaches docker.
+    //! The docker half is the recording fake of `candler-test-core`; no test reaches docker.
 
     use std::fs;
     use std::path::Path;
@@ -1067,17 +1067,17 @@ mod unstarted_destroy {
         ContainerPlan, ContainerSweep, GatewayHandle, ImageId, ImageRef, Inspect, InspectState,
         Labels, Limits, NetworkName, SweepScope, UserSpec,
     };
-    use candler_core::isolation::testing::{RecordingDestroyer, RecordingDocker};
     use candler_core::isolation::{Isolation, IsolationError, RunOutputs};
     use candler_core::jobs::dir::JobDir;
     use candler_core::supervise::spawn::OutputSpec;
     use candler_harness::spec::{CommandSpec, Framing};
     use candler_schemas::execution::JobState;
     use candler_schemas::primitives::{ContainerId, JobId, Timestamp};
+    use candler_test_core::fakes::docker::{RecordingDestroyer, RecordingDocker};
     use futures::future::BoxFuture;
 
     use crate::support;
-    use candler_core::testing::ids::{cid, digest, job, run_key};
+    use candler_test_core::fixtures::ids::{cid, digest, job, run_key};
     use support::container_stop::{container_ref, inspect, labels};
     use support::job_store::job_record;
     use support::run_plan::fresh_store;

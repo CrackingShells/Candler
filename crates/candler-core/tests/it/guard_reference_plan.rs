@@ -17,14 +17,14 @@ use candler_core::runner::plan::{
 use candler_core::runner::references::Resolved;
 use candler_core::store::Store;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::manifest::{CellSpec, RunSpec};
-use candler_core::testing::store::seal;
 use candler_harness::spec::Cell;
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_schemas::execution::{Comparable, ExperimentFile, ReferencePin};
 use candler_schemas::primitives::Digest;
 use candler_schemas::refusal::Refusal;
 use candler_schemas::values::{JsonValue, ResolvedValue};
+use candler_test_core::fixtures::manifest::{CellSpec, RunSpec};
+use candler_test_core::fixtures::store::seal;
 use serde_json::json;
 
 use crate::guard_reference_pin::{fp, js};
@@ -32,7 +32,7 @@ use crate::support::job_orchestrate::QuietDriver;
 use crate::support::job_orchestrate::Rig;
 use crate::support::pins::resolve_references;
 use crate::support::run_plan::{Facts, experiment, fresh_store, plan_ctx, resolution};
-use candler_core::testing::fakes::Silent;
+use candler_test_core::fakes::events::Silent;
 
 /// A resolution that holds a pin at each of `paths`, as `reference_pin@1` leaves a reference.
 fn pinned_at(paths: &[&str]) -> Resolution {

@@ -12,6 +12,7 @@ the suite.
 | 01 | [01-findings_per_test_verdicts_v0.md](01-findings_per_test_verdicts_v0.md) | v0 | verdicts per test or group, and the campaign that acts on each |
 | 02 | [02-architecture_consolidation_plan_v0.md](02-architecture_consolidation_plan_v0.md) | v0 | the consolidation design: two campaigns, the test-support foundation, the roadmap |
 | 03 | [03-knowledge_transfer_campaign1_v0.md](03-knowledge_transfer_campaign1_v0.md) | v0 | campaign 1 measured against R01, the remaining timing hits, spend per agent, the proposed interlude and campaign 2 |
+| 04 | [04-architecture_interlude_v0.md](04-architecture_interlude_v0.md) | v0 | the interlude design: three test crates named for their layer, the signal guard as a pure decision, per-seam verdicts, the S2/S3 seam, the baseline boundary map |
 
 Leaf reports are in [leaves/](leaves/), seam and leaf reviews in [reviews/](reviews/).
 
@@ -20,4 +21,6 @@ Leaf reports are in [leaves/](leaves/), seam and leaf reviews in [reviews/](revi
 - Review done, read-only, at origin/main `c69fff62`.
 - Campaign 1 (`__roadmap__/test-suite/`) landed by #92 and #93. Gates' default run went from 535 s to 164 s, container-e2e from 465 s to 379 s.
 - Open from campaign 1: the synchronisation hits S2–S6 and S9 (see 03).
-- Next: an interlude that moves test support out of candler-core into candler-testkit and audits test-only `pub` items, then campaign 2. Both are proposed in 03, waiting for the maintainer's review.
+- The interlude designed in 04 (roadmap `__roadmap__/test-suite-interlude/`) landed on branch `claude/test-suite-interlude-clean`, not yet pushed: test support lives in `candler-test-std`, `candler-test-driver` and `candler-test-core`; candler-core's `test-support` feature, its dev-dependency on itself and the items gated on them are gone; the schema drift tooling is compiled only for tests; the signal guard decides over read facts; the test-only supervisor seams are deleted. The close report is `leaves/interlude_close_v0.md`.
+- Open from the interlude: the `pub` items whose only users outside their crate are tests (`leaves/pub_inventory_v0.md`) are design input, not defects: campaign 2 classifies each module's as API (documented) or internal (narrowed, its guard beside the code or on a public path).
+- Next: campaign 2, as proposed in 03.

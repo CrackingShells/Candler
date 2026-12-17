@@ -1,10 +1,10 @@
 //! Guards for the container guard and its callers, against recording fakes. No test here reaches
 //! docker: the read driver is scripted and the destroy driver is the recording one from
-//! `test-support`, so a mutated guard destroys nothing.
+//! `candler-test-core`, so a mutated guard destroys nothing.
 #![cfg(test)]
 
 use crate::support;
-use candler_core::testing::fakes::Silent;
+use candler_test_core::fakes::events::Silent;
 
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -20,28 +20,28 @@ use candler_core::isolation::docker::{ClientEnv, DockerCli, DockerError};
 use candler_core::isolation::driver::{DestroyDriver, DockerDriver};
 use candler_core::isolation::model::{ContainerRef, SweepScope};
 use candler_core::isolation::model::{Labels, NetworkInfo, NetworkName};
-use candler_core::isolation::testing::{FakeJobView, RecordingDestroyer, RecordingDocker};
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::events::JobEvents;
 use candler_core::jobs::lock::JobLock;
 use candler_core::jobs::view::ChildEntry;
 use candler_core::resolve::steps::egress::settle;
 use candler_core::supervise::hook::{HookError, StopHook, StopHookCtx};
-use candler_core::supervise::signal::Signaller;
 use candler_core::supervise::spawn::SpawnRequest;
 use candler_core::supervise::stop::Ended;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::ids::{cid, job, run_key};
 use candler_harness::spec::{StopSignal, StopSpec};
 use candler_schemas::container::ContainerRole;
 use candler_schemas::execution::{EventPayload, JobEnd, StopStep};
 use candler_schemas::primitives::{ContainerId, JobId, RunKey};
+use candler_schemas::process::ExitStatus;
+use candler_test_core::fakes::docker::{FakeJobView, RecordingDestroyer, RecordingDocker};
+use candler_test_core::fixtures::ids::{cid, job, run_key};
 use futures::future::BoxFuture;
-use rustix::io::Errno;
-use rustix::process::{Pid, Signal};
+use rustix::process::Signal;
 use support::container_stop::{
     Log, LoggingDestroyer, ScriptedDocker, container_ref, inspect, labels, record,
 };
+use support::process::{KillGroups, await_trap, caught, trapping_argv};
 
 /// A guard over a recording docker that answers `inspects`, a recording destroyer and `view`.
 fn rig(
@@ -539,22 +539,6 @@ async fn b11_one_inspect_before_the_verbs() {
     );
 }
 
-/// Records each group it is asked to signal and signals nothing.
-#[derive(Default)]
-struct RecordingSignaller {
-    calls: Mutex<Vec<(i32, i32)>>,
-}
-
-impl Signaller for RecordingSignaller {
-    fn signal_group(&self, group: Pid, signal: Signal) -> Result<(), Errno> {
-        self.calls
-            .lock()
-            .expect("a lock")
-            .push((group.as_raw_nonzero().get(), signal.as_raw()));
-        Ok(())
-    }
-}
-
 /// Keeps the stop steps the supervisor reports, in order, with their outcomes.
 #[derive(Default)]
 struct StepLog {
@@ -607,22 +591,20 @@ impl StopHook for FailingHook {
     }
 }
 
-/// Stops a `sleep` child whose hook fails as told, and returns the steps the ladder reported, the
-/// groups it signalled and the pid of the child.
+/// Stops a child that logs each `TERM` it catches and ends only by `KILL`, whose hook fails as
+/// told, and returns the steps the ladder reported, the signals the child caught and how it ended.
 async fn ladder(
     fail_pre_stop: bool,
     fail_destroy: bool,
 ) -> (
     Vec<(StopStep, Option<String>)>,
-    Vec<(i32, i32)>,
-    i32,
+    Vec<String>,
+    ExitStatus,
     Vec<&'static str>,
 ) {
-    let signals = Arc::new(RecordingSignaller::default());
     let steps = Arc::new(StepLog::default());
-    let signaller: Arc<dyn Signaller> = signals.clone(); // BORROW: .clone() shares the log; TRAIT_OBJECT: the supervisor takes a trait object
     let sink: Arc<dyn EventSink> = steps.clone(); // BORROW: .clone() shares the log; TRAIT_OBJECT: the supervisor takes a trait object
-    let supervisor = Supervisor::new(sink).with_signaller(signaller);
+    let supervisor = Supervisor::new(sink);
     let hook = Arc::new(FailingHook {
         fail_pre_stop,
         fail_destroy,
@@ -630,8 +612,10 @@ async fn ladder(
     });
     let attached: Arc<dyn StopHook> = hook.clone(); // BORROW: .clone() shares the hook; TRAIT_OBJECT: the request takes a trait object
     let records = tempfile::tempdir().expect("a temp dir");
+    let log = records.path().join("caught");
+    let _cleanup = KillGroups::in_dir(records.path());
     let request = SpawnRequest::builder()
-        .argv(vec!["sleep".to_owned(), "1".to_owned()]) // BORROW: .to_owned() gives the argument its own text
+        .argv(trapping_argv(&log))
         .env(vec![("PATH".to_owned(), "/usr/bin:/bin".to_owned())]) // BORROW: .to_owned() gives the variable its own text
         .marker("b14-stop-hook".parse().expect("a marker"))
         .run(run_key(5))
@@ -645,20 +629,17 @@ async fn ladder(
         .build()
         .expect("a request");
     let child = supervisor.spawn(request).expect("a child");
-    let pid = i32::try_from(child.record().pid()).expect("a pid");
-    // The recording signaller delivers nothing, so the wait may end in an error; the steps and
-    // the signals are what is checked.
-    let _ = child.stop().await;
+    await_trap(&log);
+    let exit = child.stop().await.expect("an exit");
     let ran = hook.ran.lock().expect("a lock").clone(); // BORROW: .clone() copies the list out of the lock
     let seen = steps.steps.lock().expect("a lock").clone(); // BORROW: .clone() copies the log out of the lock
-    let calls = signals.calls.lock().expect("a lock").clone(); // BORROW: .clone() copies the log out of the lock
-    (seen, calls, pid, ran)
+    (seen, caught(&log), exit.status, ran)
 }
 
 /// Guards: B14 — a hook that fails in `pre_stop` or `destroy` is logged as that step's outcome
 /// and the group signals, the sweep and the other hook step still run.
-/// Oracle: the stop steps the supervisor reports and the groups the recording signaller was asked
-/// to signal; the positive control is a hook that fails nowhere, which runs all four steps.
+/// Oracle: the stop steps the supervisor reports, the signals the child caught (`TERM`, `TERM`)
+/// and its end by `KILL`; the positive control is a hook that fails nowhere, which runs all four steps.
 /// Bite: return early on `Err` from the hook in `supervise/stop.rs`, applied transiently.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b14_hook_error_logged_ladder_continues() {
@@ -677,13 +658,19 @@ async fn b14_hook_error_logged_ladder_continues() {
         ("pre_stop fails", true, false),
         ("destroy fails", false, true),
     ] {
-        let (steps, calls, pid, ran) = ladder(fail_pre_stop, fail_destroy).await;
-        let (term, kill) = (Signal::TERM.as_raw(), Signal::KILL.as_raw());
+        let (steps, calls, status, ran) = ladder(fail_pre_stop, fail_destroy).await;
         assert_eq!(ran, ["pre_stop", "destroy"], "{label}: {steps:?}");
         assert_eq!(
             calls,
-            [(pid, term), (pid, term), (pid, kill)],
-            "{label}: the group signals changed"
+            ["TERM", "TERM"],
+            "{label}: the signals the child caught changed"
+        );
+        assert_eq!(
+            status,
+            ExitStatus::Signal {
+                signal: Signal::KILL.as_raw()
+            },
+            "{label}: the ladder did not end in KILL"
         );
         let seen = order(&steps);
         let position = |wanted: StopStep| seen.iter().position(|step| *step == wanted);

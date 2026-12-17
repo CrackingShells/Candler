@@ -17,7 +17,7 @@ use candler_core::evaluation::context::{assemble, materialise};
 use candler_core::store::Store;
 use candler_schemas::evaluation::{ContextArtifact, Needs, RunContext};
 use candler_schemas::primitives::{Digest, RelPath, RunKey};
-use candler_testkit::file_set;
+use candler_test_std::oracle::file_set;
 
 /// One row of the file-rule table: artifact globs, the files the agent leaves (each holds its own
 /// path as bytes), and the hand-listed set of paths that the context carries.

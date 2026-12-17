@@ -25,11 +25,11 @@ use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep, T
 use candler_core::resolve::steps::image::ImageIdStep;
 use candler_core::resolve::steps::reference_pin::ReferencePinStep;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::fakes::Silent;
 use candler_core::tree::BuildContext;
 use candler_schemas::primitives::{Digest, FieldPath};
 use candler_schemas::refusal::Refusal;
 use candler_schemas::values::JsonValue;
+use candler_test_core::fakes::events::Silent;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 

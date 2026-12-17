@@ -30,18 +30,19 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::sync::watch;
 
-use candler_testkit::{HANG, poll, until};
+use candler_test_std::wait::{HANG, poll, until};
 
 use crate::support;
 
-use candler_core::testing::fakes::Silent;
-use candler_core::testing::ids::job as job_id;
+use candler_test_core::fakes::events::Silent;
+use candler_test_core::fixtures::ids::job as job_id;
 use support::job_orchestrate::{QuietDriver, Rig};
 use support::job_runtime::{
-    ENV_JOB, ENV_STORE, ENV_WORK, HeldChild, all_gone, job_spec, killed_body, read_log, services,
+    ENV_JOB, ENV_STORE, ENV_WORK, HeldChild, all_gone, child_log, job_spec, killed_body, services,
     stub_docker, term_child,
 };
 use support::job_store::job_record;
+use support::process::{Bystander, caught};
 
 /// The re-exec entry of the supervisor child that B32 and B33 start; it guards nothing itself. It
 /// does nothing unless `CANDLER_TEST_SUPERVISOR_JOB` names a job: run on its own it is an empty
@@ -96,8 +97,8 @@ fn kinds_of(dir: &JobDir) -> (Vec<String>, Option<JobEnd>) {
     (kinds, end)
 }
 
-/// Guards: I15, I20 — SIGTERM delivers Killed to the body, its children die, job.ended(killed) is last whatever end the body returns, the lock is free.
-/// Oracle: the OS and the literal event kinds.
+/// Guards: I15, I20 — SIGTERM delivers Killed to the body, its children die through the ladder, job.ended(killed) is last whatever end the body returns, the lock is free.
+/// Oracle: the OS, the literal event kinds, the `TERM`s each child logs (two, then `KILL`), and the empty logs of a trapping bystander in the test's group and one in a group of its own.
 /// Bite: the SIGTERM handler does not send Killed, or the runtime ends the job with the body's end.
 #[test]
 fn b32_sigterm_seals_killed() {
@@ -134,7 +135,6 @@ fn b32_sigterm_seals_killed() {
             .spawn()
             .expect("the supervisor"),
     );
-    let supervisor = child.id();
 
     let pids_file = work.path().join("children.pids");
     let pids = poll(Duration::from_secs(30), || {
@@ -155,6 +155,11 @@ fn b32_sigterm_seals_killed() {
         .map(|pid: u32| (pid, process_start(pid)))
         .collect();
     assert_eq!(children.len(), 2);
+    // Reaps the children whatever path the test leaves by.
+    let _reap = support::process::KillPids(children.clone()); // BORROW: .clone() gives the cleanup its own list
+    // Processes the body did not spawn: one in the test's group, one in a group of its own.
+    let mut same_group = Bystander::spawn(&work.path().join("bystander-same"), false);
+    let mut own_group = Bystander::spawn(&work.path().join("bystander-own"), true);
 
     // The control: while the job runs, its lock is held and its log has no `job.ended`.
     assert_eq!(JobLock::probe(&dir).expect("a probe"), LockState::Held);
@@ -198,26 +203,24 @@ fn b32_sigterm_seals_killed() {
         JobLiveness::Ended(JobEnd::Killed)
     );
 
-    // Every signal the log names went to a group the body spawned.
-    let log = read_log(&work.path().join("signals.log"));
-    assert!(
-        !log.is_empty(),
-        "the children were not stopped through the guard"
-    );
-    let spawned: Vec<i32> = children
-        .iter()
-        .map(|(pid, _)| i32::try_from(*pid).expect("a pid"))
-        .collect();
-    let own = i32::try_from(supervisor).expect("a pid");
-    let test_group = i32::try_from(std::process::id()).expect("a pid");
-    for (kind, target, _) in &log {
-        assert_eq!(kind, "group", "a signal to one process: {target}");
-        assert!(
-            spawned.contains(target),
-            "a signal to {target}, which the body did not spawn"
+    for (label, bystander) in [
+        ("test's group", &mut same_group),
+        ("own group", &mut own_group),
+    ] {
+        assert!(bystander.alive(), "the bystander in the {label} was ended");
+        assert_eq!(
+            bystander.caught(),
+            Vec::<String>::new(),
+            "the bystander in the {label} was signalled"
         );
-        assert_ne!(*target, own);
-        assert_ne!(*target, test_group);
+    }
+    // Each child was stopped through the ladder: it caught `TERM` twice, then `KILL` ended it.
+    for index in 0..children.len() {
+        assert_eq!(
+            caught(&child_log(work.path(), index)),
+            ["TERM", "TERM"],
+            "child {index} was not stopped through the ladder"
+        );
     }
 }
 
@@ -234,8 +237,8 @@ async fn b33_setsid_descendant_dies() {
     use candler_core::supervise::spawn::SpawnRequest;
     use candler_core::supervise::stop::Ended;
     use candler_core::supervise::{EventSink, Supervisor};
-    use candler_core::testing::fakes::Recorder;
     use candler_harness::spec::{StopSignal, StopSpec};
+    use candler_test_core::fakes::events::Recorder;
     use support::job_runtime::{marked_tree, read_tree};
 
     /// The marker the orphan of the tree carries.

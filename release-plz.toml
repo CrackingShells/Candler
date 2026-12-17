@@ -67,8 +67,20 @@ commit_parsers = [
     { message = '^docs', group = "Documentation" },
 ]
 
-# Dev-only tree helpers: never versioned, tagged or changelogged.
+# Dev-only std helpers: never versioned, tagged or changelogged.
 [[package]]
-name = "candler-testkit"
+name = "candler-test-std"
+release = false
+changelog_update = false
+
+# Dev-only driver conformance suite: never versioned, tagged or changelogged.
+[[package]]
+name = "candler-test-driver"
+release = false
+changelog_update = false
+
+# Dev-only core helpers: never versioned, tagged or changelogged.
+[[package]]
+name = "candler-test-core"
 release = false
 changelog_update = false

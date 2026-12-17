@@ -30,7 +30,6 @@ use candler_core::isolation::image::{
 use candler_core::isolation::model::{
     ContainerPlan, GatewayHandle, ImageId, ImageRef, Labels, Limits, NetworkName, UserSpec,
 };
-use candler_core::isolation::testing::AllowlistDriver;
 use candler_core::isolation::{Isolation as _, RunOutputs};
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::view::JobView;
@@ -40,7 +39,6 @@ use candler_core::resolve::preflight::Resolver;
 use candler_core::store::Store;
 use candler_core::supervise::spawn::OutputSpec;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::fakes::Silent;
 use candler_harness::driver::HarnessDriver as _;
 use candler_harness::spec::{Cell, CommandSpec, Framing, Workspace};
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
@@ -48,6 +46,8 @@ use candler_schemas::execution::ExperimentFile;
 use candler_schemas::primitives::{Digest, JobId, RunKey};
 use candler_schemas::process::ExitStatus;
 use candler_schemas::raw::FrameData;
+use candler_test_core::fakes::docker::{AllowlistDriver, CleanupDestroyer};
+use candler_test_core::fakes::events::Silent;
 use serde_json::{Value, json};
 use sha2::Digest as _;
 
@@ -55,7 +55,7 @@ use crate::support::container_stop::{container_ref, inspect, labels};
 use crate::support::job_orchestrate::quiet_gateway;
 use crate::support::job_store::job_record;
 use crate::support::run_plan::fresh_store;
-use candler_core::testing::ids::cid;
+use candler_test_core::fixtures::ids::cid;
 
 /// The label every container and network of this test carries.
 const TEST_LABEL: &str = "candler.test=mcp_tools";
@@ -351,7 +351,7 @@ async fn experiment_environment_serves_live_mcp_tools() {
         root.join("records"),
     )
     .expect("a docker client");
-    let destroy = Arc::new(AllowlistDriver::new(run_cli.destroyer_for_tests()));
+    let destroy = Arc::new(AllowlistDriver::new(CleanupDestroyer));
     let kill: Arc<dyn DestroyDriver> = destroy.clone(); // BORROW: the test allows ids in the same driver; TRAIT_OBJECT: the guard holds a trait object
     let read: Arc<dyn DockerDriver> = Arc::new(run_cli); // TRAIT_OBJECT: the isolation reads through the driver trait
     let view: Arc<dyn JobView> = Arc::new(dir.clone()); // BORROW: the view owns its directory handle; TRAIT_OBJECT: the guard reads records through a trait object

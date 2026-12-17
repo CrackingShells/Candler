@@ -5,9 +5,9 @@
 
 use candler_core::evaluation::selection::rates::{rates, rates_toml};
 use candler_core::evaluation::selection::select::select;
-use candler_core::testing::ids::{digest_of, request};
 use candler_schemas::outcome::{Cause, Evidence, OutcomeRecord, Role, Status, Value, Weight};
 use candler_schemas::primitives::{Digest, NameVersion, RunKey};
+use candler_test_core::fixtures::ids::{digest_of, request};
 
 const EVALUATOR: &str = "live-eval@0.5.0";
 

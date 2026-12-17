@@ -23,8 +23,8 @@ use candler_core::resolve::reference::PinStore;
 use candler_core::runner::Runtime;
 use candler_core::runner::evidence::provenance::EvalInfra;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::fakes::Silent;
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
+use candler_test_core::fakes::events::Silent;
 use serde_json::{Value, json};
 
 use crate::support::gateway as gateway_support;
@@ -189,18 +189,6 @@ impl ControlWorld {
             base,
             base_made,
         }
-    }
-
-    /// The harness value of the job's resolution.
-    pub(crate) fn harness(&self) -> Value {
-        self.job.resolutions[0]
-            .resolution
-            .values
-            .iter()
-            .find(|value| value.path().as_str() == "harness")
-            .and_then(|value| value.value())
-            .map(|value| value.as_value().clone())
-            .expect("the resolution names a harness")
     }
 
     /// Removes what the world made, by exact id, and checks that no container is left behind.

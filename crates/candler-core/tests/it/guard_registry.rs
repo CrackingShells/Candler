@@ -3,7 +3,7 @@
 //! environment.
 #![cfg(unix)]
 
-use candler_testkit::copy_tree;
+use candler_test_std::oracle::copy_tree;
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
@@ -18,9 +18,9 @@ use candler_core::resolve::config::{Config, UserConfig};
 use candler_core::resolve::layers::ResolveInput;
 use candler_core::resolve::preflight::Resolver;
 use candler_core::supervise::Supervisor;
-use candler_core::testing::fakes::Silent;
 use candler_schemas::evaluation::{DescribeResult, SuiteFile};
 use candler_schemas::primitives::Name;
+use candler_test_core::fakes::events::Silent;
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/registry");
 

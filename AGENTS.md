@@ -76,13 +76,27 @@ repository adds and where each is held.
 - No test asserts on elapsed time or sleeps to synchronise. A guard asserts an event or an ordering,
   or drives an injected clock (`CloseRule`, `Scheduler::with_clock`). A fake that must outlive an
   action waits on a release the test writes (`Until::Release`, `Rig::release`), and a stop under
-  test runs on a short grace (`Graced::with_grace`). A hang deadline (`candler_testkit::until`
+  test runs on a short grace (`Graced::with_grace`). A hang deadline (`candler_test_std::wait::until`
   with `HANG`, never under 30 s) and the product's own bounded waits are not oracles.
-- Stored state comes from Candler's producers: `candler_core::testing` builds it over
+- Stored state comes from Candler's producers: `candler_test_core::fixtures` builds it over
   `RunManifest::builder`, `RunWriter` and `seal_run` (see [What sane work means](#what-sane-work-means-in-candler)).
-- Search the support homes before writing a helper: the crate's `tests/it/support/`,
-  `candler_core::testing` (feature `test-support`) and `candler-testkit` (std only, never
-  candler-core). A helper that exists twice is a defect.
+- Test support lives in three test crates, each named for the layer it may reach:
+  `candler-test-std` reaches nothing in Candler (the oracle side: leak scans, waits);
+  `candler-test-driver` reaches candler-harness and candler-schemas (the shared driver suite);
+  `candler-test-core` reaches candler-core and below (fixtures and fakes over candler-core). They
+  serve the integration tests under `tests/`. Search them and the crate's own `tests/it/support/`
+  before writing a helper. A helper that exists twice is a defect.
+- Unit tests of a crate's private code live in its own `#[cfg(test)]` modules, as in any Rust crate.
+  They may use `candler-test-std`, never `candler-test-core` or `candler-test-driver`: those depend
+  on the crate under test, so Cargo links a second copy whose types do not unify with the crate's own.
+- Nothing compiled outside `cfg(test)` exists for tests: no test feature, no item gated on one, no
+  override a test swaps in, no test tooling. Whether a `pub` item is API is a design decision about
+  its consumers, never a count of who calls it today; a test under `tests/` uses the API as a
+  consumer would.
+- The guards of a private decision live beside it in a sibling `tests.rs`, reached by one
+  `#[cfg(test)] mod tests;` line. A seam a test needs is built as a pure decision over facts
+  (`CloseRule`, the signal guard) or an injected clock (`deadline::Clock`,
+  `Scheduler::with_clock`), never as a public override a test swaps in.
 - A re-exec entry (a `#[test]` that a guard starts as its child process) is not a test, and its doc
   comment says so.
 - Run the tests that own the code you touch, by their nextest filter, and `cargo check --workspace

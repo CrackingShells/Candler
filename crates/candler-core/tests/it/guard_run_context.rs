@@ -6,7 +6,7 @@
 
 use crate::support::legacy_import;
 use crate::support::sealed_run::{File, seal_workspace};
-use candler_testkit::file_set;
+use candler_test_std::oracle::file_set;
 
 use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};

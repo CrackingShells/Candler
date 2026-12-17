@@ -24,7 +24,6 @@ use candler_core::isolation::gateway::ChildRecorder;
 use candler_core::isolation::model::{
     ContainerPlan, GatewayHandle, ImageId, ImageRef, Labels, Limits, NetworkName, UserSpec,
 };
-use candler_core::isolation::testing::AllowlistDriver;
 use candler_core::isolation::{EndFacts, Isolation as _, RunOutputs, StartProbe};
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::view::JobView;
@@ -32,12 +31,13 @@ use candler_core::runner::exec::spawn::RunStopper;
 use candler_core::supervise::spawn::{OutputSpec, SpawnRequest};
 use candler_core::supervise::stop::{Ended, Exit};
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::fakes::Silent;
 use candler_harness::spec::{CommandSpec, Framing, Workspace};
 use candler_schemas::execution::JobState;
 use candler_schemas::primitives::{ContainerId, Digest, JobId, Marker, RunKey};
 use candler_schemas::process::ExitStatus;
-use candler_testkit::until;
+use candler_test_core::fakes::docker::{AllowlistDriver, CleanupDestroyer};
+use candler_test_core::fakes::events::Silent;
+use candler_test_std::wait::until;
 use tokio::io::AsyncWriteExt as _;
 
 use crate::support::container_stop::{container_ref, inspect, labels};
@@ -45,7 +45,7 @@ use crate::support::job_orchestrate::quiet_gateway;
 use crate::support::job_store::job_record;
 use crate::support::run_plan::fresh_store;
 use crate::support::test_image::{TESTAGENT_CONTEXT, TestImage};
-use candler_core::testing::ids::cid;
+use candler_test_core::fixtures::ids::cid;
 
 /// The label every container and network of this test carries.
 const TEST_LABEL: &str = "candler.test=create_attach";
@@ -83,7 +83,7 @@ struct World {
     network: NetworkName,
     isolation: DockerIsolation,
     supervisor: Supervisor,
-    destroy: Arc<AllowlistDriver<candler_core::isolation::docker::DockerDestroyer>>,
+    destroy: Arc<AllowlistDriver<CleanupDestroyer>>,
     plan: ContainerPlan,
 }
 
@@ -134,7 +134,7 @@ impl World {
             root.join("records"),
         )
         .expect("a docker client");
-        let destroy = Arc::new(AllowlistDriver::new(cli.destroyer_for_tests()));
+        let destroy = Arc::new(AllowlistDriver::new(CleanupDestroyer));
         let kill: Arc<dyn DestroyDriver> = destroy.clone(); // BORROW: the test allows ids in the same driver; TRAIT_OBJECT: the guard holds a trait object
         let read: Arc<dyn DockerDriver> = Arc::new(cli); // TRAIT_OBJECT: the isolation reads through the driver trait
         let view: Arc<dyn JobView> = Arc::new(dir.clone()); // BORROW: the view owns its directory handle; TRAIT_OBJECT: the guard reads records through a trait object

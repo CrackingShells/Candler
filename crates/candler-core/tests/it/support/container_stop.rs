@@ -9,10 +9,10 @@ use candler_core::isolation::model::{
     BuildRequest, ContainerRef, ImageId, ImageInfo, Inspect, InspectState, LabelSel, Labels,
     NetworkInfo, NetworkName,
 };
-use candler_core::isolation::testing::RecordingDestroyer;
-use candler_core::testing::ids::digest;
 use candler_schemas::container::{ContainerLabels, ContainerRecord, ContainerRole};
 use candler_schemas::primitives::{ContainerId, JobId, Marker, RunKey, Timestamp};
+use candler_test_core::fakes::docker::RecordingDestroyer;
+use candler_test_core::fixtures::ids::digest;
 use futures::future::BoxFuture;
 
 /// A fixed creation time.
@@ -227,7 +227,7 @@ impl DockerDriver for ScriptedDocker {
 }
 
 /// A [`DestroyDriver`] that logs each verb into the shared [`Log`] and then records it in the
-/// test-support [`RecordingDestroyer`], which destroys nothing.
+/// `candler-test-core` [`RecordingDestroyer`], which destroys nothing.
 pub struct LoggingDestroyer {
     log: Log,
     inner: Arc<RecordingDestroyer>,

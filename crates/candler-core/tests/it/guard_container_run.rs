@@ -18,12 +18,12 @@ use candler_core::isolation::model::{
 };
 use candler_core::jobs::orchestrate::controls::fake_spec;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::fakes::Silent;
 use candler_harness::driver::HarnessDriver as _;
 use candler_harness::spec::{CommandSpec, EnvEntry};
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_schemas::primitives::{Digest, RunKey};
 use candler_schemas::primitives::{JobId, SecretName};
+use candler_test_core::fakes::events::Silent;
 
 /// A value no refusal may echo into an argv or an error.
 const CANARY: &str = "canary-3c9e51a7d20b46f8";
@@ -406,7 +406,7 @@ async fn client_env_is_the_allowlist_on_every_spawn() {
         candler_core::isolation::RunOutputs::new(framed("stdout"), framed("stderr"))
     };
     let request = build_start_request(
-        &candler_core::isolation::testing::RecordingDocker::new(),
+        &candler_test_core::fakes::docker::RecordingDocker::new(),
         &plan_under(work.path()),
         &"abababababababababababababababababababababababababababababababab"
             .parse()

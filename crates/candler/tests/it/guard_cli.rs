@@ -4,7 +4,7 @@
 //! `fixtures/cli/diff_keys.json`.
 
 use crate::support::seam::link_environment;
-use candler_testkit::file_paths;
+use candler_test_std::oracle::file_paths;
 use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::symlink;
@@ -13,11 +13,11 @@ use std::process::{Command, Output};
 
 use candler_core::store::Store;
 use candler_core::store::outcome::OutcomeWriter;
-use candler_core::testing::ids::{digest_text, request};
-use candler_core::testing::manifest::plain;
-use candler_core::testing::store::seal;
 use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{NameVersion, RequestId, RunKey};
+use candler_test_core::fixtures::ids::{digest_text, request};
+use candler_test_core::fixtures::manifest::plain;
+use candler_test_core::fixtures::store::seal;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
