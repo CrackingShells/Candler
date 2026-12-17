@@ -19,7 +19,7 @@ thiserror.workspace = true
 [dev-dependencies]
 candler-core.workspace = true
 candler-harness-claude-code.workspace = true
-candler-harness = { workspace = true, features = ["conformance"] }
+candler-test-driver.workspace = true
 
 [lints]
 workspace = true

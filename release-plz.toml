@@ -72,3 +72,9 @@ commit_parsers = [
 name = "candler-testkit"
 release = false
 changelog_update = false
+
+# Dev-only driver conformance suite: never versioned, tagged or changelogged.
+[[package]]
+name = "candler-test-driver"
+release = false
+changelog_update = false

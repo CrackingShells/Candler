@@ -12,9 +12,6 @@ use crate::support;
 use std::path::Path;
 use std::time::Duration;
 
-use candler_harness::conformance::{
-    Case, ExpectedSession, ReaderSource, RecordBytes, Setup, TrackStep, run,
-};
 use candler_harness::driver::{DriverError, HarnessDriver, Plan};
 use candler_harness::reader::TraceReader;
 use candler_harness::spec::{
@@ -28,6 +25,9 @@ use candler_schemas::process::ExitStatus;
 use candler_schemas::raw::StreamName;
 use candler_schemas::trace::{EndedBy, Session, SessionId};
 use candler_schemas::values::{JsonValue, ResolvedValue};
+use candler_test_driver::conformance::{
+    Case, ExpectedSession, ReaderSource, RecordBytes, Setup, TrackStep, run,
+};
 use serde_json::{Value, json};
 
 use support::{DocumentDriver, LinesDriver, LinesReader, OpenShapedDriver, TestError, TestResult};
@@ -102,7 +102,7 @@ fn cell_values() -> Result<Vec<ResolvedValue>, TestError> {
 fn run_suite(
     driver: &dyn HarnessDriver, // TRAIT_OBJECT: the suite checks any driver
     cases: &[Case],
-) -> Result<(), candler_harness::conformance::Failure> {
+) -> Result<(), candler_test_driver::conformance::Failure> {
     let values = cell_values().unwrap_or_default();
     let cell = Cell::new(&values);
     let workspace = Workspace::new(Path::new("."));
@@ -857,7 +857,7 @@ impl HarnessDriver for Keeps {
 /// that are no variable, one variable for two uses, unreserved or listed twice; a settings table
 /// with a row twice, a refusal with no reason or a mapping with no construct; a `collect` that
 /// does not keep the files the agent wrote (named) or one that does (passes).
-/// Removing any one check from `candler-harness/src/conformance.rs` turns the matching section
+/// Removing any one check from `candler-test-driver/src/conformance.rs` turns the matching section
 /// below red alone.
 /// Oracle: the capability and census rules of the leaf, the hand-written canary and the driver's
 /// own reserved names, `opencode_facts` F6 and row 6, the `pgrep` manual's options, hand-written

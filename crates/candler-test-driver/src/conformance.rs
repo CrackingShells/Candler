@@ -12,9 +12,9 @@ use std::fmt;
 use candler_schemas::raw::{FrameData, RawFrame, RawRef, StreamName};
 use candler_schemas::trace::{EndedBy, EventKind, Session, SessionId, ToolOrigin};
 
-use crate::driver::{DriverError, HarnessDriver, Plan};
-use crate::reader::{FrameIn, TraceReader};
-use crate::spec::{
+use candler_harness::driver::{DriverError, HarnessDriver, Plan};
+use candler_harness::reader::{FrameIn, TraceReader};
+use candler_harness::spec::{
     Action, AgentSetting, Cell, CensusSource, CollectSpec, CommandSpec, DriverFact, EnvValue,
     Framing, GATEWAY_STREAM, HttpMethod, InitReport, Observed, ObservedEnd, PendingState,
     PreparedFile, ProcessExit, SessionClose, SessionRecord, StateKind, StopSpec, Workspace,
@@ -467,6 +467,13 @@ fn check_command(
                     format!("variable {} carries a secret into the agent", entry.name),
                 ));
             }
+            // EXHAUSTIVE: EnvValue is #[non_exhaustive] in candler-harness; an unknown variant fails the suite
+            _ => {
+                return Err(driver_failure(
+                    check,
+                    "the suite does not know this environment value".to_owned(), // BORROW: .to_owned() makes the owned text
+                ));
+            }
         }
         if owned.contains(&entry.name) {
             return Err(driver_failure(
@@ -513,6 +520,13 @@ fn check_action(
                     format!("the call {url} is not an HTTP call to a loopback address"),
                 ));
             }
+        }
+        // EXHAUSTIVE: Action is #[non_exhaustive] in candler-harness; an unknown variant fails the suite
+        _ => {
+            return Err(driver_failure(
+                check,
+                "the suite does not know this action".to_owned(), // BORROW: .to_owned() makes the owned text
+            ));
         }
     }
     if action.uses_session_id() {
@@ -795,7 +809,7 @@ fn declared_names(driver: &dyn HarnessDriver) -> Vec<String> {
 /// Checks that a written file names only declared variables in its `{env:NAME}` references.
 fn check_file_references(
     check: &'static str,
-    file: &crate::spec::PreparedFile,
+    file: &candler_harness::spec::PreparedFile,
     declared: &[String],
 ) -> Result<(), Failure> {
     let text = String::from_utf8_lossy(&file.contents);
@@ -844,6 +858,13 @@ fn check_builds(
                 return Err(driver_failure(
                     "prepare",
                     format!("variable {} carries a secret into the agent", entry.name),
+                ));
+            }
+            // EXHAUSTIVE: EnvValue is #[non_exhaustive] in candler-harness; an unknown variant fails the suite
+            _ => {
+                return Err(driver_failure(
+                    "prepare",
+                    "the suite does not know this environment value".to_owned(), // BORROW: .to_owned() makes the owned text
                 ));
             }
         }
@@ -1044,6 +1065,13 @@ fn check_collect(
             }
             CollectSpec::Exec { spec, .. } => check_command("collect", spec, setup, owned)?,
             CollectSpec::File { .. } | CollectSpec::Home { .. } => {}
+            // EXHAUSTIVE: CollectSpec is #[non_exhaustive] in candler-harness; an unknown variant fails the suite
+            _ => {
+                return Err(driver_failure(
+                    "collect",
+                    "the suite does not know this collect spec".to_owned(), // BORROW: .to_owned() makes the owned text
+                ));
+            }
         }
     }
     Ok(())

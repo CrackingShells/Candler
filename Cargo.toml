@@ -15,6 +15,7 @@ candler-harness = { path = "crates/candler-harness" }
 candler-harness-claude-code = { path = "crates/candler-harness-claude-code" }
 candler-harness-opencode = { path = "crates/candler-harness-opencode" }
 candler-schemas = { path = "crates/candler-schemas" }
+candler-test-driver = { path = "crates/candler-test-driver" }
 candler-testkit = { path = "crates/candler-testkit" }
 
 base64 = "0.23"
