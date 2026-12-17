@@ -9,11 +9,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use candler_core::import::digest_of;
-use candler_core::import::raw::{RawIngestError, Recognised, find_streams, ingest_raw};
+use candler_core::import::raw::{RawIngestError, Recognised, ingest_raw_with};
 use candler_core::import::streams::ReaderFactory;
 use candler_core::store::Store;
 use candler_harness::reader::TraceReader;
+use candler_schemas::primitives::Digest;
 use candler_harness_claude_code::{ClaudeCodeReader, detect};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -30,6 +30,16 @@ fn init_line(version: &str, tag: &str) -> String {
 fn stream(version: &str, tag: &str) -> Vec<u8> {
     let result = r#"{"type":"result","subtype":"success","is_error":false,"session_id":"S"}"#;
     format!("{}\n{result}\n", init_line(version, tag)).into_bytes()
+}
+
+/// `ingest_raw_with` for a harness that collects no stream after a run.
+fn ingest_raw(
+    store: &Store,
+    path: &Path,
+    recognise: &candler_core::import::raw::Recogniser,
+    readers: &ReaderFactory,
+) -> Result<candler_core::import::raw::RawReport, RawIngestError> {
+    ingest_raw_with(store, path, recognise, readers, &|_| Vec::new())
 }
 
 /// The Claude Code recogniser the binary uses: the first non-blank line is an init line.
@@ -119,7 +129,7 @@ fn listing(dir: &Path) -> BTreeMap<String, String> {
                 let bytes = fs::read(&path).expect("a file reads");
                 out.insert(
                     rel.to_string_lossy().into_owned(),
-                    digest_of(&bytes).expect("a digest").to_string(),
+                    Digest::of_bytes(&bytes).to_string(),
                 );
             }
         }
@@ -379,7 +389,7 @@ fn i1_a_directory_with_no_stream_is_refused() {
     assert!(matches!(error, RawIngestError::NoStream { .. }), "{error}");
     assert_eq!(store.runs().expect("runs list").len(), 0);
     assert!(matches!(
-        find_streams(&traces.join("missing"), &recognise),
+        ingest_raw(&store, &traces.join("missing"), &recognise, readers().as_ref()),
         Err(RawIngestError::Unreadable { .. })
     ));
 }

@@ -860,24 +860,11 @@ fn ingest_found(ctx: &Context<'_>, found: &[Found]) -> Result<(u64, u64), RawIng
 /// manifest holds no wall-clock time, so two ingests of one input are byte-equal.
 ///
 /// # Errors
-/// Returns [`RawIngestError::RulesRequired`] for a legacy results folder, the errors of [`find_streams`], [`RawIngestError::Store`] when the store refuses a
+/// Returns [`RawIngestError::RulesRequired`] for a legacy results folder, the errors of finding the streams, [`RawIngestError::Store`] when the store refuses a
 /// step, [`RawIngestError::Frames`] when a stream cannot be framed or changed while it was read,
 /// and [`RawIngestError::Conflict`] when a sealed run disagrees with the cell its stream gives.
-pub fn ingest_raw(
-    store: &Store,
-    path: &Path,
-    recognise: &Recogniser,
-    readers: &ReaderFactory,
-) -> Result<RawReport, RawIngestError> {
-    ingest_raw_with(store, path, recognise, readers, &|_| Vec::new())
-}
-
-/// [`ingest_raw`] for a harness that collects streams after a run: each stream the harness
-/// declares that lies beside a recognised stream (`export.json` beside `stdout.jsonl`) is read
-/// offline by its reader, and the trace is the one a run of the harness makes.
 ///
-/// # Errors
-/// The errors of [`ingest_raw`].
+/// A harness that collects streams after a run passes `offline`: each stream the harness declares that lies beside a recognised stream (`export.json` beside `stdout.jsonl`) is read offline by its reader, and the trace is the one a run of the harness makes. A harness with none passes `&|_| Vec::new()`.
 pub fn ingest_raw_with(
     store: &Store,
     path: &Path,

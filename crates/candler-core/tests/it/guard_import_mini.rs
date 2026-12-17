@@ -327,8 +327,8 @@ fn two_imports_of_one_corpus_give_one_store() {
     assert_same_store(&first_files, &snapshot(second_dir.path()), "two imports");
     assert_eq!(first_report, second_report);
     assert_eq!(
-        first_report.to_json().expect("a report serializes"),
-        second_report.to_json().expect("a report serializes"),
+        serde_json::to_string_pretty(&first_report).expect("a report serializes"),
+        serde_json::to_string_pretty(&second_report).expect("a report serializes"),
     );
 }
 

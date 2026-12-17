@@ -4,7 +4,6 @@ use candler_schemas::execution::InvalidReason;
 use candler_schemas::primitives::{RelPath, RunKey};
 use serde::Serialize;
 
-use super::ImportError;
 use super::assets::TreeDiff;
 use super::read::SkipReason;
 use super::streams::{TraceFailure, UsageDiff};
@@ -102,19 +101,6 @@ impl ImportReport {
         self.usage_diffs.sort();
         self.tree_diffs.sort();
         self.skipped.sort();
-    }
-
-    /// The report as pretty-printed JSON with a trailing line feed.
-    ///
-    /// # Errors
-    /// Returns [`ImportError::Json`] if the report cannot be serialised, which no report's content causes.
-    pub fn to_json(&self) -> Result<String, ImportError> {
-        let mut text = serde_json::to_string_pretty(self).map_err(|e| ImportError::Json {
-            file: "import report".into(),
-            detail: e.to_string(),
-        })?;
-        text.push('\n');
-        Ok(text)
     }
 }
 
