@@ -21,6 +21,7 @@ use candler_schemas::primitives::FieldPath;
 use candler_schemas::process::ExitStatus;
 use candler_schemas::raw::{FrameData, RawFrame, RawRef, StreamName};
 use candler_schemas::refusal::{Refusal, RefusalCode, Side};
+use candler_schemas::servers::McpServerKind;
 use candler_schemas::trace::{EndedBy, Session, SessionEvent, SessionId};
 use candler_schemas::values::{JsonValue, ResolvedValue};
 use serde_json::{Value, json};
@@ -1462,20 +1463,13 @@ fn the_config_holds_the_keys_opencode_documents() -> Res<()> {
         }
     }
     // The documentation lists no SSE transport: an `sse` server is refused, not mapped to `remote`.
-    let cell = values(&[("mcp", json!({"s": {"type": "sse", "url": "http://h"}}))])?;
-    let error =
-        candler_core::resolve::paths::refuse_unanswered(&OpenCodeDriver::new(), &Cell::new(&cell))
-            .err()
-            .ok_or("an sse server ran")?;
-    assert_eq!(
-        Refusal::code(&error).as_str(),
-        "experiment.setting_unsupported"
-    );
+    let Answer::Refused { reason } = OpenCodeDriver::new().answer(AgentSetting::McpTransport(McpServerKind::Sse))
+    else {
+        return Err("an sse server ran".into());
+    };
     assert!(
-        error
-            .to_string()
-            .contains("OpenCode documents no SSE transport; its `remote` is Streamable HTTP"),
-        "{error}"
+        reason.contains("OpenCode documents no SSE transport; its `remote` is Streamable HTTP"),
+        "{reason}"
     );
     Ok(())
 }

@@ -1,19 +1,17 @@
 //! Guards for the evaluator protocol client: the failure paths against scripted stubs.
-#![cfg(test)]
-#![cfg(unix)]
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use candler_core::evaluation::client::{Client, ClientError, EvaluatorCommand, ItemOutcome};
-use candler_core::supervise::Supervisor;
+use crate::evaluation::client::{Client, ClientError, EvaluatorCommand, ItemOutcome};
+use crate::supervise::Supervisor;
 use candler_schemas::evaluation::EvaluateParams;
-use candler_test_core::fakes::events::Silent;
+use crate::test_support::events::Silent;
 use serde_json::json;
 use tokio::sync::watch;
 
-use crate::support::process::{Bystander, KillGroups};
+use crate::test_support::process::{Bystander, KillGroups};
 
 /// What an item must come to, as a hand literal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

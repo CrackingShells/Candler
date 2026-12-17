@@ -64,7 +64,7 @@ pub fn digest_of(bytes: &[u8]) -> Digest {
 
 /// The entry of the supervisor child: it runs `supervise_evaluate` over the job, the store and the
 /// spec its variables name, and writes what came back to `returned.json` in its work directory:
-/// `{"end": …, "document": …}`, or `{"error": …}` when the supervisor returned an error. It does
+/// `{"end": …, "request_ids": …, "counts": …, "outcome_files": …, "failed_requests": <how many>}`, or `{"error": …}` when the supervisor returned an error. It does
 /// nothing unless `CANDLER_TEST_EVALUATE_JOB` is set.
 pub fn evaluate_entry() {
     let Ok(job) = std::env::var(ENV_JOB) else {
@@ -88,7 +88,10 @@ pub fn evaluate_entry() {
     let returned = match runtime.block_on(supervise_evaluate(entry)) {
         Ok(outcome) => json!({
             "end": serde_json::to_value(outcome.end).expect("an end"),
-            "document": outcome.report.to_document(),
+            "request_ids": outcome.report.request_ids.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            "counts": outcome.report.counts,
+            "outcome_files": outcome.report.outcome_files.iter().map(|path| path.display().to_string()).collect::<Vec<_>>(),
+            "failed_requests": outcome.report.failed_requests.len(),
         }),
         Err(error) => json!({"error": error.to_string()}),
     };

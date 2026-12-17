@@ -149,7 +149,8 @@ struct RawFile {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawRule {
-    name: String,
+    #[serde(rename = "name")]
+    _name: String,
     from: FourFields,
     to: FourFields,
     rows: Vec<RawRow>,
@@ -177,7 +178,6 @@ pub struct Equivalence {
     rules: Vec<Rule>,
     rows: BTreeMap<RowKey, usize>,
     sha256: String,
-    names: Vec<String>,
 }
 
 impl Equivalence {
@@ -198,12 +198,11 @@ impl Equivalence {
     ///
     /// # Errors
     /// Returns the same errors as [`Equivalence::load`], except the read failure.
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, EquivalenceError> {
+    pub(crate) fn from_bytes(bytes: &[u8]) -> Result<Self, EquivalenceError> {
         let file: RawFile = serde_json::from_slice(bytes).map_err(|e| EquivalenceError::Parse {
             detail: e.to_string(),
         })?;
         let mut rules = Vec::new();
-        let mut names = Vec::new();
         let mut listed = Vec::new();
         for (index, rule) in file.rules.into_iter().enumerate() {
             for row in rule.rows {
@@ -218,7 +217,6 @@ impl Equivalence {
                         })?;
                 listed.push(((run, row.expectation), index));
             }
-            names.push(rule.name);
             rules.push(Rule {
                 from: rule.from.normalised(),
                 to: rule.to.normalised(),
@@ -235,28 +233,21 @@ impl Equivalence {
             rules,
             rows,
             sha256: Digest::of_bytes(bytes).hex().to_owned(), // BORROW: the file keeps its own hex
-            names,
         })
     }
 
     /// The sha256 of the file's bytes, as lowercase hex.
     #[must_use]
-    pub fn sha256<'a>(&'a self) -> &'a str {
+    #[cfg(test)]
+    pub(crate) fn sha256<'a>(&'a self) -> &'a str {
         // BORROW: explicit .as_str() instead of Deref coercion
         self.sha256.as_str()
     }
 
     /// The count of rows the file lists.
     #[must_use]
-    pub fn row_count(&self) -> u64 {
+    pub(crate) fn row_count(&self) -> u64 {
         u64::try_from(self.rows.len()).unwrap_or(u64::MAX)
-    }
-
-    /// The names of the rules, in file order.
-    #[must_use]
-    pub const fn rule_names<'a>(&'a self) -> &'a [String] {
-        // BORROW: explicit .as_slice() instead of Deref coercion
-        self.names.as_slice()
     }
 
     /// The rule that lists `key`, if one does.

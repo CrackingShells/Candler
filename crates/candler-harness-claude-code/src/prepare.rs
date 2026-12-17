@@ -62,7 +62,7 @@ fn json_file(path: &str, value: &Value) -> Result<PreparedFile, DriverError> {
 ///
 /// # Errors
 /// [`DriverError`] when a value of the cell cannot be used.
-pub fn render_settings(cell: &Cell<'_>) -> Result<PreparedFile, DriverError> {
+pub(crate) fn render_settings(cell: &Cell<'_>) -> Result<PreparedFile, DriverError> {
     let mut permissions = Map::new();
     if cell
         .value_str(TOOLS_ALLOWED)
@@ -101,7 +101,7 @@ pub(crate) const HOOK_DIR: &str = ".claude/hooks";
 ///
 /// # Errors
 /// [`DriverError`] when the cell's hooks do not fit their envelope or a path cannot be used.
-pub fn render_hook_files(cell: &Cell<'_>) -> Result<Vec<PreparedFile>, DriverError> {
+pub(crate) fn render_hook_files(cell: &Cell<'_>) -> Result<Vec<PreparedFile>, DriverError> {
     let Some(found) = hooks::<ClaudeCodeHooks>(cell, CLAUDE_CODE)? else {
         return Ok(Vec::new());
     };
@@ -123,7 +123,7 @@ pub fn render_hook_files(cell: &Cell<'_>) -> Result<Vec<PreparedFile>, DriverErr
 ///
 /// # Errors
 /// [`DriverError`] when the cell's instructions cannot be used.
-pub fn render_instructions(
+pub(crate) fn render_instructions(
     cell: &Cell<'_>,
 ) -> Result<(Option<PreparedFile>, Option<PreparedFile>), DriverError> {
     let Some(found) = instructions(cell, CLAUDE_CODE)? else {
@@ -148,7 +148,7 @@ pub fn render_instructions(
 ///
 /// # Errors
 /// [`DriverError`] when the cell's instructions cannot be used.
-pub fn has_global(cell: &Cell<'_>) -> Result<bool, DriverError> {
+pub(crate) fn has_global(cell: &Cell<'_>) -> Result<bool, DriverError> {
     Ok(
         instructions(cell, CLAUDE_CODE)?
             .is_some_and(|found| found.global.contains_key(CLAUDE_CODE)),
@@ -209,7 +209,7 @@ fn mcp_entry(name: &str, server: &McpServer) -> Result<Value, DriverError> {
 ///
 /// # Errors
 /// [`DriverError`] when a value of the cell cannot be used.
-pub fn render_mcp(cell: &Cell<'_>) -> Result<Option<PreparedFile>, DriverError> {
+pub(crate) fn render_mcp(cell: &Cell<'_>) -> Result<Option<PreparedFile>, DriverError> {
     let Some(servers) = candler_harness::mcp::servers(cell)? else {
         return Ok(None);
     };

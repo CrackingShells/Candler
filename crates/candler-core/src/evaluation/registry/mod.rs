@@ -1,7 +1,7 @@
 //! Plug-in manifests and suites, checked without spawning anything, and the environment preflight.
 //!
 //! [`Registry::load`] reads plug-in manifests and keeps each with its directory.
-//! [`Registry::check_suite`] checks a suite against what the evaluators described: it is pure, and
+//! `Registry::check_suite` checks a suite against what the evaluators described: it is pure, and
 //! the engine obtains the descriptions from the protocol client first. A `snapshots` need is
 //! refused as unsupported in this version, and an `inputs` need may not name `build_inputs`.
 
@@ -21,7 +21,7 @@ pub use environment::{
 };
 pub use manifest::{MANIFEST_NAMES, Plugin, Registry, discover_manifests};
 pub use needs::NeedError;
-pub use suite::{CheckedEntry, CheckedSuite};
+pub(crate) use suite::{CheckedEntry, CheckedSuite};
 
 /// Why a manifest could not be loaded or a suite could not be accepted.
 #[derive(Debug, thiserror::Error)]
@@ -163,3 +163,6 @@ pub enum RegistryError {
         source: NeedError,
     },
 }
+
+#[cfg(test)]
+mod tests;

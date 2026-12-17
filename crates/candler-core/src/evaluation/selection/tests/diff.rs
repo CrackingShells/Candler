@@ -1,16 +1,15 @@
-#![cfg(test)]
 //! Guards for the diff of two evaluator versions: each class of change is seen, and only the rows
 //! an equivalence file lists, showing exactly its pair in its direction, are excused. Every
 //! expected number is a literal written from the rule text, never computed by the diff.
 
-use candler_test_core::fixtures::ids::{digest_of, request};
+use crate::test_support::digest::{digest_of, request};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use candler_core::evaluation::selection::diff::{
+use crate::evaluation::selection::diff::{
     ChangeClass, DiffReport, Equivalence, EquivalenceError, diff,
 };
-use candler_core::evaluation::selection::select::{Selection, select};
+use crate::evaluation::selection::select::{Selection, select};
 use candler_schemas::outcome::{Cause, Evidence, OutcomeRecord, Role, Status, Value};
 use candler_schemas::primitives::{NameVersion, RunKey};
 use serde_json::json;

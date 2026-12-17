@@ -36,7 +36,9 @@ pub(crate) mod legacy;
 #[cfg(unix)]
 #[expect(dead_code, reason = "each include site uses only part of the file")]
 pub(crate) mod process;
+pub(crate) mod mini_store;
 pub(crate) mod run_spec;
+pub(crate) mod sealed_run;
 #[cfg(unix)]
 pub(crate) mod test_image;
 pub(crate) mod vectors;

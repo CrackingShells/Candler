@@ -34,7 +34,7 @@ pub const SUPPORTED: &str = ">=2.1.220, <2.2.0";
 /// The Claude Code versions the reader supports, as a requirement: [`SUPPORTED`] written out, so
 /// no text has to parse.
 #[must_use]
-pub fn supported() -> semver::VersionReq {
+pub(crate) fn supported() -> semver::VersionReq {
     let at = |op, minor, patch| semver::Comparator {
         op,
         major: 2,
@@ -51,7 +51,7 @@ pub fn supported() -> semver::VersionReq {
 }
 
 /// The Claude Code version the base image installs, which [`supported`] accepts.
-pub const PINNED: semver::Version = semver::Version::new(2, 1, 311);
+pub(crate) const PINNED: semver::Version = semver::Version::new(2, 1, 311);
 
 /// Defines [`READER`] and `READER_VERSION` from the one version written here, so the identity text and the version the
 /// reader reports cannot differ.

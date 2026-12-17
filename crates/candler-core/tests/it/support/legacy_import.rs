@@ -29,15 +29,3 @@ pub fn mini_copy_into(dest: &Path) -> Store {
     copy_tree(&template, dest);
     Store::open(dest).expect("the copied store opens")
 }
-
-/// A store that holds the import of the mini-corpus, and the directory that keeps it alive.
-///
-/// # Panics
-///
-/// As [`mini_copy_into`].
-#[must_use]
-pub fn mini_copy() -> (tempfile::TempDir, Store) {
-    let dir = tempfile::tempdir().expect("a temporary directory");
-    let store = mini_copy_into(dir.path());
-    (dir, store)
-}

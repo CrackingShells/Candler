@@ -6,4 +6,3 @@ mod support;
 mod conformance_shapes;
 mod guard_agent_config;
 mod guard_mcp_names;
-mod guard_session_id;

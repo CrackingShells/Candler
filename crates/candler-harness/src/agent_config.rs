@@ -3,7 +3,7 @@
 //! [`instructions`] and [`hooks`] are the one reader of `instructions.*` and `hooks`: the core's
 //! plan reads the values through them and each refuses what it does not understand. The cell
 //! holds `instructions.global` and `hooks` as tables whose keys are harness ids, spelled as
-//! registered, and every such key must be one of [`HARNESS_IDS`].
+//! registered, and every such key must be one of `HARNESS_IDS`.
 
 use candler_schemas::agent_config::{InstructionText, Instructions};
 use candler_schemas::execution::paths::INSTRUCTIONS_GLOBAL;

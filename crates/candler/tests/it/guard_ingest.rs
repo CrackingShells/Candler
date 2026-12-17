@@ -13,7 +13,9 @@ use candler_core::import::raw::{RawIngestError, Recognised, ingest_raw_with};
 use candler_core::import::streams::ReaderFactory;
 use candler_core::store::Store;
 use candler_harness::reader::TraceReader;
-use candler_harness_claude_code::{ClaudeCodeReader, detect};
+use candler_harness::driver::HarnessDriver as _;
+use candler_harness_claude_code::ClaudeCodeReader;
+use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_schemas::primitives::Digest;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -42,16 +44,12 @@ fn ingest_raw(
     ingest_raw_with(store, path, recognise, readers, &|_| Vec::new())
 }
 
-/// The Claude Code recogniser the binary uses: the first non-blank line is an init line.
+/// The Claude Code recogniser the binary uses: the driver reads the version the stream's first
+/// init line names, and its supported range says whether the core can read it.
 fn recognise(sample: &[u8]) -> Option<Recognised> {
-    let line = sample
-        .split(|byte| *byte == b'\n')
-        .find(|line| !line.iter().all(u8::is_ascii_whitespace))?;
-    let Value::Object(map) = serde_json::from_slice::<Value>(line).ok()? else {
-        return None;
-    };
-    let version = detect::init_version(&map)?;
-    let supported = candler_harness_claude_code::supported().matches(&version);
+    let driver = ClaudeCodeDriver::new();
+    let version = driver.detect(sample)?;
+    let supported = driver.supported().matches(&version);
     Some(Recognised::new(
         "claude-code".parse().ok()?,
         version,

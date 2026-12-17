@@ -30,7 +30,7 @@ use crate::supervise::{EventSink, Supervisor};
 
 /// What the request deadline adds to the sum of the item deadlines, for the evaluator's start, the
 /// frames and the stop (R01 §Deadlines).
-pub const REQUEST_DEADLINE_MARGIN: Duration = Duration::from_secs(30);
+pub(crate) const REQUEST_DEADLINE_MARGIN: Duration = Duration::from_secs(30);
 
 /// What every evaluator process's marker starts with; the request's own id follows. A marker is
 /// the key of the stray sweep, so two requests never share one.

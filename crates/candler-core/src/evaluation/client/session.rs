@@ -65,11 +65,10 @@ pub(crate) struct Exchange {
     /// The outcome records received before the exchange ended, in arrival order.
     pub(crate) outcomes: Vec<OutcomeRecord>,
     /// Faults of the evaluator that did not end the exchange, in the order they happened.
+    #[cfg(test)]
     pub(crate) notes: Vec<String>,
     /// The end of the evaluator's stderr.
     pub(crate) stderr: String,
-    /// Why the process could not be ended, when it could not.
-    pub(crate) stop_fault: Option<String>,
 }
 
 /// Sends lines to the evaluator's stdin from a task of its own, so that a full pipe never blocks
@@ -343,7 +342,7 @@ pub(crate) async fn exchange(
         writer.send(line);
     }
     writer.close();
-    let stop_fault = settle(
+    settle(
         &mut frames,
         &mut waiter,
         &stop,
@@ -370,8 +369,8 @@ pub(crate) async fn exchange(
     Ok(Exchange {
         ending,
         outcomes,
+        #[cfg(test)]
         notes,
         stderr: String::from_utf8_lossy(&tail).into_owned(),
-        stop_fault,
     })
 }

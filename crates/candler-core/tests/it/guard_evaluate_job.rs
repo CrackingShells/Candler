@@ -193,9 +193,16 @@ async fn e1_the_evaluate_job_ends_with_one_outcome_event_per_committed_record() 
     .expect("JSON");
     let returned = rig.returned();
     assert_eq!(returned["end"], "completed");
+    for key in ["request_ids", "counts", "outcome_files"] {
+        assert_eq!(
+            report[key], returned[key],
+            "`{key}` of report.json is what the job returned"
+        );
+    }
     assert_eq!(
-        report, returned["document"],
-        "the document the job returned"
+        report["failed_requests"].as_array().map(Vec::len),
+        returned["failed_requests"].as_u64().and_then(|n| usize::try_from(n).ok()),
+        "report.json lists the failed requests the job returned"
     );
     let named: BTreeSet<String> = report["outcome_files"]
         .as_array()

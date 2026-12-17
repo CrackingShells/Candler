@@ -3,11 +3,10 @@
 //! received, and two regrades under one key are an I4 violation. The plug-ins run for real, from
 //! `python/candler-evaluator` under `uv run --frozen`; every expected value is a literal or comes
 //! from the independent Python vectors.
-#![cfg(test)]
-#![cfg(unix)]
 
-use crate::support::legacy_import;
-use candler_test_core::fakes::events::Recorder;
+use crate::test_support::events::{Recorder, Silent};
+use crate::test_support::mini_store::mini_into;
+use crate::test_support::sealed_run::seal_with_inputs;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -18,23 +17,43 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use candler_core::evaluation::engine::{
-    EvaluateReport, EvaluateRequest, EvaluatorSlots, RunSelection, evaluate, evaluate_reporting,
+use crate::evaluation::engine::{
+    EvaluateError, EvaluateReport, EvaluateRequest, EvaluatorSlots, RunSelection, evaluate_reporting,
 };
-use candler_core::evaluation::selection::select::select;
-use candler_core::jobs::slots::{Holder, Slots};
-use candler_core::store::Store;
-use candler_core::store::outcome::OutcomeWriter;
-use candler_core::supervise::{EventSink, Supervisor};
+use crate::evaluation::selection::select::select;
+use crate::jobs::slots::{Holder, Slots};
+use crate::store::Store;
+use crate::store::outcome::OutcomeWriter;
+use crate::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::{EventPayload, StopStep};
 use candler_schemas::outcome::{Cause, OutcomeRecord, Status};
 use candler_schemas::primitives::{NameVersion, RunKey};
 use candler_test_core::fixtures::env::evaluator_env;
 use candler_test_std::wait::{HANG, until};
-use legacy_import::mini_copy_into;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use tokio::sync::watch;
+
+/// `target/tmp` of the build that runs this test, where cargo itself puts the scratch of an
+/// integration test: the nearest ancestor of the test binary that holds `CACHEDIR.TAG`.
+fn target_tmp() -> PathBuf {
+    let exe = std::env::current_exe().expect("the test binary has a path");
+    let root = exe
+        .ancestors()
+        .find(|dir| dir.join("CACHEDIR.TAG").is_file())
+        .expect("a target directory above the test binary");
+    root.join("tmp")
+}
+
+/// Grades as [`evaluate_reporting`] does, with a sink that drops what it is given.
+async fn evaluate(
+    request: EvaluateRequest,
+    supervisor: Arc<Supervisor>,
+    cancel: watch::Receiver<bool>,
+) -> Result<EvaluateReport, EvaluateError> {
+    // TRAIT_OBJECT: the engine takes its sink as a trait object
+    evaluate_reporting(request, supervisor, cancel, Arc::new(Silent)).await
+}
 
 /// The root of the repository.
 fn repo() -> PathBuf {
@@ -80,7 +99,7 @@ fn rig_of(manifest_name: &str) -> Rig {
     let tmp = tempfile::tempdir().expect("a scratch directory");
     let store_dir = tmp.path().join("store");
     fs::create_dir(&store_dir).expect("a store directory");
-    mini_copy_into(&store_dir);
+    mini_into(&store_dir);
 
     // The plug-in directory holds the manifest and a link to the helper's project, which is the
     // `uv` project the manifest names.
@@ -97,7 +116,7 @@ fn rig_of(manifest_name: &str) -> Rig {
     let plugin = plugin_dir.join("plugin.toml");
     fs::write(&plugin, manifest).expect("the manifest writes");
 
-    let env_root = evaluator_env(&helper(), Path::new(env!("CARGO_TARGET_TMPDIR")));
+    let env_root = evaluator_env(&helper(), &target_tmp());
 
     let suites = tmp.path().join("suites");
     fs::create_dir(&suites).expect("a suite directory");
@@ -425,6 +444,7 @@ async fn dependency_verdicts(manifest: &str, suite: &str) {
 /// same parts of a run: two independent entries of one evaluator with equal needs share a request
 /// id, and the entry of a second evaluator has a request of its own. Oracle: the hand literals
 /// below, read from the outcome files.
+/// Bite: key each group by its component head as well, so equal needs no longer share a request.
 #[tokio::test]
 async fn independent_entries_of_one_evaluator_share_one_request() {
     let rig = rig();
@@ -524,6 +544,7 @@ fn live_vectors() -> toml::Table {
 /// Guards: R9 — the echo plug-in returns the context it received, and the `context_digest` the
 /// engine persisted is the RFC 8785 sha256 of that echo, which is the independent vector of each
 /// of the three real runs. Oracle: `live_context_runs.toml`, written by `gen_live_context.py`.
+/// Bite: persist the digest of the empty context instead of the one of the context sent.
 #[tokio::test]
 async fn the_persisted_context_digest_is_the_digest_of_what_the_plugin_received() {
     let rig = rig();
@@ -594,7 +615,7 @@ async fn a_kinds_refusal_ignores_the_kinds_beside_it() {
     let template = sealed.run_of(6);
     let bare = {
         let store = Store::open(&sealed.store).expect("the store opens");
-        crate::guard_run_context::seal_with_inputs(&store, &template, 2, &[], &[])
+        seal_with_inputs(&store, &template, 2, &[], &[])
     };
     let report = sealed
         .grade("suite_needs_beside.toml", "*-r6-a2", Path::new("unused"))
@@ -664,6 +685,7 @@ async fn a_kinds_reuse_key_ignores_the_kinds_beside_it() {
 /// Guards: R5 — two regrades of one run with the counter kind each send a request, write their
 /// own outcome file, and the second file's value differs under the same I4 key, so selection flags
 /// it. Oracle: the hand literals: the counter reads 1, then 2.
+/// Bite: apply the `Pending` filter to every selection, so the second regrade sends nothing.
 #[tokio::test]
 async fn a_regrade_that_changes_a_value_is_an_i4_violation() {
     let rig = rig();
@@ -1149,7 +1171,7 @@ fn done_runs(rig: &Rig) -> Vec<RunKey> {
 /// `Pending` grades the other runs and not that one, a second `Pending` grades none, and an outcome
 /// file of another version of the evaluator does not make a run complete. Oracle: the count of
 /// requests and the outcome files in the store, by run, written out by hand.
-/// Bite: `Pending` selecting every run; `Pending` counting a file of another evaluator version.
+/// Bite: `Keys` selecting every run.
 #[tokio::test]
 async fn e1_selection_keys_and_pending_pick_the_runs_they_name() {
     let rig = rig_of("plugin_pool.toml");

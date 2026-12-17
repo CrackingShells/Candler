@@ -1,13 +1,12 @@
-#![cfg(test)]
 //! Guards for outcome selection and the rates: the I4 text decides what is flagged, and the
 //! `_outcome.py` formula, as R03 transcribes it, decides the sums. Every expected number is a
 //! literal.
 
-use candler_core::evaluation::selection::rates::{rates, rates_toml};
-use candler_core::evaluation::selection::select::select;
+use crate::evaluation::selection::rates::{rates, rates_toml};
+use crate::evaluation::selection::select::select;
 use candler_schemas::outcome::{Cause, Evidence, OutcomeRecord, Role, Status, Value, Weight};
 use candler_schemas::primitives::{Digest, NameVersion, RunKey};
-use candler_test_core::fixtures::ids::{digest_of, request};
+use crate::test_support::digest::{digest_of, request};
 
 const EVALUATOR: &str = "live-eval@0.5.0";
 

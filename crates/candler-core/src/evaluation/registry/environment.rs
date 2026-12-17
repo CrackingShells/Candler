@@ -150,7 +150,8 @@ impl EnvironmentStep {
     /// The same step with `path` as the `PATH` that `uv` is found by and runs with, instead of the
     /// process's own.
     #[must_use]
-    pub fn with_path(mut self, path: &str) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_path(mut self, path: &str) -> Self {
         self.forwarded.retain(|(name, _)| name != "PATH");
         // BORROW: .to_owned() makes the owned value the request carries
         self.forwarded.push(("PATH".to_owned(), path.to_owned()));

@@ -22,17 +22,9 @@ use candler_harness::spec::OPENCODE;
 use candler_schemas::primitives::Name;
 use candler_schemas::trace::SessionSource;
 
-/// The `OpenCode` version this driver supports: the one the recorded runs came from. No stream
-/// names the version of the binary that wrote it, so the readers can only stand for one version,
-/// and the driver refuses any other.
-pub const SUPPORTED: &str = "=2.2.7";
-
 /// The version the readers are written against, and the only one the driver accepts. A session's
 /// `harness_version` is this one, which is true because the driver refuses every other.
-pub const VALIDATED: semver::Version = semver::Version::new(2, 2, 7);
-
-/// The reader of the live NDJSON, as the trace header names it, `opencode-ndjson@<reader version>`; the version changes whenever the reader's output does.
-pub const LIVE_READER: &str = "opencode-ndjson@0.1.0";
+pub(crate) const VALIDATED: semver::Version = semver::Version::new(2, 2, 7);
 
 /// Defines [`EXPORT_READER`] and its version from the one spelling of the version, so the two
 /// cannot differ.
@@ -40,7 +32,7 @@ macro_rules! export_reader {
     ($major:literal, $minor:literal, $patch:literal) => {
         /// The reader of the session export, as the trace header names it,
         /// `opencode-export@<reader version>`; the version changes whenever the reader's output does.
-        pub const EXPORT_READER: &str =
+        pub(crate) const EXPORT_READER: &str =
             concat!("opencode-export@", $major, ".", $minor, ".", $patch);
 
         /// The version of [`EXPORT_READER`].
@@ -51,12 +43,12 @@ macro_rules! export_reader {
 export_reader!(0, 2, 0);
 
 /// The stream name under which the export is collected.
-pub const EXPORT_STREAM: &str = "export";
+pub(crate) const EXPORT_STREAM: &str = "export";
 
-/// The `OpenCode` version the driver supports as a requirement: [`SUPPORTED`] written out, so no
+/// The `OpenCode` version the driver supports as a requirement: `=2.2.7` written out, so no
 /// text has to parse.
 #[must_use]
-pub fn supported() -> semver::VersionReq {
+pub(crate) fn supported() -> semver::VersionReq {
     semver::VersionReq {
         comparators: vec![semver::Comparator {
             op: semver::Op::Exact,
