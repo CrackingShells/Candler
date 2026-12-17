@@ -12,9 +12,6 @@ pub mod tree;
 use candler_schemas::execution::RunTree;
 use candler_schemas::primitives::Digest;
 
-/// The tree of a run as the manifest records it.
-pub type TreeJson = RunTree;
-
 /// A file the run produced and its digest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutputDigest {
