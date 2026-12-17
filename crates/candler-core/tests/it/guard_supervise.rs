@@ -843,11 +843,20 @@ async fn reap_signals_nothing_for_a_record_it_cannot_verify() {
     assert_eq!(report.refusal, None);
     assert_eq!(caught(&log), ["TERM", "TERM"]);
     assert_eq!(caught(&other_log), Vec::<String>::new());
-    until("the reaped child to be gone", HANG, || {
-        liveness(&record) == Liveness::Gone
-    });
+    // The supervisor that spawned the child is its parent and reaps it; until then the killed
+    // leader is a zombie, which reads alive.
+    let exit = tokio::time::timeout(HANG, child.wait())
+        .await
+        .expect("the reaped child ended within the hang limit")
+        .expect("an exit");
+    assert_eq!(
+        exit.status,
+        ExitStatus::Signal {
+            signal: Signal::KILL.as_raw()
+        }
+    );
+    assert_eq!(liveness(&record), Liveness::Gone);
     assert_eq!(pid, record.pid());
-    drop(child);
 }
 
 /// The argv that runs `tree.sh`, writing its process ids to `pidfile`.
