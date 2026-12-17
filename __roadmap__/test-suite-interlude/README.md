@@ -52,7 +52,7 @@ No test feature, test-gated item or test tooling outside `cfg(test)` is left in 
 graph TD
     test_std_and_core[Test std and core crates]:::done
     test_driver[Test driver crate]:::done
-    level1[Seams and inventory]:::inprogress
+    level1[Seams and inventory]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -65,7 +65,7 @@ graph TD
 |:-----|:-----|:-------|
 | `test_std_and_core.md` | 📄 Leaf Task | ✅ Done |
 | `test_driver.md` | 📄 Leaf Task | ✅ Done |
-| `level1/` | 📁 Directory | 🔄 In Progress |
+| `level1/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

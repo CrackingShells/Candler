@@ -20,7 +20,7 @@ graph TD
     signal_decision[Signal decision]:::done
     supervisor_seams[Supervisor seams]:::done
     pub_inventory[Pub inventory]:::done
-    level2[Narrowing]:::inprogress
+    level2[Narrowing]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -34,7 +34,7 @@ graph TD
 | `signal_decision.md` | 📄 Leaf Task | ✅ Done |
 | `supervisor_seams.md` | 📄 Leaf Task | ✅ Done |
 | `pub_inventory.md` | 📄 Leaf Task | ✅ Done |
-| `level2/` | 📁 Directory | 🔄 In Progress |
+| `level2/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
