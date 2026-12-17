@@ -462,7 +462,7 @@ fn run_context(
 /// [`ImportError::Layout`] for a row without an entry, an entry without a row, or a field the
 /// mapping reads that is absent or of the wrong type, and [`ImportError::Format`] for a value
 /// that is not the primitive it must be.
-pub fn map_grading(
+pub(crate) fn map_grading(
     folder: &LegacyFolder,
     mapped: &MappedRun,
     rules: &ImportRules,

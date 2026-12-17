@@ -41,4 +41,3 @@ pub fn mini_copy() -> (tempfile::TempDir, Store) {
     let store = mini_copy_into(dir.path());
     (dir, store)
 }
-

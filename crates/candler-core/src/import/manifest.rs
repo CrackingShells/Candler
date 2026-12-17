@@ -27,7 +27,7 @@ use super::rules::{ImportRules, ReferenceRule};
 /// A legacy run mapped to its manifest: the key, the manifest and the run's index in [`LegacyFolder::runs`].
 #[derive(Debug, Clone)]
 #[non_exhaustive]
-pub struct MappedRun {
+pub(crate) struct MappedRun {
     /// The key of the run: its cell, its run number and attempt 1.
     pub key: RunKey,
     /// The run's manifest.
@@ -761,7 +761,10 @@ fn import_sources(
 /// `contaminated`, [`ImportError::Disagree`] for files that state different things about one run
 /// or cell, [`ImportError::Layout`] for a file that lacks what the mapping reads, and
 /// [`ImportError::Format`] for a value that is not the primitive it must be.
-pub fn map_runs(folder: &LegacyFolder, rules: &ImportRules) -> Result<Vec<MappedRun>, ImportError> {
+pub(crate) fn map_runs(
+    folder: &LegacyFolder,
+    rules: &ImportRules,
+) -> Result<Vec<MappedRun>, ImportError> {
     let pinned = pinned(folder)?;
     let base_commit = GitCommit::from_str(provenance_text(folder, CORPUS_BASE_COMMIT)?)
         // BORROW: explicit .as_str() instead of Deref coercion

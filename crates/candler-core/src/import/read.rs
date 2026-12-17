@@ -22,7 +22,7 @@ use super::rules::ImportRules;
 /// A file the import read: its path relative to the folder, the digest of its bytes, the bytes and its `executable` flag.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct SourceFile {
+pub(crate) struct SourceFile {
     /// The path of the file relative to the folder's root.
     pub path: RelPath,
     /// The digest of the file's bytes.
@@ -36,7 +36,7 @@ pub struct SourceFile {
 /// A JSON file the model interprets: its path relative to the folder's root and its parsed value. The same file is also kept as a [`SourceFile`].
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct JsonFile {
+pub(crate) struct JsonFile {
     /// The path of the file relative to the folder's root.
     pub path: RelPath,
     /// The parsed document.
@@ -81,7 +81,7 @@ impl fmt::Display for SkipReason {
 /// A file or directory the model leaves out, with its reason; a skipped directory is one entry that covers every file below it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct Skipped {
+pub(crate) struct Skipped {
     /// The path relative to the folder's root.
     pub path: RelPath,
     /// Why it is not read.
@@ -91,7 +91,7 @@ pub struct Skipped {
 /// One run of a cell: the files under `outputs/`, the stream, the stderr and the files the model reads as the run's sources, which include the stream and the stderr.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct LegacyRun {
+pub(crate) struct LegacyRun {
     /// The configuration directory name the run belongs to.
     pub config: String,
     /// The run number: the `N` of `run-N`.
@@ -123,7 +123,7 @@ pub struct LegacyRun {
 /// One cell: its experiment file, its progress events, its contamination catalog, its sources and its runs.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct LegacyCell {
+pub(crate) struct LegacyCell {
     /// The cell's directory name under the folder's root.
     pub name: String,
     /// The cell's experiment file.
@@ -151,7 +151,7 @@ impl LegacyCell {
 /// A legacy results folder read into a model: its provenance file, its expectation rows, its cells, its other files and what it skipped.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct LegacyFolder {
+pub(crate) struct LegacyFolder {
     /// The directory that was read.
     pub root: PathBuf,
     /// The folder's provenance file.
@@ -182,7 +182,7 @@ impl LegacyFolder {
     /// it, [`ImportError::NoOutputs`] for a run without `outputs/`,
     /// [`ImportError::DuplicateGrading`] for a grading file name found in two eval directories of
     /// one run, and [`ImportError::Layout`] for a file the format requires and the folder lacks.
-    pub fn read(root: &Path, rules: &ImportRules) -> Result<Self, ImportError> {
+    pub(crate) fn read(root: &Path, rules: &ImportRules) -> Result<Self, ImportError> {
         let mut reader = Reader {
             root,
             rules,
@@ -204,7 +204,7 @@ impl LegacyFolder {
     }
 
     /// Every run of the folder with its cell: the cells in order, then each cell's runs in order. A run's index in this order is the `run` of a mapped run.
-    pub fn runs<'a>(&'a self) -> impl Iterator<Item = (&'a LegacyCell, &'a LegacyRun)> {
+    pub(crate) fn runs<'a>(&'a self) -> impl Iterator<Item = (&'a LegacyCell, &'a LegacyRun)> {
         self.cells
             .iter()
             .flat_map(|cell| cell.runs.iter().map(move |run| (cell, run)))
@@ -212,7 +212,7 @@ impl LegacyFolder {
 
     /// The run at `index` of [`runs`](Self::runs), with its cell.
     #[must_use]
-    pub fn run<'a>(&'a self, index: usize) -> Option<(&'a LegacyCell, &'a LegacyRun)> {
+    pub(crate) fn run<'a>(&'a self, index: usize) -> Option<(&'a LegacyCell, &'a LegacyRun)> {
         self.runs().nth(index)
     }
 }
