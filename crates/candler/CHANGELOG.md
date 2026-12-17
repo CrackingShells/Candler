@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.0](https://github.com/CrackingShells/Candler/compare/v0.23.0...v0.24.0) - 2026-12-17
+
+### Documentation
+
+- *(orchestrator)* note the single leader read in signal_group
+
+### Fixes
+
+- *(test-suite)* rebuild an in-place template from an empty dir
+
+### Refactoring
+
+- *(test-suite)* clean up the narrow_core review findings
+- *(test-suite)* [**breaking**] drop core's test-support feature and gated items
+- *(orchestrator)* [**breaking**] settle the test-only supervisor seams
+- *(test-suite)* [**breaking**] move core test support into candler-test-core
+- *(orchestrator)* [**breaking**] decide signals over read facts
+- *(test-suite)* [**breaking**] move driver conformance into candler-test-driver
+
 ## [0.23.0](https://github.com/CrackingShells/Candler/compare/v0.22.0...v0.23.0) - 2026-12-16
 
 ### Fixes

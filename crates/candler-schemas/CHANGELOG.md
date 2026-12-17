@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0](https://github.com/CrackingShells/Candler/compare/schemas@0.17.0...schemas@0.18.0) - 2026-12-17
+
+### Refactoring
+
+- *(schemas)* [**breaking**] move schema tooling and guards into the crate
+
 ## [0.17.0](https://github.com/CrackingShells/Candler/compare/schemas@0.16.0...schemas@0.17.0) - 2026-12-07
 
 ### Features
