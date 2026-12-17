@@ -101,7 +101,7 @@ impl RunOutputs {
 
     /// The same outputs with the view of what the live reader has seen.
     #[must_use]
-    pub fn with_observer(mut self, observer: ObservedView) -> Self {
+    pub(crate) fn with_observer(mut self, observer: ObservedView) -> Self {
         self.observer = Some(observer);
         self
     }
@@ -177,7 +177,9 @@ pub enum StartProbe {
     },
 }
 
-/// How a run's agent is placed in a container and taken out of it.
+/// How a run's agent is placed in a container and taken out of it: what a job host's
+/// `JobHost::isolation` returns, and what the runner calls. Core's own seam, not a consumer's extension
+/// point; a consumer names it and the types of its methods, and reads a plan and its outcome.
 pub trait Isolation: Send + Sync {
     /// Decides the container of one cell.
     ///

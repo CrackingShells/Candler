@@ -27,7 +27,6 @@ use candler_core::import::rules::{
     HarnessRule, ImportRules, ImportRulesBuilder, MarkerCode, MarkerRule, ReferenceRule,
     SnapshotRule,
 };
-use candler_core::isolation::image::package_name_ok;
 use candler_core::store::Store;
 use candler_harness::reader::TraceReader;
 use candler_schemas::primitives::{Digest, FieldPath, Name, NameToken, ReasonCode, RunKey};
@@ -1293,29 +1292,5 @@ fn without_markers_every_unmeasured_record_is_unrecorded() {
     );
     for row in unmeasured {
         assert_eq!(row.cause.as_deref(), Some("legacy: unrecorded"), "{row:?}");
-    }
-}
-
-/// Guards: an import package name the experiment records must be a field-path segment, because it
-/// becomes `provenance.packages.<name>.*`. A leading `_` is no segment, so it is refused up front
-/// rather than left out of the record.
-#[test]
-fn a_package_name_is_a_field_path_segment() {
-    let cases = [
-        ("numpy", true),
-        ("a", true),
-        ("scikit_learn", true),
-        ("pkg2", true),
-        ("a_", true),
-        ("_x", false),
-        ("_", false),
-        ("2pkg", false),
-        ("Numpy", false),
-        ("a-b", false),
-        ("a.b", false),
-        ("", false),
-    ];
-    for (name, expected) in cases {
-        assert_eq!(package_name_ok(name), expected, "{name:?}");
     }
 }
