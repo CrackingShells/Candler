@@ -1,6 +1,10 @@
 //! Finding and killing the processes a run left behind: by the marker in their environment, and,
 //! after the job, by having been reparented to this subreaper. Every signal goes through the
-//! guard, one process id at a time.
+//! guard, one process id at a time. Which processes a marker sweep signals is a pure decision over
+//! the processes it was handed and what was read of them.
+
+#[cfg(test)]
+mod tests;
 
 use std::sync::Arc;
 
@@ -10,7 +14,7 @@ use candler_schemas::process::ProcessStart;
 use rustix::process::Signal;
 
 use super::reap::{reap_by_pid, reap_one};
-use crate::supervise::signal::{Guard, SignalError};
+use crate::supervise::signal::{Caller, Guard, ProcFacts, SignalError, caller, read_facts};
 use crate::supervise::stop::StraySweeper;
 use crate::supervise::{EventSink, Supervisor, now};
 
@@ -67,8 +71,6 @@ pub struct ProcMarkerSweeper {
     guard: Arc<Guard>,
     // TRAIT_OBJECT: the sink is the job's log, or none
     events: Option<Arc<dyn EventSink>>,
-    /// Where the process ids come from: `/proc`, unless a test names them.
-    listing: fn() -> Vec<u32>,
 }
 
 impl ProcMarkerSweeper {
@@ -78,17 +80,7 @@ impl ProcMarkerSweeper {
         Self {
             guard,
             events: None,
-            listing: listed_pids,
         }
-    }
-
-    /// The same sweeper listing the processes with `listing` instead of reading `/proc`, so that
-    /// a test can show a sweep on any host. For tests only.
-    #[cfg(feature = "test-support")]
-    #[must_use]
-    pub fn with_listing(mut self, listing: fn() -> Vec<u32>) -> Self {
-        self.listing = listing;
-        self
     }
 
     /// The same sweeper, recording each refusal of the guard to `events`.
@@ -100,37 +92,70 @@ impl ProcMarkerSweeper {
     }
 }
 
+/// What one sweep decides from: the caller, the processes that were listed with what was read of
+/// each, and the groups the supervisor holds.
+struct SweepFacts {
+    /// The caller's own process group and process id.
+    caller: Caller,
+    /// The user that owns the caller; `None` when the caller cannot be read.
+    caller_uid: Option<u32>,
+    /// Each listed process id, in listing order, with its facts when they could be read.
+    listed: Vec<(u32, Option<ProcFacts>)>,
+    /// The groups of the children this supervisor holds.
+    held: Vec<u32>,
+}
+
+/// The processes of `facts` that a sweep of `marker` signals, with the start each was read with:
+/// those that carry the marker exactly, that belong to the caller's user, and that are not in
+/// the caller's own group or in a group the supervisor holds. A group the supervisor holds is a
+/// live child of its own: the group signal of its ladder ends it, and the tokio runtime that owns
+/// it waits for it. A caller that cannot be read sweeps nothing.
+fn decide_sweep(marker: &str, facts: &SweepFacts) -> Vec<(u32, ProcessStart)> {
+    let Some(uid) = facts.caller_uid else {
+        return Vec::new();
+    };
+    let mut chosen = Vec::new();
+    for (pid, read) in &facts.listed {
+        if *pid <= 1 || *pid == facts.caller.pid {
+            continue;
+        }
+        let Some(read) = read else {
+            continue;
+        };
+        let carries = read.marker.as_deref() == Some(marker);
+        if !carries
+            || read.uid != uid
+            || read.group == facts.caller.group
+            || facts.held.contains(&read.group)
+        {
+            continue;
+        }
+        // BORROW: .clone() gives the choice its own start
+        chosen.push((*pid, read.start.clone()));
+    }
+    chosen
+}
+
 impl StraySweeper for ProcMarkerSweeper {
     fn sweep(&self, marker: &Marker) -> Vec<StrayProcess> {
-        let (own_group, own_pid) = self.guard.own();
-        let Some(uid) = self.guard.facts(own_pid).map(|facts| facts.uid) else {
-            return Vec::new();
+        let caller = caller();
+        let listed = listed_pids()
+            .into_iter()
+            .map(|pid| (pid, read_facts(pid)))
+            .collect();
+        let facts = SweepFacts {
+            caller,
+            caller_uid: read_facts(caller.pid).map(|own| own.uid),
+            listed,
+            held: self.guard.held_groups(),
         };
         let mut dead = Vec::new();
-        for pid in (self.listing)() {
-            if pid <= 1 || pid == own_pid {
-                continue;
-            }
-            let Some(facts) = self.guard.facts(pid) else {
-                continue;
-            };
-            // BORROW: .as_str() compares the marker exactly, never by prefix
-            let carries = facts.marker.as_deref() == Some(marker.as_str());
-            // A group this supervisor holds is a live child of its own: the group signal of its
-            // ladder ends it, and the tokio runtime that owns it waits for it.
-            if !carries
-                || facts.uid != uid
-                || facts.group == own_group
-                || self.guard.holds(facts.group)
-            {
-                continue;
-            }
-            let sent = self
-                .guard
-                .signal_marked(pid, &facts.start, marker, Signal::KILL);
+        // BORROW: .as_str() compares the marker exactly, never by prefix
+        for (pid, start) in decide_sweep(marker.as_str(), &facts) {
+            let sent = self.guard.signal_marked(pid, &start, marker, Signal::KILL);
             let sink = self.events.as_deref();
-            if killed(sink, pid, &facts.start, sent)
-                && let Ok(stray) = StrayProcess::new(pid, facts.start)
+            if killed(sink, pid, &start, sent)
+                && let Ok(stray) = StrayProcess::new(pid, start)
             {
                 dead.push(stray);
             }
@@ -144,13 +169,13 @@ impl StraySweeper for ProcMarkerSweeper {
 /// this supervisor spawned: such a leader belongs to the runtime that spawned it, which waits
 /// for it.
 fn zombies(guard: &Guard) -> Vec<(u32, ProcessStart)> {
-    let (_, own_pid) = guard.own();
+    let own_pid = caller().pid;
     let mut found = Vec::new();
     for pid in listed_pids() {
         if pid <= 1 || pid == own_pid {
             continue;
         }
-        let Some(facts) = guard.facts(pid) else {
+        let Some(facts) = read_facts(pid) else {
             continue;
         };
         let held_leader = facts.group == pid && guard.holds(pid);
@@ -201,13 +226,13 @@ pub fn reap_confirmed(guard: &Guard, previous: &mut Vec<(u32, ProcessStart)>) ->
 // TRAIT_OBJECT: the sink is the job's event log, or a fake in tests
 pub fn sweep_orphans(supervisor: &Supervisor, sink: &dyn EventSink) -> Vec<StrayProcess> {
     let guard = supervisor.guard();
-    let (_, own_pid) = guard.own();
+    let own_pid = caller().pid;
     let mut dead = Vec::new();
     for pid in listed_pids() {
         if pid <= 1 || pid == own_pid {
             continue;
         }
-        let Some(facts) = guard.facts(pid) else {
+        let Some(facts) = read_facts(pid) else {
             continue;
         };
         if facts.parent != own_pid || guard.holds(facts.group) {
