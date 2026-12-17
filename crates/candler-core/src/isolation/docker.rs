@@ -4,7 +4,7 @@
 //! with a record, a deadline and an exact environment. The binary is an absolute path found once
 //! when the client is built; the child sees only the variables [`ClientEnv`] holds.
 //!
-//! [`DockerCli`] reads and runs. [`DockerDestroyer`] stops and removes; only the container guard
+//! [`DockerCli`] reads and runs. `DockerDestroyer` stops and removes; only the container guard
 //! holds one. A destroy verb takes the full 64-digit id of a container, never a name or a prefix.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -91,7 +91,7 @@ impl ExecOutput {
     /// # Errors
     /// [`DockerError::Failed`] with the first line of standard error when the call exited
     /// otherwise.
-    pub fn into_stdout(self) -> Result<Vec<u8>, DockerError> {
+    pub(crate) fn into_stdout(self) -> Result<Vec<u8>, DockerError> {
         match self.status {
             ExitStatus::Code { code: 0 } => Ok(self.stdout),
             ExitStatus::Code { .. } | ExitStatus::Signal { .. } => Err(DockerError::Failed {
@@ -174,7 +174,7 @@ impl ClientEnv {
     /// The pairs of `given` whose name is allowed; every other pair is dropped.
     #[cfg(test)]
     #[must_use]
-    pub fn from_pairs(given: &[(String, String)]) -> Self {
+    pub(crate) fn from_pairs(given: &[(String, String)]) -> Self {
         let pairs = given
             .iter()
             // BORROW: .as_str() compares the name with the allowlist
@@ -201,12 +201,12 @@ fn find_docker(path: &OsString) -> Option<PathBuf> {
 
 /// The name of the docker program, which the first word of every docker argv is until the client
 /// replaces it with the binary it found.
-pub const PROGRAM: &str = "docker";
+pub(crate) const PROGRAM: &str = "docker";
 
 /// What a run's supervised docker client needs besides its argv.
 #[non_exhaustive]
 pub struct AttachedRun {
-    /// The argv, led by [`PROGRAM`].
+    /// The argv, led by the program name, `docker`.
     pub argv: Vec<String>,
     /// The marker of the run's process.
     pub marker: Marker,
@@ -362,7 +362,7 @@ impl Runner {
 /// How one docker call is run: its deadline, how much of its output is kept, what it reads on
 /// standard input and which marker its process carries.
 #[derive(Debug, Clone)]
-pub struct Call {
+pub(crate) struct Call {
     deadline: Duration,
     limit: usize,
     stdin: StdinSpec,
@@ -373,7 +373,7 @@ impl Call {
     /// A call that reads nothing, carries a marker of its own, ends at `deadline` and keeps at
     /// most `limit` bytes of each output stream.
     #[must_use]
-    pub const fn new(deadline: Duration, limit: usize) -> Self {
+    pub(crate) const fn new(deadline: Duration, limit: usize) -> Self {
         Self {
             deadline,
             limit,
@@ -384,7 +384,7 @@ impl Call {
 
     /// The same call reading `stdin`.
     #[must_use]
-    pub fn stdin(mut self, stdin: StdinSpec) -> Self {
+    pub(crate) fn stdin(mut self, stdin: StdinSpec) -> Self {
         self.stdin = stdin;
         self
     }
@@ -392,7 +392,7 @@ impl Call {
     /// The same call whose process carries `marker`, so that one sweep ends every call that
     /// shares it.
     #[must_use]
-    pub fn marker(mut self, marker: Marker) -> Self {
+    pub(crate) fn marker(mut self, marker: Marker) -> Self {
         self.marker = Some(marker);
         self
     }
@@ -507,7 +507,7 @@ impl DockerCli {
     ///
     /// # Errors
     /// [`DockerError::Failed`] when the client cannot be built or run.
-    pub async fn call(
+    pub(crate) async fn call(
         &self,
         sup: &Supervisor,
         args: Vec<String>,
@@ -1061,7 +1061,7 @@ impl DockerDriver for DockerCli {
 
 /// The destroy half of docker, through the supervisor. Only the container guard holds one.
 #[derive(Clone)]
-pub struct DockerDestroyer {
+pub(crate) struct DockerDestroyer {
     runner: Runner,
     stop_grace: Duration,
 }
