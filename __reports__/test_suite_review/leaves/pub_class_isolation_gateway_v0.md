@@ -184,9 +184,9 @@ control test and 2 docker tests (`egress_network_keeps_its_defaults`, `internal_
 ## Changes
 
 Commits: `aaf6a205` (the two deletions and the two `cfg(test)`), `c7f1a129` (narrowing, moved guard, README).
-- Narrowed to `pub(crate)`: `gateway::{render_egress, census_init}`, `SecretValue::expose`, `UpstreamConfig::ca_pem`,
+- Narrowed to `pub(crate)`: `gateway::{render_egress, census_init}`, `SecretValue::expose`, `UpstreamConfig::ca_pem` (`#[cfg(test)] pub(crate)`),
   `docker::{PROGRAM, Call, Call::{new, stdin, marker}, DockerCli::call, DockerDestroyer, ExecOutput::into_stdout,
-  ClientEnv::from_pairs}`, `control::{ControlNetwork, ControlSpec::{new, network, detached, user, for_job, workdir,
+  ClientEnv::from_pairs` (`#[cfg(test)] pub(crate)`)}`, `control::{ControlNetwork, ControlSpec::{new, network, detached, user, for_job, workdir,
   entrypoint, env, mount, command}}`.
 - Still `pub`, held: rigs: `DockerGateway`, `new`, `logs`; `GatewayLogs`, `read_since`; `UpstreamConfig`, its builder and
   `builder/host/port/ca_pem/build`; `census_of`, `census_context`; `egress_create_args`; `SecretValue::new`;
@@ -196,7 +196,7 @@ Commits: `aaf6a205` (the two deletions and the two `cfg(test)`), `c7f1a129` (nar
   row: nothing of it is API (its three held items are for the rigs).
 - Doc comments of `Gateway` and `SecretSource` now say what a consumer uses them for; the other API rows already did.
 - Moved guard (route A): the two `render_egress` tests of `guard_egress_setting` went to
-  `src/isolation/gateway/tests.rs`, with a local allowlist builder (data, not the step). The file's other tests stay.
+  `src/isolation/gateway/tests.rs`, using the shared `hostports` helper, now `src/test_support/hostports.rs` (T4 file, included by `tests/it/support/mod.rs`; `pins.rs` re-exports it), so the allowlist builder is written once. The file's other tests stay.
 
 ## Guards seen red
 
@@ -204,7 +204,7 @@ Commits: `aaf6a205` (the two deletions and the two `cfg(test)`), `c7f1a129` (nar
 |---|---|---|---|
 | `isolation::gateway::tests::plan_render_one_host_per_port` | A | `ssl_preread on` misspelt in the server block | red; green after restore |
 | `isolation::gateway::tests::plan_render_shared_port_needs_sni` | A | `if let [only]` widened to `[only, ..]` (plain row rendered for a shared port) | red; green after restore |
-Both mutations ran in one build; each test is red under its own mutation (the first test is blind to the second).
+Run alone, one mutation per build, restored from a copy and touched: the `ssl_prerea` run left `plan_render_shared_port_needs_sni` green and turned `plan_render_one_host_per_port` red; the `[only, ..]` run left the first green and turned the second red. Each test bites its own mutation.
 No real-Docker guard was edited or moved, so no Docker run was taken and no CI edit is asked of Eliott.
 `git diff test/pub-classification -- .config/ .github/` is empty.
 
