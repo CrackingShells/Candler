@@ -1,4 +1,4 @@
-# Leaf report: classify the test-only `pub` items of `inputs` (v0, joint 1)
+# Leaf report: classify the test-only `pub` items of `inputs` (v0, joints 1 and 2)
 
 Branch `test/pub-class-inputs`, base `test/pub-classification` at `aa3c6445`. Basis for every verdict:
 `__design__/architecture.md`, "What a crate exposes". A caller count or a test never decides a row.
@@ -167,3 +167,82 @@ counts and differences come at joint 2.
 
 Note: `guard_refusal_codes` and `guard_container_guard` name rows in only part of their tests; the
 filter keeps the whole file, so a difference at the tip names each moved test.
+
+---
+
+# Joint 2: adjudication and what landed
+
+Adjudication (coordinator, then Eliott): D1 is "Public, documented (Recommended)", Eliott, 2026-12-17:
+the path table (`CONFIGURATION_PATHS`, `PathRow`, `Kind`, `Class`, `Class::text`, `Reach`,
+`ConfigFile`, `NO_PATH`) is **API, C2**, each documented, `docs/contract/configuration-paths.md`
+named as its page. D2: `refuse_unanswered` is internal (a step of `run`), "guard route decided in
+evaluation_harness", kept `pub` with `settings_set_by`, X3 untouched. D3: delete `experiment::budget`.
+D4 `HostPort` API provisional. D5 internal, route A. D6 narrow the unused items.
+
+The design text is changed in the refactor commit (C2 sentence, `CONFIGURATION_PATHS` as a worked
+example); the core README has the `resolve` row extended and an `experiment` row.
+
+## Commits
+
+| commit | what |
+|---|---|
+| `048ac888` | the joint 1 table |
+| `b2d33b4f` | `refactor(test-suite): remove the unused run caps`, BREAKING CHANGE: `RunCaps`, `to_caps`, `flags`, `expiry` |
+| `3d38eb31` | `refactor(test-suite): keep only the API of inputs public`, BREAKING CHANGE footer lists each item |
+
+## D3: where production builds the flags and the expiry
+
+The container expiry is `plan.expiry + EXPIRY_MARGIN` in `isolation/container/run.rs`. Nothing in
+`crates/*/src` builds `--max-turns` or `--max-budget-usd`: **gap**, no guard covers either, and none
+was written. Guard `b20` kept its digest-split half (per-run caps move the cell digest, job caps do
+not), which is a live property of `resolve`; its Bite now names the `budget.per_run.wall_s` row of
+`CONFIGURATION_PATHS` (deviation from "remove guard b20": only the dead half went).
+
+## Rows done
+
+| row | result |
+|---|---|
+| `ProjectConfig::discover` | private; R1 (3 call sites) now goes `Config::load(dir, &ConfigEnv::default()).map(\|c\| c.project)` (B) |
+| `GroundTruth::new`, `GroundTruthRefusal::check` | removed (no caller); `TruthFile` private |
+| `TruthFile` users R6, R7, R9, R10 | B: `support::pins::ground_truth(digest)` builds the ground truth through `GroundTruth::from_inputs(&[InputFiles])`, one helper in `tests/it/support/pins.rs` (6 call sites) |
+| D6 unused items | narrowed, listed in the commit footer (resolve config/layers/paths/reference/steps internals, `ArmView` readers) |
+| API rows | documented; kept `pub` |
+| `ConfigEnv::new`, `ResolveContext` (+ `get`, `value_at`), `StepReport` (`new`, `derive`, `derive_from`, `check`, `passed`), `CheckResult::new` | API (C3/C4), kept and documented |
+| four step refusal enums | API (C4), kept |
+
+## Rows left (not done; still `pub`, each with its guard unmoved)
+
+Cost cap reached before these: they need a fixture rig for `register_m2b_steps` or a move of mixed
+files into lib tests.
+
+| row | why left | route when taken up |
+|---|---|---|
+| `Layered` (`new`, `resolve`), R1 layering tests, R3, R4 | `the_highest_layer...` drives all six layers by hand, no `Resolver` route shows the same | A (`resolve/layers/tests.rs`) for it, B for R3, R4 |
+| `EgressStep`, `HarnessIdentityStep`, `ImageIdStep`, `ReferencePinStep`, `SessionModeStep` and their `new`, `register_reference_steps`, `MODE_SESSION`, `SessionRefusal::check`, `EgressRefusal::detail`, `settle` | R6, R8, R11, R12, R13, R14, R15, R16, R18 and `support/{harness_facts,pins,session_rig}.rs` need a `register_m2b_steps` rig with a fake `ImageService`; reference-only guards (R6, R7) cannot register the image and harness steps | B via `register_m2b_steps`; `settle` literals for R14-R16 only once R13 stops using `settle` |
+| `Pinned`, `PinStore::held` | R7 | A |
+| `manifest::compare::{ArmView, from_manifest, is_imported, class_verdict, Verdict, VerdictError}` | R19 needs the import and store support, R20 the wiring support: not self-contained for a lib test (T4 plumbing). Why not route B: `Report::build` needs a whole store of runs per arm, a 578-line table written over manifests | A |
+| `settings_set_by`, `refuse_unanswered` | D2, `evaluation_harness` | decided there |
+| `HostPort` | D4 | other leaves |
+| `NUISANCE_PATHS` | unused, but the group's module stays as it is | with `compare` |
+
+## Red runs
+
+| guard | Bite run | result |
+|---|---|---|
+| `guard_resolve_surface::b20_budget_split_and_expiry` | `budget.per_run.wall_s` row classed `Setting` | red; green after revert |
+| `guard_ground_truth_refusal`, `guard_ref_context`, `guard_reference_pin` (2), `guard_reference_plan` (1) | `GroundTruth::from_inputs` takes no evaluator files (`input.evaluator && false`) | 5 red (4 in the first three files, 1 in the plan); green after revert |
+| `guard_resolve` (2: `unknown_keys_are_refused...`, `e2_user_config_reads_slots...`) | `ProjectConfig::discover` never sees `slots` (`table.get("slots").filter(\|_\| false)`) | 2 red; green after revert |
+
+No guard was moved (route A) in this leaf; no real-Docker guard was edited, so no Docker run was made.
+
+## Filter on the tip
+
+Same filter as joint 1: 177 tests listed with `--run-ignored all` (base 177), 176 non-ignored, all
+pass (25.7 s). No difference. `cargo clippy --workspace --all-targets -- -D warnings`, `RUSTDOCFLAGS="-D
+warnings" cargo doc -p candler-core --no-deps` and `cargo check --target x86_64-unknown-linux-gnu
+--workspace --all-targets` pass. `git diff test/pub-classification -- .config/` is empty.
+
+Files touched: `experiment/{budget,mod}.rs`, `resolve/**` and `manifest/compare.rs` visibility, doc links in
+`runner/exec/session.rs`, `crates/candler-core/tests/it/{guard_resolve,guard_resolve_surface,
+guard_ground_truth_refusal,guard_ref_context,guard_reference_pin,guard_reference_plan,support/pins}.rs`,
+the core README, `__design__/architecture.md`.
