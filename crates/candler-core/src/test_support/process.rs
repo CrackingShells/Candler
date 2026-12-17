@@ -12,6 +12,7 @@ use rustix::process::{
     Pid, Signal, getpgrp, kill_process, kill_process_group, test_kill_process,
     test_kill_process_group,
 };
+use serde_json::Value;
 
 /// Kills, when it goes out of scope, each group a supervisor recorded under `dir`, so a failed
 /// assertion leaves no process. A group is signalled only when its record's leader still has the
@@ -179,4 +180,31 @@ impl Drop for Bystander {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// The value at `path` in `value`, or `Null`.
+pub fn at<'a>(value: &'a Value, path: &[&str]) -> &'a Value {
+    path.iter()
+        .fold(value, |here, key| here.get(*key).unwrap_or(&Value::Null))
+}
+
+/// The one record file under `dir`, read and parsed, with the JSON it was parsed from.
+pub fn only_record(dir: &Path) -> (PathBuf, Value, ChildRecord) {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .expect("a record dir")
+        .map(|entry| {
+            entry
+                .expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    assert_eq!(names.len(), 1, "record dir holds {names:?}");
+    let path = dir.join(names.first().expect("a name"));
+    let bytes = fs::read(&path).expect("a readable record");
+    let json: Value = serde_json::from_slice(&bytes).expect("a JSON record");
+    let record = serde_json::from_slice(&bytes).expect("a child record");
+    (path, json, record)
 }

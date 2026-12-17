@@ -199,8 +199,8 @@ from a copy in the scratch dir and `touch`ed.
 | `supervise::platform::tests::s4_proc_stat_reads_every_field_for_any_command_name` (from `guard_signal`) | A, moved | `.rfind(')')` to `.find(')')` in `ProcStat::parse` | failed | yes |
 | `supervise::platform::tests::s4_cross_check_refuses_files_that_name_another_pid` (from `guard_signal`) | A, moved | `if stat.pid != pid \|\| status.pid != pid` to `if false` | failed | yes |
 | `supervise::platform::tests::a_forged_record_does_not_read_alive` (from `guard_supervise`) | A, moved: its property is the liveness check itself | drop the start comparison in `alive` (`process_start(pid) == *start` to `true`) | failed | yes |
-| `supervise::http::tests::only_loopback_urls_are_targets` (the URL table of `guard_supervise::only_loopback_urls_are_called`, which keeps the listener half) | A, new beside `loopback_target` | drop the userinfo refusal in `loopback_target` | failed | yes |
-| `guard_container_record::create_collect_destroys_the_runs_own_container` | B: its `Exit` now comes from a real `true` child through `Supervisor::spawn` and `Child::wait` | `unknown: true` to `false` in `collect_and_destroy`'s no-container answer | failed | yes |
+| `supervise::http::tests::only_loopback_urls_are_targets` (the URL table of `guard_supervise::only_loopback_urls_are_called`, which keeps the listener half) | A, new beside `loopback_target` | drop all three userinfo refusals of `loopback_target` (username, password, `@` in the authority); one alone stays green, each is caught by another | failed | yes |
+| `guard_container_record::create_collect_destroys_the_runs_own_container` | B: its `Exit` now comes from a real `true` child through `Supervisor::spawn` and `Child::wait` | read the id from anything but the run's own container: `.get("x")` in place of the run-key lookup in `collect_and_destroy` (the verifier's mutation; my own, `unknown: true` to `false` in its no-container answer, also failed it) | failed | yes |
 | `guard_supervise::reap_signals_nothing_for_a_record_it_cannot_verify` (its `liveness` asserts now read `support::job_runtime::gone`) | edited, stays | `was_alive = liveness(record)==Alive` to `process_exists(pid)` (skip the start check) | failed | yes |
 
 The first red run of the forged-record test, with the Bite I first wrote ("ignore `Unavailable`"),
@@ -232,9 +232,8 @@ warnings" cargo doc -p candler-core --no-deps`, `cargo check --target x86_64-unk
 
 - `test_support::events::Silent` replaces the `struct Silent` of the `git.rs` unit tests;
   `test_support::process::KillGroups` is reused by the moved forged-record test. No helper is
-  written twice, except the small `at`/`only_record` that `guard_supervise` still needs and the
-  moved test copied (the file-reading of one JSON record, 15 lines; a helper for two files
-  would be a `test_support` addition later if a third user appears).
+  written twice: `at` and `only_record` now live once in `test_support/process.rs`, used by
+  `platform/tests.rs` and `guard_supervise.rs`.
 - Files: `crates/candler-core/src/supervise/{git,hook,http,mod,output,platform,record,reap,spawn,
   stop}.rs`, new `supervise/http/tests.rs` and `supervise/platform/tests.rs`, `tests/it/
   {guard_signal,guard_supervise,guard_container_record}.rs`, the core README (the `supervise` row

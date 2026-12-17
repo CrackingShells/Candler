@@ -415,6 +415,8 @@ async fn create_collect_destroys_the_runs_own_container() {
     let destroyer = Arc::new(RecordingDestroyer::new());
     let isolation = isolation_with(read, Arc::clone(&destroyer), &dir, &current); // BORROW: the test reads the calls
     // The exit of a real child that ended by itself: `Exit` comes out of `Child::wait`.
+    // `collect_and_destroy` ignores the exit today; the real child is here so the guard needs no
+    // internal constructor of `Exit`.
     let ran = Supervisor::new(Arc::new(Recorder::default()))
         .spawn(
             SpawnRequest::builder()

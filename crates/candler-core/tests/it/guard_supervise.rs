@@ -29,7 +29,9 @@ use candler_test_core::fixtures::ids::run_key;
 
 use crate::support;
 use crate::support::job_runtime::{all_gone, gone, read_tree};
-use crate::support::process::{Bystander, KillGroups, KillPids, await_trap, caught, trapping_argv};
+use crate::support::process::{
+    Bystander, KillGroups, KillPids, at, await_trap, caught, only_record, trapping_argv,
+};
 
 /// The marker every test child receives.
 const MARKER: &str = "m1-supervisor-guard";
@@ -53,33 +55,6 @@ fn request(argv: &[&str], records: &Path) -> SpawnRequestBuilder {
         .env(vec![("PATH".to_owned(), "/usr/bin:/bin".to_owned())])
         .marker(marker())
         .record_dir(records.to_path_buf())
-}
-
-/// The value at `path` in `value`, or `Null`.
-fn at<'a>(value: &'a Value, path: &[&str]) -> &'a Value {
-    path.iter()
-        .fold(value, |here, key| here.get(*key).unwrap_or(&Value::Null))
-}
-
-/// The one record file under `dir`, read and parsed, with the JSON it was parsed from.
-fn only_record(dir: &Path) -> (PathBuf, Value, ChildRecord) {
-    let mut names: Vec<String> = fs::read_dir(dir)
-        .expect("a record dir")
-        .map(|entry| {
-            entry
-                .expect("an entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    names.sort();
-    assert_eq!(names.len(), 1, "record dir holds {names:?}");
-    let path = dir.join(names.first().expect("a name"));
-    let bytes = fs::read(&path).expect("a readable record");
-    let json: Value = serde_json::from_slice(&bytes).expect("a JSON record");
-    let record = serde_json::from_slice(&bytes).expect("a child record");
-    (path, json, record)
 }
 
 /// Guards: a child's record lasts until its wait finds the group empty, so a waited child leaves

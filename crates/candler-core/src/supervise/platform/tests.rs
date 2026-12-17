@@ -2,8 +2,6 @@
 //! fields they read whatever the command name holds, and that they refuse files that name another
 //! process), and the liveness of a child record, which compares the pid and the start time.
 
-use std::fs;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,7 +14,7 @@ use super::{Liveness, ProcFile, ProcStat, liveness, process_start, read_proc_che
 use crate::supervise::Supervisor;
 use crate::supervise::spawn::SpawnRequest;
 use crate::test_support::events::Silent;
-use crate::test_support::process::KillGroups;
+use crate::test_support::process::{KillGroups, at, only_record};
 
 /// The 20 fields that follow the command name (fields 3 to 22), from the state to `start`.
 fn tail(state: &str, parent: u32, group: u32, start: u64) -> String {
@@ -110,33 +108,6 @@ fn s4_cross_check_refuses_files_that_name_another_pid() {
         Some(4242),
         "the control: both name 4242"
     );
-}
-
-/// The value at `path` in `value`, or `Null`.
-fn at<'a>(value: &'a Value, path: &[&str]) -> &'a Value {
-    path.iter()
-        .fold(value, |here, key| here.get(*key).unwrap_or(&Value::Null))
-}
-
-/// The one record file under `dir`, read and parsed, with the JSON it was parsed from.
-fn only_record(dir: &Path) -> (PathBuf, Value, ChildRecord) {
-    let mut names: Vec<String> = fs::read_dir(dir)
-        .expect("a record dir")
-        .map(|entry| {
-            entry
-                .expect("an entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    names.sort();
-    assert_eq!(names.len(), 1, "record dir holds {names:?}");
-    let path = dir.join(names.first().expect("a name"));
-    let bytes = fs::read(&path).expect("a readable record");
-    let json: Value = serde_json::from_slice(&bytes).expect("a JSON record");
-    let record = serde_json::from_slice(&bytes).expect("a child record");
-    (path, json, record)
 }
 
 /// Guards: I15 and PID reuse — a record whose start differs by one tick (or microsecond), whose start is unavailable, or whose pid names another live process reads `Gone` while the child runs; the true record reads `Alive` and then `Gone` once the child is dead. Oracle: hand-forged records built from the true one, and the OS for the child's life. Bite: compare the pid alone in `alive` (drop its start comparison).

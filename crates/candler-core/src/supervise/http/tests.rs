@@ -2,7 +2,7 @@
 
 use super::loopback_target;
 
-/// Guards: R01 §escalation and the loopback rule — only `http` URLs to `localhost`, `127.0.0.0/8` and `[::1]` without userinfo are loopback. Oracle: the hand-written URL table. Bite: accept a URL that has userinfo, or a host that only starts with `127.0.0.1`, in `loopback_target`.
+/// Guards: R01 §escalation and the loopback rule — only `http` URLs to `localhost`, `127.0.0.0/8` and `[::1]` without userinfo are loopback. Oracle: the hand-written URL table. Bite: drop all three userinfo refusals of `loopback_target` (the username, the password and an `@` in the authority); each alone is caught by another one.
 #[test]
 fn only_loopback_urls_are_targets() {
     let accepted = [
