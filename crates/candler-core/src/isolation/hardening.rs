@@ -37,18 +37,18 @@ impl Role {
 
 /// The limits and the writable mounts of one container.
 #[derive(Debug, Clone, PartialEq)]
-pub struct HardLimits {
+pub(crate) struct HardLimits {
     /// The process limit.
-    pub pids_limit: u32,
+    pub(crate) pids_limit: u32,
     /// The memory limit, in docker's own notation.
-    pub memory: String,
+    pub(crate) memory: String,
     /// The cpu limit; none leaves the container uncapped.
-    pub cpus: Option<f64>,
+    pub(crate) cpus: Option<f64>,
     /// The `--tmpfs` arguments, one per writable in-memory mount.
-    pub tmpfs: Vec<String>,
+    pub(crate) tmpfs: Vec<String>,
     /// Whether the env is an anonymous volume docker fills from the image, so that the agent's
     /// installs land in a per-run copy while `/` stays read-only.
-    pub env_volume: bool,
+    pub(crate) env_volume: bool,
 }
 
 impl HardLimits {
