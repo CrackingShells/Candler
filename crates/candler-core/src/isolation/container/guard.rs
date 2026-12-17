@@ -202,7 +202,7 @@ impl ContainerGuard {
     /// The read driver the guard inspects through, for callers that look before they ask the
     /// guard to act. It holds no destroy verb.
     #[must_use]
-    pub fn reader(&self) -> Arc<dyn DockerDriver> {
+    pub(crate) fn reader(&self) -> Arc<dyn DockerDriver> {
         // TRAIT_OBJECT: the read driver is docker, or a recording fake in tests
         Arc::clone(&self.docker)
     }

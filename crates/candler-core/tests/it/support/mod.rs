@@ -4,6 +4,7 @@
 // One source with the core's own unit tests; it names the test-core fakes and ids through `super`,
 // so the two re-exports below stand where `test_support` has the sources.
 pub use candler_test_core::fakes::docker as docker_fakes;
+pub use candler_test_core::fakes::events;
 pub use candler_test_core::fixtures::ids;
 #[expect(dead_code, reason = "each include site uses only part of the file")]
 #[path = "../../../src/test_support/container_stop.rs"]
@@ -24,6 +25,7 @@ pub mod run_plan;
 pub mod sealed_run;
 pub mod session_rig;
 pub mod supervision_gates;
+#[path = "../../../src/test_support/test_image.rs"]
 pub mod test_image;
 pub mod wiring;
 

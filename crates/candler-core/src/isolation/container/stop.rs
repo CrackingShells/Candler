@@ -25,7 +25,7 @@ use crate::supervise::hook::{HookError, StopHook, StopHookCtx};
 
 /// The [`StopHook`] of a container run: it asks the container to stop before the ladder signals,
 /// and destroys it through the guard after. It is built for one request.
-pub struct ContainerStopHook {
+pub(crate) struct ContainerStopHook {
     guard: Arc<ContainerGuard>,
     // TRAIT_OBJECT: the sweeper is the label sweeper, or a fake in tests
     sweeper: Arc<dyn ContainerSweeper>,
@@ -40,7 +40,11 @@ impl ContainerStopHook {
     /// A hook of the job `job` that stops and destroys through `guard` and sweeps through
     /// `sweeper`.
     #[must_use]
-    pub fn new(guard: Arc<ContainerGuard>, sweeper: Arc<dyn ContainerSweeper>, job: JobId) -> Self {
+    pub(crate) fn new(
+        guard: Arc<ContainerGuard>,
+        sweeper: Arc<dyn ContainerSweeper>,
+        job: JobId,
+    ) -> Self {
         // TRAIT_OBJECT: the sweeper is chosen by the runtime and by tests
         Self {
             guard,
@@ -61,8 +65,9 @@ impl ContainerStopHook {
     }
 
     /// The guard the hook destroys through.
+    #[cfg(test)]
     #[must_use]
-    pub fn guard(&self) -> Arc<ContainerGuard> {
+    pub(crate) fn guard(&self) -> Arc<ContainerGuard> {
         Arc::clone(&self.guard)
     }
 
@@ -107,7 +112,7 @@ impl ContainerStopHook {
     ///
     /// # Errors
     /// [`HookError`] when docker cannot list or stop the container, or the guard refuses it.
-    pub async fn stop_agent(&self, key: &RunKey) -> Result<(), HookError> {
+    pub(crate) async fn stop_agent(&self, key: &RunKey) -> Result<(), HookError> {
         // A cancel and the deadline's ladder both ask: the first one stops, the other is told its answer.
         let verdict = self
             .stopped

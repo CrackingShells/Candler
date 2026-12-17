@@ -1,4 +1,4 @@
-# Leaf report: classify the test-only `pub` items of `isolation::container` (v0, joint 1)
+# Leaf report: classify the test-only `pub` items of `isolation::container` (v0, v0)
 
 Branch `test/pub-class-isolation_container`, base `test/pub-classification` at `aa3c6445`. Basis for
 every verdict: `__design__/architecture.md`, "What a crate exposes" (C1 to C4). A caller count or
@@ -171,8 +171,71 @@ guard_wiring 6, `guard_container_e2e` 20 of which all are `#[ignore]`d), `candle
 (`guard_cli_e2e`, of which 2 `shim_refusals` run by default and 5 are e2e).
 Real-Docker part of F: 20 + 5 e2e guards (those in `.config/e2e-guards.txt`).
 
-## Joint 2 estimate (not started)
+## Joint 2 result (2a and 2b)
 
-A pilot-sized leaf for the fake-Docker half (G1 to G5: 28 tests to move, about 4400 lines, one T4
-include for the fakes). The real-Docker half is unsized until D2 is answered; each e2e run I would
-make is one binary build plus the daemon's own time, and I will give wall times then.
+Commits: 2a `06bb8b95`; 2b is the commit after it on `test/pub-class-isolation_container`.
+
+### Narrowed to `pub(crate)`
+
+2a: `ContainerGuard::destroy_many`, `ContainerStopHook::with_observer`, `UnreadableRecord` (and its fields), `SweepReport.unreadable`.
+2b: `ContainerStopHook` (and `new`, `stop_agent`; `guard` is now `#[cfg(test)]`), `ContainerGuard::reader`, `LabelSweeper::sweep_report`, `sweep_listed_report`, `sweep_lost_report`, `SweepReport` and `SweepReport.sweep`.
+
+### Documented (I5) and README
+
+`MountSpec`, `MountMode`, `DockerIsolation`, `ContainerSweeper`, `SweepError`, `ContainerGuard`, `LostProof` have consumer-use doc comments; `crates/candler-core/README.md` has the `isolation::container` row. Conditional C4, kept out of the docs: `SweepError` (jobs leaf's verdict on `RecoverError`) and `ContainerGuard` (jobs leaf's verdict on `recover_job_dir_with`).
+
+### Guards moved into the crate (route A), all seen red once under a Bite
+
+Shared sources moved to `crates/candler-core/src/test_support/` (T4 include by `#[path]` from `candler-test-core` and `tests/it`): `docker_fakes.rs`, `ids.rs`, `container_stop.rs`, `process.rs`, `test_image.rs` (the `candler` crate's `tests/it` includes `test_image.rs` too, through its own `events` re-export).
+
+| Guard | Now in | Red under |
+|---|---|---|
+| `b10_guard_refusals` | `container/guard/tests.rs` | `if job == self.view.job()` forced true |
+| `b11_one_inspect_before_the_verbs` | same | dropped `claims_hold` check |
+| `b15_unreadable_child_reported` | same | dropped `unreadable.push` |
+| `vanished_between_list_and_inspect` | same | `NotFound` arm returns an error |
+| `inspect_many_maps_each_id` | same | answers keyed by the id's first 12 characters |
+| `reuse_never_crosses_containers` | same | `answers.next()` to `next_back()` (its recorded Bite text is stale: `destroy_many` no longer reuses the facts memory; doc defect) |
+| `spawn_budget_paths` | same | `inspect_many` made one call per id |
+| `b10_allow_networks_follow_the_job_rule` | same | `belongs_to` replaced by a `for_job`-only comparison |
+| `spawn_budget_container_created_between_hooks` | `container/stop/tests.rs` | `sweep_listed` given an empty list |
+| `spawn_budget_lost_sweep_allow_networks` | same | `networks_of_job` stubbed empty |
+| `a_cancel_racing_the_deadline_stops_once` | same | `stop_once` called twice |
+| `b14_hook_error_logged_ladder_continues` | `container/guard/tests.rs` | hook Err arm panics |
+| `b07_secret_and_auth_overlay_refused` | `container/run/tests.rs` | `SecretRefused` return replaced by `continue` |
+| `control_kind_flags_and_limits` | same | dropped `--cap-drop ALL` |
+| `client_env_is_the_allowlist_on_every_spawn` | same | allowlist filter replaced |
+| `stop_asks_the_daemon_and_falls_back_to_the_client` | same | `let done = false` |
+
+(The b14, client_env and stop_asks rows live in the file their `git mv` source maps to; the Bite mutation sites are in the product files named in the transcript batch outputs.) None of the 16 needed Docker.
+
+### Real-Docker guards moved (2b), each green, red under its Bite, green
+
+`isolation::container::tests::e2e::{container_run_e2e, container_stop_e2e}` in the lib binary, still `#[ignore]` with the old reasons, run with `--run-ignored only -j 1` under the Docker lock. `b09_host_uid_sealable` is Linux-only and does not run on this macOS host.
+
+| Guard | Bite mutation | Result |
+|---|---|---|
+| `b06_kernel_facts` | dropped `--cap-drop ALL` in `hardening.rs` | RED (91 s incl. rebuild) |
+| `b08_self_expiry` | `wrap_expiry` returns `env` instead of the `timeout` wrapper | RED (118 s) |
+| `b13_client_killed_container_gone` | `ContainerStopHook::destroy` returns an empty sweep | RED (32 s) |
+| `destroy_verifies_by_one_inspect` | lost job's network destroy skipped | RED (49 s) |
+
+Green runs of the four (wall time of the nextest command): 44 s before the mutations and 54 s after them (test times 2, 5, 7, 24 s). A first green attempt failed for a cold image build (the testagent image was not yet there); a later green failed because cargo had kept a mutated binary, since my restore script gave the file an mtime older than the mutated build. Touching the sources and rerunning gave green. Lesson for the red scripts: restore with `touch`. The image the cold build left (`59eeeffae1bb`) was removed by the test; no container, image or network of mine remains (`docker ps -a` is as before).
+
+### Not moved, and why (held for the coordinator)
+
+E3 `control_e2e`, E4 `create_e2e`, E5 `gateway_e2e`, E6 `mcp_tools_e2e`, E7 `preflight_e2e` and E8 `supervision_gates_e2e` build on the tests/it rigs (`job_orchestrate` 944 lines, `run_plan`, `job_store`, `support::gateway`, `controls_e2e_runs`) that the coordinator said not to move, and E9 `guard_cli_e2e` lives in the `candler` crate, which cannot reach `pub(crate)` core items. Neither route is the smaller change, so I stopped here. Held `pub` because of them: `GuardError`, `Destroyed`, `GuardRefusal`, `destroy`, `destroy_network`, `destroy_lost`, `destroy_network_lost`, `ContainerGuard::new`, `over_docker`, `LostProof::held`, `LabelSweeper::new`, `DockerIsolation::new`, `with_recorder`, `docker`, `create_argv`, `wrap_expiry`, `build_start_request`, `collect_spec`, `to_arg`, `agent_home`, `with_sweeper`, `agent_argv`, `RunArgvError`, `MountError`, `start_argv`, `with_dirs`, `DockerDirs`. G2 `guard_container_record` and G5 `guard_harness_facts` stay in `tests/it` (they depend on the S1/S2 rigs).
+
+### CI edits for Eliott (not made by me)
+
+1. `.config/e2e-guards.txt`: add the lib-binary lines for `isolation::container::tests::e2e::container_run_e2e::{b06_kernel_facts,b08_self_expiry,b09_host_uid_sealable}` and `...::container_stop_e2e::{b13_client_killed_container_gone,destroy_verifies_by_one_inspect}`, and drop the same names from the `guard_container_e2e::` entries.
+2. `.config/nextest.toml`: the parallel override `test(/::container_run_e2e::b08_/) | test(/::container_run_e2e::b09_/)` already matches by name; the serial override `test(/^guard_container_e2e::/) | ...` needs `| (binary_id(candler-core) & test(/^isolation::container::tests::e2e::/))` added, and the parallel one must exclude them from serial the same way it does now.
+3. `.github/workflows/container-e2e.yml`: run the lib binary too (`-p candler-core --lib` with `--run-ignored only`) next to the `it` binaries. The same change brings the trace-context guard (G10) back under CI.
+
+### Counts
+
+Area filter at the tip: `candler-core` lib 20 (16 run, 4 ignored e2e), `candler-core::it` 68, `candler::it` 7: 95, the base. Moved: 16 guards from `it` to lib (G1, G3, G4) and 4 e2e. Run results: lib container filter 16/16 green, it remainder 55/55 green, ignored e2e 4/4 green.
+
+### Checks
+
+`cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo doc -p candler-core --no-deps` with `-D warnings` and `cargo check --target x86_64-unknown-linux-gnu --workspace --all-targets` are clean.

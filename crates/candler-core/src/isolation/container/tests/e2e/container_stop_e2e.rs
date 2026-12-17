@@ -4,12 +4,13 @@
 //! from the testagent image. The guard is the product's own, built by `ContainerGuard::over_docker`
 //! and reaching only the containers that carry a test's own job label, and the oracle is
 //! `docker ps -a` filtered by that label. Nothing is removed but through the guard.
-#![cfg(test)]
 
 use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::test_support::docker_fakes::FakeJobView;
+use crate::test_support::events::Silent;
 use candler_core::isolation::EndFacts;
 use candler_core::isolation::container::guard::{ContainerGuard, LostProof};
 use candler_core::isolation::container::stop::ContainerStopHook;
@@ -26,14 +27,12 @@ use candler_core::supervise::stop::Ended;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::primitives::{JobId, Marker, RunKey};
 use candler_schemas::process::ExitStatus;
-use candler_test_core::fakes::docker::FakeJobView;
-use candler_test_core::fakes::events::Silent;
 use futures::FutureExt as _;
 use rustix::process::{Pid, Signal, kill_process_group};
 
-use candler_test_core::fixtures::ids::{job, run_key};
+use crate::test_support::ids::{job, run_key};
 
-use crate::support::test_image::{TESTAGENT_CONTEXT, TestImage};
+use crate::test_support::test_image::{TESTAGENT_CONTEXT, TestImage};
 
 /// How long a sweep may take in these tests.
 const SWEEP_LIMIT: Duration = Duration::from_secs(90);

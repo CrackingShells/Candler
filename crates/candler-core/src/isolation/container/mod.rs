@@ -8,6 +8,8 @@ pub mod mounts;
 pub mod run;
 pub mod stop;
 pub mod sweeper;
+#[cfg(test)]
+mod tests;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

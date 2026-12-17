@@ -13,12 +13,12 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 
+use super::events::Silent;
 use candler_core::isolation::docker::{ClientEnv, DockerCli};
 use candler_core::isolation::driver::DockerDriver as _;
 use candler_core::isolation::image::context_digest;
 use candler_core::isolation::model::{BuildRequest, ImageId, ImageRef, Labels};
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_test_core::fakes::events::Silent;
 
 /// The build context of the test agent: busybox with `nc`, `wget` and `sh`.
 pub const TESTAGENT_CONTEXT: &str =
