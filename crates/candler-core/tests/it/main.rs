@@ -1,14 +1,16 @@
 //! The integration tests of this crate, one binary: one module per former test file.
 #![cfg(test)]
 
-mod oracle;
+#[path = "../../src/test_support/legacy/mod.rs"]
+mod legacy;
 mod support;
+
+use legacy::oracle;
 
 mod guard_agent_config;
 mod guard_analysis_report;
 mod guard_analysis_summary;
 mod guard_assert_clean;
-mod guard_build_context;
 mod guard_census_gateway;
 mod guard_comparability;
 mod guard_config_check;

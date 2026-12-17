@@ -181,11 +181,10 @@ fn parse_lines(name: &str, bytes: &[u8]) {
 
 /// Guards: Cond 6 — a run stopped after any step leaves only complete files, no `run.done`, and no
 /// temporary or `.partial` name a reader lists; a retry with `ReplaceUnfinished` succeeds and keeps
-/// the old directory, and `seal_interrupted` seals it `invalid {interrupted}` so the next attempt
-/// number is one higher. Oracle: an independent `serde_json` walk of the directory, and the files
-/// each step adds, listed by hand from R01 §Run store; the finished run is the positive control.
+/// the old directory (the sealing of such a run is guarded in `store::run::tests`). Oracle: an independent
+/// `serde_json` walk of the directory, and the files each step adds, listed by hand from R01 §Run store; the finished run is the positive control.
 #[test]
-fn a_run_stopped_after_step_k_leaves_complete_files_and_can_be_retried_or_sealed() {
+fn a_run_stopped_after_step_k_leaves_complete_files_and_can_be_retried() {
     // Files present once step k has run: the manifest at create, then the tree, the raw file, the
     // trace, and the seal.
     let added: [&str; 5] = [
@@ -225,11 +224,9 @@ fn a_run_stopped_after_step_k_leaves_complete_files_and_can_be_retried_or_sealed
         assert_eq!(store.outcome_files(&key).expect("list").len(), 0);
 
         if k == 4 {
-            // Positive control: a finished run is refused a retry and a seal, and its next attempt is 2.
+            // Positive control: a finished run is refused a retry.
             let refused = RunWriter::create(&store, &run, Existing::ReplaceUnfinished);
             assert!(refused.is_err(), "a finished run is never replaced");
-            assert!(store.seal_interrupted(&key).is_err());
-            assert_eq!(store.next_attempt(key.cell(), 1).expect("next"), 2);
             continue;
         }
 
@@ -252,27 +249,6 @@ fn a_run_stopped_after_step_k_leaves_complete_files_and_can_be_retried_or_sealed
             "the retry holds its manifest only"
         );
         assert_eq!(store.runs().expect("list the runs").len(), 1);
-
-        // Sealing: the attempt stays in the ledger, invalid, and the next attempt is one higher.
-        let sealed = store.seal_interrupted(&key).expect("seal the run");
-        assert_eq!(sealed.run(), &key);
-        let stored: Value =
-            serde_json::from_slice(&fs::read(run_dir.join("manifest.json")).expect("read"))
-                .expect("a manifest");
-        assert_eq!(
-            stored["integrity"], // INDEX: the key and the listing are the ones just asserted to exist
-            json!({"kind": "invalid", "reason": "interrupted"})
-        );
-        assert!(run_dir.join("run.done").is_file());
-        assert_eq!(store.next_attempt(key.cell(), 1).expect("next"), 2);
-        assert!(
-            store.seal_interrupted(&key).is_err(),
-            "a sealed run is not sealed twice"
-        );
-        // Another replicate and another cell do not count.
-        assert_eq!(store.next_attempt(key.cell(), 2).expect("next"), 1);
-        let other = manifest_of(2, 1, 1);
-        assert_eq!(store.next_attempt(other.run().cell(), 1).expect("next"), 1);
     }
 }
 

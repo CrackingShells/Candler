@@ -37,7 +37,7 @@ use serde_json::{Map, Value, json};
 /// directory (a socket or a pipe).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Links {
+pub(crate) enum Links {
     /// List a link as [`Kind::Link`], not followed. A special file is listed as a file, to be
     /// read (and to fail there if it cannot be).
     Record,
@@ -50,7 +50,7 @@ pub enum Links {
 /// What a walk does with a name that is not UTF-8.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Names {
+pub(crate) enum Names {
     /// Fail the walk with [`WalkError::Name`].
     Strict,
     /// Replace what is not UTF-8 with U+FFFD.
@@ -60,7 +60,7 @@ pub enum Names {
 /// What the caller's name rule says about an entry, by its own name (not its path).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Screen {
+pub(crate) enum Screen {
     /// Take the entry as the other rules decide.
     Keep,
     /// Leave the entry out, and a directory with all it holds.
@@ -72,7 +72,7 @@ pub enum Screen {
 /// What a listed entry is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Kind {
+pub(crate) enum Kind {
     /// A regular file.
     File,
     /// A symbolic link, not followed.
@@ -81,7 +81,7 @@ pub enum Kind {
 
 /// One entry of a listing.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Entry {
+pub(crate) struct Entry {
     /// The path below the root, with `/` as the separator.
     pub rel: String,
     /// The path on disk.
@@ -93,7 +93,7 @@ pub struct Entry {
 /// Why a walk refused an entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Refusal {
+pub(crate) enum Refusal {
     /// It is a symbolic link.
     Link,
     /// It is neither a file, a directory nor a link.
@@ -105,7 +105,7 @@ pub enum Refusal {
 /// Why a walk failed.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
-pub enum WalkError {
+pub(crate) enum WalkError {
     /// A directory or an entry could not be read.
     #[error("{}: {error}", .path.display())]
     Io {
@@ -145,7 +145,7 @@ impl From<WalkError> for io::Error {
 
 /// A recursive walk, set by the policy of its caller.
 #[derive(Debug, Clone, Copy)]
-pub struct Walk {
+pub(crate) struct Walk {
     links: Links,
     names: Names,
     skip: Option<fn(&str) -> Screen>,
@@ -154,7 +154,7 @@ pub struct Walk {
 impl Walk {
     /// A walk with the given policy and no name rule.
     #[must_use]
-    pub const fn new(links: Links, names: Names) -> Self {
+    pub(crate) const fn new(links: Links, names: Names) -> Self {
         Self {
             links,
             names,
@@ -164,7 +164,7 @@ impl Walk {
 
     /// Adds a name rule, asked of each entry's name before its kind is read.
     #[must_use]
-    pub const fn screen(mut self, rule: fn(&str) -> Screen) -> Self {
+    pub(crate) const fn screen(mut self, rule: fn(&str) -> Screen) -> Self {
         self.skip = Some(rule);
         self
     }
@@ -173,7 +173,7 @@ impl Walk {
     ///
     /// # Errors
     /// [`WalkError`] for what cannot be read, a name the policy refuses, or an entry it refuses.
-    pub fn list(self, root: &Path) -> Result<Listing, WalkError> {
+    pub(crate) fn list(self, root: &Path) -> Result<Listing, WalkError> {
         let mut entries = Vec::new();
         self.collect(root, "", &mut entries)?;
         entries.sort_by(|a, b| a.rel.cmp(&b.rel));
@@ -247,21 +247,15 @@ impl Walk {
 
 /// The entries one walk found, below one root.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Listing {
+pub(crate) struct Listing {
     root: PathBuf,
     entries: Vec<Entry>,
 }
 
 impl Listing {
-    /// The directory that was walked.
-    #[must_use]
-    pub fn root<'a>(&'a self) -> &'a Path {
-        &self.root
-    }
-
     /// The entries, sorted by their joined relative path.
     #[must_use]
-    pub fn entries<'a>(&'a self) -> &'a [Entry] {
+    pub(crate) fn entries<'a>(&'a self) -> &'a [Entry] {
         &self.entries
     }
 
@@ -271,7 +265,7 @@ impl Listing {
     ///
     /// # Errors
     /// The [`io::Error`] of a file that cannot be copied, or of a link on a platform without them.
-    pub fn stage(&self, to: &Path) -> io::Result<()> {
+    pub(crate) fn stage(&self, to: &Path) -> io::Result<()> {
         fs::create_dir_all(to)?;
         for entry in &self.entries {
             let target = to.join(&entry.rel);
@@ -306,7 +300,7 @@ fn link(_target: &Path, _at: &Path) -> io::Result<()> {
 /// context.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct BuildContext {
+pub(crate) struct BuildContext {
     /// The digest of the Dockerfile's bytes.
     pub dockerfile: Digest,
     /// The digest of each file of the context, by its path relative to the context, with `/` as
@@ -318,7 +312,7 @@ pub struct BuildContext {
 impl BuildContext {
     /// The walk that reads a context: links recorded, names strict.
     #[must_use]
-    pub const fn walk() -> Walk {
+    pub(crate) const fn walk() -> Walk {
         Walk::new(Links::Record, Names::Strict)
     }
 
@@ -326,7 +320,7 @@ impl BuildContext {
     ///
     /// # Errors
     /// The [`io::Error`] of a file that cannot be read, or of a name that is not UTF-8.
-    pub fn read(dockerfile: &Path, context: &Path) -> Result<Self, io::Error> {
+    pub(crate) fn read(dockerfile: &Path, context: &Path) -> Result<Self, io::Error> {
         Self::of(dockerfile, &Self::walk().list(context)?)
     }
 
@@ -335,7 +329,7 @@ impl BuildContext {
     ///
     /// # Errors
     /// The [`io::Error`] of a file that cannot be read.
-    pub fn of(dockerfile: &Path, listing: &Listing) -> Result<Self, io::Error> {
+    pub(crate) fn of(dockerfile: &Path, listing: &Listing) -> Result<Self, io::Error> {
         Ok(Self {
             dockerfile: digest_file(dockerfile)?,
             context: file_digests(listing)?,
@@ -344,7 +338,7 @@ impl BuildContext {
 
     /// The inputs as the JSON object their digest is taken over.
     #[must_use]
-    pub fn to_json(&self) -> Value {
+    pub(crate) fn to_json(&self) -> Value {
         let mut object = Map::new();
         object.insert("dockerfile".to_owned(), json!(self.dockerfile)); // BORROW: owned key for the object
         object.insert("context".to_owned(), context_json(&self.context)); // BORROW: owned key for the object
@@ -355,7 +349,7 @@ impl BuildContext {
     ///
     /// # Errors
     /// [`CanonicalError`] when the inputs have no canonical text.
-    pub fn digest(&self) -> Result<Digest, CanonicalError> {
+    pub(crate) fn digest(&self) -> Result<Digest, CanonicalError> {
         Digest::of_canonical(&self.to_json())
     }
 }
@@ -394,7 +388,7 @@ fn context_json(files: &BTreeMap<String, Digest>) -> Value {
 ///
 /// # Errors
 /// The [`io::Error`] of a file that cannot be read, or of a JSON with no canonical text.
-pub fn tree_digest(listing: &Listing) -> Result<Digest, io::Error> {
+pub(crate) fn tree_digest(listing: &Listing) -> Result<Digest, io::Error> {
     let files = file_digests(listing)?;
     Digest::of_canonical(&json!({"context": context_json(&files)}))
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))
@@ -409,3 +403,6 @@ fn digest_file(path: &Path) -> Result<Digest, io::Error> {
     let file = fs::File::open(path).map_err(|e| at(path, &e))?;
     Digest::of_reader(file).map_err(|e| at(path, &e))
 }
+
+#[cfg(test)]
+mod tests;

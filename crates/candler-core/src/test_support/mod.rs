@@ -10,6 +10,9 @@
 //!   file by `#[path]`. Such a file is written with `pub` items so that those builds can re-export
 //!   them; the module is private, so nothing leaves the crate. A helper that needs a `pub(crate)`
 //!   item of the core stays in-crate only and has no such include.
+//! - **T5.** `legacy/` is such a chain of three files (the oracle of the legacy import, its rules
+//!   and its mini-corpus helpers) under one `mod.rs`, which the integration binary includes. A unit
+//!   test reaches it as `crate::test_support::legacy::{import, oracle, rules}`.
 
 pub(crate) mod analysis_fixtures;
 pub(crate) mod design;
@@ -17,5 +20,10 @@ pub(crate) mod digest;
 pub(crate) mod docker;
 #[cfg(unix)]
 pub(crate) mod events;
+#[expect(
+    dead_code,
+    reason = "a unit test uses part of what the integration binary shares"
+)]
+pub(crate) mod legacy;
 pub(crate) mod run_spec;
 pub(crate) mod vectors;

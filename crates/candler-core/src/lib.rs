@@ -30,4 +30,4 @@ pub mod supervise;
 #[cfg(test)]
 mod test_support;
 pub mod trace;
-pub mod tree;
+pub(crate) mod tree;
