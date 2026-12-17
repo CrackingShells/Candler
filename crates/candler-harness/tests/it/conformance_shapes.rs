@@ -1273,8 +1273,8 @@ impl HarnessDriver for Silent {
     }
 }
 
-/// Guards: R01 §Session runner — a session spec whose close action is checked like a stop (a
-/// placeholder resolves) and a tracker that reports turns and pending items passes; the suite
+/// Guards: R01 §Session runner — a session spec whose close action is checked like a stop (the
+/// resolution of its placeholder is guarded in `src/spec/tests.rs`) and a tracker that reports turns and pending items passes; the suite
 /// feeds records to the tracker and compares the state. Oracle: hand-written records and states.
 #[test]
 fn conformance_session_surface_on_a_fake() -> TestResult {
@@ -1489,17 +1489,6 @@ fn conformance_session_surface_on_a_fake() -> TestResult {
         .with_track(track),
     );
     run_suite(&Sessioned(Patched::new()), &cases)?;
-
-    // A close action that holds a placeholder is resolved and an unsafe id is refused.
-    let closing = Action::exec(
-        CommandSpec::builder()
-            .argv(vec![String::from("x"), String::from("{session_id}")])
-            .build()?,
-    );
-    assert!(closing.uses_session_id());
-    let filled = closing.with_session_id(&sid("ses_ok")?)?;
-    assert!(!filled.uses_session_id());
-    assert!(closing.with_session_id(&sid("a;b")?).is_err());
     Ok(())
 }
 

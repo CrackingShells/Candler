@@ -170,7 +170,7 @@ impl CommandSpec {
 
     /// Whether an argument or a literal variable holds [`SESSION_ID_PLACEHOLDER`].
     #[must_use]
-    pub fn uses_session_id(&self) -> bool {
+    pub(crate) fn uses_session_id(&self) -> bool {
         self.argv
             .iter()
             .any(|arg| arg.contains(SESSION_ID_PLACEHOLDER))
@@ -186,7 +186,7 @@ impl CommandSpec {
     /// # Errors
     /// Returns [`CommandSpecError::UnsafeSessionId`] if `id` is empty or holds a character
     /// outside `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`.
-    pub fn with_session_id(&self, id: &SessionId) -> Result<Self, CommandSpecError> {
+    pub(crate) fn with_session_id(&self, id: &SessionId) -> Result<Self, CommandSpecError> {
         // BORROW: explicit .as_str() instead of Deref coercion
         let id = id.as_str();
         if !plain_segment(id) {
@@ -384,7 +384,7 @@ impl Action {
     /// # Errors
     /// Returns [`CommandSpecError::UnsafeSessionId`] if `id` is empty or holds a character
     /// outside `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`.
-    pub fn with_session_id(&self, id: &SessionId) -> Result<Self, CommandSpecError> {
+    pub(crate) fn with_session_id(&self, id: &SessionId) -> Result<Self, CommandSpecError> {
         match self {
             Self::Command(spec) => spec.with_session_id(id).map(Self::Command),
             Self::Exec(spec) => spec.with_session_id(id).map(Self::Exec),
@@ -571,7 +571,7 @@ pub enum EffortLevel {
 
 impl EffortLevel {
     /// Every level.
-    pub const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Low,
         Self::Medium,
         Self::High,
@@ -623,7 +623,7 @@ pub enum PermissionMode {
 
 impl PermissionMode {
     /// Every mode.
-    pub const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Default,
         Self::AcceptEdits,
         Self::Plan,
@@ -1329,7 +1329,7 @@ pub const CLAUDE_CODE: &str = "claude-code";
 pub const OPENCODE: &str = "opencode";
 /// The ids of the harnesses this workspace ships a driver for: every driver's id is one of them,
 /// and the keys below a cell's `hooks` and `instructions.global` are checked against them.
-pub const HARNESS_IDS: [&str; 2] = [CLAUDE_CODE, OPENCODE];
+pub(crate) const HARNESS_IDS: [&str; 2] = [CLAUDE_CODE, OPENCODE];
 
 /// The identity of a harness: its plain name, the value `comparable.harness.name` and the experiment's harness request hold.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -1341,12 +1341,6 @@ impl HarnessId {
     #[must_use]
     pub const fn new(name: Name) -> Self {
         Self(name)
-    }
-
-    /// The harness name.
-    #[must_use]
-    pub const fn as_name<'a>(&'a self) -> &'a Name {
-        &self.0
     }
 }
 
@@ -1704,12 +1698,12 @@ impl<'a> Cell<'a> {
         self.effort_at(&field_path!(paths::MODEL_EFFORT))
     }
 
-    /// The prompt: the cell's template, filled by [`render_prompt`] from its values.
+    /// The prompt: the cell's template, filled by `render_prompt` from its values.
     ///
     /// # Errors
     /// [`DriverError::MissingValue`] when the cell has no template, and
     /// [`DriverError::InvalidValue`] when the template is not text, the values are not an object,
-    /// or [`render_prompt`] refuses them.
+    /// or `render_prompt` refuses them.
     pub fn prompt(&self) -> Result<String, DriverError> {
         let template = self.required_text(&field_path!(paths::PROMPT_TEMPLATE))?;
         let values_path = field_path!(paths::PROMPT_VALUES);
@@ -1750,7 +1744,7 @@ fn scalar_text(value: &Value) -> Option<String> {
 /// # Errors
 /// [`DriverError::InvalidValue`] at `prompt.values` when a key has no value or its value is not a
 /// scalar.
-pub fn render_prompt(
+pub(crate) fn render_prompt(
     template: &str,
     values: Option<&Map<String, Value>>,
 ) -> Result<String, DriverError> {
@@ -1804,3 +1798,6 @@ impl<'a> Workspace<'a> {
         self.root
     }
 }
+
+#[cfg(test)]
+mod tests;
