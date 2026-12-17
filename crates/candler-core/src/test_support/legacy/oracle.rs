@@ -4,8 +4,6 @@
 //! The oracle reads the per-run `eval-K-grading.json` files, `PROVENANCE.json`, each cell's
 //! `experiment.json` and each run's `eval_metadata.json` and stream. It uses no Candler type, and
 //! it cross-checks every row against the corpus's own `expectations.jsonl`.
-//!
-//! Included by a test binary with `#[path = "oracle/mod.rs"] mod oracle;`.
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Read;

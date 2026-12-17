@@ -10,7 +10,7 @@ pub mod job_orchestrate;
 pub mod job_runtime;
 pub mod job_store;
 pub mod legacy_import;
-pub mod legacy_rules;
+pub use crate::legacy::rules as legacy_rules;
 pub mod pins;
 pub mod process;
 pub mod run_plan;
