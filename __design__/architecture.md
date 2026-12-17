@@ -195,8 +195,8 @@ Worked examples:
 - `holm_groups` is internal. It is one step of the statistics behind the `analyze` operation, whose
   result is the API (C1); no consumer composes the step on its own. A count of its callers, all of
   them tests, would have made it look like API.
-- `EndInput` is internal, by route A. It carries the facts of a private decision (when a job
-  ends) and no API signature names it, so it is private and its guard moves beside the decision. A
+- `EndInput` is internal, by route A. It carries the facts of a private decision (which end a run
+  had, `runner::exec::ends`) and no API signature names it, so it is private and its guard moves beside the decision. A
   count of the tests that build it would have kept it `pub`.
 
 ### Workspace targets

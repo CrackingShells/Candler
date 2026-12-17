@@ -90,9 +90,10 @@ repository adds and where each is held.
   They may use `candler-test-std`, never `candler-test-core` or `candler-test-driver`: those depend
   on the crate under test, so Cargo links a second copy whose types do not unify with the crate's own.
 - Nothing compiled outside `cfg(test)` exists for tests: no test feature, no item gated on one, no
-  override a test swaps in, no test tooling. [Whether a `pub` item is API](__design__/architecture.md#what-a-crate-exposes) is a design decision about
-  its consumers, never a count of who calls it today; a test under `tests/` uses the API as a
-  consumer would.
+  override a test swaps in, no test tooling.
+  [Whether a `pub` item is API](__design__/architecture.md#what-a-crate-exposes) is a design
+  decision about its consumers, never a count of who calls it today; a test under `tests/` uses
+  the API as a consumer would.
 - The guards of a private decision live beside it in a sibling `tests.rs`, reached by one
   `#[cfg(test)] mod tests;` line. A seam a test needs is built as a pure decision over facts
   (`CloseRule`, the signal guard) or an injected clock (`deadline::Clock`,
