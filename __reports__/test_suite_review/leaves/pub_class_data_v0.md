@@ -288,3 +288,55 @@ No real-Docker guard was edited, so no Docker run.
 
 Other edits: the doc link to `BuildContext` in `isolation::image::context_digest` became plain
 backticks (a private-item link).
+
+## Joint 3: the 13 import mapping rows (route A)
+
+Commits: `e8f85f2b` (the chain) and `391050c1` (the move and the narrowing).
+
+- **Chain.** `tests/it/oracle.rs`, `support/legacy_rules.rs` and `support/legacy_import.rs` moved by
+  `git mv` to `src/test_support/legacy/{oracle,rules,import}.rs` under one `mod.rs`
+  (`pub mod import; pub mod oracle; pub mod rules;`). The files reach one another as `super::`
+  siblings, name the core only as `candler_core::` and use only its public items (T4/T5 of
+  `test_support/mod.rs`). `mini_copy` and `mini_copy_into` need `CARGO_TARGET_TMPDIR` (set only for
+  an integration binary) and `candler_test_core`, so they stayed in `tests/it/support/legacy_import.rs`
+  beside `pub use crate::legacy::import::*`. No type identity problem appeared: the chain never takes a
+  `candler_core` type from `candler_test_core`.
+- **How a lib test includes it.** In the core, `test_support/mod.rs` declares
+  `pub(crate) mod legacy;` (with `#[expect(dead_code)]`, since a unit test uses part of what the
+  integration binary shares). A lib test writes
+  `use crate::test_support::legacy::{import, oracle, rules};` (for example
+  `use crate::test_support::legacy::import::{SYNTHETIC, V3, V6, field, mini, project, text_of};`).
+  The integration binary declares `#[path = "../../src/test_support/legacy/mod.rs"] mod legacy;` in
+  `tests/it/main.rs`, plus `use legacy::oracle;` and `pub use crate::legacy::rules as legacy_rules;`
+  in `support/mod.rs`, so no guard changed its paths. The inputs leaf reuses the same module for
+  `manifest::compare`; the oracle exposes `ExpectedRow`, `expected_rows`, `expected_runs`.
+- **Move.** `mod mapping` (11 tests, not 12) moved by line range to `src/import/tests/mapping.rs`
+  (declared by `src/import/tests.rs`); only imports and the one `candler_core::import::rules` path
+  changed. Names, Guards, Oracle and Bite lines are unchanged.
+- **Narrowed.** `import::{read, manifest, grading}` are `pub(crate) mod`; `LegacyFolder`,
+  `LegacyCell`, `LegacyRun`, `SourceFile`, `JsonFile`, `Skipped`, `LegacyFolder::{read, runs, run}`,
+  `MappedRun`, `map_runs`, `map_grading` are `pub(crate)`. `SkipReason` stays `pub` via
+  `import::report`. No constructor needed `#[cfg(test)]`.
+
+### Red runs (lib filter `import::tests::mapping`, mutation reverted after each)
+
+| Mutation | Red |
+|---|---|
+| `RunKey::new(.., run.number + 1, 1)` | `the_mapped_identity_is_the_oracle_vectors` |
+| a reference row stores an extra `commit` key | `a_reference_row_stores_the_tag_and_nothing_else`, `the_mapped_identity_is_the_oracle_vectors` |
+| `tag.is_empty()` never true | `a_reference_value_without_a_tag_is_refused` |
+| only the first `[[reference]]` row is mapped | `two_reference_rows_import_side_by_side`, `a_reference_value_without_a_tag_is_refused` |
+| `takes_reference` check removed in `rules.rs` | `a_reference_row_at_a_path_that_takes_none_is_refused` |
+| `contaminated` mapped to `Integrity::Valid` | `contaminated_runs_have_no_records_and_incomplete_runs_have_all`, `the_mapped_records_are_the_oracle_rows`, `the_mapped_runs_are_the_oracle_runs`, `every_fault_is_refused_naming_its_file_and_run` |
+| `zero_weight` cause replaced | `the_mapped_records_are_the_oracle_rows`, `unusual_grades_get_the_causes_the_leaf_names` |
+| harness versions of a cell not compared | `every_fault_is_refused_naming_its_file_and_run` |
+| skipped entries not recorded | `every_file_is_accounted_for_exactly_once` |
+
+All eleven were red at least once. A first mutation (`split_once('#')` in `name_and_tag`) stayed green
+and was replaced by the extra-key one.
+
+### Counts, original filter on the tip
+
+Base 82. Tip 82 (lib 7 to 18, core `it` 52 to 41, `candler` `it` 23): the 11 mapping tests moved.
+With `guard_comparability` and `guard_engine` added (users of the chain) the run is 101 of 101 passed.
+`guard_oracle_mini` no longer exists; the core README row naming it is stale (not touched).
