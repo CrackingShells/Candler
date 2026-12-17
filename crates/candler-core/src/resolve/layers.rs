@@ -28,7 +28,7 @@ use candler_schemas::execution::paths::{
 /// Reports whether `path` is an operational setting, by its path alone: the row of
 /// [`CONFIGURATION_PATHS`](super::paths::CONFIGURATION_PATHS) with the most segments that names it
 /// is of a setting class. A setting never reaches a cell digest. The paths an explicit argument
-/// marks are settings too; [`Layered::is_setting`] adds them.
+/// marks are settings too; `Layered::is_setting` adds them.
 ///
 /// The match follows path segments, so `isolation.image` and `isolation.builder` are not
 /// settings and `model.id` is not one either.
@@ -325,12 +325,12 @@ impl Layered {
     /// Reports whether `path` resolves into settings: [`is_setting`] names it, or an explicit
     /// argument marked it.
     #[must_use]
-    pub fn is_setting(&self, path: &FieldPath) -> bool {
+    pub(crate) fn is_setting(&self, path: &FieldPath) -> bool {
         is_setting(path) || self.settings.contains(path)
     }
 
     /// Layers in the values a step derived.
-    pub fn derive(&mut self, step: &NameToken, derived: &[(FieldPath, JsonValue)]) {
+    pub(crate) fn derive(&mut self, step: &NameToken, derived: &[(FieldPath, JsonValue)]) {
         for (path, value) in derived {
             // BORROW: `.clone()` makes the owned step, path and value the layer entry holds
             self.derived
@@ -339,7 +339,7 @@ impl Layered {
     }
 
     /// Records the location each derived value at a path was read from.
-    pub fn origin(&mut self, origins: &[(FieldPath, String)]) {
+    pub(crate) fn origin(&mut self, origins: &[(FieldPath, String)]) {
         for (path, from) in origins {
             // BORROW: `.clone()` makes the owned path and text the map holds
             self.origins.insert(path.clone(), from.clone());

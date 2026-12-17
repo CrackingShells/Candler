@@ -183,7 +183,7 @@ impl ArmView {
 
     /// The comparable record of the arm.
     #[must_use]
-    pub const fn comparable<'a>(&'a self) -> &'a Comparable {
+    pub(crate) const fn comparable<'a>(&'a self) -> &'a Comparable {
         &self.comparable
     }
 
@@ -196,13 +196,13 @@ impl ArmView {
     /// The sha256 of the import rules the run was read with, or `None` for a live run and for an
     /// import that did not record them.
     #[must_use]
-    pub const fn import_rules<'a>(&'a self) -> Option<&'a Digest> {
+    pub(crate) const fn import_rules<'a>(&'a self) -> Option<&'a Digest> {
         self.import_rules.as_ref()
     }
 
     /// The tool list the harness reported at start, or `None` when it was not recorded.
     #[must_use]
-    pub const fn init_tools<'a>(&'a self) -> Option<&'a JsonValue> {
+    pub(crate) const fn init_tools<'a>(&'a self) -> Option<&'a JsonValue> {
         self.init_tools.as_ref()
     }
 }

@@ -21,7 +21,7 @@ use candler_core::resolve::config::{Config, ConfigEnv};
 use candler_core::resolve::layers::{FileValues, ResolveInput};
 use candler_core::resolve::preflight::{ResolveError, Resolver};
 use candler_core::resolve::reference::PinStore;
-use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep, TruthFile};
+use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep};
 use candler_core::resolve::steps::image::ImageIdStep;
 use candler_core::resolve::steps::reference_pin::ReferencePinStep;
 use candler_core::supervise::{EventSink, Supervisor};
@@ -158,11 +158,9 @@ impl Repo {
 }
 
 fn truth(sha: &str) -> GroundTruth {
-    GroundTruth::new(vec![TruthFile {
-        kind: "truth".to_owned(),
-        path: "gt.txt".to_owned(),
-        digest: Digest::from_str(&format!("sha256:{sha}")).expect("a digest"),
-    }])
+    crate::support::pins::ground_truth(
+        Digest::from_str(&format!("sha256:{sha}")).expect("a digest"),
+    )
 }
 
 /// Guards: G2 — a `ref:` context is `<path>` of the pinned commit, not of the working tree,

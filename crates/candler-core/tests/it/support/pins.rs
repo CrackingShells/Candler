@@ -5,6 +5,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use candler_core::experiment::inputs::InputFiles;
 use candler_core::resolve::config::{Config, ConfigEnv};
 use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput};
 use candler_core::resolve::preflight::{ResolveError, Resolver};
@@ -12,7 +13,10 @@ use candler_core::resolve::reference::PinStore;
 use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep};
 use candler_core::resolve::steps::register_reference_steps;
 use candler_core::runner::references::{Resolved, resolve_each};
+use candler_schemas::execution::InputEntry;
 use candler_schemas::execution::{ExperimentFile, ReferencePin};
+use candler_schemas::primitives::{Digest, RelPath};
+use std::str::FromStr as _;
 
 /// The resolutions of `file`, one for each tuple of its reference-factor levels, each `base` with
 /// the pins and the sources of that tuple's references. `truth` is scanned as `ground_truth@1`
@@ -59,4 +63,18 @@ pub async fn resolve_references(
         held.resolution = merged;
     }
     Ok(each)
+}
+
+/// The ground truth of one evaluator-only file, `gt.txt` of the input `truth`, whose bytes have
+/// `digest`: what `from_inputs` makes of that input, as `candler run` does.
+#[must_use]
+pub fn ground_truth(digest: Digest) -> GroundTruth {
+    GroundTruth::from_inputs(&[InputFiles {
+        kind: "truth".to_owned(),
+        evaluator: true,
+        entries: vec![InputEntry::new(
+            RelPath::from_str("gt.txt").expect("a path"),
+            digest,
+        )],
+    }])
 }

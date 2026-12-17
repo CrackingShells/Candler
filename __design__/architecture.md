@@ -172,7 +172,7 @@ is one of:
 | Clause | API item | Example |
 |---|---|---|
 | C1 | an operation (§Operation API), its input, its result or record, or its error | the `analyze` result |
-| C2 | a module entry point the core README or this design documents | `Store`, `Resolver` |
+| C2 | a module entry point the core README or this design documents; a published `docs/contract/` page that an item generates counts as that item's documentation | `Store`, `Resolver`, `CONFIGURATION_PATHS` |
 | C3 | an extension point a consumer implements | `EventSink` |
 | C4 | a type that appears in the signature of an API item, so it stays nameable | `EffortLevel` and its `from_text` |
 
@@ -195,6 +195,10 @@ Worked examples:
 - `holm_groups` is internal. It is one step of the statistics behind the `analyze` operation, whose
   result is the API (C1); no consumer composes the step on its own. A count of its callers, all of
   them tests, would have made it look like API.
+- `CONFIGURATION_PATHS` is API by C2. The contract page `docs/contract/configuration-paths.md` is
+  generated from it, so the page documents it, and a harness-driver author checks a driver's answers
+  against it. It and its row types (`PathRow`, `Kind`, `Class`, `Reach`, `ConfigFile`) stay `pub`,
+  though no surface calls them.
 - `EndInput` is internal, by route A. It carries the facts of a private decision (which end a run
   had, `runner::exec::ends`) and no API signature names it, so it is private and its guard moves beside the decision. A
   count of the tests that build it would have kept it `pub`.

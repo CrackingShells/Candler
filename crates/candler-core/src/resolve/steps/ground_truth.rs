@@ -31,10 +31,10 @@ use crate::tree::{BuildContext, Links, Names, Walk};
 use candler_schemas::values::JsonValue;
 
 /// The name of the step.
-pub const STEP_NAME: &str = "ground_truth@1";
+pub(crate) const STEP_NAME: &str = "ground_truth@1";
 
 /// The check that names an evaluator-only input found in what the agent receives.
-pub const CHECK_EXPOSED: &str = "ground_truth_exposed@1";
+pub(crate) const CHECK_EXPOSED: &str = "ground_truth_exposed@1";
 
 /// Why an evaluator-only input is refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -49,17 +49,9 @@ pub enum GroundTruthRefusal {
 }
 
 impl GroundTruthRefusal {
-    /// The check that names this refusal, as `name@token`.
-    #[must_use]
-    pub const fn check(&self) -> &'static str {
-        match self {
-            Self::Exposed { .. } => CHECK_EXPOSED,
-        }
-    }
-
     /// The refusal a failed check of the step stands for, when `check` names one.
     #[must_use]
-    pub fn from_check(check: &str, detail: &str) -> Option<Self> {
+    pub(crate) fn from_check(check: &str, detail: &str) -> Option<Self> {
         match check {
             CHECK_EXPOSED => Some(Self::Exposed {
                 detail: detail.to_owned(), // BORROW: the refusal owns the detail
@@ -72,7 +64,7 @@ impl GroundTruthRefusal {
 
 /// One file of an evaluator-only input.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TruthFile {
+pub(crate) struct TruthFile {
     /// The kind of the input the file belongs to.
     pub kind: String,
     /// The path of the file relative to the input's root.
@@ -89,15 +81,6 @@ pub struct GroundTruth {
 }
 
 impl GroundTruth {
-    /// The ground truth that holds `files`.
-    #[must_use]
-    pub const fn new(files: Vec<TruthFile>) -> Self {
-        Self {
-            files,
-            agent: Vec::new(),
-        }
-    }
-
     /// The ground truth that holds the evaluator-only files of `inputs`, checked against the
     /// files of the agent inputs among them.
     #[must_use]
@@ -123,7 +106,7 @@ impl GroundTruth {
 
     /// Whether there is no evaluator-only file.
     #[must_use]
-    pub const fn is_empty(&self) -> bool {
+    pub(crate) const fn is_empty(&self) -> bool {
         self.files.is_empty()
     }
 

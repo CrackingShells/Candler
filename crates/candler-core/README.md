@@ -11,7 +11,8 @@ from `candler-schemas`. Layering is [R01 §Workspace](../../__design__/architect
 
 | Module | Holds |
 |---|---|
-| `resolve` | `config` (`candler.toml` and `config.toml`), `layers` (six layers, one value per path with its source) and `preflight` (steps, reports and the `Resolver` that runs them). |
+| `resolve` | `config` (`candler.toml` and `config.toml`), `layers` (six layers, one value per path with its source), `preflight` (steps, reports and the `Resolver` that runs them), `paths` (`CONFIGURATION_PATHS`, the table of every configuration path, source of `docs/contract/configuration-paths.md`), `reference` (`PinStore`) and `steps` (`register_m2b_steps` and its services, the registrars of the gateway and secret steps, the refusal of each step). |
+| `experiment` | `inputs`: `resolve_inputs` stores the declared inputs of an experiment and returns their files and digests. |
 | `supervise` | `Supervisor` and `EventSink`. `spawn` starts a child in its own process group, `record` writes its child record, `output` pumps its streams into frame files, `stop` runs the escalation ladder, `reap` ends a group known only by its record, `platform` reads process start times. Unix only. |
 | `frames` | `FrameWriter`, `FrameReader` and `frame_bytes`: `raw-frames/1` files, written as `<stream>.jsonl.tmp` and finished as `<stream>.jsonl.gz`. |
 | `trace` | `normalise`: feeds the frames of a stored stream to a `TraceReader` and returns the sessions. |

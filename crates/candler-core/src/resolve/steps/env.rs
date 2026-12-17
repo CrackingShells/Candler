@@ -58,7 +58,7 @@ impl EnvRefusal {
 
     /// The name of the refused variable.
     #[must_use]
-    pub fn name<'a>(&'a self) -> &'a str {
+    pub(crate) fn name<'a>(&'a self) -> &'a str {
         match self {
             Self::Reserved { name }
             | Self::Invalid { name }
@@ -83,7 +83,7 @@ fn is_variable_name(name: &str) -> bool {
 ///
 /// # Errors
 /// [`EnvRefusal`] naming the variable.
-pub fn check<'a>(
+pub(crate) fn check<'a>(
     entries: impl IntoIterator<Item = (&'a FieldPath, &'a JsonValue)>,
     secrets: &[String],
     token_secret: Option<&str>,

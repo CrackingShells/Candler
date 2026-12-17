@@ -27,13 +27,13 @@ use crate::resolve::preflight::{
 };
 
 /// The name of the step.
-pub const STEP_NAME: &str = "egress_setting@1";
+pub(crate) const STEP_NAME: &str = "egress_setting@1";
 
 /// The check that names an entry the rule refuses.
-pub const CHECK_INVALID: &str = "egress_invalid@1";
+pub(crate) const CHECK_INVALID: &str = "egress_invalid@1";
 
 /// The check that names an allowlist set together with `isolation.network = bridge`.
-pub const CHECK_WITH_BRIDGE: &str = "egress_with_bridge@1";
+pub(crate) const CHECK_WITH_BRIDGE: &str = "egress_with_bridge@1";
 
 /// The `isolation.network` value that reaches the whole internet.
 const BRIDGE: &str = "bridge";
@@ -86,7 +86,7 @@ impl EgressRefusal {
 
     /// The check that names this refusal, as `name@token`.
     #[must_use]
-    pub const fn check(&self) -> &'static str {
+    pub(crate) const fn check(&self) -> &'static str {
         match self {
             Self::Invalid { .. } => CHECK_INVALID,
             Self::WithBridge { .. } => CHECK_WITH_BRIDGE,
@@ -103,7 +103,7 @@ impl EgressRefusal {
 
     /// The refusal a failed check of the step stands for, when `check` names one.
     #[must_use]
-    pub fn from_check(check: &str, detail: &str) -> Option<Self> {
+    pub(crate) fn from_check(check: &str, detail: &str) -> Option<Self> {
         let detail = detail.to_owned(); // BORROW: the refusal owns the detail
         match check {
             CHECK_INVALID => Some(Self::Invalid { detail }),
@@ -236,7 +236,7 @@ pub fn settle(
 /// # Errors
 /// [`candler_schemas::values::ValuesError`] when the value cannot be hashed; a list of strings
 /// can always be.
-pub fn canonical_value(
+pub(crate) fn canonical_value(
     entries: &[HostPort],
 ) -> Result<JsonValue, candler_schemas::values::ValuesError> {
     JsonValue::new(Value::Array(

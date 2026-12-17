@@ -77,7 +77,7 @@ fn plan_error(detail: String) -> IsolationError {
 
 /// The session settings of a cell, or `None` for a headless cell.
 ///
-/// The rule is [`settle`], which resolve and planning have applied already: a refusal here is a
+/// The rule is `settle`, which resolve and planning have applied already: a refusal here is a
 /// backstop for a cell that reached the run without them.
 ///
 /// # Errors

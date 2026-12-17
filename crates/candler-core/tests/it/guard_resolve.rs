@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use candler_core::resolve::config::{Config, ConfigEnv, ConfigError, ProjectConfig, UserConfig};
+use candler_core::resolve::config::{Config, ConfigEnv, ConfigError, UserConfig};
 use candler_core::resolve::layers::{FileValues, Layered, Resolution, ResolveInput, is_setting};
 use candler_core::resolve::preflight::{
     CheckResult, PreflightError, PreflightStep, ResolveContext, ResolveError, Resolver, StepReport,
@@ -205,7 +205,7 @@ fn unknown_keys_are_refused_naming_the_file_and_key() {
     cases.push(("toplevel = 1\n".to_owned(), "toplevel")); // BORROW: owned text for the case
     for (text, key) in &cases {
         fs::write(&project_file, text).expect("write the project file");
-        let loaded = ProjectConfig::discover(dir.path());
+        let loaded = Config::load(dir.path(), &ConfigEnv::default()).map(|config| config.project);
         if key.is_empty() {
             assert!(loaded.is_ok(), "the valid file is the positive control");
             continue;
@@ -228,7 +228,9 @@ fn unknown_keys_are_refused_naming_the_file_and_key() {
         format!("{valid_project}[slots]\ncount = 2\n"),
     )
     .expect("write the project file");
-    let error = ProjectConfig::discover(dir.path()).expect_err("slots is machine-wide");
+    let error = Config::load(dir.path(), &ConfigEnv::default())
+        .map(|config| config.project)
+        .expect_err("slots is machine-wide");
     assert!(
         matches!(&error, ConfigError::MachineWideKey { file, key } if *file == project_file && key == "slots.count"),
         "{error}"
@@ -727,7 +729,9 @@ fn e2_user_config_reads_slots_evaluators_and_refuses_a_bad_value() {
 
     let project_file = dir.path().join("candler.toml");
     fs::write(&project_file, "[slots]\nevaluators = 2\n").expect("write the project file");
-    let error = ProjectConfig::discover(dir.path()).expect_err("slots is machine-wide");
+    let error = Config::load(dir.path(), &ConfigEnv::default())
+        .map(|config| config.project)
+        .expect_err("slots is machine-wide");
     assert!(
         matches!(&error, ConfigError::MachineWideKey { file, key } if *file == project_file && key == "slots.evaluators"),
         "{error}"

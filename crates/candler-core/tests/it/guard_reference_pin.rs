@@ -16,7 +16,7 @@ use candler_core::resolve::preflight::{
     PreflightError, PreflightStep, ResolveContext, ResolveError, Resolver, StepReport,
 };
 use candler_core::resolve::reference::PinStore;
-use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep, TruthFile};
+use candler_core::resolve::steps::ground_truth::GroundTruthStep;
 use candler_core::resolve::steps::image::ImageIdStep;
 use candler_core::resolve::steps::reference_pin::{ReferencePinStep, ReferenceRefusal};
 use candler_core::resolve::steps::{M2bServices, register_m2b_steps};
@@ -181,11 +181,7 @@ async fn production(values: Vec<(&str, Value)>, cwd: &Path) -> Result<Resolution
         harness_supported: semver::VersionReq::STAR,
         session_capable: false,
     };
-    let truth = GroundTruth::new(vec![TruthFile {
-        kind: "truth".to_owned(),
-        path: "gt.txt".to_owned(),
-        digest: Digest::of_bytes(b"secret\n"),
-    }]);
+    let truth = crate::support::pins::ground_truth(Digest::of_bytes(b"secret\n"));
     let gate = GroundTruthStep::new(truth, pins).expect("a step");
     let file = FileValues::new(values.into_iter().map(|(p, v)| (fp(p), js(v))).collect())
         .relative_to(cwd)
@@ -301,11 +297,7 @@ async fn ground_truth_in_a_referenced_file_is_refused() {
     let dir = root.path().join("cfg");
     std::fs::create_dir_all(&dir).expect("a directory");
     std::fs::write(dir.join("AGENTS.md"), "secret\n").expect("a file");
-    let truth = GroundTruth::new(vec![TruthFile {
-        kind: "truth".to_owned(),
-        path: "gt.txt".to_owned(),
-        digest: Digest::of_bytes(b"secret\n"),
-    }]);
+    let truth = crate::support::pins::ground_truth(Digest::of_bytes(b"secret\n"));
     let pins = Arc::new(PinStore::new(supervisor()));
     let step = GroundTruthStep::new(truth, Arc::clone(&pins)).expect("a step");
     let file = FileValues::new(vec![(
@@ -493,11 +485,7 @@ async fn the_set_route_and_the_file_route_give_one_pin() {
 async fn ground_truth_reads_the_pin_the_pin_step_made() {
     let (root, one, _two) = two_checkouts();
     let pins = Arc::new(PinStore::new(supervisor()));
-    let truth = GroundTruth::new(vec![TruthFile {
-        kind: "truth".to_owned(),
-        path: "gt.txt".to_owned(),
-        digest: Digest::of_bytes(b"# skill\n"),
-    }]);
+    let truth = crate::support::pins::ground_truth(Digest::of_bytes(b"# skill\n"));
     let file = FileValues::new(vec![(fp("skills.demo"), js(skill(&one)))])
         .relative_to(root.path())
         .expect("paths");

@@ -27,13 +27,13 @@ use crate::resolve::preflight::{
 use crate::resolve::reference::{PinError, PinStore, references_in};
 
 /// The name of the step.
-pub const STEP_NAME: &str = "reference_pin@1";
+pub(crate) const STEP_NAME: &str = "reference_pin@1";
 
 /// The check that names a `ref:` entry with no reference at its path.
-pub const CHECK_ABSENT: &str = "reference_absent@1";
+pub(crate) const CHECK_ABSENT: &str = "reference_absent@1";
 
 /// The check that names a reference whose source is not a local directory.
-pub const CHECK_NOT_LOCAL: &str = "reference_source_not_local@1";
+pub(crate) const CHECK_NOT_LOCAL: &str = "reference_source_not_local@1";
 
 /// Why a reference is refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -57,7 +57,7 @@ impl ReferenceRefusal {
     /// The refusal of a reference at `path` whose `source` is not a local directory. The step and
     /// the planner's pre-pass both refuse a URL with this, so the cause has one message.
     #[must_use]
-    pub fn not_local(path: &FieldPath, source: &str) -> Self {
+    pub(crate) fn not_local(path: &FieldPath, source: &str) -> Self {
         Self::NotLocal {
             detail: format!(
                 "the reference at `{path}` names the source `{source}`, which is not a local directory: Candler fetches nothing; clone it and give its local directory as `source`"
@@ -67,7 +67,7 @@ impl ReferenceRefusal {
 
     /// The refusal a failed check of the step stands for, when `check` names one.
     #[must_use]
-    pub fn from_check(check: &str, detail: &str) -> Option<Self> {
+    pub(crate) fn from_check(check: &str, detail: &str) -> Option<Self> {
         let detail = detail.to_owned(); // BORROW: the refusal owns the detail
         match check {
             CHECK_ABSENT => Some(Self::Absent { detail }),

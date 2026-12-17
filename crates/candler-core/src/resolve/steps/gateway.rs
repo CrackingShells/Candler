@@ -72,7 +72,7 @@ fn config_safe(token: &str) -> bool {
 }
 
 /// Checks that the endpoint accepts the token, through a read of its model list.
-pub struct GatewayStep {
+pub(crate) struct GatewayStep {
     name: NameToken,
     check: NameToken,
     supervisor: Arc<Supervisor>,
@@ -83,7 +83,7 @@ impl GatewayStep {
     ///
     /// # Errors
     /// [`FormatError`] when a name is not a name token.
-    pub fn new(supervisor: Arc<Supervisor>) -> Result<Self, FormatError> {
+    pub(crate) fn new(supervisor: Arc<Supervisor>) -> Result<Self, FormatError> {
         Ok(Self {
             name: NameToken::from_str("gateway@1")?,
             check: NameToken::from_str("gateway_token@1")?,
