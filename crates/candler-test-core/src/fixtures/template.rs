@@ -120,8 +120,9 @@ pub fn keyed_dir(scratch: &Path, name: &str, key: &str, build: impl FnOnce(&Path
 
 /// Like [`keyed_dir`], for a directory too big or too tied to its own path to be renamed (a
 /// virtual environment): `build` fills the final directory itself, under the lock, and `done`
-/// says whether the directory holds a finished build. A build that was killed leaves a directory
-/// `done` refuses, and the next caller builds into it again.
+/// says whether the directory holds a finished build. A directory `done` refuses (a build that was
+/// killed, or one a build cache emptied of its files) is removed, and the next caller builds into
+/// an empty directory at the same path, so nothing the earlier build left can steer the new one.
 ///
 /// # Panics
 ///
@@ -143,7 +144,7 @@ pub fn built_in_place(
     let _lock = take_lock(&root, &held)
         .unwrap_or_else(|| panic!("the lock of {held} was not freed in {LOCK_LIMIT:?}"));
     if !done(&dir) {
-        fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("create {}: {e}", dir.display()));
+        remake(&dir);
         build(&dir);
         prune(&root, name, &held);
     }

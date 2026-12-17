@@ -76,18 +76,26 @@ fn the_key_of_a_tree_follows_its_files() {
     );
 }
 
-/// Guards: an environment built in place is built again when it is not marked done, a finished one
-/// is left alone, and a directory a dead process left half built is removed by the next build.
-/// Oracle: the build count, and the directory names under `templates/`.
-/// Bite: a `built_in_place` that trusts an existing directory makes the second count 1, not 2.
+/// Guards: an environment built in place is built again, from an empty directory, when it is not
+/// marked done; a finished one is left alone; and a directory a dead process left half built is
+/// removed by the next build. A half-built virtual environment that a rebuild trusts sends `uv`
+/// into the interpreter its leftover `bin/python` points at.
+/// Oracle: the build count, what each build finds in its directory, and the directory names under
+/// `templates/`.
+/// Bite: a `built_in_place` that trusts an existing directory makes the second count 1, not 2; one
+/// that builds into it as it is lets the second build find the first build's `half`.
 #[test]
 fn a_build_in_place_resumes_until_it_is_done() {
     let scratch = tempfile::tempdir().expect("a scratch directory");
     let builds = Cell::new(0_u32);
+    let found_leftovers = Cell::new(false);
     let done = |dir: &std::path::Path| dir.join("ready").is_file();
     let build = |dir: &std::path::Path| {
         builds.set(builds.get() + 1);
-        if builds.get() > 1 {
+        if builds.get() == 1 {
+            fs::write(dir.join("half"), "").expect("a half-built file");
+        } else {
+            found_leftovers.set(dir.join("half").exists());
             fs::write(dir.join("ready"), "").expect("a marker");
         }
     };
@@ -101,6 +109,10 @@ fn a_build_in_place_resumes_until_it_is_done() {
         builds.get(),
         2,
         "a directory without `ready` is built again"
+    );
+    assert!(
+        !found_leftovers.get(),
+        "the rebuild starts from an empty directory"
     );
     built_in_place(scratch.path(), "e", "k1", done, build);
     assert_eq!(builds.get(), 2, "a finished directory is left alone");
