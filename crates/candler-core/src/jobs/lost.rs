@@ -195,7 +195,7 @@ impl From<StoreError> for RecoverError {
 /// appends `job.ended(failed)`. It deletes nothing and signals nothing itself. A job whose lock is
 /// held is `NotLost`, a job with a `job.ended` is `AlreadyEnded`, and a second call after a
 /// recovery appends no event.
-pub fn recover<'a>(
+pub(crate) fn recover<'a>(
     sup: &'a Supervisor,
     sweep: &'a dyn ContainerSweeper,
     dir: &'a JobDir,

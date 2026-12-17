@@ -252,7 +252,7 @@ fn cancelled(control: &JobControl) -> bool {
 }
 
 /// Recovers every job of the store, but `own`, whose supervisor was lost, and only through
-/// [`lost::recover`]. A job that is told to stop recovers no more: the cancel is looked at before
+/// `lost::recover`. A job that is told to stop recovers no more: the cancel is looked at before
 /// each recovery. A directory that cannot be read is skipped and named in the result with
 /// its reason, never read as clean; a recovery that stays incomplete is returned as it is and
 /// not repeated here.

@@ -45,7 +45,7 @@ pub enum SweepError {
 }
 
 /// Finds and destroys the containers in a scope. A consumer that recovers a lost job passes one to
-/// [`recover`](crate::jobs::lost::recover), which asks it to sweep the job's containers.
+/// `jobs::lost::recover`, which asks it to sweep the job's containers.
 pub trait ContainerSweeper: Send + Sync {
     /// Destroys what the guard allows in `scope` and says what it did.
     ///
