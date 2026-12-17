@@ -194,7 +194,10 @@ fn text_of(path: &Path) -> Result<String, ContextError> {
 /// Returns [`ContextError::Workspace`] when `workspace` is unfit, [`ContextError::Io`] when a copy
 /// fails, [`ContextError::CorruptBlob`] when a copy does not have the recorded digest, and
 /// [`ContextError::Build`] when the context cannot be built.
-pub(crate) fn materialise(assembled: &Assembled, workspace: &Path) -> Result<RunContext, ContextError> {
+pub(crate) fn materialise(
+    assembled: &Assembled,
+    workspace: &Path,
+) -> Result<RunContext, ContextError> {
     let space = Workspace::prepare(workspace, assembled.store_root())?;
     let root = text_of(space.root())?;
     let mut builder = RunContext::builder()

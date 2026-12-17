@@ -1463,7 +1463,8 @@ fn the_config_holds_the_keys_opencode_documents() -> Res<()> {
         }
     }
     // The documentation lists no SSE transport: an `sse` server is refused, not mapped to `remote`.
-    let Answer::Refused { reason } = OpenCodeDriver::new().answer(AgentSetting::McpTransport(McpServerKind::Sse))
+    let Answer::Refused { reason } =
+        OpenCodeDriver::new().answer(AgentSetting::McpTransport(McpServerKind::Sse))
     else {
         return Err("an sse server ran".into());
     };

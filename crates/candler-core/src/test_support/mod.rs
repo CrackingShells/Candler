@@ -33,10 +33,10 @@ pub(crate) mod ids;
     reason = "a unit test uses part of what the integration binary shares"
 )]
 pub(crate) mod legacy;
+pub(crate) mod mini_store;
 #[cfg(unix)]
 #[expect(dead_code, reason = "each include site uses only part of the file")]
 pub(crate) mod process;
-pub(crate) mod mini_store;
 pub(crate) mod run_spec;
 pub(crate) mod sealed_run;
 #[cfg(unix)]

@@ -201,7 +201,9 @@ async fn e1_the_evaluate_job_ends_with_one_outcome_event_per_committed_record() 
     }
     assert_eq!(
         report["failed_requests"].as_array().map(Vec::len),
-        returned["failed_requests"].as_u64().and_then(|n| usize::try_from(n).ok()),
+        returned["failed_requests"]
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok()),
         "report.json lists the failed requests the job returned"
     );
     let named: BTreeSet<String> = report["outcome_files"]

@@ -47,6 +47,10 @@ fn a_close_action_is_resolved_with_a_plain_id_and_refuses_an_unsafe_one() -> Res
     assert!(closing.uses_session_id());
     let filled = closing.with_session_id(&"ses_ok".parse::<SessionId>()?)?;
     assert!(!filled.uses_session_id());
-    assert!(closing.with_session_id(&"a;b".parse::<SessionId>()?).is_err());
+    assert!(
+        closing
+            .with_session_id(&"a;b".parse::<SessionId>()?)
+            .is_err()
+    );
     Ok(())
 }

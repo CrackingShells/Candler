@@ -4,9 +4,9 @@
 
 use crate::evaluation::selection::rates::{rates, rates_toml};
 use crate::evaluation::selection::select::select;
+use crate::test_support::digest::{digest_of, request};
 use candler_schemas::outcome::{Cause, Evidence, OutcomeRecord, Role, Status, Value, Weight};
 use candler_schemas::primitives::{Digest, NameVersion, RunKey};
-use crate::test_support::digest::{digest_of, request};
 
 const EVALUATOR: &str = "live-eval@0.5.0";
 

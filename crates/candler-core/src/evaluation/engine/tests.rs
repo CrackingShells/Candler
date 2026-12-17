@@ -18,7 +18,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::evaluation::engine::{
-    EvaluateError, EvaluateReport, EvaluateRequest, EvaluatorSlots, RunSelection, evaluate_reporting,
+    EvaluateError, EvaluateReport, EvaluateRequest, EvaluatorSlots, RunSelection,
+    evaluate_reporting,
 };
 use crate::evaluation::selection::select::select;
 use crate::jobs::slots::{Holder, Slots};

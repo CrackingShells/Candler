@@ -16,9 +16,9 @@ use crate::resolve::config::{Config, UserConfig};
 use crate::resolve::layers::ResolveInput;
 use crate::resolve::preflight::Resolver;
 use crate::supervise::Supervisor;
+use crate::test_support::events::Silent;
 use candler_schemas::evaluation::{DescribeResult, SuiteFile};
 use candler_schemas::primitives::Name;
-use crate::test_support::events::Silent;
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/registry");
 

@@ -144,7 +144,11 @@ impl Assembled {
 /// entry that is not a raw stream file,
 /// [`ContextError::Io`] when a stored file cannot be read, and
 /// [`ContextError::MissingMetadata`] when a metadata path has no value in the manifest.
-pub(crate) fn assemble(store: &Store, run: &RunKey, needs: &Needs) -> Result<Assembled, ContextError> {
+pub(crate) fn assemble(
+    store: &Store,
+    run: &RunKey,
+    needs: &Needs,
+) -> Result<Assembled, ContextError> {
     if !needs.snapshots.is_empty() {
         return Err(ContextError::Unsupported {
             need: "snapshots".into(),

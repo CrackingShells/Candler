@@ -537,7 +537,9 @@ fn covers(kind: Kind, root: &FieldPath, path: &FieldPath) -> bool {
 /// # Errors
 /// [`DriverError::InvalidValue`] when the effort or the permission mode is text no level or mode
 /// names, or the value is not text, and the error of the reader of `mcp.servers`.
-pub(crate) fn settings_set_by(cell: &Cell<'_>) -> Result<Vec<(AgentSetting, FieldPath)>, DriverError> {
+pub(crate) fn settings_set_by(
+    cell: &Cell<'_>,
+) -> Result<Vec<(AgentSetting, FieldPath)>, DriverError> {
     let mut set: Vec<(AgentSetting, FieldPath)> = Vec::new();
     for row in &CONFIGURATION_PATHS {
         let Reach::Agent(families) = row.reach else {

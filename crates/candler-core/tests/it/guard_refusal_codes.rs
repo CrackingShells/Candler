@@ -1130,9 +1130,9 @@ fn r1_every_wrapper_answers_with_a_registered_code_and_side() {
     // a row that goes away is noticed.
     for (enum_name, variant) in MOVED_TO_UNIT_TESTS {
         assert!(
-            catalogue.iter().any(|row| row.delegates
-                && row.enum_name == *enum_name
-                && row.variant == *variant),
+            catalogue
+                .iter()
+                .any(|row| row.delegates && row.enum_name == *enum_name && row.variant == *variant),
             "the unit test of {enum_name}::{variant} guards a row the catalogue no longer has"
         );
     }

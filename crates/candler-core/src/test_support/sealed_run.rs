@@ -38,7 +38,12 @@ pub(crate) struct File {
 /// Seals a new run beside `template`, whose manifest it copies with `attempt`, over a workspace
 /// that holds exactly `files`, and returns its key. The runner's `seal_run` stores each file as a
 /// blob, then writes the manifest, the tree and `run.done`.
-pub(crate) fn seal_workspace(store: &Store, template: &RunKey, attempt: u32, files: &[File]) -> RunKey {
+pub(crate) fn seal_workspace(
+    store: &Store,
+    template: &RunKey,
+    attempt: u32,
+    files: &[File],
+) -> RunKey {
     let mut manifest = serde_json::to_value(store.read_manifest(template).expect("the manifest"))
         .expect("a manifest serialises");
     *manifest
@@ -113,4 +118,3 @@ pub(crate) fn seal_with_inputs(
     writer.done().expect("the run seals");
     key
 }
-

@@ -41,7 +41,9 @@ impl HarnessDriver for Fake {
                 reason: "the fake has no max effort",
             }
         } else {
-            Answer::Mapped { construct: "a flag" }
+            Answer::Mapped {
+                construct: "a flag",
+            }
         }
     }
     fn supported(&self) -> semver::VersionReq {

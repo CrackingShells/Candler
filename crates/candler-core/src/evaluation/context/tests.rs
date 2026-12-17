@@ -668,7 +668,6 @@ fn store_inputs(store: &Store, vector: &toml::Value) -> Vec<HeldInput> {
     held
 }
 
-
 /// Needs that name only the input `kinds`.
 fn input_needs(kinds: &[&str]) -> Needs {
     let mut needs = Needs::default();

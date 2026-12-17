@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use crate::evaluation::client::{Client, ClientError, EvaluatorCommand, ItemOutcome};
 use crate::supervise::Supervisor;
-use candler_schemas::evaluation::EvaluateParams;
 use crate::test_support::events::Silent;
+use candler_schemas::evaluation::EvaluateParams;
 use serde_json::json;
 use tokio::sync::watch;
 
