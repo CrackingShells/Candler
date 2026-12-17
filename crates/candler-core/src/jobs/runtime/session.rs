@@ -72,7 +72,7 @@ fn setup_error(detail: &impl ToString) -> RuntimeError {
 ///
 /// # Errors
 /// [`RuntimeError::Session`] when the system refuses.
-pub fn detach_session() -> Result<(), RuntimeError> {
+pub(crate) fn detach_session() -> Result<(), RuntimeError> {
     setsid().map(|_| ()).map_err(|e| session_error(&e))
 }
 

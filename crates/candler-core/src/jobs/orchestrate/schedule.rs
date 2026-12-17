@@ -36,7 +36,7 @@ pub fn wall_clock() -> Clock {
 
 /// What running the plans produced.
 #[derive(Debug)]
-pub struct Schedule {
+pub(crate) struct Schedule {
     /// The outcome of every run that ended, in the order they ended.
     pub runs: Vec<RunOutcome>,
     /// How the job ended.
@@ -70,7 +70,7 @@ impl Tally {
 }
 
 /// Runs the plans of one job.
-pub struct Scheduler {
+pub(crate) struct Scheduler {
     rt: Arc<Runtime>,
     budget: Budget,
     meter: Arc<JobMeter>,
@@ -95,7 +95,7 @@ impl Scheduler {
     /// A scheduler over `rt` that counts the tokens and the cost of its runs in `meter`, and whose
     /// elapsed time is read from `clock`.
     #[must_use]
-    pub fn with_clock(
+    pub(crate) fn with_clock(
         rt: Arc<Runtime>,
         budget: Budget,
         meter: Arc<JobMeter>,
@@ -276,7 +276,7 @@ impl Scheduler {
 
     /// Runs `plans` in order and says how the job ended. `cancel` is the job's own channel, on
     /// which a kill arrives.
-    pub async fn run(
+    pub(crate) async fn run(
         self: Arc<Self>,
         plans: Vec<RunPlan>,
         cancel: watch::Receiver<Option<JobCause>>,

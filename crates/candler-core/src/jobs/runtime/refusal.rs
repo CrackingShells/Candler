@@ -19,7 +19,7 @@ pub const REFUSAL_FILE: &str = "refusal.json";
 
 /// Writes `record` to [`REFUSAL_FILE`] of `dir`. A write that fails is noted and the job goes on:
 /// the command that waits then falls back to the text of the log.
-pub fn write_refusal(dir: &JobDir, record: &RefusalRecord) {
+pub(crate) fn write_refusal(dir: &JobDir, record: &RefusalRecord) {
     let written = serde_json::to_vec(record)
         .map_err(|e| e.to_string())
         .and_then(|bytes| {
@@ -32,7 +32,7 @@ pub fn write_refusal(dir: &JobDir, record: &RefusalRecord) {
 
 /// Ends the job: writes `refusal` when there is one, then emits `job.ended` with `end`. The
 /// record is on disk before the event, whichever kind of job this is.
-pub fn end_job(
+pub(crate) fn end_job(
     // TRAIT_OBJECT: the sink is the job's event log
     sink: &dyn EventSink,
     dir: &JobDir,

@@ -269,7 +269,7 @@ fn assert_failed_before_any_process(rig: &EvalRig, dir: &candler_core::jobs::dir
             .all(|event| event.kind() != "evaluation.planned"),
         "nothing was planned"
     );
-    let records: Vec<_> = fs::read_dir(dir.children_dir())
+    let records: Vec<_> = fs::read_dir(dir.path().join("children"))
         .map(|entries| entries.filter_map(Result::ok).collect())
         .unwrap_or_default();
     assert!(records.is_empty(), "a process record: {records:?}");
@@ -394,7 +394,7 @@ async fn e3_a_lost_evaluate_job_is_recovered_and_its_evaluator_is_reaped() {
     );
     let python: u32 = pid_of().expect("the plug-in wrote its pid");
     let mut tracked: Vec<(u32, ProcessStart)> = vec![(python, process_start(python))];
-    for entry in fs::read_dir(dir.children_dir()).expect("the job's children") {
+    for entry in fs::read_dir(dir.path().join("children")).expect("the job's children") {
         let path = entry.expect("an entry").path();
         if path.extension().is_some_and(|ext| ext == "json")
             && let Some(pid) = path

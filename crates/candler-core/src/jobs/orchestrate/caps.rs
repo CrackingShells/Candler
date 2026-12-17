@@ -11,13 +11,13 @@ use tokio::sync::watch;
 use crate::jobs::model::JobCause;
 
 /// The sender through which one run in flight is told to stop.
-pub type RunStop = watch::Sender<Option<JobCause>>;
+pub(crate) type RunStop = watch::Sender<Option<JobCause>>;
 
 /// The runs in flight, each with the sender that stops it. A run is in the table from the moment
 /// it starts until its `exec_run` returns; a run that ended is never in it. The table remembers
 /// the last cause it was told to stop with, so a run that enters after a stop starts already told.
 #[derive(Debug, Default)]
-pub struct LiveRuns {
+pub(crate) struct LiveRuns {
     table: Mutex<Table>,
 }
 
@@ -31,13 +31,13 @@ struct Table {
 impl LiveRuns {
     /// A table with no run in flight.
     #[must_use]
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
     /// Puts `key` in flight and returns the receiver its run listens on. The receiver already
     /// holds the cause the table was last told to stop with, when it was told one.
-    pub fn enter(&self, key: &RunKey) -> watch::Receiver<Option<JobCause>> {
+    pub(crate) fn enter(&self, key: &RunKey) -> watch::Receiver<Option<JobCause>> {
         let mut table = self.table.lock().unwrap_or_else(PoisonError::into_inner);
         let (stop, listen) = watch::channel(table.stopped);
         table.runs.insert(key.clone(), stop); // BORROW: the table owns the key
@@ -45,7 +45,7 @@ impl LiveRuns {
     }
 
     /// Takes `key` out of flight, because its run ended and was sealed.
-    pub fn leave(&self, key: &RunKey) {
+    pub(crate) fn leave(&self, key: &RunKey) {
         self.table
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -56,7 +56,7 @@ impl LiveRuns {
 
 /// Tells every run in `live` to stop with `cause`, and every run that enters `live` later. A run
 /// that has ended is not in `live` and does not hear it.
-pub fn stop_live(live: &LiveRuns, cause: JobCause) {
+pub(crate) fn stop_live(live: &LiveRuns, cause: JobCause) {
     let mut table = live.table.lock().unwrap_or_else(PoisonError::into_inner);
     table.stopped = Some(cause);
     for stop in table.runs.values() {
@@ -67,7 +67,7 @@ pub fn stop_live(live: &LiveRuns, cause: JobCause) {
 /// Which cap of a job was crossed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum CapKind {
+pub(crate) enum CapKind {
     /// The runs the job has started reached `budget.max_runs`.
     Runs,
     /// The tokens the job spent reached `budget.max_tokens`.
@@ -82,7 +82,7 @@ impl CapKind {
     /// Whether crossing this cap stops runs in flight. Reaching `max_runs` only refuses a new
     /// start; a run in flight is within the cap.
     #[must_use]
-    pub const fn stops_live(self) -> bool {
+    pub(crate) const fn stops_live(self) -> bool {
         match self {
             Self::Runs => false,
             Self::Tokens | Self::Cost | Self::Wall => true,
@@ -92,7 +92,7 @@ impl CapKind {
 
 /// What a job has used so far.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Totals {
+pub(crate) struct Totals {
     /// The runs the job has started.
     pub runs_started: u32,
     /// The tokens the job's runs spent.
@@ -111,7 +111,7 @@ impl Totals {
         clippy::cast_precision_loss,
         reason = "a cost in millionths of a dollar is far below 2^53"
     )]
-    pub fn of(runs_started: u32, tokens: u64, micro_usd: u64, elapsed: Duration) -> Self {
+    pub(crate) fn of(runs_started: u32, tokens: u64, micro_usd: u64, elapsed: Duration) -> Self {
         Self {
             runs_started,
             tokens,
@@ -124,7 +124,7 @@ impl Totals {
 /// The first cap of `budget` that `totals` has reached, in the order runs, tokens, cost, wall
 /// clock. It reads the job's caps only; the per-run caps are values of a cell and end one run.
 #[must_use]
-pub fn caps_crossed(budget: &Budget, totals: &Totals) -> Option<CapKind> {
+pub(crate) fn caps_crossed(budget: &Budget, totals: &Totals) -> Option<CapKind> {
     if budget
         .max_runs
         .is_some_and(|cap| totals.runs_started >= cap)
@@ -148,3 +148,6 @@ pub fn caps_crossed(budget: &Budget, totals: &Totals) -> Option<CapKind> {
     }
     None
 }
+
+#[cfg(test)]
+mod tests;

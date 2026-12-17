@@ -13,7 +13,7 @@ use crate::jobs::model::{JobCause, JobControl};
 /// the job's body as [`JobCause::Killed`] and do nothing else: the handler signals no process
 /// and re-raises nothing, so every stop goes through the ladders of the runs.
 #[derive(Debug)]
-pub struct SignalWatch {
+pub(crate) struct SignalWatch {
     task: JoinHandle<()>,
 }
 
@@ -32,7 +32,7 @@ impl SignalWatch {
     ///
     /// # Errors
     /// The system's error when a handler cannot be registered.
-    pub fn install(control: JobControl) -> io::Result<Self> {
+    pub(crate) fn install(control: JobControl) -> io::Result<Self> {
         let mut term = signal(SignalKind::terminate())?;
         let mut int = signal(SignalKind::interrupt())?;
         let cancel: Arc<watch::Sender<Option<JobCause>>> = control.cancel;

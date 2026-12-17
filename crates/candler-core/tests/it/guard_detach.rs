@@ -11,6 +11,7 @@ use candler_core::jobs::runtime::RuntimeError;
 use candler_core::jobs::runtime::detach::{DetachArgs, detach};
 use candler_core::store::Store;
 use candler_core::store::layout::StoreLayout;
+use candler_core::supervise::EventSink as _;
 use candler_schemas::execution::{EventPayload, JobEnd, JobState};
 
 use crate::support;
@@ -37,7 +38,7 @@ fn detach_script(n: u32, lines: Option<&[EventPayload]>) -> Result<(), RuntimeEr
     .expect("a dir");
     let log = JobEvents::open(&other_dir).expect("a log");
     for payload in lines.unwrap_or_default() {
-        log.append(None, payload.clone()).expect("an event");
+        log.emit(None, payload.clone());
     }
     let written = other_dir.path().join("events.jsonl");
 

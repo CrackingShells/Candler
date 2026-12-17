@@ -491,7 +491,7 @@ fn sources_of(
 
 /// The id of the env image a cell runs.
 #[must_use]
-pub fn image_of(comparable: &Comparable) -> Option<String> {
+pub(crate) fn image_of(comparable: &Comparable) -> Option<String> {
     comparable
         .values()
         .iter()
