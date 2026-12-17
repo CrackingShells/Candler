@@ -8,12 +8,6 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
-[features]
-# Seams for tests: the signal guard and its signaller, and `supervise::http`. Off by default; the crate's own tests turn
-# it on through the dev-dependency on itself. It is for the crate's own tests; never enable it on
-# a production dependency edge.
-test-support = []
-
 [dependencies]
 candler-harness.workspace = true
 candler-schemas.workspace = true
@@ -43,7 +37,6 @@ libproc.workspace = true
 [dev-dependencies]
 candler-test-core.workspace = true
 candler-test-std.workspace = true
-candler-core = { path = ".", features = ["test-support"] }
 candler-harness-claude-code.workspace = true
 candler-harness-opencode.workspace = true
 proptest.workspace = true

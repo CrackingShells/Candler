@@ -227,7 +227,7 @@ impl DockerDriver for ScriptedDocker {
 }
 
 /// A [`DestroyDriver`] that logs each verb into the shared [`Log`] and then records it in the
-/// test-support [`RecordingDestroyer`], which destroys nothing.
+/// `candler-test-core` [`RecordingDestroyer`], which destroys nothing.
 pub struct LoggingDestroyer {
     log: Log,
     inner: Arc<RecordingDestroyer>,

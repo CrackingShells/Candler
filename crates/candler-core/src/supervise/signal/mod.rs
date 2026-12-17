@@ -10,9 +10,8 @@
 //! The rules are a pure decision over facts (`decide`), gathered right before each signal by a thin
 //! reader of the operating system (`read`); the `Guard` reads, decides and then acts. The only code
 //! that calls a `kill` function of `rustix` is `OsSignaller` and the two existence probes of
-//! `read`. With the `test-support` feature, tests replace the signaller with a recording fake, so
-//! that the logic of the escalation is checked without a signal being sent. Without the feature
-//! this module is private to the crate.
+//! `read`. The module's own tests replace the signaller with a recording fake, so that the logic of
+//! the escalation is checked without a signal being sent. The module is private to the crate.
 
 mod decide;
 mod read;
@@ -196,15 +195,6 @@ impl Guard {
     pub(crate) fn held_groups(&self) -> Vec<u32> {
         let table = self.table.lock().unwrap_or_else(PoisonError::into_inner);
         table.iter().map(|entry| entry.pgid).collect()
-    }
-
-    /// Sends `signal` to every group in the table, each through [`Guard::signal_group`], and
-    /// ignores what comes back: this is how a test cleans up after itself.
-    #[cfg(feature = "test-support")]
-    pub fn signal_all(&self, signal: Signal) {
-        for pgid in self.held_groups() {
-            let _ = self.signal_group(pgid, signal);
-        }
     }
 
     /// Drops a child that has ended.

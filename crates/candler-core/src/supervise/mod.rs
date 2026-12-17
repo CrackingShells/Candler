@@ -28,11 +28,7 @@ pub(crate) mod refusal;
 pub mod spawn;
 pub mod stop;
 
-/// Signal delivery and the guard that decides what may be signalled. It is public only with the
-/// `test-support` feature, which tests turn on.
-#[cfg(feature = "test-support")]
-pub mod signal;
-#[cfg(not(feature = "test-support"))]
+/// Signal delivery and the guard that decides what may be signalled.
 pub(crate) mod signal;
 
 /// Why a spawn, a wait or a stop failed.
@@ -126,7 +122,7 @@ impl Supervisor {
     /// The guard that holds this supervisor's children and is the only path to a signal, so that
     /// a sweeper can be built over it and then installed with [`Supervisor::with_sweeper`].
     #[must_use]
-    pub fn guard(&self) -> Arc<Guard> {
+    pub(crate) fn guard(&self) -> Arc<Guard> {
         Arc::clone(&self.guard)
     }
 
