@@ -11,6 +11,11 @@
 //!   them; the module is private, so nothing leaves the crate. A helper that needs a `pub(crate)`
 //!   item of the core stays in-crate only and has no such include.
 
+pub(crate) mod analysis_fixtures;
+pub(crate) mod design;
+pub(crate) mod digest;
 pub(crate) mod docker;
 #[cfg(unix)]
 pub(crate) mod events;
+pub(crate) mod run_spec;
+pub(crate) mod vectors;

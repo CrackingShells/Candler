@@ -17,6 +17,7 @@ from `candler-schemas`. Layering is [R01 §Workspace](../../__design__/architect
 | `trace` | `normalise`: feeds the frames of a stored stream to a `TraceReader` and returns the sessions. |
 | `store` | `Store` with `layout` (every path), `blob` (write-once content), `run` (a run written step by step and sealed by `run.done`) and `outcome` (outcome files, never replaced). Unix only. |
 | `import` | `assemble::import` writes a legacy results folder into a store. `read` types the folder, `manifest` maps runs to run manifests, `grading` maps rows to outcome records, `assets` and `streams` import files and traces, `rules` carries the caller's domain names, `report` states every difference. |
+| `analysis` | `Report::build` turns a selection of outcomes and the listed runs into a `Report`, and `record::analysis_report` writes it as the `analysis/1` record. The error is `StatsError`, or `ReportError` on the refusal path. The statistics steps (`wilson`, `midp`, `cmh`, the permutation and BCa tests) are internal and pinned by tests beside them. |
 
 ## Dev-dependencies
 

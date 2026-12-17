@@ -8,6 +8,8 @@
 //! facts that only assembly can break: the blocks are not pooled. Both draw from a seeded
 //! `SplitMix64`.
 
+use crate::test_support::analysis_fixtures::{self as analysis, EVALUATOR, Spec, view};
+use crate::test_support::digest::request;
 use candler_core::analysis::blocking::{Design as BlockedDesign, Stratum, test_blocked};
 use candler_core::analysis::permutation::UnitBlock;
 use candler_core::analysis::report::{
@@ -17,8 +19,6 @@ use candler_core::analysis::splitmix::SplitMix64;
 use candler_core::evaluation::selection::select::select;
 use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{FieldPath, NameVersion};
-use candler_test_core::fixtures::analysis::{self, EVALUATOR, Spec, view};
-use candler_test_core::fixtures::ids::request;
 use serde_json::json;
 
 const ALPHA: f64 = 0.05;
@@ -370,7 +370,7 @@ fn arms(blocks: &[(&'static str, u32, u32)]) -> Vec<Cell> {
 /// lies in the 99 % interval of 0.05 (half-width 0.04); the pooled test of the same counts rejects
 /// at a rate outside it.
 /// Oracle: the planted truth, and the pooled rates computed from the allocation by arithmetic.
-/// Bite: pool the blocks in `analyze` (an empty `declared` in the `Plan` of `analyze`) and the
+/// Bite: the blocks pooled in `Report::build` (no declared factor handed to `blocks_of`) and the
 /// blocked rate leaves the interval.
 #[test]
 fn kt_simpson_blocked_holds() {
@@ -410,7 +410,7 @@ fn kt_simpson_blocked_holds() {
 /// 99 % interval of 0.05 (half-width 0.056).
 /// Oracle: the planted truth (no difference within any block) and the binomial variance of a rate
 /// of 0.05 over 100 trials; pooled, the arms would pass at 0.60 and 0.40.
-/// Bite: pool the blocks in `analyze` (an empty `declared` in the `Plan` of `analyze`) and the
+/// Bite: the blocks pooled in `Report::build` (no declared factor handed to `blocks_of`) and the
 /// rate leaves the interval.
 #[test]
 fn kt_h0_unequal_blocks_nominal() {

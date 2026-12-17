@@ -30,7 +30,7 @@ fn convolve(left: &[f64], right: &[f64]) -> Vec<f64> {
 /// Returns [`StatsError::NoRuns`] for no blocks, [`StatsError::CountAboveRuns`] or
 /// [`StatsError::CountTooLarge`] for counts that are not a table, and
 /// [`StatsError::Distribution`] if the distribution library refuses a block.
-pub fn exact_conditional(strata: &[Stratum]) -> Result<f64, StatsError> {
+pub(super) fn exact_conditional(strata: &[Stratum]) -> Result<f64, StatsError> {
     if strata.is_empty() {
         return Err(StatsError::NoRuns);
     }
@@ -49,3 +49,6 @@ pub fn exact_conditional(strata: &[Stratum]) -> Result<f64, StatsError> {
         usize::try_from(observed - first).map_err(|e| StatsError::Distribution(e.to_string()))?;
     Ok(mid_p(&pmf, index))
 }
+
+#[cfg(test)]
+mod tests;

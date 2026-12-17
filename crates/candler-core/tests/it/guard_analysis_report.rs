@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use candler_core::analysis::blocking::Battery;
 use candler_core::analysis::refusal::ReportError;
 use candler_core::analysis::report::{
-    Entry, OmitReason, PairVerdict, Report, ReportInput, RunView, Unsealed, check_factors,
+    Entry, OmitReason, PairVerdict, Reading, Report, ReportInput, RunView, Unsealed, check_factors,
     choose_evaluator,
 };
 use candler_core::analysis::tally::Omitted;
@@ -44,6 +44,11 @@ pub(super) fn record(
         role,
         (status, weight, cause),
     )
+}
+
+/// The reading as the record spells it: the name of the variant, in lower case.
+fn reading_text(reading: Reading) -> String {
+    format!("{reading:?}").to_lowercase()
 }
 
 /// A graded row of one run: `(status, cause)`.
@@ -1307,7 +1312,7 @@ fn c6_reading_effect_or_inconclusive() {
         } else {
             "inconclusive"
         };
-        assert_eq!(tested.reading.as_str(), want, "{a:?} against {b:?}");
+        assert_eq!(reading_text(tested.reading), want, "{a:?} against {b:?}");
     }
     assert_eq!(
         {
@@ -1316,7 +1321,7 @@ fn c6_reading_effect_or_inconclusive() {
                 (Spec::new("beta", 1), 0, 10),
             ]);
             let report = report(&selection, runs);
-            tested_of(only_comparison(&report)).reading.as_str()
+            reading_text(tested_of(only_comparison(&report)).reading)
         },
         "effect"
     );
@@ -1503,7 +1508,7 @@ fn c6_weighted_degenerate_and_short_arms() {
         match entry {
             Entry::Tested(tested) => {
                 assert_eq!(tested.battery, Some(Battery::Permutation));
-                assert_eq!(tested.reading.as_str(), want);
+                assert_eq!(reading_text(tested.reading), want);
             }
             Entry::Omitted { reason, .. } => assert_eq!(reason.as_str(), want),
             _ => panic!("an unexpected entry kind"),
@@ -1649,7 +1654,7 @@ fn c6_cmh_reading_follows_the_odds_ratio_interval() {
         } else {
             "inconclusive"
         };
-        assert_eq!(tested.reading.as_str(), want, "{label}");
+        assert_eq!(reading_text(tested.reading), want, "{label}");
     }
 }
 

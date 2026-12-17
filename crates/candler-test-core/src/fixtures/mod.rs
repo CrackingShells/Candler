@@ -12,9 +12,16 @@
     reason = "a test builder that fails to build what a guard asked for panics with the input"
 )]
 
+// One source each with the core's own unit tests (`candler-core/src/test_support/`); they reach one
+// another as siblings, so they are declared here beside `ids` and `manifest`.
+#[path = "../../../candler-core/src/test_support/analysis_fixtures.rs"]
 pub mod analysis;
+#[path = "../../../candler-core/src/test_support/digest.rs"]
+mod digest;
 pub mod env;
 pub mod ids;
 pub mod manifest;
+#[path = "../../../candler-core/src/test_support/run_spec.rs"]
+mod run_spec;
 pub mod store;
 pub mod template;

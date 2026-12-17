@@ -2,7 +2,7 @@
 //! arms that differ in exactly one declared factor, the tests of the pair.
 //!
 //! Nothing here reads the store or the clock: the caller hands over the selection, the facts of
-//! every run and the manifests. Counts come from [`tally`], methods from the
+//! every run and the manifests. Counts come from `tally`, methods from the
 //! sibling modules, and whether two arms may be compared is answered by
 //! [`class_verdict`] alone.
 
@@ -366,17 +366,6 @@ pub enum Reading {
     Inconclusive,
 }
 
-impl Reading {
-    /// The reading as it is reported: `effect` or `inconclusive`.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Effect => "effect",
-            Self::Inconclusive => "inconclusive",
-        }
-    }
-}
-
 /// Why an expectation of a pair is not tested.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -638,7 +627,7 @@ fn verdict_of(a: &[&RunView], b: &[&RunView]) -> PairVerdict {
 
 /// The seed of the permutation and bootstrap replicates of a weighted comparison: a fixed
 /// constant, so that one store always gives one report.
-pub const PERMUTATION_SEED: u64 = 0xC6C7_5EED;
+pub(super) const PERMUTATION_SEED: u64 = 0xC6C7_5EED;
 
 /// What a comparison of one factor reads: the runs of its comparability class, the factors that block it, and
 /// the two levels of the compared one.
