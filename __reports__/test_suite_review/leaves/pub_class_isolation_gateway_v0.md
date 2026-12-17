@@ -156,3 +156,68 @@ Base (`cargo nextest list -p candler-core -E <filter>`): 63 tests run by default
 (2 lib, 76 `it`, 15 of them real-Docker `#[ignore]`d under `guard_container_e2e`). The lib has no gateway or
 control test and 2 docker tests (`egress_network_keeps_its_defaults`, `internal_network_gets_no_host_address`).
 `candler`'s tests name no row (the workspace compiled with them narrowed).
+
+# Joint 2: adjudication, changes, red runs
+
+## Adjudication applied
+
+- D1, D5: `Gateway` and `SecretSource` are C4, not C3 (only core and test fakes implement them). The README rows say
+  "what `JobHost::gateway` returns" and "how the gateway reads its secret". `SecretValue::new` is internal (R-CTOR), but
+  `support::gateway` (via `gateway_e2e`, `egress_e2e`), `supervision_gates`, `job_orchestrate` and `guard_egress_proxy`
+  build one: **held: rigs**, still `pub`.
+- D2: `ExecOutput::{printed, exited}` and `attached_request` are internal, **held: rigs (`docker_fakes` in
+  `candler-test-core`)**. No builder added.
+- D3, addendum: `isolation/driver.rs` is classified here by the compiler (both traits narrowed to `pub(crate)`):
+  | item | outside users | verdict | clause |
+  |---|---|---|---|
+  | `driver::DockerDriver` | `candler` `commands/run.rs` (non-test), `docker_fakes` | API, not a row | C4 (`Gateway::start`, `ContainerGuard::new`, `DockerIsolation::new`, `Runtime.docker`) |
+  | `driver::DestroyDriver` | `docker_fakes` (test) | API | C4 (`ContainerGuard::new`) |
+  No change to `driver.rs`; README row added.
+- D4: `GatewaySignal::ProbeFailed` stays. Observation for the close: no code produces it, so a probe failure is never signalled.
+- The four dead items. Deviation: `ClientEnv::from_pairs` and `UpstreamConfig::ca_pem` are read by in-lib tests of other
+  groups (`container/run/tests.rs`, `jobs/orchestrate/session.rs`), so they are not dead: they are `#[cfg(test)]` and then
+  `pub(crate)` (R-CTOR ruling), not deleted. `DockerGateway::reinject` and `DockerCli::with_stop_grace` are deleted
+  (commit `aaf6a205`, `BREAKING CHANGE` footer). Live code: the start path (`inject`, `wait_ready`) and the five-second
+  default stop grace. No guard covered either.
+- `HostPort` stays API (C4); no change in `resolve`.
+
+## Changes
+
+Commits: `aaf6a205` (the two deletions and the two `cfg(test)`), `c7f1a129` (narrowing, moved guard, README).
+- Narrowed to `pub(crate)`: `gateway::{render_egress, census_init}`, `SecretValue::expose`, `UpstreamConfig::ca_pem`,
+  `docker::{PROGRAM, Call, Call::{new, stdin, marker}, DockerCli::call, DockerDestroyer, ExecOutput::into_stdout,
+  ClientEnv::from_pairs}`, `control::{ControlNetwork, ControlSpec::{new, network, detached, user, for_job, workdir,
+  entrypoint, env, mount, command}}`.
+- Still `pub`, held: rigs: `DockerGateway`, `new`, `logs`; `GatewayLogs`, `read_since`; `UpstreamConfig`, its builder and
+  `builder/host/port/ca_pem/build`; `census_of`, `census_context`; `egress_create_args`; `SecretValue::new`;
+  `ControlSpec`, `ControlSpec::args`, `outcome`; `DockerCli::{with_binary, binary, control}`; `ClientEnv::pairs`;
+  `ExecOutput::{printed, exited}`, `attached_request` (docker_fakes). `exited` also: `guard_config_check` (3 asserts).
+- README §Public modules: rows for `isolation::gateway`, `isolation::docker`, `isolation::driver`. No `isolation::control`
+  row: nothing of it is API (its three held items are for the rigs).
+- Doc comments of `Gateway` and `SecretSource` now say what a consumer uses them for; the other API rows already did.
+- Moved guard (route A): the two `render_egress` tests of `guard_egress_setting` went to
+  `src/isolation/gateway/tests.rs`, with a local allowlist builder (data, not the step). The file's other tests stay.
+
+## Guards seen red
+
+| guard | route | mutation (named in its Bite) | result |
+|---|---|---|---|
+| `isolation::gateway::tests::plan_render_one_host_per_port` | A | `ssl_preread on` misspelt in the server block | red; green after restore |
+| `isolation::gateway::tests::plan_render_shared_port_needs_sni` | A | `if let [only]` widened to `[only, ..]` (plain row rendered for a shared port) | red; green after restore |
+Both mutations ran in one build; each test is red under its own mutation (the first test is blind to the second).
+No real-Docker guard was edited or moved, so no Docker run was taken and no CI edit is asked of Eliott.
+`git diff test/pub-classification -- .config/ .github/` is empty.
+
+## Gates on the tip
+
+`cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`,
+`RUSTDOCFLAGS="-D warnings" cargo doc -p candler-core --no-deps`, `cargo check --target x86_64-unknown-linux-gnu
+--workspace --all-targets` and `cargo fmt --check` pass. The filter: base 63 tests by default (78 with ignored: 2 lib,
+76 `it`); tip 63 by default, 63 passed. The difference in the full count: the two `render_egress` tests moved from
+`it` to the lib (lib 4 with them, `it` 74); the default count is unchanged. Files touched: `isolation/{gateway,docker,control}.rs`,
+`isolation/gateway/tests.rs`, `tests/it/guard_egress_setting.rs`, `crates/candler-core/README.md`.
+
+## Deviations and observations
+
+- Two of the four "dead" items were test-read (above). Rows held for the `rigs` leaf are listed under Changes.
+- `ProbeFailed` has no producer (observation for the close).
