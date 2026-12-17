@@ -55,7 +55,7 @@ The criterion is written down, one crate-internal test-support module exists wit
 ## Status
 ```mermaid
 graph TD
-    foundation[Foundation: criterion and test-support module]:::planned
+    foundation[Foundation: criterion and test-support module]:::inprogress
     pilot[Pilot]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -67,7 +67,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `foundation.md` | 📄 Leaf Task | ⬜ Planned |
+| `foundation.md` | 📄 Leaf Task | 🔄 In Progress |
 | `pilot/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
