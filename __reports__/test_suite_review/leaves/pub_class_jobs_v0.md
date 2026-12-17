@@ -356,3 +356,27 @@ cargo doc -p candler-core --no-deps` clean; `cargo check --target x86_64-unknown
 
 None: no real-Docker guard moved, so `.config/nextest.toml`, `.config/e2e-guards.txt` and
 `.github/workflows/container-e2e.yml` need no edit.
+
+---
+
+# Joint 2, verifier nits
+
+- **Bite of the moved `ConfigCheckError` test.** Neither route alone bites: the `Driver` arm of
+  `config_answer` answering with the wrapper (`Driver(_) => error`) leaves the test green, because the
+  wrapper's own `Refusal` impl is a `delegate` row and gives the wrapped code; making the `Driver` row a
+  coded row alone is green too, because `config_answer` hands the walk the wrapped error. Both together are red.
+  Also red alone: the code of the `Check` row changed, and the side of the `Check` row changed to
+  `Experiment`. The Bite line says so.
+- **Registry check restored.** The test now reads `docs/contract/codes.toml` as data and asserts, before the hand-written
+  expectations, that the `(code, side)` pair the walk finds is a row of it. With the `Check` row's side changed
+  to `Experiment` it is red (`jobs.config_check_failed (experiment) is no row of codes.toml`).
+- **`JobEvents::append`** is `pub(crate)`. It had outside callers, all tests: the three `candler` CLI guards
+  (`guard_cli_e2e`, `guard_cli_kill`, `guard_cli_observe`) now write their events through `EventSink::emit` (route B).
+- **`JobEvents.failure` deleted** (R-DEAD): write-only state since `health` went. `emit` now drops a failed write
+  (`let _written = ...`), which is what it observably did; nothing read the failure.
+- **README `jobs` row** now names `launch` (`mint_job_id`, `own_identity`, `spec_digest`), `TEARDOWN_BOUND`,
+  `DockerHost`, `EnvSecrets`, `JobEntry` and `JobServices`; `JobLock` and `LockState` are left out (held internal).
+- **`Measures::from_manifest`: held: rigs.** Its only outside user is `guard_controls.rs:99`, the `Fake`
+  `ControlRunner` of the `job_orchestrate`/`guard_controls` rig, which builds a `Measures` as a runner would. Route A
+  would move the rig; route B cannot reach it, since core builds `Measures` only inside `DockerControlRunner`, which
+  needs Docker. Kept `pub` for the rigs leaf (R-CTOR: a consumer never builds one, so it is internal once the rig goes).
