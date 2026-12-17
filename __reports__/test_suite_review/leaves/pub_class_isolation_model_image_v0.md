@@ -193,3 +193,69 @@ settings_out_of_cell 4, harness_facts 10, egress_setting 5), none ignored; `guar
 Ignored real-Docker guards naming rows (under `guard_container_e2e/`): 16 tests (gateway 4, create 2, env_image 2,
 control 1, controls_e2e_runs 1, egress 1, mcp_tools 1, opencode_stop 1, preflight 1, supervision_gates 2), of
 which `supervision_gates_e2e` has one non-ignored test.
+
+## Adjudication (coordinator, after joint 1)
+
+D1: anchors settled (`JobHost::{isolation, packages}`, `DockerDriver`, `Gateway`, `HostPort`, `ImageService` API;
+`runner::exec::ExecError` internal, so `IsolationError` has its other anchor, `Isolation`, only). D2: `Isolation`
+is C4 (not C3); `RunOutputs::new` and `IsolatedRequest::{new, with_container}` are internal. D3: fields of API
+structs stay `pub`; observation for the close: nothing outside reads `RunOutputs.observer`. D4: `HostPort` API.
+D5: `UserSpec::Host` kept (observation: the plan reads it in `container::run`, and no production code builds it
+outside the planner). D6: `DockerImageService::base` internal. D7: the T4 helpers keep their items `pub`, held.
+`control_e2e` does not move (driver crates); `env_image_e2e` uses `ClaudeCodeDriver`, so it does not move either.
+
+## Joint 2: what was done
+
+Commits: `37902ef1` (R-DEAD), `87936dfd` (narrowing, docs, README, one moved guard).
+
+**Narrowed to `pub(crate)`** (unused outside, or only a test that could move): `RunOutputs::with_observer`,
+`NetworkName::listed`, `ImageInfo::new`, `SweepScope::wire`, `image::{package_name_ok, compile_spec, timeout_spec,
+rootfs_prefix, HARNESS_VERSION_LABEL}`; `hardening`: `Role`, `Role::label`, `HardLimits::{agent, sized}`,
+`tmp_tmpfs`, `hardening`; `layout`: all but `control_dir`. `cargo check --workspace --all-targets` passes.
+**Deleted (R-DEAD, `37902ef1`):** `layout::CONTAINER_USER`; the live code is `model::UserSpec` and
+`ContainerPlan::user`, read in `container::run`. No guard covered the constant.
+
+**Moved guard (route A):** `a_package_name_is_a_field_path_segment`, from `guard_import_mini.rs` to
+`crates/candler-core/src/isolation/image/tests.rs`. Guards/Oracle/Bite lines kept. Red run: mutation = drop the
+`!name.contains(['.', '-']) &&` of `package_name_ok`; the test failed on `"a-b"`; restored from a copy,
+touched, green.
+
+**Verdicts internal but kept `pub`, held** (each user is a rig, a driver-crate guard or a real-Docker guard that
+cannot move; the `rigs` leaf narrows them):
+- held: rigs (`job_orchestrate`, `session_rig`, `wiring`, `harness_facts`, `supervision_gates`, `pins`):
+  `RunOutputs::new`, `IsolatedRequest::{new, with_container}` (also `guard_container_record`, `create_e2e`,
+  `mcp_tools_e2e`), `NetworkName::{for_job, egress_for_job, allow_for, belongs_to}` (also `guard_cli_e2e`,
+  `guard_egress_proxy` on `Rig`/`FakeGateway`, `egress_e2e`), `GatewayHandle::{new, agent_networks, run_tag,
+  run_base_url}`, `parse_packages` (`guard_run_evidence` on `FakeReads`).
+- held: rigs via T4 (`src/test_support/{container_stop,test_image}.rs` into `tests/it` and `candler-test-core`):
+  `ContainerRef::new`, `Inspect::new`, `InspectState::new`, `context_digest`.
+- held: driver crate (the guard links `ClaudeCodeDriver`/`OpenCodeDriver`, a second `candler_core`):
+  `PackageProbe`, `PackageProbe::{new, read}` (`guard_image`, `control_e2e`, `env_image_e2e`), `base_tag`,
+  `probe_env`, `probe_spec`, `DockerImageService::base` (`control_e2e`, `controls_e2e` on rigs).
+- `HardLimits` and its five fields stay `pub`: C4 through `ControlSpec::new` (`control.rs`, gateway leaf). If that
+  leaf makes `ControlSpec::new` internal, `HardLimits` narrows with it.
+`guard_declared_inputs` and `guard_run_exec` (route A in the table) need no move now: their items are the held
+T4 constructors.
+
+**Docs and README:** doc comments for `Isolation`, `Labels::{with, get, iter}`, `NetworkName::as_str`,
+`layout::control_dir`; README §Public modules rows `isolation::model`, `isolation::image`, `isolation`.
+Four intra-doc links to now-private items became plain code (`control.rs` lines 7 and 94, `hardening.rs`
+line 3, `model.rs` `SweepScope`): `control.rs` is the gateway leaf's file, so expect a trivial merge there.
+
+**Docker:** no real-Docker guard was edited or moved, none ran, no image or container was made. CI edits for
+Eliott: none (`.config/` and `.github/` untouched).
+
+**Filter, base and tip** (`cargo nextest run --workspace -E '<filter>'`): base 90 (88 candler-core guard tests,
+2 non-ignored `guard_cli_e2e`), tip 90 (87 guard tests, the moved one now `isolation::image::tests::...`, 2 cli);
+one test moved, none added or lost. Lib count of the group: 0 to 1.
+
+**Gates run on the tip:** `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
+`RUSTDOCFLAGS="-D warnings" cargo doc -p candler-core --no-deps`, `cargo check --target x86_64-unknown-linux-gnu
+--workspace --all-targets`: all pass. `git diff test/pub-classification -- .config/ .github/` is empty.
+
+**Deviations:** most internal rows stayed `pub` and held (above), where the table proposed routes A and B; the
+cause is that nearly every guard of the group sits on a rig or a driver crate. `compile_spec`, `timeout_spec`,
+`rootfs_prefix` and `HARNESS_VERSION_LABEL` are narrowed, not deleted (production code in `image` uses them).
+
+**Observations for the close:** nothing outside the module reads `RunOutputs.observer`; `Labels::iter` has no
+user at all (kept API by the accessor ruling).
