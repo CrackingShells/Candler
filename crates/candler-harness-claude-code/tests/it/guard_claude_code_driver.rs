@@ -9,7 +9,7 @@ use std::str::FromStr as _;
 
 use candler_harness::driver::HarnessDriver;
 use candler_harness::spec::{
-    Cell, CollectSpec, EnvValue, FileRoot, Observed, StopSignal, Workspace,
+    AgentSetting, Answer, Cell, CollectSpec, EnvValue, FileRoot, Observed, StopSignal, Workspace,
 };
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_schemas::primitives::FieldPath;
@@ -402,37 +402,25 @@ fn the_mcp_file_holds_the_keys_claude_code_documents() -> Res<()> {
     Ok(())
 }
 
-/// Guards: Claude Code has no code mode, so a cell that sets `codemode = true` on a server is
-/// refused with the driver's reason, and a cell that leaves `codemode` out or sets it to `false`
-/// is not.
+/// Guards: Claude Code has no code mode, so the driver refuses `codemode = true` of an MCP server
+/// with its reason, and does not refuse `codemode = false`. Which cells reach this answer is the
+/// core's own guard of `refuse_unanswered`.
 /// Oracle: the reason written by hand, from the leaf's gate.
 /// Bite: `Answer::Mapped` for `Codemode(true)` in the driver's `answer`.
 #[test]
 fn claude_code_refuses_codemode_true() -> Res<()> {
-    let refusal_of = |codemode: Option<serde_json::Value>| -> Res<Option<String>> {
-        let mut cell = values("default")?;
-        let mut entries = vec![("mcp.servers.a.command", json!("uvx"))];
-        entries.extend(codemode.map(|value| ("mcp.servers.a.codemode", value)));
-        for (path, value) in entries {
-            cell.push(ResolvedValue::recorded(
-                FieldPath::from_str(path)?,
-                JsonValue::new(value)?,
-            ));
-        }
-        Ok(candler_core::resolve::paths::refuse_unanswered(
-            &ClaudeCodeDriver::new(),
-            &Cell::new(&cell),
-        )
-        .err()
-        .map(|error| error.to_string()))
+    let driver = ClaudeCodeDriver::new();
+    let Answer::Refused { reason } = driver.answer(AgentSetting::Codemode(true)) else {
+        return Err("codemode = true ran".into());
     };
-    let refused = refusal_of(Some(json!(true)))?.ok_or("codemode = true ran")?;
     assert!(
-        refused.contains("Claude Code offers MCP tools directly; it has no code mode"),
-        "{refused}"
+        reason.contains("Claude Code offers MCP tools directly; it has no code mode"),
+        "{reason}"
     );
-    assert_eq!(refusal_of(None)?, None);
-    assert_eq!(refusal_of(Some(json!(false)))?, None);
+    assert!(!matches!(
+        driver.answer(AgentSetting::Codemode(false)),
+        Answer::Refused { .. }
+    ));
     Ok(())
 }
 

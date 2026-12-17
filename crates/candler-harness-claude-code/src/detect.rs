@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 
 /// The Claude Code version an init line names, or `None` when the line is not an init line or names no version.
 #[must_use]
-pub fn init_version(line: &Map<String, Value>) -> Option<semver::Version> {
+pub(crate) fn init_version(line: &Map<String, Value>) -> Option<semver::Version> {
     let is_init = line.get("type").and_then(Value::as_str) == Some("system")
         && line.get("subtype").and_then(Value::as_str) == Some("init");
     if !is_init {
@@ -19,7 +19,7 @@ pub fn init_version(line: &Map<String, Value>) -> Option<semver::Version> {
 /// The Claude Code version the first non-blank line of `sample` names, when that line is an init
 /// line; the version may be outside the supported range.
 #[must_use]
-pub fn sample_version(sample: &[u8]) -> Option<semver::Version> {
+pub(crate) fn sample_version(sample: &[u8]) -> Option<semver::Version> {
     let first = sample
         .split(|byte| *byte == b'\n')
         .find(|line| !line.iter().all(u8::is_ascii_whitespace))?;
