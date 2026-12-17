@@ -15,16 +15,13 @@
 use candler_schemas::process::{ChildRecord, ProcessStart};
 use rustix::process::Pid;
 
+#[cfg(any(target_os = "linux", test))]
 use super::SuperviseError;
 use super::signal::process_exists;
 
 /// Whether the process a record names is still running.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "EXHAUSTIVE: a process is running or it is not, and in no third state"
-)]
-pub enum Liveness {
+pub(crate) enum Liveness {
     /// The process id exists and its start time is the record's.
     Alive,
     /// The process id does not exist, belongs to a later process, or cannot be told apart.
@@ -50,7 +47,7 @@ pub fn process_start(pid: u32) -> ProcessStart {
 /// A zombie leader reads as alive: its parent has not reaped it, so its process group id is
 /// still reserved and no other process can have taken the id.
 #[must_use]
-pub fn liveness(record: &ChildRecord) -> Liveness {
+pub(crate) fn liveness(record: &ChildRecord) -> Liveness {
     if alive(record.pid(), record.start()) {
         Liveness::Alive
     } else {
@@ -109,23 +106,21 @@ fn read_start(_pid: u32) -> Option<ProcessStart> {
 
 /// The fields of a process that Candler reads from `/proc/<pid>/stat`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[expect(
-    clippy::exhaustive_structs,
-    reason = "EXHAUSTIVE: these five fields are the ones the line is read for; a field added later is a new reader"
-)]
-pub struct ProcStat {
+#[cfg(any(target_os = "linux", test))]
+pub(crate) struct ProcStat {
     /// Field 1, the process id.
-    pub pid: u32,
+    pub(crate) pid: u32,
     /// Field 3, the state letter (`R`, `S`, `Z`, ...).
-    pub state: char,
+    pub(crate) state: char,
     /// Field 4, the parent's process id.
-    pub parent: u32,
+    pub(crate) parent: u32,
     /// Field 5, the process group id.
-    pub group: u32,
+    pub(crate) group: u32,
     /// Field 22, the start time in clock ticks since boot.
-    pub start_ticks: u64,
+    pub(crate) start_ticks: u64,
 }
 
+#[cfg(any(target_os = "linux", test))]
 impl ProcStat {
     /// Reads the process id, state, parent, group and start time from the text of
     /// `/proc/<pid>/stat`.
@@ -138,7 +133,7 @@ impl ProcStat {
     /// Returns [`SuperviseError::ProcStat`] if the line has no process id before the command name,
     /// no `(` or `)` around it, fewer than 22 fields, a state that is not one letter, or a
     /// parent, group or start time that is not a number.
-    pub fn parse(line: &str) -> Result<Self, SuperviseError> {
+    pub(crate) fn parse(line: &str) -> Result<Self, SuperviseError> {
         let malformed = |detail: &str| SuperviseError::ProcStat {
             // BORROW: .to_owned() keeps the description in the error
             detail: detail.to_owned(),
@@ -203,34 +198,33 @@ impl ProcStat {
 ///
 /// # Errors
 /// Returns [`SuperviseError::ProcStat`] as [`ProcStat::parse`] does.
-pub fn parse_proc_stat(line: &str) -> Result<u64, SuperviseError> {
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn parse_proc_stat(line: &str) -> Result<u64, SuperviseError> {
     ProcStat::parse(line).map(|stat| stat.start_ticks)
 }
 
 /// The fields of a process that Candler reads from `/proc/<pid>/status`, a file of `key:\tvalue`
 /// lines that no command name can shift.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[expect(
-    clippy::exhaustive_structs,
-    reason = "EXHAUSTIVE: these three keys are the ones the file is read for"
-)]
-pub struct ProcStatus {
+#[cfg(any(target_os = "linux", test))]
+pub(crate) struct ProcStatus {
     /// The `Pid:` line.
-    pub pid: u32,
+    pub(crate) pid: u32,
     /// The `PPid:` line.
-    pub parent: u32,
+    pub(crate) parent: u32,
     /// The leftmost number of the `NSpgid:` line, which is the group in the namespace `/proc` was
     /// mounted in; `None` on a kernel older than 4.1, which has no such line.
-    pub group: Option<u32>,
+    pub(crate) group: Option<u32>,
 }
 
+#[cfg(any(target_os = "linux", test))]
 impl ProcStatus {
     /// Reads the process id, the parent and the group from the text of `/proc/<pid>/status`: a
     /// key is the text before the first `:` of a line and must be `Pid`, `PPid` or `NSpgid`
     /// exactly, and the first line of a key wins. `None` when `Pid:` or `PPid:` is missing or
     /// holds no number, or when `NSpgid:` holds no number.
     #[must_use]
-    pub fn parse(text: &str) -> Option<Self> {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
         let (mut pid, mut parent, mut group) = (None, None, None);
         for line in text.lines() {
             let Some((key, value)) = line.split_once(':') else {
@@ -255,11 +249,8 @@ impl ProcStatus {
 
 /// The two files of `/proc/<pid>` that [`read_proc_checked`] reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "EXHAUSTIVE: the cross-check reads these two files and no third"
-)]
-pub enum ProcFile {
+#[cfg(any(target_os = "linux", test))]
+pub(crate) enum ProcFile {
     /// `/proc/<pid>/stat`.
     Stat,
     /// `/proc/<pid>/status`.
@@ -268,7 +259,8 @@ pub enum ProcFile {
 
 /// How many pairs of `stat` and `status` are read before a disagreement stands. An orphan
 /// reparented between the two reads of a pair disagrees with itself once; the next pair agrees.
-pub const CROSS_CHECK_READS: u32 = 3;
+#[cfg(any(target_os = "linux", test))]
+pub(crate) const CROSS_CHECK_READS: u32 = 3;
 
 /// Reads `pid` through `read`, and answers only when `/proc/<pid>/stat` and `/proc/<pid>/status`
 /// say the same about it: both name `pid`, and the parent agrees and, where `status` has one, the
@@ -277,7 +269,8 @@ pub const CROSS_CHECK_READS: u32 = 3;
 /// what it should be.
 #[must_use]
 // TRAIT_OBJECT: the reader is `/proc`, or a script of lines in tests
-pub fn read_proc_checked(
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn read_proc_checked(
     pid: u32,
     read: &dyn Fn(u32, ProcFile) -> Option<String>,
 ) -> Option<ProcStat> {
@@ -298,24 +291,20 @@ pub fn read_proc_checked(
 /// and `status` agree (see [`read_proc_checked`]); `None` when the process is gone, cannot be
 /// read, or its two sources disagree. `None` on a host without `/proc`.
 #[must_use]
-pub fn read_proc_stat(pid: u32) -> Option<ProcStat> {
-    #[cfg(target_os = "linux")]
-    {
-        read_proc_checked(pid, &|pid, file| {
-            let name = match file {
-                ProcFile::Stat => "stat",
-                ProcFile::Status => "status",
-            };
-            let bytes = std::fs::read(format!("/proc/{pid}/{name}")).ok()?;
-            Some(String::from_utf8_lossy(&bytes).into_owned())
-        })
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = pid;
-        None
-    }
+#[cfg(target_os = "linux")]
+pub(crate) fn read_proc_stat(pid: u32) -> Option<ProcStat> {
+    read_proc_checked(pid, &|pid, file| {
+        let name = match file {
+            ProcFile::Stat => "stat",
+            ProcFile::Status => "status",
+        };
+        let bytes = std::fs::read(format!("/proc/{pid}/{name}")).ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    })
 }
+
+#[cfg(test)]
+mod tests;
 
 #[cfg(test)]
 mod guards {

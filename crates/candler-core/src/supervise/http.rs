@@ -67,14 +67,6 @@ pub(crate) fn loopback_target(url: &str) -> Option<Target> {
     })
 }
 
-/// Whether a request to `url` stays on this machine: the scheme is `http`, there is no userinfo,
-/// the port is not 0, and the host is `localhost`, an address of `127.0.0.0/8` or `[::1]`. A URL
-/// that does not parse is not loopback.
-#[must_use]
-pub fn is_loopback(url: &str) -> bool {
-    loopback_target(url).is_some()
-}
-
 /// Makes the call and says what came of it in a short phrase, within `limit`. The phrase never
 /// holds the URL or the body: `http 200`, `refused: not loopback`, `http failed: connect`,
 /// `http timed out`.
@@ -145,3 +137,6 @@ fn status_phrase(seen: &[u8]) -> String {
         "http failed: no status line".to_owned()
     }
 }
+
+#[cfg(test)]
+mod tests;

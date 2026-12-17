@@ -11,7 +11,7 @@ use crate::store::sync::{sync_dir, sync_file};
 
 /// The path of the record of the child `pid` under `dir`.
 #[must_use]
-pub fn record_path(dir: &Path, pid: u32) -> PathBuf {
+pub(crate) fn record_path(dir: &Path, pid: u32) -> PathBuf {
     dir.join(format!("{pid}.json"))
 }
 
@@ -20,7 +20,7 @@ pub fn record_path(dir: &Path, pid: u32) -> PathBuf {
 ///
 /// # Errors
 /// Returns the I/O error of creating the directory, or of writing, syncing or renaming the file.
-pub fn write_record(dir: &Path, record: &ChildRecord) -> io::Result<PathBuf> {
+pub(crate) fn write_record(dir: &Path, record: &ChildRecord) -> io::Result<PathBuf> {
     fs::create_dir_all(dir)?;
     let path = record_path(dir, record.pid());
     let tmp = dir.join(format!("{}.json.tmp", record.pid()));

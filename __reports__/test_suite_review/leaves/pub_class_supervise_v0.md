@@ -1,4 +1,4 @@
-# Leaf report: classify the test-only `pub` items of `supervise` (v0, joint 1)
+# Leaf report: classify the test-only `pub` items of `supervise` (v0, joints 1 and 2)
 
 Branch `test/pub-class-supervise`, base `test/pub-classification` at `1df6faac`. Basis for every
 verdict: `__design__/architecture.md`, "What a crate exposes" (C1-C4), and the campaign rulings of
@@ -26,7 +26,7 @@ and are not rows.
   take_stdin, record}`, `Ended`, `OutputSpec`, `StdinSpec`, `FrameObserver`, `StepRecord` fields,
   `Captured` fields, `Exit::new`, `process_start`, `liveness`, `Liveness`, `ReapRefusal`,
   `is_loopback`, `ProcStat`, `ProcFile`, `read_proc_checked`, `SpawnRequestBuilder`).
-- `dead_code` (macOS and `x86_64-unknown-linux-gnu`): `http::is_loopback` (both), `Child::record`
+- `dead_code` (macOS and `x86_64-unknown-linux-gnu`): `http::is_loopback` (both), `Child::record` (API, see the table)
   and the variant `OutputSpec::File` (both: no production caller or constructor). The procfs
   items of `platform` (`ProcStat`, `ProcStatus`, `ProcFile`, `parse_proc_stat`,
   `CROSS_CHECK_READS`, `read_proc_checked`, `read_proc_stat`) are dead on macOS only: Linux's
@@ -76,7 +76,7 @@ Rows restored by pass 1 (not rows, stay `pub`): `SuperviseError` (C1 error of sp
 | `spawn::OutputSpec`, `OutputSpec::framed`, `OutputSpec::with_observer` | enum + 2 methods | G1, G3, G4, G8 | API | C4 | none | | named by `stdout`/`stderr`; `File` has no non-test constructor, see D5 |
 | `spawn::FrameObserver` | trait | G5 | API | C3 | none | | a consumer implements it to read frames live |
 | `spawn::Child` (doc-named) | struct | G1, G3, G7, G8 | API | C1 | none | | result of `spawn`; `Drop` does not stop it, so `stop`/`wait` are its use |
-| `Child::record` | method | G1, G7, G8 | API | C4 | none | | the only way to read the pid, pgid and start; dead on both targets only because no production code calls it |
+| `Child::record` | method | G1, G7, G8 | API | C4 | none | | the only way to read the pid, pgid and start (R-AC converse); no production code calls it, which is not a clause |
 | `Child::take_stdin` | method | G8 | API | C1 | none | | `StdinSpec::Pipe` is useless without it (`take_stdout`/`take_stderr` likewise, unused outside) |
 | `Child::stop` | method | G1, G7, G8 | API | C1 | none | | in `stop.rs`; re-derived by hand |
 | `Child::wait` | method | G1, G3, G8 | API | C1 | none | | in `stop.rs`; re-derived by hand |
@@ -151,3 +151,94 @@ lib 16, candler-core `it` 91, candler `it` 27, total 134 (`guard_container_e2e`,
 outside the filter; `create_e2e`, `mcp_tools_e2e` and `supervision_gates_e2e` stay as they are).
 Expected difference on the tip: the deleted `is_loopback` test (-1); the three `guard_signal` tests
 move to `supervise::platform::tests::` (lib +3, `it` -3).
+
+# Joint 2: adjudication, narrowing and guards
+
+## Adjudication (coordinator, after joint 1)
+
+D1 confirmed (wide reading). D2: `Exit::new` internal (R-CTOR), route B. D3: `process_start`,
+`liveness`, `Liveness` internal (R-C2README). D4: `OutputSpec::File` is API (live arm in
+`spawn.rs`, a consumer can build it); observation for the close: no caller constructs it.
+`Child::record` is API, not dead (R-AC converse).
+
+## What the code does now
+
+Narrowed to `pub(crate)` (the module lines of `git`, `http`, `output`, `record` too): all of `git`,
+`output::TAIL_LIMIT`, `record::{record_path, write_record}`, `spawn::{DEFAULT_GRACE,
+SpawnRequest::with_stop}`, `StopHookCtx::new`, `StepRecord::new`, `Captured::new`, `Exit::new`,
+`ReapReport::new`, `ReapRefusal::guard`, `platform::{liveness, Liveness, ProcStat (+fields,
+parse), ProcStatus (+fields, parse), ProcFile, parse_proc_stat, read_proc_checked,
+read_proc_stat, CROSS_CHECK_READS}`. Deleted: `http::is_loopback` (dead; `http::call` uses the
+live `loopback_target`, which has a guard now). The procfs items are `#[cfg(any(target_os =
+"linux", test))]` (`read_proc_stat`: linux), because they are dead on macOS outside tests. Their
+`#[expect(clippy::exhaustive_*)]` went with the `pub`. `DEFAULT_GRACE`'s intra-doc link in the
+builder's `stop` doc became "five seconds".
+
+**Held: rigs.** `platform::process_start` stays `pub`, no clause, only for these users, which cannot
+reach a crate-private item and cannot read a start from `Child::record()` (they ask the start of a
+pid the supervisor did not spawn, or hand-build a record of a pid of their own):
+`src/test_support/process.rs` (included by `tests/it/support/process.rs`; its `KillGroups` and
+`Bystander`), `support/job_runtime.rs` (`gone`, tree readers; job rig), `guard_job_runtime.rs`,
+`guard_evaluate_job.rs` (strays), `guard_container_e2e/supervision_gates_e2e.rs` (real Docker, not
+edited), `candler/tests/it/guard_cli_{evaluate,kill_live,run}.rs` (they build a job directory with
+a hand-made record of a process their own test spawned; the same job-record wiring as
+`guard_cli_e2e`) and `guard_supervise.rs` (stray trees; uses `process_start(pid)` for detached
+pids). The `rigs` leaf rewrites these (a `Child::record()` or a spawn through the `Supervisor`
+for each of them where the pid is the test's own, a shared helper in `test_support` for the
+detached ones). **Deviation:** the coordinator's ruling named the job rigs and `guard_cli_e2e` for
+the hold; the three `guard_cli_*` files and `guard_evaluate_job` are not rigs by name, and I held
+them for the same reason rather than rewrite the candler crate's tests here.
+
+## Guard routes and red runs
+
+All red runs are on macOS, by `cargo nextest run -E 'test(<name>)'`, mutated in place, restored
+from a copy in the scratch dir and `touch`ed.
+
+| guard | route | mutation (the Bite) | red | green after |
+|---|---|---|---|---|
+| `supervise::platform::tests::s4_proc_stat_reads_every_field_for_any_command_name` (from `guard_signal`) | A, moved | `.rfind(')')` to `.find(')')` in `ProcStat::parse` | failed | yes |
+| `supervise::platform::tests::s4_cross_check_refuses_files_that_name_another_pid` (from `guard_signal`) | A, moved | `if stat.pid != pid \|\| status.pid != pid` to `if false` | failed | yes |
+| `supervise::platform::tests::a_forged_record_does_not_read_alive` (from `guard_supervise`) | A, moved: its property is the liveness check itself | drop the start comparison in `alive` (`process_start(pid) == *start` to `true`) | failed | yes |
+| `supervise::http::tests::only_loopback_urls_are_targets` (the URL table of `guard_supervise::only_loopback_urls_are_called`, which keeps the listener half) | A, new beside `loopback_target` | drop the userinfo refusal in `loopback_target` | failed | yes |
+| `guard_container_record::create_collect_destroys_the_runs_own_container` | B: its `Exit` now comes from a real `true` child through `Supervisor::spawn` and `Child::wait` | `unknown: true` to `false` in `collect_and_destroy`'s no-container answer | failed | yes |
+| `guard_supervise::reap_signals_nothing_for_a_record_it_cannot_verify` (its `liveness` asserts now read `support::job_runtime::gone`) | edited, stays | `was_alive = liveness(record)==Alive` to `process_exists(pid)` (skip the start check) | failed | yes |
+
+The first red run of the forged-record test, with the Bite I first wrote ("ignore `Unavailable`"),
+stayed green: that arm is redundant with the start comparison for a live pid. The Bite line now
+names the start comparison, and that mutation turns it red. The three other `guard_signal` and
+`guard_supervise` tests that mention rows are untouched. `guard_signal` keeps the source scan
+(one test). `Exit::new` found a real-process route (`true`, code 0 and `Ended::Exited`), so
+"held: isolation" is not needed.
+
+## Docker
+
+No real-Docker guard was edited (every item `create_e2e`, `mcp_tools_e2e` and `supervision_gates_e2e`
+use stays `pub`), so no Docker run, no lock taken, and Eliott has no edit to make to
+`.config/e2e-guards.txt`, `.config/nextest.toml` or the container workflow. `git diff
+test/pub-classification -- .config/ .github/` is empty.
+
+## Filter counts
+
+Base 134 (candler-core lib 16, `it` 91, candler `it` 27) on the filter named above; tip 135, all
+pass: lib 20 (+3 moved from `guard_signal` and `guard_supervise`: two `s4_*` and
+`a_forged_record_does_not_read_alive`, +1 new `only_loopback_urls_are_targets`), core `it` 88
+(-2 `guard_signal`, -1 `guard_supervise`), candler `it` 27. `guard_container_e2e` (16 ignored) was
+not run. Also green: `cargo clippy --workspace --all-targets -- -D warnings`, `RUSTDOCFLAGS="-D
+warnings" cargo doc -p candler-core --no-deps`, `cargo check --target x86_64-unknown-linux-gnu
+--workspace --all-targets`, `cargo clippy --target x86_64-unknown-linux-gnu -p candler-core
+--all-targets -- -D warnings`, `cargo fmt --check`.
+
+## Helpers, files, observations
+
+- `test_support::events::Silent` replaces the `struct Silent` of the `git.rs` unit tests;
+  `test_support::process::KillGroups` is reused by the moved forged-record test. No helper is
+  written twice, except the small `at`/`only_record` that `guard_supervise` still needs and the
+  moved test copied (the file-reading of one JSON record, 15 lines; a helper for two files
+  would be a `test_support` addition later if a third user appears).
+- Files: `crates/candler-core/src/supervise/{git,hook,http,mod,output,platform,record,reap,spawn,
+  stop}.rs`, new `supervise/http/tests.rs` and `supervise/platform/tests.rs`, `tests/it/
+  {guard_signal,guard_supervise,guard_container_record}.rs`, the core README (the `supervise` row
+  and the `guard_signal` row).
+- Observation for the close: no production code constructs `OutputSpec::File`; no production code
+  calls `Child::record` (both API).
+- `supervise::signal`'s `pub` items sit in a `pub(crate)` module and were not touched.

@@ -414,13 +414,22 @@ async fn create_collect_destroys_the_runs_own_container() {
     ); // TRAIT_OBJECT: the isolation takes the driver as a trait object
     let destroyer = Arc::new(RecordingDestroyer::new());
     let isolation = isolation_with(read, Arc::clone(&destroyer), &dir, &current); // BORROW: the test reads the calls
-    let exit = Exit::new(
-        ExitStatus::Code { code: 0 },
-        Ended::Exited,
-        Vec::new(),
-        true,
-        Vec::new(),
-        Vec::new(),
+    // The exit of a real child that ended by itself: `Exit` comes out of `Child::wait`.
+    let ran = Supervisor::new(Arc::new(Recorder::default()))
+        .spawn(
+            SpawnRequest::builder()
+                .argv(vec!["true".to_owned()])
+                .env(vec![("PATH".to_owned(), "/usr/bin:/bin".to_owned())])
+                .marker("m1-record-exit".parse().expect("a marker"))
+                .record_dir(work.path().join("children"))
+                .build()
+                .expect("a request"),
+        )
+        .expect("a child");
+    let exit = ran.wait().await.expect("an exit");
+    assert_eq!(
+        (exit.status, exit.ended),
+        (ExitStatus::Code { code: 0 }, Ended::Exited)
     );
     let workspace = Workspace::new(work.path());
 

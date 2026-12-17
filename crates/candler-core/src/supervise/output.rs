@@ -23,7 +23,7 @@ use super::spawn::FrameObserver;
 use crate::frames::{FrameWriter, RawFileInfo};
 
 /// How many trailing bytes of an output the supervisor keeps.
-pub const TAIL_LIMIT: usize = 64 * 1024;
+pub(crate) const TAIL_LIMIT: usize = 64 * 1024;
 
 /// The size of one read from a pipe.
 const CHUNK: usize = 8 * 1024;

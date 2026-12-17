@@ -17,13 +17,13 @@ use candler_schemas::primitives::{RunKey, Timestamp};
 use self::signal::{Guard, OsSignaller};
 use self::stop::StraySweeper;
 
-pub mod git;
+pub(crate) mod git;
 pub mod hook;
-pub mod http;
-pub mod output;
+pub(crate) mod http;
+pub(crate) mod output;
 pub mod platform;
 pub mod reap;
-pub mod record;
+pub(crate) mod record;
 pub(crate) mod refusal;
 pub mod spawn;
 pub mod stop;
