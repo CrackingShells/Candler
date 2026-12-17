@@ -17,10 +17,10 @@ Every `evaluation`, harness, `supervise` and `jobs` row is API (documented) or i
 ## Status
 ```mermaid
 graph TD
-    evaluation_harness[Evaluation and the harness crates]:::planned
-    supervise[Supervise]:::planned
-    jobs[Jobs]:::planned
-    third[Third level]:::planned
+    evaluation_harness[Evaluation and the harness crates]:::done
+    supervise[Supervise]:::done
+    jobs[Jobs]:::done
+    third[Third level]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -31,10 +31,10 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `evaluation_harness.md` | 📄 Leaf Task | ⬜ Planned |
-| `supervise.md` | 📄 Leaf Task | ⬜ Planned |
-| `jobs.md` | 📄 Leaf Task | ⬜ Planned |
-| `third/` | 📁 Directory | ⬜ Planned |
+| `evaluation_harness.md` | 📄 Leaf Task | ✅ Done |
+| `supervise.md` | 📄 Leaf Task | ✅ Done |
+| `jobs.md` | 📄 Leaf Task | ✅ Done |
+| `third/` | 📁 Directory | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

@@ -7,7 +7,7 @@ Depth 2 of the campaign. It starts once the second level is merged. Before it st
 Every `runner` and remaining `isolation` row is API (documented) or internal (private, guarded), with each moved guard still biting.
 
 ## Pre-conditions
-- [ ] `[cmd]` `git log --merges --format=%s test/pub-classification | grep -Fqx 'merge(test-suite): keep only the API of jobs public'` succeeds, and the same for `supervise` and `evaluation_harness`
+- [x] `[cmd]` `git log --merges --format=%s test/pub-classification | grep -Fqx 'merge(test-suite): keep only the API of jobs public'` succeeds, and the same for `supervise` and `evaluation_harness`
 - [x] The pilot's cost per row and per guard is in the sizing note of [A1](../../../../__reports__/test_suite_review/leaves/pub_class_amendment_a1_v0.md), and the two isolation leaves carry their re-sized estimates ($6, cap $9)
 
 ## Success Gates
