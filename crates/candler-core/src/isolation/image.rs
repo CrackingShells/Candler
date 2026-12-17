@@ -53,7 +53,7 @@ const ENV_REPO: &str = "candler-env";
 const LOCK_LABEL: &str = "candler.lock";
 
 /// The label of the base image that holds the version of the harness it carries.
-pub const HARNESS_VERSION_LABEL: &str = "candler.cc_version";
+pub(crate) const HARNESS_VERSION_LABEL: &str = "candler.cc_version";
 
 /// The repository of the images that carry an experiment's own layer.
 const EXT_REPO: &str = "candler-ext";
@@ -558,7 +558,7 @@ pub type PackageReadings = BTreeMap<String, PackageReading>;
 /// lower-case letters, digits or `_`. The name becomes a field-path segment, so it must be one;
 /// it holds no `-`, which a segment may, because the package index reads `-` and `_` as one name.
 #[must_use]
-pub fn package_name_ok(name: &str) -> bool {
+pub(crate) fn package_name_ok(name: &str) -> bool {
     !name.contains(['.', '-']) && candler_schemas::primitives::is_field_path(name)
 }
 
@@ -759,7 +759,7 @@ struct BaseImage {
 
 /// Whether `env` starts with every layer of `base`: the env image is built on that base.
 #[must_use]
-pub fn rootfs_prefix(base: &[LayerDigest], env: &[LayerDigest]) -> bool {
+pub(crate) fn rootfs_prefix(base: &[LayerDigest], env: &[LayerDigest]) -> bool {
     !base.is_empty() && env.starts_with(base)
 }
 
@@ -913,7 +913,7 @@ fn source_name_ok(name: &str) -> bool {
 /// The compile container: it removes itself, has a writable `/tmp` only, reaches the package
 /// index over the default bridge network, and mounts the sources read-only.
 #[must_use]
-pub fn compile_spec(image: &ImageId, sources: &Path, names: &[String]) -> ControlSpec {
+pub(crate) fn compile_spec(image: &ImageId, sources: &Path, names: &[String]) -> ControlSpec {
     let limits = HardLimits {
         pids_limit: 256,
         memory: String::from("2g"),
@@ -972,7 +972,11 @@ pub fn probe_spec(image: &ImageRef, env: &[(String, String)], command: &[String]
 /// A control container of `image` that runs `tail` under `timeout`, with `env` set and a tmpfs at
 /// `/tmp`.
 #[must_use]
-pub fn timeout_spec(image: &ImageRef, env: &[(String, String)], tail: &[&str]) -> ControlSpec {
+pub(crate) fn timeout_spec(
+    image: &ImageRef,
+    env: &[(String, String)],
+    tail: &[&str],
+) -> ControlSpec {
     let limits = HardLimits {
         pids_limit: 64,
         memory: String::from("256m"),
@@ -1102,3 +1106,6 @@ pub trait ImageService: Send + Sync {
         image: &'a ImageRef,
     ) -> BoxFuture<'a, Result<semver::Version, ImageError>>;
 }
+
+#[cfg(test)]
+mod tests;
