@@ -30,7 +30,7 @@ Each file under `tests/` pins one module or seam.
 | File | Pins |
 |---|---|
 | `guard_resolve.rs` | configuration loading, layering and preflight |
-| `guard_signal.rs` | the signal guard; it never spawns a process |
+| `guard_signal.rs` | the `/proc` stat reader and the source scan for shared control markers; it never spawns a process (the signal guard is `src/supervise/signal/tests.rs`) |
 | `guard_supervise.rs` | records, liveness, events, stops and reaping; it spawns |
 | `guard_frames.rs` | the framing property and the literal frame cases |
 | `guard_store.rs` | what a stopped writer leaves, append-only files, the frozen layout |
@@ -59,5 +59,5 @@ CANDLER_GOLDEN_CORPUS=<corpus> CANDLER_GOLDEN_REPORT=<file> \
   cargo nextest run -p candler-core --run-ignored only -E 'test(/^guard_golden::/)'
 ```
 
-`guard_supervise` and `guard_seams` spawn processes. Run `guard_signal` first and only spawn when it
-passes against unmodified `src/`.
+`guard_supervise` and `guard_seams` spawn processes. Run the `supervise::signal` tests of the lib binary first and only spawn when they
+pass against unmodified `src/`.

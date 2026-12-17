@@ -55,14 +55,14 @@ fn docker(args: &[&str]) -> (bool, String) {
         .expect("docker runs");
     (
         out.status.success(),
-        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stdout).into_owned(), // BORROW: .into_owned() gives the text its own copy
     )
 }
 
 /// The id of the image `reference`, when docker holds it.
 fn image_id(reference: &str) -> Option<String> {
     let (ok, out) = docker(&["image", "inspect", "--format", "{{.Id}}", reference]);
-    ok.then(|| out.trim().to_owned())
+    ok.then(|| out.trim().to_owned()) // BORROW: .to_owned() gives the id its own text
 }
 
 /// A job id with random digits, so that its containers and networks are its own.
@@ -71,8 +71,8 @@ fn random_job() -> JobId {
 }
 
 /// The production controls' world for one harness: the agent base image, the fake model's image,
-/// the production gateway sidecar's image, and a runtime over them. [`World::finish`] removes, by
-/// exact id, the images this world made and checks that no container of its job is left.
+/// the production gateway sidecar's image, and a runtime over them. Dropping it removes, by exact
+/// id, the images this world made, and [`World::finish`] checks that no container of its job is left.
 struct World {
     dir: tempfile::TempDir,
     rt: Runtime,
@@ -200,28 +200,8 @@ impl World {
         }
     }
 
-    /// Removes what the world made, by exact id, and checks that no container is left behind.
+    /// Checks that no container of the job is left behind, then removes the images (by [`Drop`]).
     fn finish(self) {
-        if self.fake_made
-            && let Some(id) = image_id(&self.fake_tag)
-        {
-            assert!(
-                docker(&["image", "rm", &id]).0,
-                "removing the fake model's image"
-            );
-        }
-        if self.sidecar.1 {
-            assert!(
-                docker(&["image", "rm", &self.sidecar.0]).0,
-                "removing the sidecar image"
-            );
-        }
-        if self.base_made {
-            assert!(
-                docker(&["image", "rm", &self.base.id.0]).0,
-                "removing the agent base image"
-            );
-        }
         for key in ["candler.job", "candler.control_job"] {
             let label = format!("label={key}={}", self.rt.job);
             let (_, left) = docker(&["ps", "-aq", "--filter", &label]);
@@ -230,6 +210,20 @@ impl World {
                 "",
                 "no container of the job is left behind ({key})"
             );
+        }
+    }
+}
+
+impl Drop for World {
+    /// Removes, by exact id, the images this world made, whether the test ended or panicked.
+    fn drop(&mut self) {
+        let fake = self.fake_made.then(|| image_id(&self.fake_tag)).flatten();
+        let sidecar = self.sidecar.1.then(|| self.sidecar.0.clone()); // BORROW: .clone() copies the id out
+        let base = self.base_made.then(|| self.base.id.0.clone()); // BORROW: .clone() copies the id out
+        for id in [fake, sidecar, base].into_iter().flatten() {
+            if !docker(&["image", "rm", &id]).0 {
+                eprintln!("the test image {id} was not removed");
+            }
         }
     }
 }
@@ -381,9 +375,10 @@ fn check(harness: &str, stored: &Stored) -> Vec<String> {
         ));
     }
     let context = line.map(|line| &line["context"]);
-    if context.and_then(|context| context["system"].as_str()) != Some(system.as_str())
+    if context.and_then(|context| context["system"].as_str()) != Some(system.as_str()) // BORROW: explicit .as_str()
         || context.and_then(|context| context["first_message"].as_str())
             != Some(first_message.as_str())
+    // BORROW: explicit .as_str()
     {
         problems.push(format!(
             "{harness}: the event differs from the gateway's line"
