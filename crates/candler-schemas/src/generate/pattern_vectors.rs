@@ -1,11 +1,10 @@
-#![cfg(test)]
 //! The patterns of the new text formats read alike in every engine.
 
 use std::path::Path;
 use std::str::FromStr;
 
-use candler_schemas::generate::GeneratedSchema;
-use candler_schemas::primitives::{BootId, FieldPath, FormatError, JobId, Marker, SecretName};
+use crate::generate::GeneratedSchema;
+use crate::primitives::{BootId, FieldPath, FormatError, JobId, Marker, SecretName};
 use schemars::JsonSchema;
 use serde_json::{Value, json};
 
