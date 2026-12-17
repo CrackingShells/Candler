@@ -17,7 +17,7 @@ use candler_core::jobs::orchestrate::session::cells_of;
 use candler_core::resolve::config::{Config, UserConfig};
 use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput};
 use candler_core::resolve::preflight::{ResolveError, Resolver};
-use candler_core::resolve::steps::session::SessionModeStep;
+use candler_core::resolve::steps::session::{SessionModeStep, SessionRefusal};
 use candler_core::runner::plan::{Force, PlanCtx, PlanError, PlanMode, plan_runs};
 use candler_harness::driver::HarnessDriver as _;
 use candler_harness::spec::{Cell, Workspace};
@@ -248,7 +248,7 @@ async fn session_resolve_table() {
                 );
             }
             (Err(check), Err(ResolveError::Session(refusal))) => {
-                assert_eq!(refusal.check(), *check, "{}: failed check", row.name);
+                assert_eq!(failed_check(&refusal), *check, "{}: failed check", row.name);
                 assert_eq!(
                     Refusal::code(&refusal).as_str(),
                     "experiment.session_refused",
@@ -430,7 +430,7 @@ async fn session_resolve_settles_each_cell() {
     ] {
         match planned(&factor_modes(levels), &[], capable).await {
             Err(PlanError::Session(refusal)) => {
-                assert_eq!(refusal.check(), check, "{name}");
+                assert_eq!(failed_check(&refusal), check, "{name}");
                 assert_eq!(
                     Refusal::code(&refusal).as_str(),
                     "experiment.session_refused"
@@ -444,7 +444,7 @@ async fn session_resolve_settles_each_cell() {
     }
     match resolve(&[(paths::RUNNER_IDLE_S, json!(5))], true).await {
         Err(ResolveError::Session(refusal)) => {
-            assert_eq!(refusal.check(), "idle_s_needs_session@1");
+            assert_eq!(failed_check(&refusal), "idle_s_needs_session@1");
         }
         other => panic!("idle in [fixed] without a mode: {:?}", other.is_ok()),
     }
@@ -1581,5 +1581,13 @@ async fn a_refused_hook_log_is_not_archived() {
             !ran.run_dir.join("raw/hooks.jsonl.gz").exists(),
             "{name}: no archive"
         );
+    }
+}
+
+/// The name of the check a refusal says failed, read from the public field of its variant.
+fn failed_check(refusal: &SessionRefusal) -> &str {
+    match refusal {
+        SessionRefusal::Refused { check, .. } => check.as_str(),
+        other => panic!("an unknown refusal: {other:?}"),
     }
 }

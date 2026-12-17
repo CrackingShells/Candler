@@ -77,7 +77,7 @@ impl SessionRefusal {
 
     /// The check that failed, as `name@token`.
     #[must_use]
-    pub fn check(&self) -> &str {
+    pub(crate) fn check(&self) -> &str {
         match self {
             Self::Refused { check, .. } => check.as_str(),
         }
