@@ -133,7 +133,7 @@ impl EndFacts for HookFacts {
 /// `run_dir`. The harness's state directories are made here too, so the mounted directory and
 /// the state paths are one place.
 #[must_use]
-pub fn agent_home(run_dir: &Path) -> PathBuf {
+pub(crate) fn agent_home(run_dir: &Path) -> PathBuf {
     run_dir.join("home")
 }
 
