@@ -40,6 +40,7 @@ use candler_core::resolve::layers::Resolution;
 use candler_core::runner::plan::experiment_of;
 use candler_core::store::Store;
 use candler_core::store::layout::StoreLayout;
+use candler_core::supervise::EventSink as _;
 use candler_schemas::execution::{
     EventPayload, ExperimentFile, JobEnd, JobRecord, JobState, SupervisorIdentity,
 };
@@ -793,10 +794,8 @@ fn job_in(store: &Path, id: &str, events: Option<&str>) -> JobDir {
         fs::write(dir.path().join("events.jsonl"), log).unwrap();
     } else {
         let events = JobEvents::open(&dir).unwrap();
-        events.append(None, EventPayload::job_started()).unwrap();
-        events
-            .append(None, EventPayload::job_ended(JobEnd::Completed))
-            .unwrap();
+        events.emit(None, EventPayload::job_started());
+        events.emit(None, EventPayload::job_ended(JobEnd::Completed));
     }
     dir
 }

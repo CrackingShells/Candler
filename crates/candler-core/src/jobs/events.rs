@@ -8,7 +8,6 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::str::FromStr;
-use std::sync::{Mutex, PoisonError};
 
 use candler_schemas::execution::{Envelope, EventPayload};
 use candler_schemas::primitives::{JobId, RunKey, Timestamp};
@@ -41,7 +40,6 @@ pub struct Tail {
 pub struct JobEvents {
     job: JobId,
     path: PathBuf,
-    failure: Mutex<Option<JobError>>,
 }
 
 impl JobEvents {
@@ -59,7 +57,6 @@ impl JobEvents {
         Ok(Self {
             job: dir.job().clone(), // BORROW: the log owns its job id
             path,
-            failure: Mutex::new(None),
         })
     }
 
@@ -69,7 +66,7 @@ impl JobEvents {
     /// # Errors
     /// [`JobError::Io`] when the log cannot be written, [`JobError::Corrupt`] when its last line
     /// is not an event.
-    pub fn append(
+    pub(crate) fn append(
         &self,
         run: Option<&RunKey>,
         payload: EventPayload,
@@ -127,17 +124,6 @@ impl JobEvents {
         Ok(envelope)
     }
 
-    /// Whether every `emit` so far was written; the first failure is kept.
-    ///
-    /// # Errors
-    /// The first [`JobError`] an `emit` met.
-    pub fn health(&self) -> Result<(), JobError> {
-        match &*self.failure.lock().unwrap_or_else(PoisonError::into_inner) {
-            Some(error) => Err(error.clone()), // BORROW: the caller gets its own copy
-            None => Ok(()),
-        }
-    }
-
     /// The complete lines from `from` on. A torn last line is left for the next call; an unknown
     /// event kind is kept as read.
     ///
@@ -189,12 +175,9 @@ impl JobEvents {
 
 impl EventSink for JobEvents {
     fn emit(&self, run: Option<&RunKey>, payload: EventPayload) {
-        if let Err(error) = self.append(run, payload) {
-            let mut failure = self.failure.lock().unwrap_or_else(PoisonError::into_inner);
-            if failure.is_none() {
-                *failure = Some(error);
-            }
-        }
+        // The sink cannot report: nothing reads a failed write, and the log's own reader meets
+        // the torn or missing line.
+        let _written = self.append(run, payload);
     }
 }
 

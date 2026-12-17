@@ -20,7 +20,7 @@ const NETWORK_CALLS: u32 = 4;
 
 /// The longest a session's teardown takes: the label sweep at its limit, then every docker call of
 /// the gateway's and the networks' destruction at its deadline. A stopped job's end waits for it.
-pub const TEARDOWN_ALLOWANCE: std::time::Duration = SWEEP_LIMIT
+pub(crate) const TEARDOWN_ALLOWANCE: std::time::Duration = SWEEP_LIMIT
     .saturating_add(CALL_DEADLINE.saturating_mul(GATEWAY_CALLS.saturating_add(NETWORK_CALLS)));
 
 /// What a teardown could not remove.
@@ -28,14 +28,6 @@ pub const TEARDOWN_ALLOWANCE: std::time::Duration = SWEEP_LIMIT
 pub struct TeardownReport {
     /// What stayed behind, one line each: the gateway, or a network by name, and why.
     pub incomplete: Vec<String>,
-}
-
-impl TeardownReport {
-    /// Whether everything the session made is gone.
-    #[must_use]
-    pub const fn complete(&self) -> bool {
-        self.incomplete.is_empty()
-    }
 }
 
 impl JobSession {

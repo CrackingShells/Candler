@@ -22,8 +22,7 @@ use self::config::check_config;
 use self::schedule::Scheduler;
 use self::servers::check_servers;
 use self::session::{
-    DockerHost, EnvSecrets, JobHost, JobSession, OrchestrateError, cells_of, image_of,
-    record_packages,
+    EnvSecrets, JobHost, JobSession, OrchestrateError, cells_of, image_of, record_packages,
 };
 use crate::isolation::model::{ImageId, ImageRef, SweepScope};
 use crate::jobs::model::{JobControl, JobOutcome, JobSpec};
@@ -31,11 +30,6 @@ use crate::refusal::record_of;
 use crate::runner::plan::{Force, Levels, PlanCtx, PlanMode, experiment_of, plan_runs};
 use crate::runner::references::repin;
 use crate::runner::{JobMeter, Runtime};
-
-/// Runs the runs of `spec` under `rt` on the machine's docker and says how the job ended.
-pub fn orchestrate(rt: Runtime, spec: JobSpec, ctl: JobControl) -> BoxFuture<'static, JobOutcome> {
-    orchestrate_with(rt, spec, ctl, Arc::new(DockerHost::default()))
-}
 
 /// Runs the runs of `spec` under `rt` on `host` and says how the job ended.
 pub fn orchestrate_with(

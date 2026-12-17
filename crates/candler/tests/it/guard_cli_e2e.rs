@@ -430,9 +430,9 @@ fn make_job(layout: &StoreLayout, id: &JobId, end: Option<JobEnd>) {
         .unwrap();
     let dir = JobDir::create(layout, id.clone(), &record).unwrap(); // BORROW: .clone() gives the directory its own id
     let events = JobEvents::open(&dir).unwrap();
-    events.append(None, EventPayload::job_started()).unwrap();
+    events.emit(None, EventPayload::job_started());
     if let Some(end) = end {
-        events.append(None, EventPayload::job_ended(end)).unwrap();
+        events.emit(None, EventPayload::job_ended(end));
     }
 }
 

@@ -247,7 +247,7 @@ pub fn gates_body(
             // BORROW: the marker is the run key, as a run's own processes carry it
             .marker(key.to_string().parse().expect("a marker"))
             .run(key)
-            .record_dir(dir.children_dir())
+            .record_dir(dir.path().join("children"))
             .build()
             .expect("a request");
         let agent = rt.supervisor.spawn(request).expect("the agent's client");

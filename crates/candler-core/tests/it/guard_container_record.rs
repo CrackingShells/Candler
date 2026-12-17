@@ -163,7 +163,7 @@ fn isolation_with(
 
 /// The files of `children/` of `dir`, by name.
 fn children_of(dir: &JobDir) -> BTreeSet<String> {
-    children_of_dir(&dir.children_dir())
+    children_of_dir(&dir.path().join("children"))
 }
 
 /// A sweeper that destroys nothing.
@@ -256,7 +256,7 @@ async fn create_records_before_start() {
     assert!(!calls[0].starts_with("create run "), "{calls:?}");
     assert_eq!(calls[1], format!("inspect {}", id.as_str())); // BORROW: explicit .as_str()
 
-    let path = dir.children_dir().join(record_name(&id));
+    let path = dir.path().join("children").join(record_name(&id));
     let written: Value =
         serde_json::from_slice(&fs::read(&path).expect("the record file")).expect("record JSON");
     let schema: Value = serde_json::from_slice(
@@ -504,7 +504,8 @@ fn script_agent(rig: &Rig, id: &ContainerId, key: &RunKey) {
 fn children_dir(rig: &Rig) -> PathBuf {
     JobDir::open(rig.store.layout(), &rig.job)
         .expect("the job directory")
-        .children_dir()
+        .path()
+        .join("children")
 }
 
 /// The name of the record file of the container `id`.
@@ -1027,7 +1028,7 @@ fn env_reaches_the_harness_process() {
     let read: Arc<dyn DockerDriver> = Arc::new(RecordingDocker::new());
     let isolation = isolation_with(read, Arc::new(RecordingDestroyer::new()), &dir, &current)
         .with_dirs(DockerDirs {
-            children: dir.children_dir(),
+            children: dir.path().join("children"),
             project_root: work.path().to_path_buf(),
             store_root: work.path().to_path_buf(),
         });
@@ -1205,7 +1206,7 @@ mod unstarted_destroy {
                 fake = fake.with_attach_refused();
             } else {
                 // The record cannot be written: `children/` is a file.
-                let children = dir.children_dir();
+                let children = dir.path().join("children");
                 let _ = fs::remove_dir_all(&children);
                 fs::write(&children, b"not a directory").expect("a file in the way");
             }

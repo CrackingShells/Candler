@@ -22,7 +22,7 @@ use candler_core::evaluation::engine::{
     EvaluateReport, EvaluateRequest, EvaluatorSlots, RunSelection, evaluate, evaluate_reporting,
 };
 use candler_core::evaluation::selection::select::select;
-use candler_core::jobs::slots::{Holder, Slots, default_evaluator_slots, evaluator_slots_dir};
+use candler_core::jobs::slots::{Holder, Slots};
 use candler_core::store::Store;
 use candler_core::store::outcome::OutcomeWriter;
 use candler_core::supervise::{EventSink, Supervisor};
@@ -700,17 +700,6 @@ async fn a_regrade_that_changes_a_value_is_an_i4_violation() {
     );
 }
 
-/// Guards: E2 (the default pool size) — an evaluator is short and CPU-bound, so the default pool
-/// is half the CPUs rounded down and never fewer than one. Oracle: the table written by hand,
-/// 0, 1, 2, 3, 4 and 16 CPUs giving 1, 1, 1, 1, 2 and 8.
-/// Bite: use the CPU count whole (16 gives 16).
-#[test]
-fn e2_default_evaluator_slots_follow_the_cpu_count() {
-    for (cpus, slots) in [(0, 1), (1, 1), (2, 1), (3, 1), (4, 2), (16, 8)] {
-        assert_eq!(default_evaluator_slots(cpus), slots, "{cpus} CPUs");
-    }
-}
-
 /// Reads the lines `<pid> start|end` of a marks file, in the order they were written.
 fn marks(file: &Path) -> Vec<(String, bool)> {
     fs::read_to_string(file)
@@ -853,7 +842,7 @@ async fn e2_agent_slots_held_by_a_job_do_not_delay_an_evaluator() {
         "the agent pool is full"
     );
     let slots = EvaluatorSlots {
-        dir: evaluator_slots_dir(&state),
+        dir: state.join("candler").join("evaluator-slots"),
         count: NonZeroU32::MIN,
         job: "an-evaluate-job".to_owned(),
     };

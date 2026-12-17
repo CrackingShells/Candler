@@ -28,7 +28,7 @@ use crate::runner::plan::{CellId, RunPlan};
 /// Why the check refused the job.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
-pub enum ConfigCheckError {
+pub(crate) enum ConfigCheckError {
     /// The harness's own check reports a finding for what Candler installed, or the driver cannot
     /// describe the cell.
     #[error(transparent)]
@@ -222,7 +222,10 @@ fn installed_at(plan: &Plan) -> (String, String) {
 /// # Errors
 /// [`ConfigCheckError::Driver`] with [`DriverError::HarnessRejectedInput`] when the harness
 /// reports a finding, and [`ConfigCheckError::Check`] when the check could not run.
-pub async fn check_config(rt: &mut Runtime, plans: &[RunPlan]) -> Result<(), ConfigCheckError> {
+pub(crate) async fn check_config(
+    rt: &mut Runtime,
+    plans: &[RunPlan],
+) -> Result<(), ConfigCheckError> {
     let isolation: Arc<dyn Isolation> = rt // TRAIT_OBJECT: the runtime's isolation, or a fake in tests
         .isolation
         .clone() // BORROW: the check shares the runtime's isolation

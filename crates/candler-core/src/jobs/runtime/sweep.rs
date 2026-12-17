@@ -67,7 +67,7 @@ fn killed(
 /// The sweeper a job's supervisor installs: on Linux it reads the environment of every process
 /// of the same user and kills the ones whose `CANDLER_RUN` is the marker exactly. Elsewhere it
 /// finds nothing.
-pub struct ProcMarkerSweeper {
+pub(crate) struct ProcMarkerSweeper {
     guard: Arc<Guard>,
     // TRAIT_OBJECT: the sink is the job's log, or none
     events: Option<Arc<dyn EventSink>>,
@@ -76,7 +76,7 @@ pub struct ProcMarkerSweeper {
 impl ProcMarkerSweeper {
     /// A sweeper that kills through `guard`.
     #[must_use]
-    pub const fn new(guard: Arc<Guard>) -> Self {
+    pub(crate) const fn new(guard: Arc<Guard>) -> Self {
         Self {
             guard,
             events: None,
@@ -86,7 +86,7 @@ impl ProcMarkerSweeper {
     /// The same sweeper, recording each refusal of the guard to `events`.
     #[must_use]
     // TRAIT_OBJECT: the sink is the job's log
-    pub fn with_events(mut self, events: Arc<dyn EventSink>) -> Self {
+    pub(crate) fn with_events(mut self, events: Arc<dyn EventSink>) -> Self {
         self.events = Some(events);
         self
     }
@@ -190,7 +190,7 @@ fn zombies(guard: &Guard) -> Vec<(u32, ProcessStart)> {
 /// spawn is in flight. Each wait names one process id. Reaping sends no signal. Returns how many
 /// were reaped.
 #[must_use]
-pub fn reap_zombies(guard: &Guard) -> usize {
+pub(crate) fn reap_zombies(guard: &Guard) -> usize {
     zombies(guard)
         .into_iter()
         .filter(|(pid, _)| reap_one(*pid))
@@ -203,7 +203,7 @@ pub fn reap_zombies(guard: &Guard) -> usize {
 /// then not found, or already waited for by the runtime that spawned it; it is never taken in
 /// the tick that first sees it. Returns how many were reaped.
 #[must_use]
-pub fn reap_confirmed(guard: &Guard, previous: &mut Vec<(u32, ProcessStart)>) -> usize {
+pub(crate) fn reap_confirmed(guard: &Guard, previous: &mut Vec<(u32, ProcessStart)>) -> usize {
     let now = zombies(guard);
     let mut reaped = 0;
     let mut kept = Vec::new();

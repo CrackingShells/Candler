@@ -31,14 +31,14 @@ const POLL: Duration = Duration::from_millis(50);
 /// its own, apart from the agent pool at `<state>/candler/slots`, so that a held agent slot never
 /// delays an evaluator and the reverse.
 #[must_use]
-pub fn evaluator_slots_dir(state: &Path) -> PathBuf {
+pub(crate) fn evaluator_slots_dir(state: &Path) -> PathBuf {
     state.join("candler").join("evaluator-slots")
 }
 
 /// The size of the evaluator pool when `slots.evaluators` is not set: half of `cpus`, rounded down,
 /// and at least 1. Evaluators are short and CPU-bound, while the agents mostly wait on the model.
 #[must_use]
-pub fn default_evaluator_slots(cpus: usize) -> u32 {
+pub(crate) fn default_evaluator_slots(cpus: usize) -> u32 {
     u32::try_from(cpus / 2).unwrap_or(u32::MAX).max(1)
 }
 
@@ -196,12 +196,6 @@ impl Slots {
         })
     }
 
-    /// How many slots there are.
-    #[must_use]
-    pub const fn count(&self) -> u32 {
-        self.count
-    }
-
     /// Waits for a free slot and takes it. Waiters of this process queue in order for a permit;
     /// a permit holder then tries the files, every 50 ms while other processes hold every slot,
     /// on a blocking thread.
@@ -343,3 +337,6 @@ fn read_holder(path: &Path) -> Option<Holder> {
         run: file.run,
     })
 }
+
+#[cfg(test)]
+mod tests;

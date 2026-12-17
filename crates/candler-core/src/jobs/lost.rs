@@ -126,7 +126,7 @@ pub struct RecoverReport {
 impl RecoverReport {
     /// The report of a job that a supervisor still holds.
     #[must_use]
-    pub fn not_lost() -> Self {
+    pub(crate) fn not_lost() -> Self {
         Self {
             outcome: RecoverOutcome::NotLost,
             ..Self::default()
@@ -135,7 +135,7 @@ impl RecoverReport {
 
     /// The report of a job whose supervisor has not yet begun: its log has no `job.started`.
     #[must_use]
-    pub fn starting() -> Self {
+    pub(crate) fn starting() -> Self {
         Self {
             outcome: RecoverOutcome::Starting,
             ..Self::default()
@@ -144,7 +144,7 @@ impl RecoverReport {
 
     /// The report of a job whose log already has a `job.ended`.
     #[must_use]
-    pub fn already_ended() -> Self {
+    pub(crate) fn already_ended() -> Self {
         Self {
             outcome: RecoverOutcome::AlreadyEnded,
             ..Self::default()

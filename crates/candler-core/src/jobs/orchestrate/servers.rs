@@ -26,12 +26,12 @@ use crate::runner::plan::RunPlan;
 ///
 /// The wait catches a server that crashes as it starts: an import error, a missing file, a missing
 /// variable. It does not catch a server that starts and never answers MCP.
-pub const SERVER_START_WAIT: Duration = Duration::from_secs(3);
+pub(crate) const SERVER_START_WAIT: Duration = Duration::from_secs(3);
 
 /// Why the start check refused the job.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
-pub enum ServerCheckError {
+pub(crate) enum ServerCheckError {
     /// A declared server exited when it was started.
     #[error("the server `{key}` exited at start: {output}")]
     Server {
@@ -64,7 +64,7 @@ fn failed(detail: &impl ToString) -> ServerCheckError {
 /// # Errors
 /// [`ServerCheckError::Server`] with the server's key and its output when one exited, and
 /// [`ServerCheckError::ServerCheck`] when the check itself could not run.
-pub async fn check_servers(rt: &Runtime, plans: &[RunPlan]) -> Result<(), ServerCheckError> {
+pub(crate) async fn check_servers(rt: &Runtime, plans: &[RunPlan]) -> Result<(), ServerCheckError> {
     let isolation = rt
         .isolation
         .as_ref()

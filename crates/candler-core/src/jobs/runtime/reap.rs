@@ -9,7 +9,7 @@ use rustix::process::{WaitOptions, waitpid};
 use crate::supervise::platform::{pid_of, process_start};
 
 /// The longest a killed process is waited for.
-pub const REAP_BOUND: Duration = Duration::from_secs(2);
+pub(crate) const REAP_BOUND: Duration = Duration::from_secs(2);
 /// The pause between two looks at a process that has not yet exited.
 const POLL: Duration = Duration::from_millis(10);
 
@@ -18,7 +18,7 @@ const POLL: Duration = Duration::from_millis(10);
 /// whose id now names another start is not waited for, and a process that is not this process's
 /// child is left to its parent. Returns how many were reaped.
 #[must_use]
-pub fn reap_by_pid(pids: &[StrayProcess]) -> usize {
+pub(crate) fn reap_by_pid(pids: &[StrayProcess]) -> usize {
     let started = Instant::now();
     let mut reaped = 0;
     for stray in pids {
