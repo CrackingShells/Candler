@@ -15,7 +15,7 @@ The rule is written in AGENTS.md, the boundary map holds on the tip, and the PR 
 ## Status
 ```mermaid
 graph TD
-    rule_and_close[Rule and close]:::planned
+    rule_and_close[Rule and close]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -26,7 +26,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `rule_and_close.md` | 📄 Leaf Task | ⬜ Planned |
+| `rule_and_close.md` | 📄 Leaf Task | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
