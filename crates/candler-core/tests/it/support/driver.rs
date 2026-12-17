@@ -19,6 +19,8 @@ use candler_schemas::primitives::FieldPath;
 use candler_schemas::raw::StreamName;
 use candler_schemas::trace::{EndedBy, Session};
 
+use super::job_orchestrate::QuietDriver;
+
 /// A harness driver whose stop waits `grace` when it is given one, whose plan is `fixed_plan`
 /// when it is given one, and whose plan holds the session hooks only when `hooks` says so.
 pub struct Graced<D> {
@@ -186,5 +188,111 @@ impl<D: HarnessDriver> HarnessDriver for Graced<D> {
 
     fn loaded_instructions(&self, stream: &StreamName, bytes: &[u8]) -> Vec<LoadedFile> {
         self.inner.loaded_instructions(stream, bytes)
+    }
+}
+
+
+/// The quiet harness with a live reader that reads Claude Code's stream-json, and an end of its
+/// own: the exit classifies as completed and the observed end as an agent error, so the end a run
+/// records says which of the two the core asked.
+pub struct ObservingDriver(pub QuietDriver);
+
+impl HarnessDriver for ObservingDriver {
+    fn config_check(
+        &self,
+        plan: &candler_harness::driver::Plan,
+    ) -> Option<candler_harness::spec::CommandSpec> {
+        self.0.config_check(plan)
+    }
+
+    fn read_config_check(&self, output: &[u8]) -> candler_harness::spec::CheckVerdict {
+        self.0.read_config_check(output)
+    }
+
+    fn workspace_instruction_file(&self) -> &'static str {
+        self.0.workspace_instruction_file()
+    }
+    fn layout(
+        &self,
+        path: &candler_schemas::primitives::FieldPath,
+    ) -> Option<candler_harness::driver::Target> {
+        self.0.layout(path)
+    }
+
+    fn base_image(&self) -> candler_harness::spec::BaseImage {
+        candler_harness::spec::BaseImage::new("base", Vec::new())
+    }
+
+    fn detect(&self, _sample: &[u8]) -> Option<semver::Version> {
+        None
+    }
+
+    fn id(&self) -> HarnessId {
+        self.0.id()
+    }
+
+    fn supported(&self) -> semver::VersionReq {
+        self.0.supported()
+    }
+
+    fn version_probe(&self) -> CommandSpec {
+        self.0.version_probe()
+    }
+
+    fn parse_version(&self, output: &[u8]) -> Result<semver::Version, DriverError> {
+        self.0.parse_version(output)
+    }
+
+    fn answer(&self, setting: AgentSetting) -> Answer {
+        self.0.answer(setting)
+    }
+
+    fn fact(&self, fact: DriverFact) -> Answer {
+        self.0.fact(fact)
+    }
+
+    fn gateway(&self) -> Option<GatewayEnv> {
+        self.0.gateway()
+    }
+
+    fn plan(&self, cell: &Cell<'_>, workspace: &Workspace<'_>) -> Result<Plan, DriverError> {
+        self.0.plan(cell, workspace)
+    }
+
+    fn stop(&self) -> StopSpec {
+        self.0.stop()
+    }
+
+    // TRAIT_OBJECT: the host hands out its trace reader as a trait object
+    fn live_reader(&self) -> Option<Box<dyn TraceReader>> {
+        Some(Box::new(
+            candler_harness_claude_code::ClaudeCodeReader::new(),
+        ))
+    }
+
+    // TRAIT_OBJECT: the host hands out its trace reader as a trait object
+    fn offline_reader(
+        &self,
+        _stream: &StreamName,
+        _servers: &[String],
+    ) -> Option<Box<dyn TraceReader>> {
+        None
+    }
+
+    fn classify_exit(&self, exit: &ProcessExit, sessions: &[Session]) -> EndedBy {
+        self.0.classify_exit(exit, sessions)
+    }
+
+    fn classify_end(
+        &self,
+        _exit: &ProcessExit,
+        _sessions: &[Session],
+        _observed: &Observed,
+    ) -> EndedBy {
+        EndedBy::agent_error(None)
+    }
+
+    fn collect(&self, workspace: &Workspace<'_>, observed: &Observed) -> Vec<CollectSpec> {
+        self.0.collect(workspace, observed)
     }
 }

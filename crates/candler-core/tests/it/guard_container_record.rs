@@ -775,7 +775,7 @@ fn harness_census_and_end_come_from_the_drivers_live_reader() {
     // TRAIT_OBJECT: the job takes its sink as a trait object
     let events: Arc<dyn EventSink> = Arc::new(Recorder::default());
     let mut runtime = rig.runtime_with_sink(events);
-    runtime.driver = Arc::new(support::job_orchestrate::ObservingDriver(
+    runtime.driver = Arc::new(support::driver::ObservingDriver(
         support::job_orchestrate::QuietDriver,
     ));
     let outcome = tokio::runtime::Builder::new_multi_thread()
