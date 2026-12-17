@@ -243,9 +243,16 @@ Cold green 2.3 s test time (26 s with the build), red 1.2 s, green again 1.3 s (
 
 ### CI edits Eliott must make (I did not touch these files)
 
-1. `.config/e2e-guards.txt`: replace the `preflight_e2e` line by the lib guard `runner::exec::tests::e2e::workspace_file_reads_and_refuses_a_write_in_docker`.
-2. `.config/nextest.toml`: add to the serial group `| (binary_id(candler-core) & test(/^runner::exec::tests::e2e::/))`.
-3. `.github/workflows/container-e2e.yml`: the job must also run the `candler-core` lib binary with `--run-ignored only` for that filter.
+`e2e-guards.txt` is generated, not written: its non-comment lines are the output of `cargo nextest list -p candler-core -p candler --test it --run-ignored only -E '<filter>' --message-format oneline`, and the Gates job (`ci.yml:115-126`) regenerates and diffs it. `--test it` selects the `it` binaries only, so a lib-binary guard would never be listed and the diff would fail. Both the listing and the run must select the lib binary too.
+
+1. Make the filter select the lib guard. In `.config/nextest.toml` (serial group, line 20) and in the `# filter:` line of `.config/e2e-guards.txt`, append, identically and character for character (the Gates job greps the nextest line for the file's text): `| (binary_id(candler-core) & test(/^runner::exec::tests::e2e::/))`. The filter is then `test(/^guard_container_e2e::/) | (test(/^guard_cli_e2e::/) & !test(/^guard_cli_e2e::shim_refusals::/)) | (binary_id(candler-core) & test(/^runner::exec::tests::e2e::/))`.
+2. Select the lib binary where the listing and the run are made: replace `--test it` by `--lib --test it` in the `cargo nextest list` of the Gates step of `ci.yml` (line 121), in the regeneration command of the `e2e-guards.txt` header (line 9), and in the `cargo nextest run` of `container-e2e.yml` (line 67). With `-p candler-core -p candler --lib --test it`, nextest lists the lib guard as `candler-core runner::exec::tests::e2e::workspace_file_reads_and_refuses_a_write_in_docker`.
+3. Regenerate `.config/e2e-guards.txt` with the header's command: `{ grep '^#' .config/e2e-guards.txt; cargo nextest list -p candler-core -p candler --lib --test it --run-ignored only -E '<filter>' --message-format oneline --color never; } > .config/e2e-guards.new && mv .config/e2e-guards.new .config/e2e-guards.txt` (then add back the Linux-only b09 line on a Mac, as the header says). This removes the `guard_container_e2e::preflight_e2e` line and adds the lib line.
+4. Until these edits are made, the stale `preflight_e2e` line of `e2e-guards.txt` keeps the Gates job red (the listing no longer has it).
+
+### BREAKING CHANGE footer of `5b33c915` is incomplete
+
+The footer misses these `gather.rs` items, all narrowed from `pub` to `pub(crate)`: `with_context_start`, `Spent` (with `usage` and `facts_tokens`), `spent`, `read_facts`, `Collected`, `collect_commands`, `collect_home`, `StreamRead` (its never-read field `observed` is also removed), `store_stream`, `read_stream`, `resolved_record` and `glob_regex`. (`collect_outputs` is named in the footer; `collect_files` and `OutputDigest` stay `pub`.) The PR body should carry this sentence. The complete list is the `-pub` lines of `git show 5b33c915 -- crates/candler-core/src`.
 
 ### Counts (filter of joint 1, `--run-ignored all`)
 
