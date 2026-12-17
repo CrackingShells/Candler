@@ -29,7 +29,7 @@ use candler_schemas::process::ExitStatus;
 use candler_test_core::fakes::docker::FakeJobView;
 use candler_test_core::fakes::events::Silent;
 use futures::FutureExt as _;
-use rustix::process::Signal;
+use rustix::process::{Pid, Signal, kill_process_group};
 
 use candler_test_core::fixtures::ids::{job, run_key};
 
@@ -280,11 +280,10 @@ async fn b13_client_killed_container_gone() {
             .expect("the docker client starts");
         let container = wait_for_container(&rig, &current);
 
-        // The client dies; the signal guard is the only thing that signals it.
-        rig.supervisor
-            .guard()
-            .signal_group(child.record().pgid(), Signal::KILL)
-            .expect("the guard signals the client's group");
+        // The client dies; the test signals its recorded group itself.
+        let group = Pid::from_raw(i32::try_from(child.record().pgid()).expect("a group number"))
+            .expect("a group is not zero");
+        kill_process_group(group, Signal::KILL).expect("the client's group is signalled");
         let exit = child.wait().await.expect("the client is reaped");
         assert_eq!(exit.ended, Ended::Exited);
         assert!(

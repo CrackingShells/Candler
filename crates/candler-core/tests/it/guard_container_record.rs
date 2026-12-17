@@ -2,7 +2,7 @@
 //! Guards for the record of a run's agent container: the isolation creates the container and
 //! writes its record through the job's recorder before the start is spawned, and every destroy
 //! path then finds the container recorded.
-//! The docker half is the recording fake of `test-support`; no test reaches docker.
+//! The docker half is the recording fake of `candler-test-core`; no test reaches docker.
 
 use crate::support;
 
@@ -1050,7 +1050,7 @@ fn env_reaches_the_harness_process() {
 mod unstarted_destroy {
     //! Guards for a container that was created and never ran: the run's creator destroys it by the id
     //! `docker create` returned, through the guard in the run's scope, and reports its own error.
-    //! The docker half is the recording fake of `test-support`; no test reaches docker.
+    //! The docker half is the recording fake of `candler-test-core`; no test reaches docker.
 
     use std::fs;
     use std::path::Path;

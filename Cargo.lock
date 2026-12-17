@@ -266,7 +266,6 @@ dependencies = [
 name = "candler-core"
 version = "0.23.0"
 dependencies = [
- "candler-core",
  "candler-harness",
  "candler-harness-claude-code",
  "candler-harness-opencode",

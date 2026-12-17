@@ -1,6 +1,6 @@
 //! Guards for the container guard and its callers, against recording fakes. No test here reaches
 //! docker: the read driver is scripted and the destroy driver is the recording one from
-//! `test-support`, so a mutated guard destroys nothing.
+//! `candler-test-core`, so a mutated guard destroys nothing.
 #![cfg(test)]
 
 use crate::support;

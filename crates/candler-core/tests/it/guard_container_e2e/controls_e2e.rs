@@ -191,18 +191,6 @@ impl ControlWorld {
         }
     }
 
-    /// The harness value of the job's resolution.
-    pub(crate) fn harness(&self) -> Value {
-        self.job.resolutions[0]
-            .resolution
-            .values
-            .iter()
-            .find(|value| value.path().as_str() == "harness")
-            .and_then(|value| value.value())
-            .map(|value| value.as_value().clone())
-            .expect("the resolution names a harness")
-    }
-
     /// Removes what the world made, by exact id, and checks that no container is left behind.
     pub(crate) fn finish(self) {
         if self.fake_made

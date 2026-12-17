@@ -18,11 +18,10 @@ from `candler-schemas`. Layering is [R01 §Workspace](../../__design__/architect
 | `store` | `Store` with `layout` (every path), `blob` (write-once content), `run` (a run written step by step and sealed by `run.done`) and `outcome` (outcome files, never replaced). Unix only. |
 | `import` | `assemble::import` writes a legacy results folder into a store. `read` types the folder, `manifest` maps runs to run manifests, `grading` maps rows to outcome records, `assets` and `streams` import files and traces, `rules` carries the caller's domain names, `report` states every difference. |
 
-## Feature
+## Dev-dependencies
 
-`test-support` exposes the signal guard's `Signaller` and `supervise::http`. It is off by default. The
-crate's own tests turn it on through the dev-dependency on itself; no other crate enables it.
-`candler-harness-claude-code` is a dev-dependency of this crate and reaches the tests only.
+`candler-harness-claude-code` and `candler-harness-opencode` are dev-dependencies of this crate and
+reach the tests only.
 
 ## Guard files
 

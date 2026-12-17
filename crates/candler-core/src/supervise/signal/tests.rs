@@ -1,16 +1,24 @@
 //! Guards for the rules of the signal guard, decided over made-up facts: what the guard refuses,
 //! what it lets through and which process or group it names. Nothing here reads the system or sends
-//! a signal, so a mutated rule cannot signal anything. The reader and the delivery of a signal are
-//! held by `tests/it/guard_signal.rs`, over real processes.
+//! a signal, so a mutated rule cannot signal anything. The table and the delivery of a signal are
+//! held below over real `sleep` leaders and a recording signaller, so a mutated guard signals
+//! nothing; the reader of `/proc` is held by `tests/it/guard_signal.rs`.
+
+use std::os::unix::process::CommandExt;
+use std::process::{Child, Command};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use candler_schemas::primitives::Marker;
 use candler_schemas::process::ProcessStart;
+use rustix::io::Errno;
+use rustix::process::{Pid, Signal};
 
-use super::ProcFacts;
 use super::decide::{
     Caller, GroupFacts, GroupVerdict, Held, StrayFacts, StrayVerdict, decide_adopted, decide_group,
     decide_marked, decide_register,
 };
+use super::{Guard, ProcFacts, SignalError, Signaller, control_marker};
+use crate::supervise::platform::process_start;
 
 /// The caller of the rows below.
 const CALLER: Caller = Caller {
@@ -568,4 +576,224 @@ fn signal_adopted_orders_linux_starts_by_boot_and_ticks() {
             );
         }
     }
+}
+
+/// Records each group it is asked to signal, signals nothing and answers `reply`. It does not
+/// signal single processes: the default answers `ENOSYS`.
+struct Fake {
+    calls: Mutex<Vec<(i32, i32)>>,
+    reply: Result<(), Errno>,
+}
+
+impl Signaller for Fake {
+    fn signal_group(&self, group: Pid, signal: Signal) -> Result<(), Errno> {
+        self.calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((group.as_raw_nonzero().get(), signal.as_raw()));
+        self.reply
+    }
+}
+
+impl Fake {
+    fn calls(&self) -> Vec<(i32, i32)> {
+        self.calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone() // BORROW: .clone() copies the log out of the lock
+    }
+}
+
+/// A live process that leads a group of its own, ended when it is dropped.
+struct Leader(Child);
+
+impl Leader {
+    /// Starts a `sleep` in a process group of its own.
+    fn start() -> Self {
+        let child = Command::new("sleep")
+            .arg("60")
+            .process_group(0)
+            .spawn()
+            .expect("sleep starts");
+        Self(child)
+    }
+
+    /// The process id of the leader, which is also its group.
+    fn pid(&self) -> u32 {
+        self.0.id()
+    }
+
+    /// Ends the leader and waits for it, so that its id names nothing.
+    fn end(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl Drop for Leader {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
+/// A guard over a fresh fake that answers `reply` to every signal.
+fn replying_guard(reply: Result<(), Errno>) -> (Guard, Arc<Fake>) {
+    let fake = Arc::new(Fake {
+        calls: Mutex::new(Vec::new()),
+        reply,
+    });
+    // TRAIT_OBJECT: the guard takes its signaller as a trait object
+    let signaller: Arc<dyn Signaller> = fake.clone(); // BORROW: .clone() shares the fake with the test
+    (Guard::new(signaller), fake)
+}
+
+/// A start that is not the start of the process it was read from.
+fn other_start(start: &ProcessStart) -> ProcessStart {
+    if matches!(start, ProcessStart::Unavailable) {
+        return ProcessStart::Unavailable;
+    }
+    let mut json = serde_json::to_value(start).expect("JSON");
+    let field = if json.get("usec").is_some() {
+        "usec"
+    } else {
+        "ticks"
+    };
+    let value = json
+        .get(field)
+        .and_then(serde_json::Value::as_u64)
+        .expect("a number");
+    if let Some(map) = json.as_object_mut() {
+        // BORROW: .to_owned() makes the owned key the map holds
+        map.insert(field.to_owned(), serde_json::json!(value.wrapping_add(1)));
+    }
+    serde_json::from_value(json).expect("a start")
+}
+
+/// Guards: I22 — a leader is signalled only while the table holds it and its start is the one it
+/// was registered with, read again from the system; a group the table never held, or one it
+/// forgot, is refused. Oracle: the fake's call log against a real leader whose start the test read;
+/// the table's own answer to `holds`.
+/// Bite: delete the `leader_start == held.recorded` comparison in `decide_group` (the other-start
+/// row signals); make `forget` keep the entry (the forgotten row signals).
+#[test]
+fn a_held_group_is_signalled_once_and_a_forgotten_or_unverified_one_is_refused() {
+    let leader = Leader::start();
+    let pid = leader.pid();
+    let start = process_start(pid);
+    let refused = |got: &Result<(), SignalError>| matches!(got, Err(SignalError::Refused { .. }));
+
+    // A leader registered with another start is not the process that was spawned.
+    let (guard, fake) = replying_guard(Ok(()));
+    assert_eq!(guard.register(pid, other_start(&start)), Ok(()));
+    let got = guard.signal_group(pid, Signal::KILL);
+    assert!(refused(&got), "a start that is not the leader's: {got:?}");
+    assert_eq!(fake.calls(), Vec::<(i32, i32)>::new());
+
+    // Another supervisor's table is another table.
+    let (stranger, stranger_fake) = replying_guard(Ok(()));
+    let got = stranger.signal_group(pid, Signal::KILL);
+    assert!(refused(&got), "never held: {got:?}");
+    assert_eq!(stranger_fake.calls(), Vec::<(i32, i32)>::new());
+
+    // The positive control: a group the table holds with a true start is signalled, once, with
+    // exactly that number.
+    let (guard, fake) = replying_guard(Ok(()));
+    assert_eq!(guard.register(pid, start), Ok(()));
+    assert!(guard.holds(pid));
+    assert_eq!(guard.signal_group(pid, Signal::TERM), Ok(()));
+    assert_eq!(
+        fake.calls(),
+        vec![(i32::try_from(pid).expect("fits"), Signal::TERM.as_raw())]
+    );
+
+    guard.forget(pid);
+    assert!(!guard.holds(pid));
+    let got = guard.signal_group(pid, Signal::KILL);
+    assert!(refused(&got), "a forgotten group: {got:?}");
+    assert_eq!(fake.calls().len(), 1, "a forgotten group was signalled");
+}
+
+/// Guards: I22 — numbers that name no group never enter the table, and the caller's own group is
+/// never a child's. Oracle: POSIX kill(2) for pid <= 1 (`kill(-1, sig)` signals every process the
+/// user owns); the real process id and group of the test process.
+/// Bite: delete the `pid == caller.group || pid == caller.pid` refusal in `decide_register`.
+#[test]
+fn the_table_never_holds_a_number_no_child_leads() {
+    let (guard, _fake) = replying_guard(Ok(()));
+    let own_pid = std::process::id();
+    let own_group = rustix::process::getpgrp().as_raw_nonzero().get();
+    for (label, number) in [
+        ("zero", 0),
+        ("init", 1),
+        ("minus one as a raw u32", u32::MAX),
+        ("a negative number as a raw u32", 0xFFFF_FFF0),
+        ("own group", u32::try_from(own_group).expect("positive")),
+        ("own pid", own_pid),
+    ] {
+        let got = guard.register(number, ProcessStart::Unavailable);
+        assert!(
+            matches!(got, Err(SignalError::Refused { .. })),
+            "register accepted {label}: {got:?}"
+        );
+        assert!(!guard.holds(number), "the table holds {label}");
+    }
+}
+
+/// Guards: I22 — a group with no member reads `Gone` and nothing is sent to it; a signal the
+/// system answers `ESRCH` reads `Gone`; any other system error is `Failed`, never `Gone` or a
+/// refusal. Oracle: the fake's call log and its scripted answers; POSIX kill(2) for the meaning of
+/// `ESRCH` (no such process) and `EPERM`. A process id above the largest the kernels allow
+/// (4194304 on Linux) names no process, and a leader that was ended and waited for names none.
+/// Bite: answer `Failed` for `ESRCH` in `Guard::signal_group`; drop the `group_populated` test in
+/// `decide_group` (the ended leader is signalled).
+#[test]
+fn a_group_that_is_gone_reads_gone_and_a_system_error_reads_failed() {
+    // No process has this id, so the table's group has no member.
+    let (guard, fake) = replying_guard(Ok(()));
+    let mut ended = Leader::start();
+    let start = process_start(ended.pid());
+    let gone = ended.pid();
+    ended.end();
+    assert_eq!(guard.register(gone, start), Ok(()));
+    assert_eq!(
+        guard.signal_group(gone, Signal::KILL),
+        Err(SignalError::Gone)
+    );
+    assert_eq!(
+        fake.calls(),
+        Vec::<(i32, i32)>::new(),
+        "a gone group was signalled"
+    );
+
+    // The leader is true and the system says the group vanished between the check and the signal.
+    let leader = Leader::start();
+    let start = process_start(leader.pid());
+    let (guard, fake) = replying_guard(Err(Errno::SRCH));
+    assert_eq!(guard.register(leader.pid(), start.clone()), Ok(())); // BORROW: .clone() seeds one start per row
+    assert_eq!(
+        guard.signal_group(leader.pid(), Signal::TERM),
+        Err(SignalError::Gone)
+    );
+    assert_eq!(fake.calls().len(), 1, "the signal was not attempted");
+
+    // Any other error is the system's, and says so.
+    let (guard, fake) = replying_guard(Err(Errno::PERM));
+    assert_eq!(guard.register(leader.pid(), start), Ok(()));
+    let got = guard.signal_group(leader.pid(), Signal::TERM);
+    assert!(
+        matches!(&got, Err(SignalError::Failed { detail }) if !detail.is_empty()),
+        "{got:?}"
+    );
+    assert_eq!(fake.calls().len(), 1);
+}
+
+/// Guards: I22 — no two control calls share a marker, so the sweep after one cannot end another.
+/// Oracle: two markers read from `control_marker`; the documented form `control-<pid>-<n>`.
+/// Bite: give `control_marker` a fixed value.
+#[test]
+fn no_two_control_calls_share_a_marker() {
+    let (first, second) = (control_marker(), control_marker());
+    assert_ne!(first, second, "two control calls share a marker");
+    // BORROW: explicit .as_str() instead of Deref coercion
+    assert!(first.as_str().starts_with("control-"));
 }
