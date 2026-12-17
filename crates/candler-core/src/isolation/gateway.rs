@@ -54,7 +54,7 @@ impl SecretValue {
 
     /// The value, for the one place that needs it.
     #[must_use]
-    pub const fn expose<'a>(&'a self) -> &'a str {
+    pub(crate) const fn expose<'a>(&'a self) -> &'a str {
         // BORROW: explicit .as_str() instead of Deref coercion
         self.0.as_str()
     }
@@ -66,7 +66,8 @@ impl std::fmt::Debug for SecretValue {
     }
 }
 
-/// Where the real token comes from.
+/// Where the real token comes from: the secret store the gateway reads the secret named by
+/// `model.token_secret` through. The process environment is the production one.
 pub trait SecretSource: Send + Sync {
     /// The value of the secret `name`.
     ///
@@ -216,7 +217,9 @@ pub struct EgressProxy {
     pub allowlist: Vec<HostPort>,
 }
 
-/// Starts the gateway of a job.
+/// The service `JobHost::gateway` returns for a job: what starts the job's gateway and its egress
+/// proxies, probes whether it serves, and reads what it saw of a run's calls and tools. A consumer
+/// that hosts a job holds one and passes it on; the production one is the docker sidecar.
 pub trait Gateway: Send + Sync {
     /// Starts the gateway of `request.job`: creates the job's internal and egress networks,
     /// creates the sidecar, records it, then hands it the secret.
@@ -391,8 +394,9 @@ impl UpstreamConfig {
 
     /// The PEM certificate authority the upstream must chain to; `None` means the sidecar image's
     /// system bundle.
+    #[cfg(test)]
     #[must_use]
-    pub fn ca_pem(&self) -> Option<&[u8]> {
+    pub(crate) fn ca_pem(&self) -> Option<&[u8]> {
         self.ca_pem.as_deref()
     }
 
@@ -503,24 +507,6 @@ impl DockerGateway {
             // BORROW: .clone() shares the supervisor
             sup: Arc::clone(&self.sup),
         }
-    }
-
-    /// Writes the credential into the sidecar's tmpfs again, after `docker restart` emptied it,
-    /// and waits until the sidecar serves.
-    ///
-    /// # Errors
-    /// [`GatewayError::Secret`] when the secret cannot be read, [`GatewayError::Start`] when the
-    /// write fails and [`GatewayError::NotReady`] when the sidecar does not serve afterwards.
-    pub async fn reinject<'a>(
-        &'a self,
-        handle: &'a GatewayHandle,
-        token: &'a dyn SecretSource, // TRAIT_OBJECT: the secret store, or a fixed fake in tests
-        secret: &'a str,
-    ) -> Result<(), GatewayError> {
-        let auth = auth_conf(token, secret, &handle.dummy_token)?;
-        let cid = handle.container.cid.to_string();
-        self.inject(&self.sup, &cid, auth).await?;
-        self.wait_ready(&self.sup, &cid, &handle.dummy_token).await
     }
 
     /// Writes the certificate authority, when there is one, then the credential.
@@ -1045,7 +1031,7 @@ impl GatewayLogs {
 /// The upstream names resolve at connect time, and `egress.js` closes a connection whose
 /// upstream resolved to a loopback or link-local address.
 #[must_use]
-pub fn render_egress(allowlist: &[HostPort]) -> String {
+pub(crate) fn render_egress(allowlist: &[HostPort]) -> String {
     use std::fmt::Write as _;
 
     let mut ports: Vec<u16> = allowlist.iter().map(|entry| entry.port).collect();
@@ -1311,7 +1297,7 @@ pub fn census_context(stream: &[u8]) -> Option<(u64, EventKind)> {
 /// that carries any, labelled as the gateway's. A request with no tools says nothing; a run none
 /// of whose requests carry tools has no inventory, never an empty one.
 #[must_use]
-pub fn census_init(stream: &[u8]) -> Option<InitReport> {
+pub(crate) fn census_init(stream: &[u8]) -> Option<InitReport> {
     let (_, tools) = gateway_records(stream)
         .filter_map(|(_, record)| {
             let GatewayRecord::Tools { seq, tools } = record else {
@@ -1365,3 +1351,6 @@ fn base64(bytes: &[u8]) -> String {
     }
     text
 }
+
+#[cfg(test)]
+mod tests;

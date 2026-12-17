@@ -12,6 +12,8 @@ pub mod container_stop;
 pub mod driver;
 pub mod gateway;
 pub mod harness_facts;
+#[path = "../../../src/test_support/hostports.rs"]
+pub mod hostports;
 pub mod job_evaluate;
 pub mod job_orchestrate;
 pub mod job_runtime;
