@@ -7,8 +7,8 @@ Depth 2 of the campaign. It starts once the second level is merged. Before it st
 Every `runner` and remaining `isolation` row is API (documented) or internal (private, guarded), with each moved guard still biting.
 
 ## Pre-conditions
-- [ ] `[cmd]` `git merge-base --is-ancestor test/pub-class-jobs test/pub-classification` succeeds, and the same for `supervise` and `evaluation_harness`
-- [ ] The pilot's cost per row and per guard is in the coordinator's sizing note in this README's Progress notes, and the two isolation leaves carry their re-sized estimates
+- [ ] `[cmd]` `git log --merges --format=%s test/pub-classification | grep -Fqx 'merge(test-suite): keep only the API of jobs public'` succeeds, and the same for `supervise` and `evaluation_harness`
+- [x] The pilot's cost per row and per guard is in the sizing note of [A1](../../../../__reports__/test_suite_review/leaves/pub_class_amendment_a1_v0.md), and the two isolation leaves carry their re-sized estimates ($6, cap $9)
 
 ## Success Gates
 - ✅ The gates of `runner.md`, `isolation_gateway.md` and `isolation_model_image.md` hold, and each verifier's findings are fixed or ruled out by the coordinator
@@ -20,7 +20,7 @@ graph TD
     runner[Runner]:::planned
     isolation_gateway[Isolation: gateway, docker, control]:::planned
     isolation_model_image[Isolation: model, image]:::planned
-    close[Close]:::planned
+    fourth[Fourth level: the job rigs]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -34,7 +34,7 @@ graph TD
 | `runner.md` | 📄 Leaf Task | ⬜ Planned |
 | `isolation_gateway.md` | 📄 Leaf Task | ⬜ Planned |
 | `isolation_model_image.md` | 📄 Leaf Task | ⬜ Planned |
-| `close/` | 📁 Directory | ⬜ Planned |
+| `fourth/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

@@ -7,7 +7,7 @@ Depth 1 of the campaign. It starts once `inputs`, `data` and `isolation_containe
 Every `evaluation`, harness, `supervise` and `jobs` row is API (documented) or internal (private, guarded), with each moved guard still biting.
 
 ## Pre-conditions
-- [ ] `[cmd]` `git merge-base --is-ancestor test/pub-class-isolation_container test/pub-classification` succeeds, and the same for `inputs` and `data`
+- [x] `[cmd]` `git log --merges --format=%s test/pub-classification | grep -Fqx 'merge(test-suite): keep only the API of isolation_container public'` succeeds, and the same for `inputs` and `data` (A1: leaf branches are deleted at their merge, so the merge commit is the check)
 - [ ] `[cmd]` `git merge-base --is-ancestor origin/main test/pub-classification` succeeds after the level-0 fetch
 
 ## Success Gates
