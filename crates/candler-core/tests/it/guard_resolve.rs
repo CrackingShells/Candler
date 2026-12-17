@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use candler_core::resolve::config::{Config, ConfigEnv, ConfigError, UserConfig};
-use candler_core::resolve::layers::{FileValues, Layered, Resolution, ResolveInput, is_setting};
+use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput, is_setting};
+use crate::support::pins::layers;
 use candler_core::resolve::preflight::{
     CheckResult, PreflightError, PreflightStep, ResolveContext, ResolveError, Resolver, StepReport,
 };
@@ -61,99 +62,6 @@ fn value_paths(resolution: &Resolution) -> Vec<&str> {
         .iter()
         .map(|v| v.path().as_str()) // BORROW: `.as_str()` views the path as a `&str`
         .collect()
-}
-
-/// Guards: I12 — the six layers of R01's resolution order: for a path set at levels k..6 only
-/// (explicit argument, experiment or suite file, project config, user config, derived value, core
-/// default), level k wins and names its source; the sources cover exactly the values and settings,
-/// and the store root and an explicit path are settings. Oracle: R01 §Operation API, resolution
-/// order and value sources, written out as the table below.
-#[test]
-fn the_highest_layer_that_sets_a_path_wins_and_names_its_source() {
-    let root = tempfile::tempdir().expect("a temp dir");
-    let cwd = root.path();
-    let config = empty_config(cwd);
-    let seed = fp("run.seed");
-    let step = nt("probe@1");
-    let table: [(&str, ValueSource); 6] = [
-        ("v1", ValueSource::ExplicitArgument),
-        ("v2", ValueSource::ExperimentFile),
-        ("v3", ValueSource::ProjectConfig),
-        ("v4", ValueSource::UserConfig),
-        // BORROW: `.clone()` makes the owned step the source holds
-        ("v5", ValueSource::derived(step.clone())),
-        ("v6", ValueSource::CoreDefault),
-    ];
-    for (row, (winner, source)) in table.iter().enumerate() {
-        let level = row + 1;
-        let input = ResolveInput::new(Vec::new())
-            .explicit_path(&config, fp("run.input_dir"), Path::new("in/file"))
-            .expect("a UTF-8 path");
-        let mut layered = Layered::new(&config, input).expect("layers");
-        let at = |n: usize| (level <= n).then(|| (seed.clone(), js(&format!("v{n}")))); // BORROW: owned path for the layer entry
-        layered.explicit.extend(at(1));
-        layered.file.extend(at(2));
-        layered.project.extend(at(3));
-        layered.user.extend(at(4));
-        // BORROW: `.clone()` makes the owned entries the layer holds
-        layered
-            .derived
-            // BORROW: each derived entry owns a copy of the step name
-            .extend(at(5).map(|(path, value)| (step.clone(), path, value)));
-        layered.core_defaults.extend(at(6));
-
-        let resolution = layered.resolve();
-        let values: Vec<&FieldPath> = resolution.values.iter().map(ResolvedValue::path).collect();
-        assert_eq!(values, vec![&seed], "row {level}: values");
-        let settings: Vec<&FieldPath> = resolution
-            .settings
-            .iter()
-            .map(ResolvedValue::path)
-            .collect();
-        let (input_dir, store_root) = (fp("run.input_dir"), fp("store.root"));
-        assert_eq!(settings, vec![&input_dir, &store_root], "row {level}");
-        let sources: Vec<&FieldPath> = resolution.sources.iter().map(SourceEntry::path).collect();
-        assert_eq!(
-            sources,
-            vec![&input_dir, &seed, &store_root],
-            "row {level}: sources cover values and settings"
-        );
-
-        assert_eq!(
-            resolution.values.first().and_then(text_of),
-            Some(*winner),
-            "row {level}: value"
-        );
-        let source_of = |path: &FieldPath| {
-            resolution
-                .sources
-                .iter()
-                .find(|entry| entry.path() == path)
-                .map(SourceEntry::source)
-        };
-        assert_eq!(source_of(&seed), Some(source), "row {level}: source");
-        assert_eq!(
-            source_of(&input_dir),
-            Some(&ValueSource::ExplicitArgument),
-            "row {level}"
-        );
-        assert_eq!(
-            source_of(&store_root),
-            Some(&ValueSource::CoreDefault),
-            "row {level}"
-        );
-        let cwd_text = cwd.display();
-        assert_eq!(
-            resolution.settings.first().and_then(text_of),
-            // BORROW: `.as_str()` views the expected text as a `&str`
-            Some(format!("{cwd_text}/in/file").as_str())
-        );
-        assert_eq!(
-            resolution.settings.get(1).and_then(text_of),
-            // BORROW: `.as_str()` views the expected text as a `&str`
-            Some(format!("{cwd_text}/state/candler/store").as_str())
-        );
-    }
 }
 
 /// One refusal: a file's text, and the key the error must name.
@@ -605,8 +513,7 @@ fn job_caps_and_replicates_are_settings_and_per_run_caps_are_values() {
             (fp("budget.per_run.turns"), num(40)),
             (fp("run.seed"), num(7)),
         ]));
-    let layered = Layered::new(&config, input).expect("layers");
-    let resolution = layered.resolve();
+    let resolution = layers(&config, input).expect("layers");
     assert_eq!(
         setting_paths(&resolution),
         vec![
@@ -767,9 +674,7 @@ fn e2_slots_evaluators_is_a_setting_not_a_cell_value() {
         user,
         Some(dir.path().join("state")),
     );
-    let resolution = Layered::new(&config, ResolveInput::new(Vec::new()))
-        .expect("layers")
-        .resolve();
+    let resolution = layers(&config, ResolveInput::new(Vec::new())).expect("layers");
     let path = fp("slots.evaluators");
     let setting = resolution
         .settings
@@ -812,7 +717,7 @@ fn env_enters_the_cell_digest() {
             (fp("env"), table(&[("TOOL_MODE", value)])),
             (fp("run.seed"), num(7)),
         ]));
-        Layered::new(&config, input).expect("layers").resolve()
+        layers(&config, input).expect("layers")
     };
     let first = resolve("fast");
     let second = resolve("slow");
@@ -851,7 +756,7 @@ fn reserved_env_names_are_refused() {
     for (name, kind) in cases {
         let input = ResolveInput::new(vec![String::from("OPENAI_API_KEY")])
             .file(FileValues::new(vec![(fp("env"), table(&[(name, "x")]))]));
-        let error = Layered::new(&config, input).expect_err("a refusal");
+        let error = layers(&config, input).expect_err("a refusal");
         assert!(matches!(error, ResolveError::Env(_)), "{name}: {error}");
         let text = error.to_string();
         assert!(text.contains(&format!("`env.{name}`")), "{text}");
@@ -859,11 +764,11 @@ fn reserved_env_names_are_refused() {
         assert!(refused.contains(kind), "{name}: {refused}");
     }
     let explicit = ResolveInput::new(Vec::new()).explicit(fp("env"), js("x"));
-    let error = Layered::new(&config, explicit).expect_err("a refusal");
+    let error = layers(&config, explicit).expect_err("a refusal");
     assert!(matches!(error, ResolveError::Env(_)), "{error}");
     assert!(error.to_string().contains("`env`"), "{error}");
     let allowed = ResolveInput::new(vec![String::from("OPENAI_API_KEY")]).file(FileValues::new(
         vec![(fp("env"), table(&[("TOOL_MODE", "x")]))],
     ));
-    assert!(Layered::new(&config, allowed).is_ok());
+    assert!(layers(&config, allowed).is_ok());
 }

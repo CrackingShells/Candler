@@ -78,3 +78,13 @@ pub fn ground_truth(digest: Digest) -> GroundTruth {
         )],
     }])
 }
+
+/// What the resolver makes of `input` with no step registered: the six layers laid out and the
+/// highest layer of each path picked, with the source of each value. The resolver is the entry
+/// point; the layering behind it is private.
+///
+/// # Errors
+/// The [`ResolveError`] of the layering, such as an `env` entry given outside the `[env]` table.
+pub fn layers(config: &Config, input: ResolveInput) -> Result<Resolution, ResolveError> {
+    futures::executor::block_on(Resolver::new(Arc::new(config.clone())).resolve(input))
+}

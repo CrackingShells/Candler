@@ -299,9 +299,9 @@ fn egress_parse_table() {
             (Err(refusal), Err((code, names))) => {
                 assert_eq!(Refusal::code(&refusal).as_str(), code, "{name}");
                 assert!(
-                    refusal.detail().contains(&names),
+                    refusal.to_string().contains(&names),
                     "{name}: {}",
-                    refusal.detail()
+                    refusal.to_string()
                 );
             }
             (got, want) => panic!("{name}: got {got:?}, wanted {want:?}"),
@@ -351,9 +351,9 @@ async fn egress_checked_at_resolve() {
         Err(ResolveError::Egress(refusal @ EgressRefusal::Invalid { .. })) => {
             assert_eq!(Refusal::code(&refusal).as_str(), "isolation.egress_invalid");
             assert!(
-                refusal.detail().contains("10.0.0.1:80"),
+                refusal.to_string().contains("10.0.0.1:80"),
                 "{}",
-                refusal.detail()
+                refusal.to_string()
             );
         }
         other => panic!("an IP literal: {:?}", other.map(|_| ())),
@@ -370,9 +370,9 @@ async fn egress_checked_at_resolve() {
                 "isolation.egress_with_bridge"
             );
             assert!(
-                refusal.detail().contains("pypi.org:443"),
+                refusal.to_string().contains("pypi.org:443"),
                 "{}",
-                refusal.detail()
+                refusal.to_string()
             );
         }
         other => panic!("bridge: {:?}", other.map(|_| ())),

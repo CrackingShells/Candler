@@ -919,7 +919,8 @@ fn t3_a_file_plans_the_bodies_it_always_planned() {
 #[test]
 fn set_replicates_is_honoured() {
     use candler_core::resolve::config::{Config, UserConfig};
-    use candler_core::resolve::layers::{FileValues, Layered, ResolveInput};
+    use crate::support::pins::layers;
+    use candler_core::resolve::layers::{FileValues, ResolveInput};
 
     let root = tempfile::tempdir().expect("a temp dir");
     let config = Config::new(
@@ -936,8 +937,7 @@ fn set_replicates_is_honoured() {
             "replicates".parse().expect("a field path"),
             replicates(5),
         )]));
-    let layered = Layered::new(&config, input).expect("layers");
-    let layers = layered.resolve();
+    let layers = layers(&config, input).expect("layers");
 
     let facts = Facts::base();
     let mut json = serde_json::to_value(resolution(&facts)).expect("JSON");
