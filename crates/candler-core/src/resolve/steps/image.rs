@@ -62,7 +62,7 @@ fn to_json<T: serde::Serialize>(value: &T) -> Result<JsonValue, PreflightError> 
 
 /// Derives `isolation.env_lock`, `isolation.image` and the `inputs` root: the build inputs, when
 /// there is an extension, and the agent inputs the request declares, sorted by kind.
-pub struct ImageIdStep {
+pub(crate) struct ImageIdStep {
     name: NameToken,
     // TRAIT_OBJECT: the service is docker, or a fake in tests
     images: Arc<dyn ImageService>,
@@ -76,7 +76,7 @@ impl ImageIdStep {
     /// # Errors
     /// [`FormatError`] when the step name is not a name token.
     // TRAIT_OBJECT: the service is docker, or a fake in tests
-    pub fn new(images: Arc<dyn ImageService>, pins: Arc<PinStore>) -> Result<Self, FormatError> {
+    pub(crate) fn new(images: Arc<dyn ImageService>, pins: Arc<PinStore>) -> Result<Self, FormatError> {
         Ok(Self {
             name: NameToken::from_str("image_id@1")?,
             images,

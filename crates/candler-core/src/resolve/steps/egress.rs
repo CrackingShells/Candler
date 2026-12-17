@@ -248,7 +248,7 @@ pub(crate) fn canonical_value(
 }
 
 /// Validates `isolation.egress` of the experiment-wide values; it derives nothing.
-pub struct EgressStep {
+pub(crate) struct EgressStep {
     name: NameToken,
 }
 
@@ -257,7 +257,7 @@ impl EgressStep {
     ///
     /// # Errors
     /// [`FormatError`] when the step name is not a name token.
-    pub fn new() -> Result<Self, FormatError> {
+    pub(crate) fn new() -> Result<Self, FormatError> {
         Ok(Self {
             name: NameToken::from_str(STEP_NAME)?,
         })

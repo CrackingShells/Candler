@@ -83,7 +83,7 @@ fn failed(detail: String) -> PreflightError {
 }
 
 /// Pins every reference of a cell and checks its `ref:` entries.
-pub struct ReferencePinStep {
+pub(crate) struct ReferencePinStep {
     name: NameToken,
     pins: Arc<PinStore>,
 }
@@ -94,7 +94,7 @@ impl ReferencePinStep {
     ///
     /// # Errors
     /// [`FormatError`] when the step name is not a name token.
-    pub fn new(pins: Arc<PinStore>) -> Result<Self, FormatError> {
+    pub(crate) fn new(pins: Arc<PinStore>) -> Result<Self, FormatError> {
         Ok(Self {
             name: NameToken::from_str(STEP_NAME)?,
             pins,

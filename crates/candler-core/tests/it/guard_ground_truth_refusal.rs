@@ -7,7 +7,6 @@
 //! expectations are digests worked by hand with `shasum -a 256` and the messages the author reads.
 
 use crate::support;
-use candler_test_core::fakes::events::Silent;
 
 use std::fs;
 use std::path::PathBuf;
@@ -16,11 +15,8 @@ use std::sync::Arc;
 
 use candler_core::resolve::config::{Config, ConfigEnv};
 use candler_core::resolve::layers::{FileValues, ResolveInput};
-use candler_core::resolve::preflight::{ResolveError, Resolver};
-use candler_core::resolve::reference::PinStore;
-use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep};
-use candler_core::resolve::steps::reference_pin::ReferencePinStep;
-use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::resolve::preflight::ResolveError;
+use candler_core::resolve::steps::ground_truth::GroundTruth;
 use candler_schemas::primitives::{Digest, FieldPath};
 use candler_schemas::refusal::Refusal;
 use candler_schemas::values::JsonValue;
@@ -90,17 +86,16 @@ async fn resolve(tree: &Tree, truth: GroundTruth, own_layer: bool) -> Result<(),
     let layer = FileValues::new(values)
         .relative_to(&exp)
         .expect("absolute paths");
-    let sink: Arc<dyn EventSink> = Arc::new(Silent);
-    let pins = Arc::new(PinStore::new(Arc::new(Supervisor::new(sink))));
-    let step = GroundTruthStep::new(truth, Arc::clone(&pins)).expect("a step");
-    Resolver::new(config)
-        .register(Box::new(ReferencePinStep::new(pins).expect("a step")))
-        .expect("registers")
-        .register(Box::new(step))
-        .expect("registers")
-        .resolve(ResolveInput::new(Vec::new()).file(layer))
-        .await
-        .map(|_| ())
+    crate::support::pins::production(
+        config,
+        &crate::support::pins::fresh_pins(),
+        Arc::new(crate::support::pins::StubImages),
+        truth,
+        false,
+    )
+    .resolve(ResolveInput::new(Vec::new()).file(layer))
+    .await
+    .map(|_| ())
 }
 
 /// Guards: R01 §Contracts I8 — an evaluator-only input whose bytes sit in the experiment's build
@@ -167,9 +162,16 @@ async fn passes_without_a_copy_and_reads_nothing_without_ground_truth() {
         .await
         .expect("no copy, no refusal");
     fs::remove_dir_all(tree.root().join("exp/ctx")).expect("removes the context");
-    resolve(&tree, GroundTruth::default(), true)
-        .await
-        .expect("nothing is read when there is no ground truth");
+    // The image step reads the absent context too and says so; the guard is that the ground truth
+    // step, whose report this reads, has nothing to say.
+    match resolve(&tree, GroundTruth::default(), true).await {
+        Ok(()) => {}
+        Err(ResolveError::Preflight { errors, .. })
+            if errors
+                .iter()
+                .all(|error| error.step.to_string() != "ground_truth@1") => {}
+        other => panic!("nothing is read when there is no ground truth: {other:?}"),
+    }
 }
 
 /// Guards: R01 §Contracts I8 / D9 — an empty evaluator-only file next to an empty file in the

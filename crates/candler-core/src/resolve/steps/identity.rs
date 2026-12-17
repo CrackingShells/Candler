@@ -44,7 +44,7 @@ fn json_of<T: serde::Serialize>(value: &T) -> Result<JsonValue, PreflightError> 
 }
 
 /// Derives `harness`: the name the request asks for and the version of that harness in the image.
-pub struct HarnessIdentityStep {
+pub(crate) struct HarnessIdentityStep {
     name: NameToken,
     // TRAIT_OBJECT: the service is docker, or a fake in tests
     images: Arc<dyn ImageService>,
@@ -57,7 +57,7 @@ impl HarnessIdentityStep {
     /// # Errors
     /// [`FormatError`] when the step name is not a name token.
     // TRAIT_OBJECT: the service is docker, or a fake in tests
-    pub fn new(
+    pub(crate) fn new(
         images: Arc<dyn ImageService>,
         supported: semver::VersionReq,
     ) -> Result<Self, FormatError> {

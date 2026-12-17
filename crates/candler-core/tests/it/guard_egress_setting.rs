@@ -14,8 +14,9 @@ use candler_core::jobs::model::JobSpec;
 use candler_core::jobs::orchestrate::session::cells_of;
 use candler_core::resolve::config::{Config, UserConfig};
 use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput};
-use candler_core::resolve::preflight::{ResolveError, Resolver};
-use candler_core::resolve::steps::egress::{EgressRefusal, EgressStep, HostPort};
+use candler_core::resolve::preflight::ResolveError;
+use candler_core::resolve::steps::egress::{EgressRefusal, HostPort};
+use candler_core::resolve::steps::ground_truth::GroundTruth;
 use candler_core::runner::plan::{Force, PlanCtx, PlanError, PlanMode, plan_runs};
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_schemas::execution::ExperimentFile;
@@ -43,15 +44,21 @@ async fn resolve(fixed: &[(&str, Value)]) -> Result<Resolution, ResolveError> {
         UserConfig::default(),
         Some(cwd.join("state")),
     ));
+    // the other steps of the registration need the harness the cell runs
     let values = fixed
         .iter()
         .map(|(path, value)| (fp(path), js(value.clone())))
+        .chain([(fp("request.harness"), js(json!({"name": "claude-code"})))])
         .collect();
-    Resolver::new(config)
-        .register(Box::new(EgressStep::new().expect("a step")))
-        .expect("registers")
-        .resolve(ResolveInput::new(Vec::new()).file(FileValues::new(values)))
-        .await
+    support::pins::production(
+        config,
+        &support::pins::fresh_pins(),
+        Arc::new(support::pins::StubImages),
+        GroundTruth::default(),
+        false,
+    )
+    .resolve(ResolveInput::new(Vec::new()).file(FileValues::new(values)))
+    .await
 }
 
 /// Guards: R06 D3 — a wrong allowlist is refused when the experiment resolves, before any job
@@ -120,6 +127,7 @@ async fn egress_checked_at_resolve() {
         resolution
             .sources
             .iter()
+            .filter(|entry| entry.path().as_str() == paths::ISOLATION_EGRESS)
             .all(|entry| !matches!(entry.source(), ValueSource::Derived { .. })),
         "no derived source"
     );
@@ -144,7 +152,12 @@ async fn planned(
         json!({"name": "claude-code", "version": "2.1.311"}),
     )];
     all.extend(fixed.iter().map(|(path, value)| (*path, value.clone())));
-    let resolution = resolve(&all).await.expect("the fixed values resolve");
+    let mut resolution = resolve(&all).await.expect("the fixed values resolve");
+    // the cell is the written values and the egress step's: what the other steps derive is theirs
+    let written = |path: &FieldPath| all.iter().any(|(at, _)| fp(at) == *path);
+    resolution.values.retain(|value| written(value.path()));
+    resolution.settings.retain(|value| written(value.path()));
+    resolution.sources.retain(|entry| written(entry.path()));
     let (dir, store, lock) = support::run_plan::fresh_store();
     let ctx = PlanCtx {
         store,

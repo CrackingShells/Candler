@@ -31,7 +31,7 @@ pub(crate) const IDLE_NONE: &str = "none";
 pub(crate) const MODES: [&str; 2] = ["headless", MODE_SESSION];
 
 /// The `runner.mode` that keeps the harness's input open.
-pub const MODE_SESSION: &str = "session";
+pub(crate) const MODE_SESSION: &str = "session";
 
 /// The name of the step.
 pub(crate) const STEP_NAME: &str = "session_mode@1";
@@ -164,7 +164,7 @@ pub(crate) fn settle(
 }
 
 /// Validates `runner.mode` and `runner.idle_s`, and derives the idle default of a session.
-pub struct SessionModeStep {
+pub(crate) struct SessionModeStep {
     name: NameToken,
     session_capable: bool,
 }
@@ -174,7 +174,7 @@ impl SessionModeStep {
     ///
     /// # Errors
     /// [`FormatError`] when the step name is not a name token.
-    pub fn new(session_capable: bool) -> Result<Self, FormatError> {
+    pub(crate) fn new(session_capable: bool) -> Result<Self, FormatError> {
         Ok(Self {
             name: NameToken::from_str(STEP_NAME)?,
             session_capable,

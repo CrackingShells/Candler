@@ -17,20 +17,14 @@ use candler_core::isolation::IsolationError;
 use candler_core::isolation::container::mounts::{MountMode, MountSpec};
 use candler_core::isolation::container::run::{RunArgvError, agent_argv as agent_argv_of};
 use candler_core::isolation::docker::{ClientEnv, DockerCli};
-use candler_core::isolation::image::{
-    BuildSetting, DockerImageService, ImageAssets, ImageError, ImageService, LockDigest,
-    LockRequest,
-};
+use candler_core::isolation::image::{DockerImageService, ImageAssets, ImageError, ImageService};
 use candler_core::isolation::model::{
     ContainerPlan, ImageId, ImageRef, Labels, Limits, NetworkName, UserSpec,
 };
 use candler_core::resolve::config::{Config, UserConfig};
 use candler_core::resolve::layers::{FileValues, ResolveInput};
-use candler_core::resolve::preflight::{
-    PreflightError, PreflightStep, ResolveContext, Resolver, StepReport,
-};
-use candler_core::resolve::steps::identity::HarnessIdentityStep;
-use candler_core::resolve::steps::image::ImageIdStep;
+use candler_core::resolve::preflight::{PreflightError, PreflightStep, ResolveContext, StepReport};
+use candler_core::resolve::steps::ground_truth::GroundTruth;
 use candler_core::runner::evidence::census::census;
 use candler_core::runner::evidence::run::{RunFacts, run_values};
 use candler_core::runner::exec::apply_harness_env;
@@ -462,36 +456,6 @@ impl VersionRig {
 // The comparable of an experiment file.
 // ---------------------------------------------------------------------------------------------
 
-/// An image service that answers with one image and one harness version, `2.1.311`.
-struct Fixed;
-
-impl ImageService for Fixed {
-    fn lock<'a>(&'a self, _request: &'a LockRequest) -> BoxFuture<'a, Result<Vec<u8>, ImageError>> {
-        Box::pin(async { Ok(b"lock".to_vec()) })
-    }
-
-    fn ensure<'a>(
-        &'a self,
-        _lock: &'a LockDigest,
-        _setting: &'a BuildSetting,
-    ) -> BoxFuture<'a, Result<ImageRef, ImageError>> {
-        Box::pin(async {
-            Ok(ImageRef {
-                id: ImageId(format!("sha256:{}", "7".repeat(64))),
-                harness_version: None,
-            })
-        })
-    }
-
-    // ----- adapter: the method that reads the harness version -----
-    fn harness_version<'a>(
-        &'a self,
-        _image: &'a ImageRef,
-    ) -> BoxFuture<'a, Result<semver::Version, ImageError>> {
-        Box::pin(async { Ok(semver::Version::new(2, 1, 311)) })
-    }
-}
-
 /// Derives the typed roots the image and harness steps do not.
 struct OtherRoots;
 
@@ -527,17 +491,6 @@ pub async fn comparables(file: &ExperimentFile, dir: &Path) -> Vec<Value> {
         UserConfig::default(),
         Some(dir.join("state")),
     ));
-    let sink: Arc<dyn EventSink> = Arc::new(Silent);
-    let supervisor = Arc::new(Supervisor::new(sink));
-    // TRAIT_OBJECT: the image service is a fixed fake
-    let images: Arc<dyn ImageService> = Arc::new(Fixed);
-    let image = ImageIdStep::new(
-        Arc::clone(&images),
-        Arc::new(candler_core::resolve::reference::PinStore::new(supervisor)),
-    )
-    .expect("a step");
-    let supported = ClaudeCodeDriver::new().supported();
-    let harness = HarnessIdentityStep::new(images, supported).expect("a step");
     let mut values: Vec<(FieldPath, JsonValue)> = file
         .fixed()
         .iter()
@@ -550,16 +503,18 @@ pub async fn comparables(file: &ExperimentFile, dir: &Path) -> Vec<Value> {
     let layer = FileValues::new(values)
         .relative_to(dir)
         .expect("absolute paths");
-    let resolution = Resolver::new(config)
-        .register(Box::new(OtherRoots))
-        .expect("registers")
-        .register(Box::new(image))
-        .expect("registers")
-        .register(Box::new(harness))
-        .expect("registers")
-        .resolve(ResolveInput::new(Vec::new()).file(layer))
-        .await
-        .expect("resolves");
+    let resolution = support::pins::production(
+        config,
+        &support::pins::fresh_pins(),
+        Arc::new(support::pins::StubImages),
+        GroundTruth::default(),
+        false,
+    )
+    .register(Box::new(OtherRoots))
+    .expect("registers")
+    .resolve(ResolveInput::new(Vec::new()).file(layer))
+    .await
+    .expect("resolves");
     let (_keep, store, lock) = support::run_plan::fresh_store();
     let mut facts = support::run_plan::Facts::base();
     facts.secrets = vec![String::from("RIVAULT_LLM_INFERENCE")];

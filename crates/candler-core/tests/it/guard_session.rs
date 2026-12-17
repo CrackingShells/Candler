@@ -16,8 +16,9 @@ use candler_core::jobs::model::JobSpec;
 use candler_core::jobs::orchestrate::session::cells_of;
 use candler_core::resolve::config::{Config, UserConfig};
 use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput};
-use candler_core::resolve::preflight::{ResolveError, Resolver};
-use candler_core::resolve::steps::session::{SessionModeStep, SessionRefusal};
+use candler_core::resolve::preflight::ResolveError;
+use candler_core::resolve::steps::ground_truth::GroundTruth;
+use candler_core::resolve::steps::session::SessionRefusal;
 use candler_core::runner::plan::{Force, PlanCtx, PlanError, PlanMode, plan_runs};
 use candler_harness::driver::HarnessDriver as _;
 use candler_harness::spec::{Cell, Workspace};
@@ -50,15 +51,21 @@ async fn resolve(file: &[(&str, Value)], capable: bool) -> Result<Resolution, Re
         UserConfig::default(),
         Some(cwd.join("state")),
     ));
+    // the other steps of the registration need the harness the cell runs
     let values = file
         .iter()
         .map(|(path, value)| (fp(path), js(value.clone())))
+        .chain([(fp("request.harness"), js(json!({"name": "claude-code"})))])
         .collect();
-    Resolver::new(config)
-        .register(Box::new(SessionModeStep::new(capable).expect("a step")))
-        .expect("registers")
-        .resolve(ResolveInput::new(Vec::new()).file(FileValues::new(values)))
-        .await
+    crate::support::pins::production(
+        config,
+        &crate::support::pins::fresh_pins(),
+        Arc::new(crate::support::pins::StubImages),
+        GroundTruth::default(),
+        capable,
+    )
+    .resolve(ResolveInput::new(Vec::new()).file(FileValues::new(values)))
+    .await
 }
 
 /// The value the resolution holds at `path`, and whether a preflight step derived it.
