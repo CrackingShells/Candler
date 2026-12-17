@@ -2,7 +2,7 @@
 //!
 //! `hardening` writes the flags of a `docker run` or `docker create` that no container may be
 //! without: the init process, a read-only root, no capabilities and no new privileges. The limits
-//! and the writable mounts are the caller's, given in [`HardLimits`], so no kind of container is
+//! and the writable mounts are the caller's, given in `HardLimits`, so no kind of container is
 //! widened by sharing the list.
 
 use super::layout::CONTAINER_ENV;
