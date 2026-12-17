@@ -578,7 +578,7 @@ fn a_payload_cannot_reach_beyond_hooks_and_the_hooks_directory() -> Res<()> {
 /// `Stop` line not at all; a run with none records nothing.
 /// Oracle: the fixture, written from the payloads the probe recorded, and the expected value by
 /// hand.
-/// Bite: list the `Stop` line, keep the absolute workspace path, or record an empty list.
+/// Bite: list the `Stop` line, keep the absolute workspace path, or label the global file `project`.
 #[test]
 fn the_census_names_the_instruction_files_the_hook_log_shows() -> Res<()> {
     let driver = ClaudeCodeDriver::new();

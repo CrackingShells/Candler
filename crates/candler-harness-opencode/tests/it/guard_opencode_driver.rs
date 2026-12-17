@@ -1592,7 +1592,7 @@ fn opencode_answers_the_instruction_hook_and_check_rows_as_mapped() {
 /// Oracle: the recorded system text of an `OpenCode` 2.2.7 request (`fixtures/gateway`) and the
 /// expected value by hand.
 /// Bite: list the "Instructions from the user" sentence of the base prompt, label the workspace file
-/// `user`, or read the title request.
+/// `user`, label the global file `project`, or read the title request.
 #[test]
 fn opencode_census_names_the_instruction_files_of_the_first_request_with_tools() -> Res<()> {
     let driver = OpenCodeDriver::new();
