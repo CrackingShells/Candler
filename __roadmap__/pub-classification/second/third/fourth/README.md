@@ -7,7 +7,7 @@ Depth 3, added by A1. `rigs` runs after every group the `tests/it` job rigs reac
 No item stays `pub` only because a test rig builds it by hand.
 
 ## Pre-conditions
-- [ ] `[cmd]` `git log --merges --format=%s test/pub-classification | grep -Fqx 'merge(test-suite): keep only the API of runner public'` succeeds, and the same for `isolation_gateway` and `isolation_model_image`
+- [x] `[cmd]` `git log --merges --format=%s test/pub-classification | grep -Fqx 'merge(test-suite): keep only the API of runner public'` succeeds, and the same for `isolation_gateway` and `isolation_model_image`
 
 ## Success Gates
 - ✅ The gates of `rigs.md` hold and its verifier's findings are fixed or ruled out

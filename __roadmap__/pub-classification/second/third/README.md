@@ -17,10 +17,10 @@ Every `runner` and remaining `isolation` row is API (documented) or internal (pr
 ## Status
 ```mermaid
 graph TD
-    runner[Runner]:::planned
-    isolation_gateway[Isolation: gateway, docker, control]:::planned
-    isolation_model_image[Isolation: model, image]:::planned
-    fourth[Fourth level: the job rigs]:::planned
+    runner[Runner]:::done
+    isolation_gateway[Isolation: gateway, docker, control]:::done
+    isolation_model_image[Isolation: model, image]:::done
+    fourth[Fourth level: the job rigs]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -31,10 +31,10 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `runner.md` | 📄 Leaf Task | ⬜ Planned |
-| `isolation_gateway.md` | 📄 Leaf Task | ⬜ Planned |
-| `isolation_model_image.md` | 📄 Leaf Task | ⬜ Planned |
-| `fourth/` | 📁 Directory | ⬜ Planned |
+| `runner.md` | 📄 Leaf Task | ✅ Done |
+| `isolation_gateway.md` | 📄 Leaf Task | ✅ Done |
+| `isolation_model_image.md` | 📄 Leaf Task | ✅ Done |
+| `fourth/` | 📁 Directory | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
