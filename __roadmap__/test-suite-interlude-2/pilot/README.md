@@ -17,7 +17,7 @@ Every `analysis` row is API (documented) or internal (private, its guard beside 
 ## Status
 ```mermaid
 graph TD
-    pilot_analysis[Pilot: classify the analysis group]:::planned
+    pilot_analysis[Pilot: classify the analysis group]:::inprogress
     close[Close]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -29,7 +29,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `pilot_analysis.md` | 📄 Leaf Task | ⬜ Planned |
+| `pilot_analysis.md` | 📄 Leaf Task | 🔄 In Progress |
 | `close/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
