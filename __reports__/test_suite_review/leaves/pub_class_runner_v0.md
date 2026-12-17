@@ -1,4 +1,4 @@
-# Leaf report: classify the test-only `pub` items of `runner` (v0, joint 1)
+# Leaf report: classify the test-only `pub` items of `runner` (v0, joints 1 and 2)
 
 Branch `test/pub-class-runner`, base `test/pub-classification` at `4de83198`. Basis for every
 verdict: `__design__/architecture.md`, "What a crate exposes" (C1-C4, internal definition) and the
@@ -210,3 +210,47 @@ conformance files of G14.
 Base counts (`cargo nextest list --run-ignored all`, ignored included): `candler-core` lib 3,
 `candler-core::it` 100, `candler-harness::it` 6, `candler-harness-claude-code::it` 19,
 `candler-harness-opencode::it` 21: 149. (The real-Docker guards of `guard_container_e2e` are `#[ignore]`.)
+
+## Joint 2: outcome
+
+Adjudication applied: D1 Runtime opaque in principle but its field types stay `pub`; D2 `census_instructions` internal; D3a/b/c; D4 session_rig is a rig.
+
+### Deviation from D2
+
+`collect_files` stays `pub` (with `OutputDigest`, `Evidence`-free): the four driver-crate conformance suites (`candler-harness`, claude-code and opencode `conformance.rs`, and opencode `guard_layout.rs`) hand it to the shared `Setup::with_collector`, and the layout guard runs the driver's file specs through the core's own matcher over a real tree. Held: rigs (driver crates). Rewriting them to assert their file specs as data would drop the matcher oracle. `census_instructions` is internal: the two driver guards now assert `loaded_instructions` as data, and a lib test pins the census composition. `collect_outputs` is internal.
+
+### Held (stay `pub`), with the rig
+
+Runtime and its field types, `exec_run`, `ExecError`, `RunControl`, `JobMeter::new`, `CellRun::new/with_control`, `Slots::open/acquire`: session_rig and job rigs. `seed_of`, `run_order`: job_orchestrate. `RunFacts`, `run_values`, `census`, `CensusError`, `apply_harness_env`: harness_facts. `live_observer` family: harness_facts plus the claude-code reader. `RunStopper`: create_e2e (job_orchestrate, job_store, run_plan). `stage_cell`: Rig plus the claude-code driver. `CloseRule`: guard_session replay. `seal_run*`, `SealStep`, `SealProgress`, `RawStreamFile`: candler-test-core fixtures. `collect_files` and `OutputDigest`: driver crates (above).
+
+### Guards moved into the lib
+
+| Guard | Now | Bite mutation that bit |
+|---|---|---|
+| b29 ends table | `runner::exec::ends::tests::b29_ends_table` | oom check switched off |
+| b24 digest-equal output | `runner::evidence::tests::b24_digest_equal_output_is_a_leak` | compare paths instead of digests |
+| empty-match leak | `...::declared_input_empty_match_is_no_leak_and_a_real_copy_is` | empty digest counted as a leak |
+| b39 x2 (tree) | `runner::evidence::tests::b39_*` | env marker matches nothing |
+| mount points not outputs | `runner::exec::gather::outputs::declared_input_mount_points_are_not_outputs` | input paths kept in outputs |
+| census composition (new) | `...::the_census_records_the_files_a_driver_loaded_in_order_and_nothing_for_none` | empty list recorded for no files |
+| workspace file in Docker (was `preflight_e2e`) | `runner::exec::tests::e2e::workspace_file_reads_and_refuses_a_write_in_docker` | input mount made read-write |
+
+Each: green, red under its mutation (restored from a copy, touched), green. `retry_decision`/`RetryDecision` was removed with its only caller (the ends test), since nothing in production used it; the retry column of the table pins `Retry`.
+
+### Docker runs (under the campaign lock, released)
+
+Cold green 2.3 s test time (26 s with the build), red 1.2 s, green again 1.3 s (11 s with rebuild).
+
+### CI edits Eliott must make (I did not touch these files)
+
+1. `.config/e2e-guards.txt`: replace the `preflight_e2e` line by the lib guard `runner::exec::tests::e2e::workspace_file_reads_and_refuses_a_write_in_docker`.
+2. `.config/nextest.toml`: add to the serial group `| (binary_id(candler-core) & test(/^runner::exec::tests::e2e::/))`.
+3. `.github/workflows/container-e2e.yml`: the job must also run the `candler-core` lib binary with `--run-ignored only` for that filter.
+
+### Counts (filter of joint 1, `--run-ignored all`)
+
+Base: lib 3, core::it 100, harness::it 6, claude-code::it 19, opencode::it 21 = 149. Tip: lib 11, core::it 93, 6, 19, 21 = 150. Lib +8: seven guards moved in, plus the new census test. core::it -7: the moved guards (b29, b24, empty-match, two b39, mount points, preflight_e2e). Net +1 is the new census test. All 135 non-ignored tests of the filter pass; clippy `-D warnings`, `cargo doc -D warnings` and the linux-target check are clean.
+
+### Observations for the close
+
+`ExperimentLock::path` is read by nothing (kept API, now documented in the README row). `PlanMode::Check` is never constructed. `TraceFacts::FormatUnknown` is never constructed outside tests (kept under a test-only `expect(dead_code)`). `PlanOutcome.sealed` is never read. `StreamRead.observed` was never read and is removed. `reference_inputs` is private with no caller. `Runtime::store()` is left to the rigs leaf. `references.rs` still has its own `Silent` rather than `test_support::events::Silent` (not folded). `guard_run_exec` keeps only the b30 sealed-layout test. The ends test sits in `exec/ends/tests.rs`, the gather test in `exec/gather/outputs.rs` (the file already had an inline `tests` module).
