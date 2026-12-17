@@ -391,6 +391,7 @@ impl UpstreamConfig {
 
     /// The PEM certificate authority the upstream must chain to; `None` means the sidecar image's
     /// system bundle.
+    #[cfg(test)]
     #[must_use]
     pub fn ca_pem(&self) -> Option<&[u8]> {
         self.ca_pem.as_deref()
@@ -503,24 +504,6 @@ impl DockerGateway {
             // BORROW: .clone() shares the supervisor
             sup: Arc::clone(&self.sup),
         }
-    }
-
-    /// Writes the credential into the sidecar's tmpfs again, after `docker restart` emptied it,
-    /// and waits until the sidecar serves.
-    ///
-    /// # Errors
-    /// [`GatewayError::Secret`] when the secret cannot be read, [`GatewayError::Start`] when the
-    /// write fails and [`GatewayError::NotReady`] when the sidecar does not serve afterwards.
-    pub async fn reinject<'a>(
-        &'a self,
-        handle: &'a GatewayHandle,
-        token: &'a dyn SecretSource, // TRAIT_OBJECT: the secret store, or a fixed fake in tests
-        secret: &'a str,
-    ) -> Result<(), GatewayError> {
-        let auth = auth_conf(token, secret, &handle.dummy_token)?;
-        let cid = handle.container.cid.to_string();
-        self.inject(&self.sup, &cid, auth).await?;
-        self.wait_ready(&self.sup, &cid, &handle.dummy_token).await
     }
 
     /// Writes the certificate authority, when there is one, then the credential.

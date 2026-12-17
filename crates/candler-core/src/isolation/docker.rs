@@ -172,6 +172,7 @@ impl ClientEnv {
     }
 
     /// The pairs of `given` whose name is allowed; every other pair is dropped.
+    #[cfg(test)]
     #[must_use]
     pub fn from_pairs(given: &[(String, String)]) -> Self {
         let pairs = given
@@ -492,14 +493,6 @@ impl DockerCli {
             },
             stop_grace: DEFAULT_STOP_GRACE,
         }
-    }
-
-    /// The same client, giving a container asked to stop `grace` (whole seconds) to exit before
-    /// docker kills it. The default is five seconds.
-    #[must_use]
-    pub const fn with_stop_grace(mut self, grace: Duration) -> Self {
-        self.stop_grace = grace;
-        self
     }
 
     /// The docker binary the client runs.
