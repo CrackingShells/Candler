@@ -33,8 +33,8 @@ use tokio::sync::watch;
 use crate::support::driver::Graced;
 use crate::support::job_orchestrate::{FakeAgent, FakeGateway, FakeHost, Rig, Until, spec};
 use crate::support::run_plan::{Facts, Run, manifest};
-use candler_core::testing::fakes::Recorder;
-use candler_core::testing::ids::{cid, digest};
+use candler_test_core::fakes::events::Recorder;
+use candler_test_core::fixtures::ids::{cid, digest};
 
 /// The image id the scripted inspect gives the agent.
 const IMAGE_ID: &str = "sha256:5555555555555555555555555555555555555555555555555555555555555555";

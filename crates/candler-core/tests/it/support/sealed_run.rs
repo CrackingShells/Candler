@@ -6,9 +6,9 @@ use std::fs;
 use std::str::FromStr as _;
 
 use candler_core::store::Store;
-use candler_core::testing::store::seal_files;
 use candler_schemas::execution::{RunManifest, RunTree, TreeEntry};
 use candler_schemas::primitives::{Digest, RelPath, RunKey};
+use candler_test_core::fixtures::store::seal_files;
 
 /// One file the agent left in its workspace.
 pub struct File {

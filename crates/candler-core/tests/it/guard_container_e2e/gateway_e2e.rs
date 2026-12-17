@@ -19,16 +19,17 @@ use candler_core::isolation::docker::{ClientEnv, DockerCli as DockerClient, Dock
 use candler_core::isolation::driver::{DestroyDriver, DockerDriver};
 use candler_core::isolation::gateway::{
     ChildRecorder, DockerGateway, Gateway, GatewaySignal, GatewayStart, SecretError, SecretSource,
-    SecretValue, UpstreamConfig, assert_clean, census_context, census_of,
+    SecretValue, UpstreamConfig, census_context, census_of,
 };
 use candler_core::isolation::model::{GatewayHandle, LabelSel, NetworkName, SweepScope};
-use candler_core::isolation::testing::{AllowlistDriver, FakeJobView};
 use candler_core::jobs::view::ChildEntry;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::fakes::Silent;
 use candler_schemas::container::{ContainerRecord, ContainerRole};
 use candler_schemas::primitives::{Digest, JobId, RunKey};
 use candler_schemas::trace::EventKind;
+use candler_test_core::fakes::docker::{AllowlistDriver, FakeJobView};
+use candler_test_core::fakes::events::Silent;
+use candler_test_std::oracle::assert_clean;
 
 // The helpers the supervision gates share.
 use crate::support::gateway as gateway_support;

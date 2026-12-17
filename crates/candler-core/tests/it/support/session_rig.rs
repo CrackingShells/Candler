@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use candler_testkit::HANG;
+use candler_test_std::wait::HANG;
 
 use candler_core::isolation::model::{
     ContainerOutcome, ContainerPlan, ImageId, ImageRef, Inspect, InspectState, Labels, Limits,

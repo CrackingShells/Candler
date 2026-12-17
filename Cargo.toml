@@ -15,8 +15,9 @@ candler-harness = { path = "crates/candler-harness" }
 candler-harness-claude-code = { path = "crates/candler-harness-claude-code" }
 candler-harness-opencode = { path = "crates/candler-harness-opencode" }
 candler-schemas = { path = "crates/candler-schemas" }
+candler-test-core = { path = "crates/candler-test-core" }
 candler-test-driver = { path = "crates/candler-test-driver" }
-candler-testkit = { path = "crates/candler-testkit" }
+candler-test-std = { path = "crates/candler-test-std" }
 
 base64 = "0.23"
 clap = { version = "4.6", features = ["derive", "env"] }

@@ -51,7 +51,7 @@ fn job_of(servers: &[(&str, Value)], skill: bool) -> JobSpec {
     job.experiment = ExperimentFile::from_toml_str(&text).expect("an experiment file");
     if skill {
         let supervisor = Arc::new(Supervisor::new(Arc::new(
-            candler_core::testing::fakes::Silent,
+            candler_test_core::fakes::events::Silent,
         )));
         let base = job.resolutions[0].resolution.clone(); // BORROW: the job keeps its facts
         job.resolutions = tokio::runtime::Builder::new_current_thread()

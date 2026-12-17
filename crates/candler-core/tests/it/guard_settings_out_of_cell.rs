@@ -5,7 +5,7 @@
 //! are one file layer, resolved by the image step, then `plan_runs`.
 
 use crate::support;
-use candler_core::testing::fakes::Silent;
+use candler_test_core::fakes::events::Silent;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};

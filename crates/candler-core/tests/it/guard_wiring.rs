@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use candler_testkit::{HANG, until};
+use candler_test_std::wait::{HANG, until};
 
 use crate::support::job_orchestrate::{AGENT_RELEASE, Until};
 use crate::support::wiring;

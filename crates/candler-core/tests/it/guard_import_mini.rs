@@ -1328,7 +1328,7 @@ mod mapping {
     use crate::oracle;
     use crate::support::legacy_import::{SYNTHETIC, V3, V6, field, mini, project, text_of};
     use crate::support::legacy_rules;
-    use candler_testkit::{copy_tree, file_paths};
+    use candler_test_std::oracle::{copy_tree, file_paths};
 
     use std::collections::{BTreeMap, BTreeSet};
     use std::fs;

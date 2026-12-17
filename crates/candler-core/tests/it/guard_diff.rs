@@ -3,7 +3,7 @@
 //! an equivalence file lists, showing exactly its pair in its direction, are excused. Every
 //! expected number is a literal written from the rule text, never computed by the diff.
 
-use candler_core::testing::ids::{digest_of, request};
+use candler_test_core::fixtures::ids::{digest_of, request};
 use std::collections::BTreeMap;
 use std::path::Path;
 

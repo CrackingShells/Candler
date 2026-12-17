@@ -1,6 +1,6 @@
 //! The pieces of the input-seam guard: the two input trees, the fixture plug-in set up beside a
 //! [`World`], an environment for the plug-in, an independent sha256, and the scans for a canary.
-use candler_testkit::poll;
+use candler_test_std::wait::poll;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -13,8 +13,8 @@ use std::time::Duration;
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::lock::{JobLock, LockState};
 use candler_core::store::layout::StoreLayout;
-use candler_core::testing::env::evaluator_env;
 use candler_schemas::primitives::JobId;
+use candler_test_core::fixtures::env::evaluator_env;
 use serde_json::Value;
 
 use super::cli_run::World;

@@ -1,6 +1,6 @@
 //! `candler run` starts a detached supervisor and returns; nothing marked outlives the job.
 #![cfg(test)]
-use candler_testkit::{poll, until};
+use candler_test_std::wait::{poll, until};
 
 use crate::support::cli_run;
 

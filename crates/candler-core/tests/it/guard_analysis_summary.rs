@@ -9,7 +9,7 @@ use candler_core::evaluation::selection::select::select;
 use candler_schemas::outcome::OutcomeRecord;
 use serde_json::json;
 
-use candler_core::testing::analysis::{Spec, view};
+use candler_test_core::fixtures::analysis::{Spec, view};
 
 use super::guard_analysis_report::{evaluator, record};
 

@@ -5,7 +5,7 @@
 use std::cell::Cell;
 use std::fs;
 
-use candler_core::testing::template::{built_in_place, keyed_dir, tree_key};
+use candler_test_core::fixtures::template::{built_in_place, keyed_dir, tree_key};
 
 /// Guards: a template is built once for as long as its key holds, and a changed key builds again
 /// and removes the directory of the old key. Oracle: the count of builds the closures make, and

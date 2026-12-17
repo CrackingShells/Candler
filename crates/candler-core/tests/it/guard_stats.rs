@@ -4,7 +4,7 @@
 //! `gen_stats.py`, which reads no Candler file); a vector row is never edited to make a guard
 //! pass.
 
-use candler_core::testing::ids::{digest_of, request};
+use candler_test_core::fixtures::ids::{digest_of, request};
 use std::path::PathBuf;
 
 use candler_core::analysis::ALPHA;

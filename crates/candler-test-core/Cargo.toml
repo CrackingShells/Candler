@@ -1,0 +1,23 @@
+[package]
+name = "candler-test-core"
+description = "Fixtures and fakes built on candler-core, shared by the test suites of the workspace; a dev-dependency only"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+candler-core.workspace = true
+candler-harness.workspace = true
+candler-schemas.workspace = true
+futures.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

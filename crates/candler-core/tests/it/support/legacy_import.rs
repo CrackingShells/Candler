@@ -1,7 +1,7 @@
 //! What the guards of the legacy import share: the mini-corpus, the reader, the import into a
 //! store, a copy of a folder, a walk of a store and the projection of a stored record to the
 //! oracle's plain strings.
-pub use candler_testkit::copy_tree;
+pub use candler_test_std::oracle::copy_tree;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -10,9 +10,9 @@ use candler_core::import::ImportError;
 use candler_core::import::assemble::import;
 use candler_core::import::report::ImportReport;
 use candler_core::store::Store;
-use candler_core::testing::template::{binary_key, keyed_dir, tree_key};
 use candler_harness::reader::TraceReader;
 use candler_harness_claude_code::ClaudeCodeReader;
+use candler_test_core::fixtures::template::{binary_key, keyed_dir, tree_key};
 use serde_json::Value;
 
 use crate::oracle::ExpectedRow;

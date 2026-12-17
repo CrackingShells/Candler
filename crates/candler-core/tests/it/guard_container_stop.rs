@@ -10,17 +10,17 @@ use candler_core::isolation::container::stop::ContainerStopHook;
 use candler_core::isolation::container::sweeper::LabelSweeper;
 use candler_core::isolation::driver::{DestroyDriver, DockerDriver};
 use candler_core::isolation::model::ContainerOutcome;
-use candler_core::isolation::testing::{FakeJobView, RecordingDestroyer, RecordingDocker};
 use candler_core::runner::exec::spawn::RunStopper;
 use candler_core::supervise::hook::{HookError, StopHook, StopHookCtx};
 use candler_core::supervise::signal::Signaller;
 use candler_core::supervise::spawn::SpawnRequest;
 use candler_core::supervise::stop::Ended;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::fakes::Silent;
-use candler_core::testing::ids::run_key;
 use candler_harness::spec::{StopSignal, StopSpec};
 use candler_schemas::primitives::RunKey;
+use candler_test_core::fakes::docker::{FakeJobView, RecordingDestroyer, RecordingDocker};
+use candler_test_core::fakes::events::Silent;
+use candler_test_core::fixtures::ids::run_key;
 use futures::future::BoxFuture;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal, kill_process_group};
@@ -228,7 +228,7 @@ async fn stop_asks_the_daemon_and_falls_back_to_the_client() {
 #[tokio::test]
 async fn a_cancel_racing_the_deadline_stops_once() {
     use crate::support::container_stop::{container_ref, inspect, labels};
-    use candler_core::testing::ids::{cid, job, run_key};
+    use candler_test_core::fixtures::ids::{cid, job, run_key};
     let current = job(1);
     let key = run_key(3);
     let id = cid(0xabc);

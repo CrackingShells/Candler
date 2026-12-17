@@ -15,16 +15,16 @@ use candler_core::jobs::model::EvaluateSpec;
 use candler_core::jobs::runtime::evaluate::{EvaluateEntry, supervise_evaluate};
 use candler_core::jobs::runtime::session::recover_job_dir;
 use candler_core::store::Store;
-use candler_core::testing::env::evaluator_env;
 use candler_schemas::execution::{EventPayload, JobEnd, JobState};
 use candler_schemas::primitives::{Digest, JobId};
+use candler_test_core::fixtures::env::evaluator_env;
 use serde_json::{Value, json};
 use sha2::Digest as _;
 
 use crate::support::job_runtime::HeldChild;
 use crate::support::job_store::job_record;
 use crate::support::legacy_import::mini_copy_into;
-use candler_core::testing::ids::job as job_id;
+use candler_test_core::fixtures::ids::job as job_id;
 
 /// The job the supervisor child runs.
 pub const ENV_JOB: &str = "CANDLER_TEST_EVALUATE_JOB";

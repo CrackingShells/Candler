@@ -23,8 +23,8 @@ use candler_core::resolve::reference::PinStore;
 use candler_core::runner::Runtime;
 use candler_core::runner::evidence::provenance::EvalInfra;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::fakes::Silent;
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
+use candler_test_core::fakes::events::Silent;
 use serde_json::{Value, json};
 
 use crate::support::gateway as gateway_support;

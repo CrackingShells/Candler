@@ -76,13 +76,13 @@ repository adds and where each is held.
 - No test asserts on elapsed time or sleeps to synchronise. A guard asserts an event or an ordering,
   or drives an injected clock (`CloseRule`, `Scheduler::with_clock`). A fake that must outlive an
   action waits on a release the test writes (`Until::Release`, `Rig::release`), and a stop under
-  test runs on a short grace (`Graced::with_grace`). A hang deadline (`candler_testkit::until`
+  test runs on a short grace (`Graced::with_grace`). A hang deadline (`candler_test_std::wait::until`
   with `HANG`, never under 30 s) and the product's own bounded waits are not oracles.
-- Stored state comes from Candler's producers: `candler_core::testing` builds it over
+- Stored state comes from Candler's producers: `candler_test_core::fixtures` builds it over
   `RunManifest::builder`, `RunWriter` and `seal_run` (see [What sane work means](#what-sane-work-means-in-candler)).
 - Search the support homes before writing a helper: the crate's `tests/it/support/`,
-  `candler_core::testing` (feature `test-support`) and `candler-testkit` (std only, never
-  candler-core). A helper that exists twice is a defect.
+  `candler-test-core` (fixtures and fakes over candler-core) and `candler-test-std` (std only,
+  never a Candler crate). A helper that exists twice is a defect.
 - A re-exec entry (a `#[test]` that a guard starts as its child process) is not a test, and its doc
   comment says so.
 - Run the tests that own the code you touch, by their nextest filter, and `cargo check --workspace

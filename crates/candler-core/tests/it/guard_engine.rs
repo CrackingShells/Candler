@@ -7,7 +7,7 @@
 #![cfg(unix)]
 
 use crate::support::legacy_import;
-use candler_core::testing::fakes::Silent;
+use candler_test_core::fakes::events::Silent;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -27,11 +27,11 @@ use candler_core::store::Store;
 use candler_core::store::outcome::OutcomeWriter;
 use candler_core::supervise::signal::Signaller;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::env::evaluator_env;
 use candler_schemas::execution::EventPayload;
 use candler_schemas::outcome::{Cause, OutcomeRecord, Status};
 use candler_schemas::primitives::{NameVersion, RunKey};
-use candler_testkit::{HANG, until};
+use candler_test_core::fixtures::env::evaluator_env;
+use candler_test_std::wait::{HANG, until};
 use legacy_import::mini_copy_into;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal};

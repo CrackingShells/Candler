@@ -13,12 +13,12 @@ use std::process::{Command, Output};
 use candler_core::store::Store;
 use candler_core::store::outcome::OutcomeWriter;
 use candler_core::store::run::{Existing, RunWriter};
-use candler_core::testing::analysis::{EVALUATOR, Spec, manifest, record};
-use candler_core::testing::ids::{digest_text, request};
-use candler_core::testing::store::seal;
 use candler_schemas::execution::RunManifest;
 use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::NameVersion;
+use candler_test_core::fixtures::analysis::{EVALUATOR, Spec, manifest, record};
+use candler_test_core::fixtures::ids::{digest_text, request};
+use candler_test_core::fixtures::store::seal;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -1157,7 +1157,7 @@ mod factor_shapes {
 
     use super::{EVALUATOR, analyze, record, request};
     use crate::support::cli_run::{World, world};
-    use candler_testkit::until;
+    use candler_test_std::wait::until;
 
     /// The world's file with its `model.id` factor replaced by `blocks`, and `fixed` added to
     /// its `[fixed]` table.

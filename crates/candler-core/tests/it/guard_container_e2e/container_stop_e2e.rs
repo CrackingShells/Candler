@@ -17,7 +17,6 @@ use candler_core::isolation::container::sweeper::LabelSweeper;
 use candler_core::isolation::docker::{ClientEnv, DockerCli, DockerDestroyer, DockerError};
 use candler_core::isolation::driver::{DestroyDriver, DockerDriver};
 use candler_core::isolation::model::{Labels, NetworkName, SweepScope};
-use candler_core::isolation::testing::{AllowlistDriver, FakeJobView};
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::lock::JobLock;
 use candler_core::jobs::view::JobView;
@@ -25,13 +24,14 @@ use candler_core::supervise::hook::{StopHook, StopHookCtx};
 use candler_core::supervise::spawn::SpawnRequest;
 use candler_core::supervise::stop::Ended;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::fakes::Silent;
 use candler_schemas::primitives::{JobId, Marker, RunKey};
 use candler_schemas::process::ExitStatus;
+use candler_test_core::fakes::docker::{AllowlistDriver, FakeJobView};
+use candler_test_core::fakes::events::Silent;
 use futures::FutureExt as _;
 use rustix::process::Signal;
 
-use candler_core::testing::ids::{job, run_key};
+use candler_test_core::fixtures::ids::{job, run_key};
 
 use crate::support::test_image::{TESTAGENT_CONTEXT, TestImage};
 

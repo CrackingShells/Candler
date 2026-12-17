@@ -4,7 +4,7 @@
 #![cfg(test)]
 
 use crate::support;
-use candler_core::testing::fakes::Silent;
+use candler_test_core::fakes::events::Silent;
 
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -20,7 +20,6 @@ use candler_core::isolation::docker::{ClientEnv, DockerCli, DockerError};
 use candler_core::isolation::driver::{DestroyDriver, DockerDriver};
 use candler_core::isolation::model::{ContainerRef, SweepScope};
 use candler_core::isolation::model::{Labels, NetworkInfo, NetworkName};
-use candler_core::isolation::testing::{FakeJobView, RecordingDestroyer, RecordingDocker};
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::events::JobEvents;
 use candler_core::jobs::lock::JobLock;
@@ -31,11 +30,12 @@ use candler_core::supervise::signal::Signaller;
 use candler_core::supervise::spawn::SpawnRequest;
 use candler_core::supervise::stop::Ended;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_core::testing::ids::{cid, job, run_key};
 use candler_harness::spec::{StopSignal, StopSpec};
 use candler_schemas::container::ContainerRole;
 use candler_schemas::execution::{EventPayload, JobEnd, StopStep};
 use candler_schemas::primitives::{ContainerId, JobId, RunKey};
+use candler_test_core::fakes::docker::{FakeJobView, RecordingDestroyer, RecordingDocker};
+use candler_test_core::fixtures::ids::{cid, job, run_key};
 use futures::future::BoxFuture;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal};

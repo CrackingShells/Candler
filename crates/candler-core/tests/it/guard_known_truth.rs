@@ -15,10 +15,10 @@ use candler_core::analysis::report::{
 };
 use candler_core::analysis::splitmix::SplitMix64;
 use candler_core::evaluation::selection::select::select;
-use candler_core::testing::analysis::{self, EVALUATOR, Spec, view};
-use candler_core::testing::ids::request;
 use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{FieldPath, NameVersion};
+use candler_test_core::fixtures::analysis::{self, EVALUATOR, Spec, view};
+use candler_test_core::fixtures::ids::request;
 use serde_json::json;
 
 const ALPHA: f64 = 0.05;

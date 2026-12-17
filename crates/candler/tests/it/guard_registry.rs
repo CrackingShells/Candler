@@ -5,7 +5,7 @@
 //! docker of `support/cli_run.rs`: what the registry chose is read from what the fake was asked
 //! and from what the run left in the store.
 #![cfg(test)]
-use candler_testkit::poll;
+use candler_test_std::wait::poll;
 
 use crate::support::cli_run;
 

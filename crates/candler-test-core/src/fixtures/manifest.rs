@@ -11,7 +11,7 @@ use candler_schemas::values::{JsonValue, MeasuredValue, ResolvedValue, SourceEnt
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use super::ids::digest_text;
+use crate::fixtures::ids::digest_text;
 
 /// What one cell holds: the values of its fields and its harness, inputs, environments and
 /// snapshots, the parts the cell digest hashes.
