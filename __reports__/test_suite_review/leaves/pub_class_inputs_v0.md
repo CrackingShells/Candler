@@ -281,3 +281,16 @@ still built only in `isolation/container/run.rs`, with no guard.
 
 Same filter: 177 listed (base 177), 176 non-ignored all pass, plus the one ignored guard run on
 Docker. Per file moves change the split (lib `resolve::` tests 5 to 7 where two guards moved in, `it` tests two fewer), not the total. Clippy, `cargo doc -D warnings` and the linux check pass.
+
+---
+
+# Joint 2, third pass (rows 1, 2, 4 and compare), on the tip 921c03d0
+
+| row | result |
+|---|---|
+| `SessionRefusal::check` | private. Route B in place: `guard_session` reads the failed check from the public field of `SessionRefusal::Refused` (`failed_check` helper). Red under "the second `idle_s_needs_session@1` renamed": `session_resolve_table`, `session_resolve_settles_each_cell` |
+| `Pinned`, `PinStore::held` | **held: no observable effect.** `cells_that_share_a_reference_share_one_extraction` protects that each distinct reference is extracted once for all cells (pointer identity of the shared `Arc<Pinned>`). Cells hold equal pins whether or not the extraction is shared, so no operation shows the difference. Kept `pub`; the coordinator rules |
+| concrete steps (`EgressStep`, `HarnessIdentityStep`, `ImageIdStep`, `ReferencePinStep`, `SessionModeStep`, their `new`), `register_reference_steps`, `MODE_SESSION` | private. All guards go through `register_m2b_steps` with one rig, `support::pins::production` (+ `fresh_pins`, `StubImages`, `claude_code`, `hostports`); 10 files changed (egress_setting, session, ground_truth_refusal, reference_pin, ref_context, image, declared_inputs, settings_out_of_cell, harness_facts, support/pins). `MODE_SESSION` is the literal `"session"` in `session_rig`. Changes beyond the call: the `OtherRoots` fakes no longer derive `harness` (the real step does); the egress guard retains only its written paths before planning (its digests are literals worked without the image facts); `guard_image` level varies a plain value instead of a `skills` reference (the pin step now runs and needs a real repo); `passes_without_a_copy_and_reads_nothing_without_ground_truth` accepts the image step's own refusal and asserts the ground-truth step reports nothing. Red: egress step unregistered (1 red), session unregistered (2 red, `guard_session`), reference+ground-truth steps unregistered (12 red) |
+| `manifest::compare` (7 rows) | private (module too). `guard_comparability.rs` moved whole by `git mv` to `src/manifest/compare/tests.rs` over `test_support::legacy::{import,rules}` (6 tests); the census verdict guard moved out of `guard_census_gateway` into it, its base manifest from `RunSpec::new(CellSpec::of(&[]))` (R20). `NUISANCE_PATHS` had no reader and is removed. Red under "residual diff dropped" (3 red) and "`tools_unexplained` always false" (2 red incl. the census guard) |
+
+Filter on the tip, with `isolation::container::guard` added to the lib part (the tip moved `guard_container_guard` there): 177 listed (base 177), 176 pass. The real-Docker `egress_allowlist_holds_on_a_real_daemon` ran green once in the second pass; its setup did not change since. Clippy `-D warnings`, `cargo doc -D warnings` (finished) and the linux check pass.
