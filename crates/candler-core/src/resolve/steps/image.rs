@@ -76,7 +76,10 @@ impl ImageIdStep {
     /// # Errors
     /// [`FormatError`] when the step name is not a name token.
     // TRAIT_OBJECT: the service is docker, or a fake in tests
-    pub(crate) fn new(images: Arc<dyn ImageService>, pins: Arc<PinStore>) -> Result<Self, FormatError> {
+    pub(crate) fn new(
+        images: Arc<dyn ImageService>,
+        pins: Arc<PinStore>,
+    ) -> Result<Self, FormatError> {
         Ok(Self {
             name: NameToken::from_str("image_id@1")?,
             images,

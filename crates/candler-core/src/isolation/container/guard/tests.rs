@@ -2,6 +2,7 @@
 //! docker: the read driver is scripted and the destroy driver is the recording one from
 //! `candler-test-core`, so a mutated guard destroys nothing.
 
+use crate::resolve::steps::egress::HostPort;
 use crate::test_support as support;
 use crate::test_support::events::Silent;
 
@@ -1259,7 +1260,10 @@ async fn b10_allow_networks_follow_the_job_rule() {
     let current = job(1);
     let fifth = job(5);
     let (_dir5, _lock5, proof5) = locked(root.path(), &fifth);
-    let allowlist = support::pins::hostports(&["a.test:443"]);
+    let allowlist = vec![HostPort {
+        host: "a.test".to_owned(),
+        port: 443,
+    }];
     let net_of = |job: &JobId| {
         let name = NetworkName::allow_for(job, &allowlist);
         let info = NetworkInfo {
@@ -1352,7 +1356,10 @@ async fn spawn_budget_lost_sweep_allow_networks() {
     let current = job(1);
     let lost = job(5);
     let (_dir, _lock, proof) = locked(root.path(), &lost);
-    let allowlist = support::pins::hostports(&["a.test:443"]);
+    let allowlist = vec![HostPort {
+        host: "a.test".to_owned(),
+        port: 443,
+    }];
     let allow = NetworkName::allow_for(&lost, &allowlist);
     let names = vec![
         NetworkName::for_job(&lost),
