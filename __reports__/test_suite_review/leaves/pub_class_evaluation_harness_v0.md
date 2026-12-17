@@ -248,9 +248,19 @@ original guard had no `Bite:` line; the mutation named is the one I chose.
 | candler run-context files (2) | B (CLI) | blob mode 0644; executable bit dropped | both |
 | stats, session, evaluate job, refusal codes row | rewrite | regrade weight, `turn_ended`, empty counts, Store row | red |
 
-Engine tests not named red in the batch (about five) guard behaviours the batched mutations did not
-touch (for example the stage order and the cancel path); they were green before the move and
-unchanged by it, and I did not spend a run per test.
+Five engine tests were not named red in the batch. Each was then seen red alone, under one
+mutation of the product code, and restored (all 12 engine tests green afterwards):
+
+| Test | Mutation | Red |
+|---|---|---|
+| `independent_entries_of_one_evaluator_share_one_request` | `plan.rs`: group key uses the component head, not the stage | red |
+| `the_persisted_context_digest_is_the_digest_of_what_the_plugin_received` | `run.rs`: persist `empty_digest` instead of the sent context's digest | red |
+| `a_regrade_that_changes_a_value_is_an_i4_violation` | `mod.rs`: apply the `Pending` filter to every selection | red |
+| `e2_agent_slots_held_by_a_job_do_not_delay_an_evaluator` | `mod.rs`: open the agent pool dir (`slots`) for the evaluator pool | red (60 s timeout) |
+| `e1_selection_keys_and_pending_pick_the_runs_they_name` | `mod.rs`: `Keys` selects every run | red |
+
+The first three had no `Bite:` line and now carry the mutation above; the last one's Bite named
+mutations that were not run, and now names the one that bit.
 
 ### Counts
 
@@ -274,6 +284,7 @@ None. No real-Docker guard moved, and no moved guard is named in `.config/e2e-gu
 - Joint 2 commits are split per crate, each narrowed crate with its own `BREAKING CHANGE:` footer.
   The commits of the harness crates and core do not each build on their own (core guards use the
   harness drivers); the tip does.
+- The four harness narrowings and the guard routing (5faba0cb..7770c894) do not build one by one, because the core guards use the harness drivers. Only the merge builds; bisect with `--first-parent`.
 - `seal_files` is duplicated in `test_support/sealed_run.rs`: the lib build and the `it` build link
   different `candler_core`s.
 - The harness README says three modules; the crate has seven `pub mod`s (D6, for the close).

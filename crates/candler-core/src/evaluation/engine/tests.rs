@@ -444,6 +444,7 @@ async fn dependency_verdicts(manifest: &str, suite: &str) {
 /// same parts of a run: two independent entries of one evaluator with equal needs share a request
 /// id, and the entry of a second evaluator has a request of its own. Oracle: the hand literals
 /// below, read from the outcome files.
+/// Bite: key each group by its component head as well, so equal needs no longer share a request.
 #[tokio::test]
 async fn independent_entries_of_one_evaluator_share_one_request() {
     let rig = rig();
@@ -543,6 +544,7 @@ fn live_vectors() -> toml::Table {
 /// Guards: R9 — the echo plug-in returns the context it received, and the `context_digest` the
 /// engine persisted is the RFC 8785 sha256 of that echo, which is the independent vector of each
 /// of the three real runs. Oracle: `live_context_runs.toml`, written by `gen_live_context.py`.
+/// Bite: persist the digest of the empty context instead of the one of the context sent.
 #[tokio::test]
 async fn the_persisted_context_digest_is_the_digest_of_what_the_plugin_received() {
     let rig = rig();
@@ -683,6 +685,7 @@ async fn a_kinds_reuse_key_ignores_the_kinds_beside_it() {
 /// Guards: R5 — two regrades of one run with the counter kind each send a request, write their
 /// own outcome file, and the second file's value differs under the same I4 key, so selection flags
 /// it. Oracle: the hand literals: the counter reads 1, then 2.
+/// Bite: apply the `Pending` filter to every selection, so the second regrade sends nothing.
 #[tokio::test]
 async fn a_regrade_that_changes_a_value_is_an_i4_violation() {
     let rig = rig();
@@ -1168,7 +1171,7 @@ fn done_runs(rig: &Rig) -> Vec<RunKey> {
 /// `Pending` grades the other runs and not that one, a second `Pending` grades none, and an outcome
 /// file of another version of the evaluator does not make a run complete. Oracle: the count of
 /// requests and the outcome files in the store, by run, written out by hand.
-/// Bite: `Pending` selecting every run; `Pending` counting a file of another evaluator version.
+/// Bite: `Keys` selecting every run.
 #[tokio::test]
 async fn e1_selection_keys_and_pending_pick_the_runs_they_name() {
     let rig = rig_of("plugin_pool.toml");
