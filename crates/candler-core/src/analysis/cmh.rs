@@ -51,7 +51,7 @@ const EXACT_LIMIT: u64 = 1 << 53;
 
 /// The CMH test of one comparison over its blocks.
 #[derive(Debug, Clone, PartialEq)]
-pub struct CmhResult {
+pub(super) struct CmhResult {
     /// The χ² statistic on 1 degree of freedom, without continuity correction.
     pub statistic: Option<f64>,
     /// The p-value of [`Self::statistic`].
@@ -201,7 +201,7 @@ fn distribution<E: std::fmt::Display>(error: E) -> StatsError {
 /// # Errors
 /// Returns [`StatsError::CountAboveRuns`] or [`StatsError::CountTooLarge`] for a block whose
 /// counts are not counts, and [`StatsError::Distribution`] when `level` is not in `(0, 1)`.
-pub fn cmh(strata: &[Stratum], level: f64) -> Result<CmhResult, StatsError> {
+pub(super) fn cmh(strata: &[Stratum], level: f64) -> Result<CmhResult, StatsError> {
     if level.is_nan() || level <= 0.0 || level >= 1.0 {
         return Err(StatsError::Distribution(format!(
             "the level {level} is not in (0, 1)"
@@ -258,3 +258,6 @@ pub fn cmh(strata: &[Stratum], level: f64) -> Result<CmhResult, StatsError> {
     result.mantel_fleiss_holds = quantity >= MANTEL_FLEISS_MINIMUM - MANTEL_FLEISS_TIE;
     Ok(result)
 }
+
+#[cfg(test)]
+mod tests;

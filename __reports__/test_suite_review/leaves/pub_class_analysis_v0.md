@@ -1,4 +1,4 @@
-# Leaf report: classify the test-only `pub` items of `analysis` (v0, joint 1)
+# Leaf report: classify the test-only `pub` items of `analysis` (v0, joints 1 and 2)
 
 Branch `test/pub-class-analysis`, base `test/pub-classification` at `3a680342`. Basis for every
 verdict: `__design__/architecture.md`, "What a crate exposes". A caller count or a test never
@@ -45,12 +45,12 @@ fields and internal if it does not.
 | `blocking::test_blocked` | fn | guard_known_truth, guard_stats_blocking | internal | none | A (G7), B (G3) | G3, G7 | G7 runs it 1000s of times at "the statistic" |
 | `blocking::holm_groups` | fn | guard_stats_blocking | internal | none | B | G3 | `Tested.p_holm` shows it |
 | `blocking::holm_rejects` | fn | guard_stats_blocking | internal | none | B | G3 | `Tested.reject` shows it; "descriptive never rejected" |
-| `blocking::Battery` | enum | guard_analysis_report, guard_stats_blocking | doubt D1 | C4 if `Tested.battery` stays pub | none (X) / B (Y) | G3, G8 | named by `Tested.battery` |
+| `blocking::Battery` | enum | guard_analysis_report, guard_stats_blocking | internal (D1: `Report` opaque), deferred to the later campaign or M7b | C4 if `Tested.battery` stays pub | none (X) / B (Y) | G3, G8 | named by `Tested.battery` |
 | `cmh::CmhResult` | struct | guard_stats_cmh | internal | none | A | G4 | result of a step; the report keeps only the numbers |
 | `cmh::cmh` | fn | guard_stats_blocking, guard_stats_cmh | internal | none | A (G4) | G4 | vector rows are tables, no store per row |
 | `exact_strata::exact_conditional` | fn | guard_stats_blocking, guard_stats_exact | internal | none | A (G5) | G5 | step |
 | `midp::midp_two_sided` | fn | guard_stats_blocking, guard_stats_exact | internal | none | A (G5) | G5 | step |
-| `fisher::fisher_two_sided` | fn | guard_stats | doubt D2 | none | A if kept | G1 | no production caller (`dead_code` once narrowed) |
+| `fisher::fisher_two_sided` | fn | guard_stats | internal (D2: deleted) | none | A if kept | G1 | no production caller (`dead_code` once narrowed) |
 | `holm::holm` | fn | guard_stats | internal | none | A | G1 | step |
 | `holm::rejected` (doc-named) | fn | guard_stats | internal | none | A | G1 | step |
 | `newcombe::newcombe_difference` | fn | guard_stats | internal | none | A | G1 | step |
@@ -65,21 +65,21 @@ fields and internal if it does not.
 | `wilson::wilson` | fn | guard_stats | internal | none | A | G1 | step |
 | `wilson::Counts::new` | method | guard_stats | internal | none | A | G1, G2 | a consumer reads a `Counts`, never builds one |
 | `ALPHA` (`analysis/mod.rs`) | const | guard_stats | internal | none | A | G1 | the record carries its value and source (`alpha`) |
-| `report::ArmReport` | struct | guard_analysis_report | doubt D1 | C4 | none (X) / B (Y) | G8 | element of `Report.arms` |
-| `report::ExpectationReport` | struct | guard_analysis_report | doubt D1 | C4 | none / B | G8 | element of `ArmReport.expectations` |
-| `report::StatusTotals` | struct | guard_analysis_report | doubt D1 | C4 | none / B | G8 | field of `ArmReport` |
-| `report::Comparison` | struct | guard_analysis_report, guard_analysis_summary, guard_known_truth | doubt D1 | C4 | none / B | G7, G8, G9 | element of `Report.comparisons` |
-| `report::Entry` (`id`) | enum | guard_analysis_report, guard_analysis_summary, guard_known_truth | doubt D1 | C4 | none / B | G7, G8, G9 | element of `Comparison.entries` |
-| `report::Tested` | struct | guard_analysis_report, guard_known_truth | doubt D1 | C4 | none / B | G7, G8 | variant payload of `Entry` |
-| `report::PairVerdict` | enum | guard_analysis_report | doubt D1 | C4 | none / B | G8 | field of `Comparison` |
-| `report::OmitReason` (`as_str`) | enum | guard_analysis_report, guard_analysis_summary | doubt D1 | C4 | none / B | G8, G9 | field of `Entry::Omitted` |
-| `report::Reading::as_str` | method | guard_analysis_report | doubt D2 | none | A if kept | G8 | no production caller; `Reading` itself is not a row (used by `Tested`, no test names it) |
-| `tally::ArmTally` (`rate`) | struct | guard_stats | doubt D1 | C4 | none / B | G2 | field of `ArmReport` |
-| `tally::ExpectationTally` (`units`, `counts`) | struct | guard_analysis_report, guard_stats | doubt D1 | C4 | none / B | G2, G8 | field of `ExpectationReport` |
-| `tally::Omitted` (`as_str`) | enum | guard_analysis_report, guard_stats | doubt D1 | C4 | none / B | G2, G8 | error of `ExpectationTally::counts`, field of `ExpectationReport.wilson` |
-| `tally::Rate` (doc-named; `num`, `den`) | struct | guard_analysis_report | doubt D1 | C4 | none / B | G8 | `ArmReport.gate`, `quality` |
-| `wilson::Counts` (`k`, `n`) | struct | guard_analysis_report, guard_stats | doubt D1 | C4 | none / B | G2, G8 | `Tested.a`, `Tested.b` |
-| `wilson::Interval` (`lo`, `hi`) | struct | guard_analysis_report, guard_stats | doubt D1 | C4 | none / B | G2, G8 | `ExpectationReport.wilson` |
+| `report::ArmReport` | struct | guard_analysis_report | internal (D1: `Report` opaque), deferred to the later campaign or M7b | C4 | none (X) / B (Y) | G8 | element of `Report.arms` |
+| `report::ExpectationReport` | struct | guard_analysis_report | internal (D1: `Report` opaque), deferred to the later campaign or M7b | C4 | none / B | G8 | element of `ArmReport.expectations` |
+| `report::StatusTotals` | struct | guard_analysis_report | internal (D1: `Report` opaque), deferred to the later campaign or M7b | C4 | none / B | G8 | field of `ArmReport` |
+| `report::Comparison` | struct | guard_analysis_report, guard_analysis_summary, guard_known_truth | internal (D1: `Report` opaque), deferred to the later campaign or M7b | C4 | none / B | G7, G8, G9 | element of `Report.comparisons` |
+| `report::Entry` (`id`) | enum | guard_analysis_report, guard_analysis_summary, guard_known_truth | internal (D1: `Report` opaque), deferred to the later campaign or M7b | C4 | none / B | G7, G8, G9 | element of `Comparison.entries` |
+| `report::Tested` | struct | guard_analysis_report, guard_known_truth | internal (D1: `Report` opaque), deferred to the later campaign or M7b | C4 | none / B | G7, G8 | variant payload of `Entry` |
+| `report::PairVerdict` | enum | guard_analysis_report | internal (D1: `Report` opaque), deferred to the later campaign or M7b | C4 | none / B | G8 | field of `Comparison` |
+| `report::OmitReason` (`as_str`) | enum | guard_analysis_report, guard_analysis_summary | internal (D1: `Report` opaque), deferred to the later campaign or M7b | C4 | none / B | G8, G9 | field of `Entry::Omitted` |
+| `report::Reading::as_str` | method | guard_analysis_report | internal (D2: deleted) | none | A if kept | G8 | no production caller; `Reading` itself is not a row (used by `Tested`, no test names it) |
+| `tally::ArmTally` (`rate`) | struct | guard_stats | internal (D1: `Report` opaque), deferred to the later campaign or M7b | C4 | none / B | G2 | field of `ArmReport` |
+| `tally::ExpectationTally` (`units`, `counts`) | struct | guard_analysis_report, guard_stats | internal (D1: `Report` opaque), deferred to the later campaign or M7b | C4 | none / B | G2, G8 | field of `ExpectationReport` |
+| `tally::Omitted` (`as_str`) | enum | guard_analysis_report, guard_stats | internal (D1: `Report` opaque), deferred to the later campaign or M7b | C4 | none / B | G2, G8 | error of `ExpectationTally::counts`, field of `ExpectationReport.wilson` |
+| `tally::Rate` (doc-named; `num`, `den`) | struct | guard_analysis_report | internal (D1: `Report` opaque), deferred to the later campaign or M7b | C4 | none / B | G8 | `ArmReport.gate`, `quality` |
+| `wilson::Counts` (`k`, `n`) | struct | guard_analysis_report, guard_stats | internal (D1: `Report` opaque), deferred to the later campaign or M7b | C4 | none / B | G2, G8 | `Tested.a`, `Tested.b` |
+| `wilson::Interval` (`lo`, `hi`) | struct | guard_analysis_report, guard_stats | internal (D1: `Report` opaque), deferred to the later campaign or M7b | C4 | none / B | G2, G8 | `ExpectationReport.wilson` |
 
 ### Doubts for the maintainer
 
@@ -186,3 +186,60 @@ states.
   would need its own budget decision.
 - Risks: `private_intra_doc_links` for `SplitMix64` (linked from `runner::order`, a pub module) under
   `RUSTDOCFLAGS="-D warnings"`; the lib-build `dead_code` of D2 items; G3's rewrite may fall back to A.
+
+## Joint 2: what was done
+
+### Rulings
+
+- D1 (maintainer, 2026-12-17): `Report` is opaque by design, the change deferred. The 15 D1 rows stay
+  `pub`, get no docs, and keep their modules `pub`; G8 and G9 are not rewritten.
+- D2 (coordinator): `fisher::fisher_two_sided` and `report::Reading::as_str` deleted with their
+  guards. The fisher tie guard's Bite (`TIE_TOLERANCE = 0`) turns the existing mid-p guard
+  `midp_matches_scipy_hypergeom` red, so no new midp guard was needed. `TIE_TOLERANCE` moved into
+  `midp.rs` as a private const and `fisher.rs` is gone.
+- Route B reads the record (coordinator): G2 and G3 go through `Report::build` into
+  `record::analysis_report`. The record carried every count the Bites need.
+
+### Guards
+
+| Guard | Route | Red under |
+|---|---|---|
+| wilson t1 | A | `z = 1.96`; Wald centre |
+| newcombe t1 | A | Wald difference interval |
+| holm t1 | A | no step-down maximum |
+| edges t1 | A | `rejected` with `<=`; unclamped lower limit |
+| cmh x5 | A | `n^3` variance; inverted OR; `max` for Mantel-Fleiss; `K` degrees of freedom; no empty-blocks return |
+| midp | A | `TIE_TOLERANCE = 0`; the half dropped |
+| exact_strata | A | last block left out |
+| permutation x3 | A | `p = extreme / B`; blocks pooled |
+| bca x2 | A | acceleration 0; degenerate check removed |
+| known_truth x5 | A | cmh `p` constant 0.01 or 1.0; weighted `p` 0.01; blocks pooled in `Report::build` (the mid-p-only mutant leaves `kt_power_at_0_2` green, which uses the CMH path) |
+| t3 x5 (G2) | B | `current()` for `outcomes()`; `not_applicable` as fail; invalid skip removed; zero-weight return removed; blocked left out; unlisted-run refusal removed in `Report::build` and in `tally` (both refuse) |
+| one_block, many_blocks, fallback (G3) | B | `choose` gives Cmh for one block; mid-p on the first block of many; Mantel-Fleiss condition removed |
+| descriptive_is_never_rejected (G3) | A | `holm_rejects` ignores the role |
+
+`descriptive_is_never_rejected` is route A: `analyze` leaves a descriptive expectation out before Holm,
+so the record holds no test of it and the role branch is unreachable through the record. The
+weighted `choose` case is covered by G8's weighted tests.
+
+### Moved into `test_support`
+
+`digest`, `run_spec`, `analysis_fixtures` (from `candler-test-core`, included back there by `#[path]`),
+`vectors` (`vector`, `close`, `close_relative`, `agrees`, used by at least 2 guards) and `design`
+(`Design`, generic over the block type because `test_support` cannot build `Counts` or `UnitBlock`).
+
+### Counts, tip against base
+
+Base 58 (1 lib + 57 it). Tip 56: the two fisher tests are deleted. The other 56 are the same tests,
+moved from `it` to `analysis::*::tests` (lib) or rewritten in place; `descriptive_is_never_rejected`
+moved from `it` to `analysis::blocking::tests`.
+
+### Deviations
+
+- Forced narrowings beyond the table: `blocks_of`, `unit_blocks_of`, `summarise`, `validate`
+  (their signatures name narrowed types).
+- `ALPHA` made private; `SplitMix64` is `pub(crate)` because `runner::order` uses it.
+- G8 got a `reading_text` helper (the `as_str` deletion forced it; not a rewrite).
+- `candler-test-core`'s `ids.rs` and `manifest.rs` split their shared pieces into `test_support`.
+- Doc links to now-private items became plain backticks in `blocking.rs`, `report.rs`, `mod.rs`,
+  `runner/order.rs`.

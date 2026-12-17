@@ -33,7 +33,7 @@ pub fn seed_of(experiment: &Digest) -> u64 {
 /// The `(cell index, replicate)` of every run, in the order the runs start.
 ///
 /// Replicates come in order, from 1 to `replicates`. Within one replicate round every cell index
-/// of `0..cells` appears once, in a Fisher–Yates shuffle drawn from [`SplitMix64`] seeded with
+/// of `0..cells` appears once, in a Fisher–Yates shuffle drawn from `SplitMix64` seeded with
 /// `seed` (see [`seed_of`]). The rounds continue one generator, so a seed fixes the whole order.
 #[must_use]
 pub fn run_order(cells: usize, replicates: u32, seed: u64) -> Vec<(usize, u32)> {

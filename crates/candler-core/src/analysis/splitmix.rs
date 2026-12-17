@@ -4,7 +4,7 @@ use core::num::{NonZeroU64, NonZeroUsize};
 
 /// The `SplitMix64` generator (Steele, Lea & Flood 2014), one 64-bit word of state.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SplitMix64 {
+pub(crate) struct SplitMix64 {
     /// The state, advanced by the golden-ratio increment at each draw.
     state: u64,
 }
@@ -12,12 +12,12 @@ pub struct SplitMix64 {
 impl SplitMix64 {
     /// A generator whose first draw follows from `seed`.
     #[must_use]
-    pub const fn new(seed: u64) -> Self {
+    pub(crate) const fn new(seed: u64) -> Self {
         Self { state: seed }
     }
 
     /// The next 64-bit output.
-    pub const fn next_u64(&mut self) -> u64 {
+    pub(crate) const fn next_u64(&mut self) -> u64 {
         self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.state;
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);

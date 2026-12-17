@@ -1,14 +1,20 @@
 //! The fabricated runs and outcome records the analysis guards of both crates share: a [`Spec`]
 //! of one run built into its manifest and its [`RunView`], and an outcome record built through
 //! [`OutcomeRecord::builder`].
+//!
+//! This file is one source for every test build that needs it. The core's `test_support` module
+//! declares it, and `candler-test-core` includes it by `#[path]` as `fixtures::analysis`. It reaches
+//! its helpers as the sibling modules `digest` and `run_spec`, and names the core only as
+//! `candler_core::`, which resolves in the core itself through the `extern crate self` line of
+//! `lib.rs`.
 
 use candler_schemas::execution::RunManifest;
 use candler_schemas::outcome::{Cause, OutcomeRecord, Weight};
 use candler_schemas::primitives::{RequestId, RunKey};
 use serde_json::{Value, json};
 
-use crate::fixtures::ids::digest_of;
-use crate::fixtures::manifest::{CellSpec, RunSpec, treatments};
+use super::digest::digest_of;
+use super::run_spec::{CellSpec, RunSpec, treatments};
 use candler_core::analysis::report::RunView;
 use candler_core::analysis::tally::RunFacts;
 

@@ -1,24 +1,18 @@
-#![cfg(test)]
 //! Guards for the CMH test. Each reads `tests/vectors/stats/cmh.toml`, which `gen_stats.py` writes
 //! from statsmodels' `StratifiedTable` (and, for the Mantel–Fleiss quantity, from exact
 //! arithmetic on the margins); a vector row is never edited to make a guard pass.
-
-use std::path::PathBuf;
 
 use candler_core::analysis::blocking::Stratum;
 use candler_core::analysis::cmh::{CmhResult, cmh};
 use candler_core::analysis::error::StatsError;
 use serde::Deserialize;
 
+use crate::test_support::vectors::vector;
+
 const RELATIVE: f64 = 1e-12;
 /// The p-value of a χ² survival function carries an absolute error of about 1e-16 in `statrs`
 /// (it is computed as `1 - cdf`), so a tail value is compared with this floor as well.
 const ABSOLUTE: f64 = 1e-15;
-
-#[derive(Deserialize)]
-struct Vectors {
-    rows: Vec<Row>,
-}
 
 #[derive(Deserialize)]
 struct Row {
@@ -40,11 +34,9 @@ struct Row {
 }
 
 fn rows() -> Vec<Row> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/vectors/stats/cmh.toml");
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let parsed: Vectors = toml::from_str(&text).unwrap_or_else(|e| panic!("cmh.toml: {e}"));
-    assert!(parsed.rows.len() >= 20, "cmh.toml has too few rows");
-    parsed.rows
+    let rows = vector::<Row>("cmh.toml");
+    assert!(rows.len() >= 20, "cmh.toml has too few rows");
+    rows
 }
 
 fn strata(row: &Row) -> Vec<Stratum> {
@@ -75,6 +67,7 @@ fn close(label: &str, what: &str, got: Option<f64>, want: f64) {
 /// has blocks of information: K = 2 to 6 blocks of 5 to 200 runs per arm, zero cells, dropped
 /// zero-margin blocks.
 /// Oracle: statsmodels `StratifiedTable.test_null_odds(correction=False)`.
+/// Bite: the variance written with `n^3` in place of `n^2 (n - 1)`.
 #[test]
 fn cmh_statistic_matches_statsmodels() {
     let mut seen = 0;
@@ -93,6 +86,7 @@ fn cmh_statistic_matches_statsmodels() {
 /// interval at the row's level (0.95, and 0.90 and 0.99 on two rows each), on every row where the odds ratio is finite and positive; an odds ratio of 0
 /// (arm B never passes) has no interval.
 /// Oracle: statsmodels `oddsratio_pooled` and `oddsratio_pooled_confint(alpha)`.
+/// Bite: the odds ratio inverted (`sum_s / sum_r`).
 #[test]
 fn mh_odds_ratio_and_rbg_interval_match_statsmodels() {
     let mut intervals = 0;
@@ -117,6 +111,7 @@ fn mh_odds_ratio_and_rbg_interval_match_statsmodels() {
 /// a row exactly on 5 (which holds) and a row between 3 and 5 (which does not).
 /// Oracle: a hand count of the lower and upper bounds of each block's first cell from its
 /// margins, in exact rationals (`gen_stats.py`, `mantel_fleiss`).
+/// Bite: the larger of the two bounds in place of the smaller.
 #[test]
 fn mantel_fleiss_matches_hand_count() {
     let (mut on_five, mut between, mut failing) = (0, 0, 0);
@@ -144,6 +139,7 @@ fn mantel_fleiss_matches_hand_count() {
 /// below two informative blocks.
 /// Oracle: statsmodels `test_equal_odds(adjust=False)` statistic, with scipy's `chi2.sf`
 /// (statsmodels writes `1 - cdf`).
+/// Bite: `K` degrees of freedom in place of `K - 1`.
 #[test]
 fn homogeneity_matches_statsmodels() {
     let mut seen = 0;
@@ -166,6 +162,7 @@ fn homogeneity_matches_statsmodels() {
 /// it is 0 and has no interval; counts above their runs are refused.
 /// Oracle: statsmodels where it returns a finite value (asserted in the generator); elsewhere the
 /// convention in the module doc.
+/// Bite: the empty-blocks early return removed, so a design with no informative block reports a statistic.
 #[test]
 fn degenerate_blocks_follow_the_convention() {
     let (mut all_degenerate, mut r_zero, mut s_zero) = (0, 0, 0);

@@ -12,7 +12,7 @@ use super::error::StatsError;
 /// # Errors
 /// Returns [`StatsError::NotAProbability`] with the index of the first value that is `NaN` or
 /// outside `[0, 1]`.
-pub fn holm(p: &[f64]) -> Result<Vec<f64>, StatsError> {
+pub(super) fn holm(p: &[f64]) -> Result<Vec<f64>, StatsError> {
     if let Some(index) = p.iter().position(|value| !(0.0..=1.0).contains(value)) {
         return Err(StatsError::NotAProbability { index });
     }
@@ -34,7 +34,7 @@ pub fn holm(p: &[f64]) -> Result<Vec<f64>, StatsError> {
 
 /// Which adjusted values reject the null: those below [`ALPHA`], strictly.
 #[must_use]
-pub fn rejected(adjusted: &[f64]) -> Vec<bool> {
+pub(super) fn rejected(adjusted: &[f64]) -> Vec<bool> {
     adjusted.iter().map(|value| *value < ALPHA).collect()
 }
 
@@ -47,3 +47,6 @@ pub fn rejected(adjusted: &[f64]) -> Vec<bool> {
 const fn size(len: usize) -> f64 {
     len as f64 // CAST: usize → f64, a slice length is far below 2^53
 }
+
+#[cfg(test)]
+mod tests;

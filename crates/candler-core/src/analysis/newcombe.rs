@@ -6,7 +6,7 @@ use super::wilson::{Counts, wilson};
 /// A difference of two proportions with its interval, the limits in `[-1, 1]`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
-pub struct Difference {
+pub(super) struct Difference {
     diff: f64,
     lo: f64,
     hi: f64,
@@ -15,19 +15,19 @@ pub struct Difference {
 impl Difference {
     /// The first arm's proportion minus the second's.
     #[must_use]
-    pub const fn diff(&self) -> f64 {
+    pub(super) const fn diff(&self) -> f64 {
         self.diff
     }
 
     /// The lower limit.
     #[must_use]
-    pub const fn lo(&self) -> f64 {
+    pub(super) const fn lo(&self) -> f64 {
         self.lo
     }
 
     /// The upper limit.
     #[must_use]
-    pub const fn hi(&self) -> f64 {
+    pub(super) const fn hi(&self) -> f64 {
         self.hi
     }
 }
@@ -41,7 +41,7 @@ impl Difference {
 /// # Errors
 /// Returns [`StatsError::NoRuns`] if either arm has no runs, and [`StatsError::Distribution`] if
 /// the normal quantile cannot be computed.
-pub fn newcombe_difference(a: Counts, b: Counts) -> Result<Difference, StatsError> {
+pub(super) fn newcombe_difference(a: Counts, b: Counts) -> Result<Difference, StatsError> {
     let (p1, p2) = (a.proportion()?, b.proportion()?);
     let first = wilson(a)?;
     let second = wilson(b)?;
@@ -54,3 +54,6 @@ pub fn newcombe_difference(a: Counts, b: Counts) -> Result<Difference, StatsErro
         hi: (diff + above).clamp(-1.0, 1.0),
     })
 }
+
+#[cfg(test)]
+mod tests;
