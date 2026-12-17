@@ -2,9 +2,11 @@
 //! recording [`DestroyDriver`], the [`AllowlistDriver`] that panics on an id it was not told
 //! about, and a [`FakeJobView`].
 //!
-//! A fake never starts a process and never reaches docker.
+//! A fake never starts a process and never reaches docker. The one exception is
+//! [`CleanupDestroyer`], the destroy half of a test that only removes what it created.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::process::Command;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use candler_schemas::primitives::{ContainerId, JobId};
@@ -683,5 +685,44 @@ impl candler_core::isolation::Isolation for ProbingIsolation {
             })
             .unwrap_or(candler_core::isolation::StartProbe::Running);
         Box::pin(async move { Ok(answer) })
+    }
+}
+
+/// The destroy half of a test that only cleans up what it created: `docker` runs as a real
+/// process for each verb, with no Candler code between. Wrap it in an [`AllowlistDriver`] so that
+/// it removes only the ids the test made. A guard that exercises Candler's own destroy goes
+/// through `ContainerGuard::over_docker` instead.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct CleanupDestroyer;
+
+/// Runs `docker args…` and turns a failure into the error a driver reports.
+fn docker(args: &[&str]) -> Result<(), DockerError> {
+    let output = Command::new("docker")
+        .args(args)
+        .output()
+        .map_err(|error| DockerError::Failed {
+            detail: error.to_string(),
+        })?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(DockerError::Failed {
+            detail: String::from_utf8_lossy(&output.stderr).trim().to_owned(), // BORROW: .to_owned() gives the error its own text
+        })
+    }
+}
+
+impl DestroyDriver for CleanupDestroyer {
+    fn stop<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), DockerError>> {
+        Box::pin(async move { docker(&["container", "stop", "--time", "1", id]) })
+    }
+
+    fn rm<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), DockerError>> {
+        Box::pin(async move { docker(&["container", "rm", "--force", id]) })
+    }
+
+    fn network_rm<'a>(&'a self, name: &'a NetworkName) -> BoxFuture<'a, Result<(), DockerError>> {
+        // BORROW: .as_str() names the network
+        Box::pin(async move { docker(&["network", "rm", name.as_str()]) })
     }
 }

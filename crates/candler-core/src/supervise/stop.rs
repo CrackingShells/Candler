@@ -863,8 +863,7 @@ impl Child {
         let group_empty = !group_exists(self.record.pgid());
         if group_empty {
             // The leader is reaped and no member is left: nothing in this group may be signalled
-            // again. A group that still has members stays, so that `stop` and `kill_all` can end
-            // it.
+            // again. A group that still has members stays, so that `stop` can end it.
             self.context.guard.forget(self.record.pid());
             if !climb.unswept {
                 // The group is empty and no sweep was left unfinished, so a recovery has nothing

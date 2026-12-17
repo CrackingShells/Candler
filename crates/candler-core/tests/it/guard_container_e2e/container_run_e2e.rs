@@ -18,7 +18,7 @@ use candler_core::isolation::container::expiry::wrap_expiry;
 use candler_core::isolation::container::guard::{ContainerGuard, Destroyed, GuardError};
 use candler_core::isolation::container::mounts::{MountMode, MountSpec};
 use candler_core::isolation::container::run::create_argv;
-use candler_core::isolation::docker::{ClientEnv, DockerCli, DockerDestroyer};
+use candler_core::isolation::docker::{ClientEnv, DockerCli};
 use candler_core::isolation::driver::{DestroyDriver, DockerDriver};
 use candler_core::isolation::model::{
     ContainerPlan, ContainerRef, ImageId, ImageRef, Labels, Limits, NetworkName, SweepScope,
@@ -30,7 +30,7 @@ use candler_core::supervise::{EventSink, Supervisor};
 use candler_harness::spec::CommandSpec;
 use candler_schemas::primitives::{Digest, JobId, RunKey};
 use candler_schemas::process::ExitStatus;
-use candler_test_core::fakes::docker::{AllowlistDriver, FakeJobView};
+use candler_test_core::fakes::docker::{AllowlistDriver, CleanupDestroyer, FakeJobView};
 use candler_test_core::fakes::events::Silent;
 use serde_json::Value;
 
@@ -88,7 +88,7 @@ struct Rig {
     network: NetworkName,
     base: PathBuf,
     _tmp: tempfile::TempDir,
-    driver: Arc<AllowlistDriver<DockerDestroyer>>,
+    driver: Arc<AllowlistDriver<CleanupDestroyer>>,
     guard: ContainerGuard,
     created: Mutex<Vec<String>>,
 }
@@ -119,7 +119,7 @@ impl Rig {
             control,
         )
         .expect("a docker client");
-        let driver = Arc::new(AllowlistDriver::new(cli.destroyer_for_tests()));
+        let driver = Arc::new(AllowlistDriver::new(CleanupDestroyer));
         // TRAIT_OBJECT: the guard holds its drivers as trait objects
         let destroy: Arc<dyn DestroyDriver> = driver.clone(); // BORROW: .clone() shares the allowlist
         // TRAIT_OBJECT: the guard holds its drivers as trait objects

@@ -551,14 +551,6 @@ impl DockerCli {
             stop_grace: self.stop_grace,
         }
     }
-
-    /// The destroy half for a real-daemon test, which wraps it in an allowlist before the guard
-    /// is given it. Not part of a production build.
-    #[cfg(feature = "test-support")]
-    #[must_use]
-    pub fn destroyer_for_tests(&self) -> DockerDestroyer {
-        self.destroyer()
-    }
 }
 
 /// The arguments of `docker container inspect` for one full id.

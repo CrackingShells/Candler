@@ -3,34 +3,17 @@
 #![cfg(unix)]
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use candler_core::evaluation::client::{Client, ClientError, EvaluatorCommand, ItemOutcome};
-use candler_core::supervise::signal::Signaller;
-use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::supervise::Supervisor;
 use candler_schemas::evaluation::EvaluateParams;
 use candler_test_core::fakes::events::Silent;
-use rustix::io::Errno;
-use rustix::process::{Pid, Signal};
 use serde_json::json;
 use tokio::sync::watch;
 
-/// Records each (group, signal) it is asked to send and sends none.
-#[derive(Default)]
-struct Recording {
-    calls: Mutex<Vec<(i32, i32)>>,
-}
-
-impl Signaller for Recording {
-    fn signal_group(&self, group: Pid, signal: Signal) -> Result<(), Errno> {
-        self.calls
-            .lock()
-            .expect("a lock")
-            .push((group.as_raw_nonzero().get(), signal.as_raw()));
-        Ok(())
-    }
-}
+use crate::support::process::{Bystander, KillGroups};
 
 /// What an item must come to, as a hand literal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,16 +57,6 @@ fn stub(name: &str, records: &Path, cwd: &Path) -> EvaluatorCommand {
     .cwd(cwd.to_path_buf())
 }
 
-/// A supervisor whose stops go to a recording fake, and that fake.
-fn recording_supervisor() -> (Supervisor, Arc<Recording>) {
-    let recording = Arc::new(Recording::default());
-    // TRAIT_OBJECT: the supervisor takes its signaller as a trait object
-    // BORROW: .clone() shares the log between the supervisor and the test
-    let signaller: Arc<dyn Signaller> = recording.clone();
-    let sink: Arc<dyn EventSink> = Arc::new(Silent);
-    (Supervisor::new(sink).with_signaller(signaller), recording)
-}
-
 /// The (item, outcome) pairs of a finished request.
 fn outcomes(items: &[ItemOutcome]) -> Vec<(&str, Expect)> {
     items
@@ -119,13 +92,17 @@ struct Row {
 /// Runs one row and checks it.
 async fn check(row: Row) {
     let name = row.stub;
-    let (supervisor, recording) = recording_supervisor();
+    let supervisor = Supervisor::new(Arc::new(Silent));
     let client = Client::new(&supervisor).with_graces(
         Duration::from_millis(row.cancel_grace_ms),
         Duration::from_millis(100),
     );
     let records = tempfile::tempdir().expect("a temp dir");
+    let _cleanup = KillGroups::in_dir(records.path());
     let cwd = tempfile::tempdir().expect("a temp dir");
+    // A group the client did not spawn: a stop that names any other group would reach it.
+    let work = tempfile::tempdir().expect("a temp dir");
+    let mut bystander = Bystander::spawn(&work.path().join("bystander"), true);
     let (flip, cancel) = watch::channel(false);
     let command = stub(name, records.path(), cwd.path());
     // Keeps the sender alive when it is not used, so that the watch is not "dropped".
@@ -172,11 +149,18 @@ async fn check(row: Row) {
             _ => {}
         }
     }
-    let signals = recording.calls.lock().expect("a lock").clone(); // BORROW: .clone() copies the log out of the lock
+    assert!(
+        bystander.alive(),
+        "{name}: the group of the client's neighbour was ended"
+    );
+    let heard = bystander.caught();
+    assert!(heard.is_empty(), "{name}: the neighbour caught {heard:?}");
+    // A stub that catches a `TERM` logs it; a stop that was asked for ends the stub with one.
+    let signals = std::fs::read_to_string(cwd.path().join("signals")).unwrap_or_default();
     assert_eq!(
         !signals.is_empty(),
         row.stops,
-        "{name}: a stop was {} but the supervisor signalled {signals:?}",
+        "{name}: a stop was {} but the stub caught {signals:?}",
         if row.stops {
             "expected"
         } else {
@@ -189,21 +173,11 @@ async fn check(row: Row) {
             seen.contains("\"method\":\"cancel\""),
             "{name}: the stub was sent {seen:?} instead of a cancel line"
         );
-        // Only the spawned process group is ever signalled: the stub wrote its pid, which is
-        // the leader of its group.
-        let pid: i32 = std::fs::read_to_string(cwd.path().join("pid"))
-            .expect("the stub's pid")
-            .trim()
-            .parse()
-            .expect("a pid");
-        assert!(
-            signals.iter().all(|(group, _)| *group == pid),
-            "{name}: signalled {signals:?}, but the only group is {pid}"
-        );
     }
 }
 
-/// Guards: R6 — a request ends within its deadline with exactly one outcome per item, and every failure path of an evaluator is told apart: an item it never reports is `not_measured {instrument_error}`, an item the request deadline cuts off is `not_measured {deadline}`, a cancel answered with `-32800` needs no stop, a result that arrives after the deadline but inside the cancel grace is discarded, a partial frame is `instrument_error`, 4 MB of stderr does not block the child, and a caller's cancel ends the request in `Cancelled` with a `cancel` line sent and the stop requested only for the spawned group. Oracle: hand-written expected statuses per stub; JSON-RPC 2.0 §5.1 for the `-32800` answer and R01's deadline text.
+/// Guards: R6 — a request ends within its deadline with exactly one outcome per item, and every failure path of an evaluator is told apart: an item it never reports is `not_measured {instrument_error}`, an item the request deadline cuts off is `not_measured {deadline}`, a cancel answered with `-32800` needs no stop, a result that arrives after the deadline but inside the cancel grace is discarded, a partial frame is `instrument_error`, 4 MB of stderr does not block the child, and a caller's cancel ends the request in `Cancelled` with a `cancel` line sent, a stub is stopped (it catches a `TERM`) exactly on the paths that need a stop, and a trapping group the client did not spawn hears nothing. Oracle: hand-written expected statuses per stub, and the `TERM`s each stub logs in its own directory; JSON-RPC 2.0 §5.1 for the `-32800` answer and R01's deadline text.
+/// Bite: request a stop on a path that needs none (the `-32800` answer, an exit by itself), or drop the stop of a hung stub.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn every_failure_path_of_an_evaluator_is_accounted_for() {
     use Expect::{NotMeasured as Not, Reported as Rep};
@@ -267,14 +241,15 @@ async fn every_failure_path_of_an_evaluator_is_accounted_for() {
     futures::future::join_all(rows.into_iter().map(check)).await;
 }
 
-/// Guards: R6 — when the request deadline has passed and the evaluator's whole answer is already waiting in the pipe, the deadline wins and every item is `not_measured {deadline}`: the runtime is blocked past the deadline while the stub answers, so that both are ready at the next poll. Oracle: R01's deadline text, as a hand literal.
+/// Guards: R6 — when the request deadline has passed and the evaluator's whole answer is already waiting in the pipe, the deadline wins and every item is `not_measured {deadline}`: the runtime is blocked past the deadline while the stub answers, so that both are ready at the next poll. Oracle: R01's deadline text, as a hand literal; the stub logs each `TERM` it catches, and the file is absent. Bite: stop the stub when the deadline passes with its answer waiting.
 #[tokio::test(flavor = "current_thread")]
 async fn a_deadline_beats_an_answer_that_is_already_waiting() {
     use Expect::NotMeasured as Not;
-    let (supervisor, recording) = recording_supervisor();
+    let supervisor = Supervisor::new(Arc::new(Silent));
     let client = Client::new(&supervisor)
         .with_graces(Duration::from_millis(1500), Duration::from_millis(100));
     let records = tempfile::tempdir().expect("a temp dir");
+    let _cleanup = KillGroups::in_dir(records.path());
     let cwd = tempfile::tempdir().expect("a temp dir");
     let (_keep, cancel) = watch::channel(false);
     let command = stub("ready.sh", records.path(), cwd.path());
@@ -293,5 +268,8 @@ async fn a_deadline_beats_an_answer_that_is_already_waiting() {
         ("A3", Not("deadline")),
     ];
     assert_eq!(outcomes(&done.items), want, "{:?}", done.notes);
-    assert!(recording.calls.lock().expect("a lock").is_empty());
+    assert!(
+        !cwd.path().join("signals").exists(),
+        "the stub was signalled"
+    );
 }

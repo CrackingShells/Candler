@@ -525,19 +525,6 @@ impl GatewayHandle {
         text
     }
 
-    /// The secret as hex, for a scan that must prove it is nowhere an agent can read.
-    #[cfg(any(test, feature = "test-support"))]
-    #[must_use]
-    pub fn secret_hex(&self) -> String {
-        use std::fmt::Write as _;
-
-        let mut text = String::with_capacity(64);
-        for byte in self.secret {
-            let _ = write!(text, "{byte:02x}");
-        }
-        text
-    }
-
     /// The base url of one run: `<base_url>/r/<tag>/run/<run key>`. The gateway strips the prefix
     /// before the upstream and logs the tag and the run key, so a log line names its run.
     #[must_use]

@@ -28,11 +28,6 @@ uses = ["`Signal` and the TERM then KILL ladder", "`ExitStatusExt::signal` to re
 windows = "Job Objects: `TerminateJobObject` stops the tree, and a gentle stop is `CTRL_BREAK` to a `CREATE_NEW_PROCESS_GROUP` console; an exit code is all a Windows child reports, so `ExitStatus::Signal` has no source"
 
 [[file]]
-path = "crates/candler-core/src/supervise/mod.rs"
-uses = ["`Signal::KILL` in `kill_all`, the test-support cleanup"]
-windows = "`TerminateJobObject` in `kill_all`"
-
-[[file]]
 path = "crates/candler-core/src/jobs/lock.rs"
 uses = ["`flock` for the job lock"]
 windows = "`LockFileEx` on the file, released when the holder dies"

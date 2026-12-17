@@ -1,4 +1,6 @@
 # Hand-written stub of an evaluator: POSIX sh, three items A1 A2 A3.
+# It logs each TERM it catches to the file `signals` of its directory.
+trap 'echo TERM >> signals' TERM
 read -r request
 id=$(printf "%s" "$request" | sed -n "s/.*\"id\":\"\([^\"]*\)\".*/\1/p")
 H=abababababababababababababababababababababababababababababababab

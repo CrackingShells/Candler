@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use candler_test_std::wait::HANG;
 
 use candler_core::isolation::container::guard::{ContainerGuard, LostProof};
-use candler_core::isolation::docker::{ClientEnv, DockerCli, DockerDestroyer};
+use candler_core::isolation::docker::{ClientEnv, DockerCli};
 use candler_core::isolation::driver::{DestroyDriver, DockerDriver};
 use candler_core::isolation::model::{LabelSel, NetworkName};
 use candler_core::jobs::dir::JobDir;
@@ -31,7 +31,7 @@ use candler_core::supervise::platform::process_start;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::{JobEnd, JobState};
 use candler_schemas::primitives::JobId;
-use candler_test_core::fakes::docker::{AllowlistDriver, FakeJobView};
+use candler_test_core::fakes::docker::{AllowlistDriver, CleanupDestroyer, FakeJobView};
 
 use crate::support;
 
@@ -85,14 +85,14 @@ fn supervisor_child() {
 /// Nothing is destroyed but through the guard.
 struct Rig {
     job: JobId,
-    destroyer: Arc<AllowlistDriver<DockerDestroyer>>,
+    destroyer: Arc<AllowlistDriver<CleanupDestroyer>>,
     // TRAIT_OBJECT: the guard reads through the docker client
     reads: Arc<dyn DockerDriver>,
 }
 
 /// Allows `allow` to destroy every container that carries the label of `job` and the job's two
 /// networks, once `docker inspect` agrees the container carries the label.
-fn allow_job_in(job: &JobId, allow: &AllowlistDriver<DockerDestroyer>) {
+fn allow_job_in(job: &JobId, allow: &AllowlistDriver<CleanupDestroyer>) {
     for cid in labelled(job) {
         assert_eq!(
             label_of(&cid, "candler.job").as_deref(),
@@ -115,7 +115,7 @@ impl Rig {
         let sup = Arc::new(Supervisor::new(sink));
         let cli = DockerCli::new(sup, ClientEnv::from_process(), dir.control_dir())
             .expect("a docker client");
-        let destroyer = Arc::new(AllowlistDriver::new(cli.destroyer_for_tests()));
+        let destroyer = Arc::new(AllowlistDriver::new(CleanupDestroyer));
         Self {
             job: dir.job().clone(), // BORROW: the rig owns its job id
             destroyer,
@@ -361,15 +361,10 @@ async fn b36_supervisor_sigkill_nothing_left() {
         "the agent's client went with the supervisor"
     );
 
-    let report = recover_job_dir_with(&dir, |cli, view| {
-        let allow = Arc::new(AllowlistDriver::new(cli.destroyer_for_tests()));
-        allow_job_in(&job, &allow);
-        // TRAIT_OBJECT: the guard holds its drivers as trait objects
-        let destroy: Arc<dyn DestroyDriver> = allow;
-        ContainerGuard::new(destroy, Arc::new(cli.clone()), view) // BORROW: .clone() gives the guard its own client
-    })
-    .await
-    .expect("the recovery runs");
+    // The recovery destroys through the product's own guard, as `candler ps` composes it.
+    let report = recover_job_dir_with(&dir, ContainerGuard::over_docker)
+        .await
+        .expect("the recovery runs");
     assert_eq!(
         report.outcome,
         RecoverOutcome::Recovered,

@@ -12,6 +12,7 @@ pub mod job_store;
 pub mod legacy_import;
 pub mod legacy_rules;
 pub mod pins;
+pub mod process;
 pub mod run_plan;
 pub mod sealed_run;
 pub mod session_rig;

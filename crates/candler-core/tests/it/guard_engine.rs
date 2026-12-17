@@ -7,7 +7,7 @@
 #![cfg(unix)]
 
 use crate::support::legacy_import;
-use candler_test_core::fakes::events::Silent;
+use candler_test_core::fakes::events::Recorder;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -25,35 +25,16 @@ use candler_core::evaluation::selection::select::select;
 use candler_core::jobs::slots::{Holder, Slots, default_evaluator_slots, evaluator_slots_dir};
 use candler_core::store::Store;
 use candler_core::store::outcome::OutcomeWriter;
-use candler_core::supervise::signal::Signaller;
 use candler_core::supervise::{EventSink, Supervisor};
-use candler_schemas::execution::EventPayload;
+use candler_schemas::execution::{EventPayload, StopStep};
 use candler_schemas::outcome::{Cause, OutcomeRecord, Status};
 use candler_schemas::primitives::{NameVersion, RunKey};
 use candler_test_core::fixtures::env::evaluator_env;
 use candler_test_std::wait::{HANG, until};
 use legacy_import::mini_copy_into;
-use rustix::io::Errno;
-use rustix::process::{Pid, Signal};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use tokio::sync::watch;
-
-/// Records each (group, signal) it is asked to send and sends none.
-#[derive(Default)]
-struct Recording {
-    calls: Mutex<Vec<(i32, i32)>>,
-}
-
-impl Signaller for Recording {
-    fn signal_group(&self, group: Pid, signal: Signal) -> Result<(), Errno> {
-        self.calls
-            .lock()
-            .expect("a lock")
-            .push((group.as_raw_nonzero().get(), signal.as_raw()));
-        Ok(())
-    }
-}
 
 /// The root of the repository.
 fn repo() -> PathBuf {
@@ -82,10 +63,10 @@ struct Rig {
     env_root: PathBuf,
     /// Where the suites are written.
     suites: PathBuf,
-    /// The supervisor, whose stops go to the recording fake.
+    /// The supervisor of the plug-in processes.
     supervisor: Arc<Supervisor>,
-    /// The fake that records the stops.
-    recording: Arc<Recording>,
+    /// The events the supervisor reported.
+    events: Arc<Recorder>,
 }
 
 /// Builds the rig: the import of the mini-corpus, the manifest with its paths filled in, and the
@@ -120,19 +101,18 @@ fn rig_of(manifest_name: &str) -> Rig {
 
     let suites = tmp.path().join("suites");
     fs::create_dir(&suites).expect("a suite directory");
-    let recording = Arc::new(Recording::default());
-    // TRAIT_OBJECT: the supervisor takes its signaller as a trait object
-    // BORROW: .clone() shares the log between the supervisor and the test
-    let signaller: Arc<dyn Signaller> = recording.clone();
-    let sink: Arc<dyn EventSink> = Arc::new(Silent);
+    let events = Arc::new(Recorder::default());
+    // TRAIT_OBJECT: the supervisor takes its sink as a trait object
+    // BORROW: .clone() shares the recorder between the supervisor and the test
+    let sink: Arc<dyn EventSink> = events.clone();
     Rig {
         tmp,
         store: store_dir,
         plugin,
         env_root,
         suites,
-        supervisor: Arc::new(Supervisor::new(sink).with_signaller(signaller)),
-        recording,
+        supervisor: Arc::new(Supervisor::new(sink)),
+        events,
     }
 }
 
@@ -426,10 +406,19 @@ async fn dependency_verdicts(manifest: &str, suite: &str) {
         .expect("P1 is in prior");
     assert_eq!(p1["outcome"]["status"], "pass");
 
-    assert!(
-        rig.recording.calls.lock().expect("a lock").is_empty(),
-        "nothing was stopped"
-    );
+    let stops: Vec<StopStep> = rig
+        .events
+        .events()
+        .into_iter()
+        .filter_map(|(_, payload)| {
+            if let EventPayload::ProcessStopStep { step, .. } = payload {
+                (step != StopStep::Sweep).then_some(step)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert!(stops.is_empty(), "something was stopped: {stops:?}");
 }
 
 /// Guards: R6 (A1) — one request carries the entries of one evaluator at one stage that need the

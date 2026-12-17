@@ -20,8 +20,7 @@ from `candler-schemas`. Layering is [R01 §Workspace](../../__design__/architect
 
 ## Feature
 
-`test-support` exposes the signal guard's `Signaller`, `Supervisor::with_signaller`,
-`Supervisor::kill_all`, `Supervisor::holds_group` and `supervise::http`. It is off by default. The
+`test-support` exposes the signal guard's `Signaller` and `supervise::http`. It is off by default. The
 crate's own tests turn it on through the dev-dependency on itself; no other crate enables it.
 `candler-harness-claude-code` is a dev-dependency of this crate and reaches the tests only.
 
