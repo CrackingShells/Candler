@@ -252,3 +252,107 @@ The narrowing is mechanical for 56 + 34 items (about 20 files). The cost is the 
 (8 files into `tests.rs`), 8 route B edits across `candler`'s CLI guards, and 15 rows held for the
 rigs. Real Docker: none of my edited guards moves (e_ctl and e_sup are held), so no Docker run is
 needed unless D2 or D3 rulings change that.
+
+---
+
+# Joint 2: what was done
+
+Commits on `test/pub-class-jobs`: `598e4d54` (R-DEAD), `9e8a8a53` (narrowing, with the
+`BREAKING CHANGE:` footer listing the items), the one-line restore of `lost::recover` and this report.
+
+## Dead code deleted (own `refactor` commit)
+
+| Item | Live code it duplicated |
+|---|---|
+| `orchestrate::orchestrate` | `orchestrate_with(.., DockerHost::default())`, which `candler supervise` calls |
+| `JobLock::job` | `JobLock::dir().job()` |
+| `LiveRuns::keys`, `Scheduler::live_runs` | none: no reader of the table's keys or of the scheduler's table existed |
+| `Scheduler::new` | `Scheduler::with_clock(.., wall_clock())`, which the only caller uses |
+| `TeardownReport::complete`, `Slots::count`, `JobEvents::health` | none (no caller anywhere, tests included) |
+
+`read_holder` is not dead: `Slots::held` calls it, and `held` stays (see below).
+
+## Guards moved or rewritten, each seen red once
+
+| Guard | Route | Now | Red run (Bite) |
+|---|---|---|---|
+| `b34_run_entering_after_a_stop_hears_it` | A | `jobs::orchestrate::caps::tests`, key from `test_support::ids::run_key` | `LiveRuns::enter` seeds the channel with `None`: FAIL; restored: PASS |
+| `e2_default_evaluator_slots_follow_the_cpu_count` | A | `jobs::slots::tests` | `cpus / 2` replaced by `cpus`: FAIL; restored: PASS |
+| `ConfigCheckError` cases of `r1_every_wrapper_answers_...` | A (D3) | `jobs::refusal::tests::a_config_check_error_answers_with_its_own_code_or_the_wrapped_one`, expected codes as data | the `Check` row's code changed: FAIL; restored: PASS. A first mutation (`config_answer` returning the wrapper) did not bite, because the `Refusal` impl of the macro answers the same way; the Bite line now names the mutations that do |
+| `guard_detach` (`JobEvents::append`) | B | calls `EventSink::emit` | `emit` returns at once: `e1_detach_reports_a_job_that_ends_at_once_as_started` FAIL; restored: PASS |
+| `children_dir` users (3 files) | B | `path().join("children")` | none (a path join; the layout is asserted where the directory is read) |
+
+`guard_refusal_codes.rs` keeps every other group's cases; its `delegates` loop skips `ConfigCheckError`
+with a comment naming the new unit test. `RecoverError`'s cases stay in it (D3: internal once the rigs
+leaf narrows it; the supervisor said D2 narrows none of the chain here).
+
+## Narrowed
+
+About 50 items went from `pub` to `pub(crate)`/`pub(super)` (the footer of `9e8a8a53` lists them). The
+oracle was the compiler over `--workspace --all-targets` on macOS and on `x86_64-unknown-linux-gnu`.
+
+## Held (stay `pub`)
+
+"held: rigs", each with the rig and whether route B could reach the property:
+
+| Rows | Rig | Route B reaches it? |
+|---|---|---|
+| `gate_controls`, `JobSession::{open,close}`, `allowlists_of`, `TeardownReport`, `cells_of`, `record_packages`, `ensure`, `DockerControlRunner(+new)`, `wall_clock` | `job_orchestrate` (`Rig`, `FakeHost`, `FakeGateway`), `run_plan::Facts`, `session_rig` | the rigs build a `JobSession` by hand to put a fake host under a real job: only the rig can; `orchestrate_with` takes the host, but each guard asserts one step of it, so an end-to-end rewrite would be the rigs leaf's rebuild |
+| `JobDir::new`, `control_dir`, `Slots::open`, `acquire`, `try_acquire`, `Slot`, `Slots::held`, `SlotInfo` | `job_store`, `gateway`, `session_rig`, and `guard_engine`'s watcher of the engine's slot files | `held` is read by a guard that watches a live `evaluate` from outside; moving it into the lib needs the engine rig, which is another leaf's |
+| `ZombieTick`(+`start`), `become_subreaper`, `sweep_orphans` | `guard_job_runtime` b33, Linux-only (`cfg(target_os = "linux")`), which I cannot run here | no |
+| `lost::recover` | none: kept `pub` because the public docs of `ContainerSweeper` (isolation, not mine to edit) link to it, and `cargo doc -D warnings` fails otherwise | n/a |
+
+"held: runner": `Slots`, `Slot` (D4), kept `pub` and undocumented; the runner signatures of
+`evaluation` name them.
+
+D2 chain, one block for the rigs leaf (nothing narrowed, `isolation` not edited): `recover_job_dir_with`,
+`RecoverError`, `ContainerGuard`, `JobView`, `ChildEntry`, `JobViewError`, `LostProof::held`, `JobLock`,
+`LockState`, anchored by `supervision_gates_e2e` through the `job_store` and `gateway` rigs.
+`SweepError` stays API.
+
+## Docs and README
+
+The API rows (`JobCause`, `Clock`, `OrchestrateError`, `SlotError`, `Control`, `Measures`, `Identity`,
+`ControlRunner`) already carried doc comments; `cargo doc -D warnings` passes. `crates/candler-core/README.md`
+§Public modules has a `jobs` row for what the CLI needs.
+
+## Observation: `JobHost` is a test seam in the signature of an operation
+
+`orchestrate_with(rt, spec, ctl, host)` is the job operation (C1). Its last argument, the `JobHost`
+closure, exists so tests can put a fake docker under a real job, and the signature makes it a public
+type (C4). This is a design note, not a change: if the seam were a cfg(test) entry beside a host-less
+public operation, `JobHost` and its closure type could become private.
+
+## Counts
+
+Filter `jobs-leaf` (unchanged), 606 tests at the tip against 605 at the base:
+
+| Binary | Base | Tip | Why |
+|---|---|---|---|
+| `candler-core` lib | 102 | 105 | +`b34`, +`e2` (moved in), +`a_config_check_error_...` (new, split out of a case table) |
+| `candler-core::it` | 325 | 323 | -`b34`, -`e2` (moved out) |
+| `candler::it` | 178 | 178 | |
+
+31 ignored on both. The run at the tip: 185 selected non-ignored tests, 182 passed, 3 failed
+(`guard_wiring::wiring_stop_*`, "exec timed out" under the load of other agents' builds); all four
+`wiring_stop` tests passed when run alone.
+
+## Gates
+
+`cargo check --workspace --all-targets` clean; clippy `-D warnings` clean; `RUSTDOCFLAGS="-D warnings"
+cargo doc -p candler-core --no-deps` clean; `cargo check --target x86_64-unknown-linux-gnu --workspace
+--all-targets` clean; `git diff test/pub-classification -- .config/ .github/` empty.
+
+## Deviations
+
+- `Slots::held`, `SlotInfo` and `try_acquire` are not `#[cfg(test)]` and not deleted (D6): a guard outside the
+  lib reads `held`, and `try_acquire` is used by the slots guards of `guard_engine`; moving them is the
+  rigs-or-engine leaf's. I did not check whether `try_acquire` duplicates `acquire`: left for that leaf.
+- `lost::recover` stays `pub` for the reason above.
+- Route A for `gate_controls`, `JobSession`, `cells_of`, `record_packages`, `reap_lost_jobs` was not done:
+  their guards are built on the rigs.
+
+## CI edits for Eliott
+
+None: no real-Docker guard moved, so `.config/nextest.toml`, `.config/e2e-guards.txt` and
+`.github/workflows/container-e2e.yml` need no edit.
