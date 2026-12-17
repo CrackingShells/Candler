@@ -1,11 +1,11 @@
 //! Guards for the argv of the agent container: what may enter its environment.
-#![cfg(test)]
 
 use std::path::PathBuf;
 use std::str::FromStr as _;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::test_support::events::Silent;
 use candler_core::isolation::container::exec::collect_spec;
 use candler_core::isolation::container::mounts::{MountMode, MountSpec};
 use candler_core::isolation::container::run::{RunArgvError, build_start_request, create_argv};
@@ -23,7 +23,6 @@ use candler_harness::spec::{CommandSpec, EnvEntry};
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_schemas::primitives::{Digest, RunKey};
 use candler_schemas::primitives::{JobId, SecretName};
-use candler_test_core::fakes::events::Silent;
 
 /// A value no refusal may echo into an argv or an error.
 const CANARY: &str = "canary-3c9e51a7d20b46f8";
@@ -406,7 +405,7 @@ async fn client_env_is_the_allowlist_on_every_spawn() {
         candler_core::isolation::RunOutputs::new(framed("stdout"), framed("stderr"))
     };
     let request = build_start_request(
-        &candler_test_core::fakes::docker::RecordingDocker::new(),
+        &crate::test_support::docker_fakes::RecordingDocker::new(),
         &plan_under(work.path()),
         &"abababababababababababababababababababababababababababababababab"
             .parse()

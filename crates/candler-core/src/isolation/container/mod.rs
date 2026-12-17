@@ -93,7 +93,8 @@ pub struct DockerDirs {
 }
 
 /// Isolation through docker containers. It is built once per job, after the gateway starts, and
-/// holds no plan and no hook: both belong to one run.
+/// holds no plan and no hook: both belong to one run. A consumer that hosts a job holds it as the
+/// [`Isolation`] it hands the runs ([`JobHost::isolation`](crate::jobs::orchestrate::session::JobHost)).
 pub struct DockerIsolation {
     gateway: GatewayHandle,
     // TRAIT_OBJECT: the driver is docker, or a recording fake in tests

@@ -19,6 +19,7 @@ pub mod analysis;
 #[path = "../../../candler-core/src/test_support/digest.rs"]
 mod digest;
 pub mod env;
+#[path = "../../../candler-core/src/test_support/ids.rs"]
 pub mod ids;
 pub mod manifest;
 #[path = "../../../candler-core/src/test_support/run_spec.rs"]

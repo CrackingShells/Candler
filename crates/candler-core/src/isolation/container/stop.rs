@@ -55,7 +55,7 @@ impl ContainerStopHook {
     /// The same hook that reads the session ids a stop action needs from `view`, which shows
     /// what the run's live reader has seen.
     #[must_use]
-    pub fn with_observer(mut self, view: ObservedView) -> Self {
+    pub(crate) fn with_observer(mut self, view: ObservedView) -> Self {
         self.observer = Some(view);
         self
     }
@@ -254,3 +254,6 @@ impl EndFacts for ContainerStopHook {
             .clone() // BORROW: .clone() copies the outcome out of the lock
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -106,8 +106,9 @@ pub struct Destroyed {
     pub absent: bool,
 }
 
-/// The proof that a job is lost: the lock of its directory, held by the caller. A holder of the
-/// lock is the only process that could be that job's supervisor, so no live one exists, and the
+/// The proof that a job is lost, which a [`ContainerSweeper`](super::sweeper::ContainerSweeper)
+/// shows when asked to sweep a lost job: the lock of its directory, held by the
+/// caller. A holder of the lock is the only process that could be that job's supervisor, so no live one exists, and the
 /// proof names the job the lock was taken for. It can be made only from a held [`JobLock`].
 #[derive(Debug)]
 pub struct LostProof {
@@ -146,7 +147,8 @@ struct Verified {
     recorded: bool,
 }
 
-/// Destroys containers and networks, and only those it may.
+/// Destroys containers and networks, and only those it may. The recovery of a lost job names it
+/// ([`recover_job_dir_with`](crate::jobs::runtime::session::recover_job_dir_with)).
 pub struct ContainerGuard {
     // TRAIT_OBJECT: the destroy driver is docker, or a recording fake in tests
     destroy: Arc<dyn DestroyDriver>,
@@ -255,7 +257,7 @@ impl ContainerGuard {
     /// Destroys each of `containers` the guard allows within `scope`, with one inspect of all of
     /// them. The answers come in the order of `containers`; a container that docker no longer
     /// has is reported absent and nothing is done to it.
-    pub fn destroy_many<'a>(
+    pub(crate) fn destroy_many<'a>(
         &'a self,
         containers: &'a [ContainerRef],
         scope: &'a SweepScope,
@@ -263,7 +265,7 @@ impl ContainerGuard {
         Box::pin(self.destroy_many_with(containers, scope, None))
     }
 
-    /// Destroys each of `containers` like [`ContainerGuard::destroy_many`], but a container this
+    /// Destroys each of `containers` like `destroy_many`, but a container this
     /// guard has already inspected is checked against those facts and not inspected again: a
     /// container's id, labels and creation time never change. Containers not yet seen share one
     /// inspect.
@@ -294,7 +296,7 @@ impl ContainerGuard {
     }
 
     /// Destroys each of `containers` of the lost job `proof` is for, like
-    /// [`ContainerGuard::destroy_many`].
+    /// `destroy_many`.
     pub fn destroy_lost_many<'a>(
         &'a self,
         containers: &'a [ContainerRef],
@@ -705,3 +707,6 @@ fn check_run(labels: &Labels, scope: &SweepScope) -> Result<(), GuardError> {
         SweepScope::CurrentJob | SweepScope::Lost(_) => Ok(()),
     }
 }
+
+#[cfg(test)]
+mod tests;
