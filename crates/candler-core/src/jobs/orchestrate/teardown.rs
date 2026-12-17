@@ -30,14 +30,6 @@ pub struct TeardownReport {
     pub incomplete: Vec<String>,
 }
 
-impl TeardownReport {
-    /// Whether everything the session made is gone.
-    #[must_use]
-    pub const fn complete(&self) -> bool {
-        self.incomplete.is_empty()
-    }
-}
-
 impl JobSession {
     /// Sweeps the job's containers by label, then destroys the gateway, the job's internal network
     /// and its egress network, each attempted even when another fails. Every run has ended by

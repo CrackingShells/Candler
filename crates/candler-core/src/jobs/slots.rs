@@ -196,12 +196,6 @@ impl Slots {
         })
     }
 
-    /// How many slots there are.
-    #[must_use]
-    pub const fn count(&self) -> u32 {
-        self.count
-    }
-
     /// Waits for a free slot and takes it. Waiters of this process queue in order for a permit;
     /// a permit holder then tries the files, every 50 ms while other processes hold every slot,
     /// on a blocking thread.

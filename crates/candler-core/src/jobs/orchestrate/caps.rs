@@ -52,18 +52,6 @@ impl LiveRuns {
             .runs
             .remove(key);
     }
-
-    /// The runs in flight.
-    #[must_use]
-    pub fn keys(&self) -> Vec<RunKey> {
-        self.table
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .runs
-            .keys()
-            .cloned() // BORROW: the caller owns the keys
-            .collect()
-    }
 }
 
 /// Tells every run in `live` to stop with `cause`, and every run that enters `live` later. A run

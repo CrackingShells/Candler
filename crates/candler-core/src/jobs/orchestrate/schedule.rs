@@ -92,14 +92,8 @@ const fn reason_of(error: &ExecError) -> &'static str {
 }
 
 impl Scheduler {
-    /// A scheduler over `rt` that counts the tokens and the cost of its runs in `meter`, and its
-    /// time on the wall clock.
-    #[must_use]
-    pub fn new(rt: Arc<Runtime>, budget: Budget, meter: Arc<JobMeter>) -> Arc<Self> {
-        Self::with_clock(rt, budget, meter, wall_clock())
-    }
-
-    /// A scheduler as [`Scheduler::new`] makes one, whose elapsed time is read from `clock`.
+    /// A scheduler over `rt` that counts the tokens and the cost of its runs in `meter`, and whose
+    /// elapsed time is read from `clock`.
     #[must_use]
     pub fn with_clock(
         rt: Arc<Runtime>,
@@ -117,12 +111,6 @@ impl Scheduler {
             started: AtomicU32::new(0),
             clock,
         })
-    }
-
-    /// The runs in flight.
-    #[must_use]
-    pub fn live_runs(&self) -> Arc<LiveRuns> {
-        Arc::clone(&self.live)
     }
 
     /// What the job has used so far.

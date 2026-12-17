@@ -7,12 +7,10 @@ use std::fs::{File, OpenOptions};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use candler_schemas::primitives::JobId;
 use rustix::fs::{FlockOperation, flock};
 use rustix::io::Errno;
 
 use super::dir::{JobDir, JobError, io_error};
-use super::view::JobView;
 
 /// The file the lock is taken on.
 const LOCK_FILE: &str = "lock";
@@ -85,12 +83,6 @@ impl JobLock {
             }
             std::thread::sleep(RETRY_EVERY);
         }
-    }
-
-    /// The job whose lock this is.
-    #[must_use]
-    pub fn job<'a>(&'a self) -> &'a JobId {
-        self.dir.job()
     }
 
     /// The directory of the job whose lock this is.
