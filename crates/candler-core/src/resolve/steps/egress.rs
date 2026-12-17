@@ -1,6 +1,6 @@
 //! The egress step: the hostnames and ports a cell lets its agent reach.
 //!
-//! `isolation.egress` is a list of `host:port` strings. [`settle`] is the rule as one pure
+//! `isolation.egress` is a list of `host:port` strings. `settle` is the rule as one pure
 //! function: it refuses a value or returns the canonical list, lowercase, sorted and without
 //! duplicates. An absent value stays absent, so a cell that does not write the setting keeps its
 //! digest, and an empty list is absent too. The step applies the rule to the experiment-wide

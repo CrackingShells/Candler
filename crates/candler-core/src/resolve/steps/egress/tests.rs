@@ -268,11 +268,7 @@ fn egress_parse_table() {
             }
             (Err(refusal), Err((code, names))) => {
                 assert_eq!(Refusal::code(&refusal).as_str(), code, "{name}");
-                assert!(
-                    refusal.to_string().contains(&names),
-                    "{name}: {}",
-                    refusal.to_string()
-                );
+                assert!(refusal.to_string().contains(&names), "{name}: {refusal}");
             }
             (got, want) => panic!("{name}: got {got:?}, wanted {want:?}"),
         }
