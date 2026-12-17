@@ -195,10 +195,10 @@ Shared sources moved to `crates/candler-core/src/test_support/` (T4 include by `
 | `b15_unreadable_child_reported` | same | dropped `unreadable.push` |
 | `vanished_between_list_and_inspect` | same | `NotFound` arm returns an error |
 | `inspect_many_maps_each_id` | same | answers keyed by the id's first 12 characters |
-| `reuse_never_crosses_containers` | same | `answers.next()` to `next_back()` (its recorded Bite text is stale: `destroy_many` no longer reuses the facts memory; doc defect) |
+| `reuse_never_crosses_containers` | same | `answers.next()` to `next_back()` in `verify_many_inner` (the recorded Bite was stale, since `verify_many` no longer reuses the facts memory; the coordinator rewrote it to this mutation) |
 | `spawn_budget_paths` | same | `inspect_many` made one call per id |
 | `b10_allow_networks_follow_the_job_rule` | same | `belongs_to` replaced by a `for_job`-only comparison |
-| `spawn_budget_container_created_between_hooks` | `container/stop/tests.rs` | `sweep_listed` given an empty list |
+| `spawn_budget_container_created_between_hooks` | `container/guard/tests.rs` | `sweep_listed` given an empty list (a stronger mutation than the recorded Bite, "the destroy reusing the pre-stop's list", which was not run) |
 | `spawn_budget_lost_sweep_allow_networks` | same | `networks_of_job` stubbed empty |
 | `a_cancel_racing_the_deadline_stops_once` | same | `stop_once` called twice |
 | `b14_hook_error_logged_ladder_continues` | `container/guard/tests.rs` | hook Err arm panics |

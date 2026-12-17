@@ -107,9 +107,10 @@ pub struct Destroyed {
 }
 
 /// The proof that a job is lost, which a [`ContainerSweeper`](super::sweeper::ContainerSweeper)
-/// shows when asked to sweep a lost job: the lock of its directory, held by the
-/// caller. A holder of the lock is the only process that could be that job's supervisor, so no live one exists, and the
-/// proof names the job the lock was taken for. It can be made only from a held [`JobLock`].
+/// shows when asked to sweep a lost job: the lock of its directory, held by the caller. A holder
+/// of the lock is the only process that could be that job's supervisor, so no live one exists,
+/// and the proof names the job the lock was taken for. It can be made only from a held
+/// [`JobLock`].
 #[derive(Debug)]
 pub struct LostProof {
     dir: JobDir,

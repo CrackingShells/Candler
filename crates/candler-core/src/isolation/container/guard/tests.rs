@@ -906,7 +906,8 @@ fn twins() -> (ContainerId, ContainerId) {
 /// passes the rule, refuses the other by its own facts, and sends no verb for the refused id.
 /// Oracle: derived by hand: the twin of another job must answer `other_job`, whatever its
 /// neighbour's facts say; the destroyer's list is the passing twin's `stop` and `rm` alone.
-/// Bite: key the verified facts by the first 63 digits of the id in `verify_many`.
+/// Bite: in `verify_many_inner`, take docker's answers from the back (`answers.next_back()`), so
+/// each twin is judged by the other's facts.
 #[tokio::test]
 async fn reuse_never_crosses_containers() {
     let current = job(1);
