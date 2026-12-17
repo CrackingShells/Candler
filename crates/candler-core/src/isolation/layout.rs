@@ -33,9 +33,6 @@ pub fn state_env(state: &[StatePath], home: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The user name inside the container.
-pub const CONTAINER_USER: &str = "agent";
-
 /// The label that names the job.
 pub const LABEL_JOB: &str = "candler.job";
 
