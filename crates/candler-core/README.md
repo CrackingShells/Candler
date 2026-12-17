@@ -13,7 +13,7 @@ from `candler-schemas`. Layering is [R01 §Workspace](../../__design__/architect
 |---|---|
 | `resolve` | `config` (`candler.toml` and `config.toml`), `layers` (six layers, one value per path with its source), `preflight` (steps, reports and the `Resolver` that runs them), `paths` (`CONFIGURATION_PATHS`, the table of every configuration path, source of `docs/contract/configuration-paths.md`), `reference` (`PinStore`) and `steps` (`register_m2b_steps` and its services, the registrars of the gateway and secret steps, the refusal of each step). |
 | `experiment` | `inputs`: `resolve_inputs` stores the declared inputs of an experiment and returns their files and digests. |
-| `supervise` | `Supervisor` and `EventSink`. `spawn` starts a child in its own process group, `record` writes its child record, `output` pumps its streams into frame files, `stop` runs the escalation ladder, `reap` ends a group known only by its record, `platform` reads process start times. Unix only. |
+| `supervise` | `Supervisor` and `EventSink`. `spawn` holds the `SpawnRequest` a consumer builds (its builder, `StdinSpec`, `OutputSpec`, the `FrameObserver` it implements to read frames live) and the `Child` that `Supervisor::spawn` returns; `stop` holds what ends a child (`Child::stop` and `wait`, `Exit`, `Ended`, `StepRecord`, `Captured`, the `StopHandle` and the `StraySweeper` a consumer implements); `hook` holds the `StopHook` a request carries; `reap` ends a group known only by its record and returns a `ReapReport`. `git`, `http`, `output` and `record` are internal steps of those, and so is the `/proc` reader of `platform`, whose `process_start` stays `pub` for the job rigs of the tests. Unix only. |
 | `frames` | `FrameWriter`, `FrameReader` and `frame_bytes`: `raw-frames/1` files, written as `<stream>.jsonl.tmp` and finished as `<stream>.jsonl.gz`. |
 | `trace` | `normalise`: feeds the frames of a stored stream to a `TraceReader` and returns the sessions. |
 | `store` | `Store` with `layout` (every path), `blob` (write-once content), `run` (a run written step by step and sealed by `run.done`) and `outcome` (outcome files, never replaced). Unix only. |
@@ -33,7 +33,7 @@ Each file under `tests/` pins one module or seam.
 | File | Pins |
 |---|---|
 | `guard_resolve.rs` | configuration loading, layering and preflight |
-| `guard_signal.rs` | the `/proc` stat reader and the source scan for shared control markers; it never spawns a process (the signal guard is `src/supervise/signal/tests.rs`) |
+| `guard_signal.rs` | the source scan for shared control markers; it never spawns a process (the signal guard is `src/supervise/signal/tests.rs`, the `/proc` reader is `src/supervise/platform/tests.rs`) |
 | `guard_supervise.rs` | records, liveness, events, stops and reaping; it spawns |
 | `guard_frames.rs` | the framing property and the literal frame cases |
 | `guard_store.rs` | what a stopped writer leaves, append-only files, the frozen layout |

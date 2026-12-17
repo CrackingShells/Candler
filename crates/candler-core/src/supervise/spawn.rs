@@ -37,7 +37,7 @@ const MARKER_VARIABLE: &str = "CANDLER_RUN";
 
 /// How long a child gets between the stop signal and the group's termination when the request
 /// does not say.
-pub const DEFAULT_GRACE: Duration = Duration::from_secs(5);
+pub(crate) const DEFAULT_GRACE: Duration = Duration::from_secs(5);
 
 /// What a child reads on its standard input.
 #[derive(Clone, PartialEq, Eq)]
@@ -188,7 +188,7 @@ impl SpawnRequest {
 
     /// The same request that is stopped as `stop` says.
     #[must_use]
-    pub fn with_stop(mut self, stop: StopSpec) -> Self {
+    pub(crate) fn with_stop(mut self, stop: StopSpec) -> Self {
         self.stop = stop;
         self
     }
@@ -334,7 +334,7 @@ impl SpawnRequestBuilder {
     }
 
     /// Sets how the child is stopped; the default is `SIGTERM` with a grace of
-    /// [`DEFAULT_GRACE`] and no pre-stop action.
+    /// five seconds and no pre-stop action.
     #[must_use]
     pub fn stop(mut self, stop: StopSpec) -> Self {
         self.stop = Some(stop);
