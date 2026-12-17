@@ -10,6 +10,7 @@ use candler_core::resolve::config::{Config, ConfigEnv};
 use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput};
 use candler_core::resolve::preflight::{ResolveError, Resolver};
 use candler_core::resolve::reference::PinStore;
+use candler_core::resolve::steps::egress::HostPort;
 use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep};
 use candler_core::resolve::steps::register_reference_steps;
 use candler_core::runner::references::{Resolved, resolve_each};
@@ -87,4 +88,23 @@ pub fn ground_truth(digest: Digest) -> GroundTruth {
 /// The [`ResolveError`] of the layering, such as an `env` entry given outside the `[env]` table.
 pub fn layers(config: &Config, input: ResolveInput) -> Result<Resolution, ResolveError> {
     futures::executor::block_on(Resolver::new(Arc::new(config.clone())).resolve(input))
+}
+
+/// The allowlist of `host:port` entries as written, already sorted and without duplicates: data,
+/// not what `isolation.egress` is settled to; the sort and the duplicates are the parse guard's.
+///
+/// # Panics
+/// On an entry that is not `host:port`.
+#[must_use]
+pub fn hostports(entries: &[&str]) -> Vec<HostPort> {
+    entries
+        .iter()
+        .map(|entry| {
+            let (host, port) = entry.split_once(':').expect("a host:port entry");
+            HostPort {
+                host: host.to_owned(),
+                port: port.parse().expect("a port"),
+            }
+        })
+        .collect()
 }

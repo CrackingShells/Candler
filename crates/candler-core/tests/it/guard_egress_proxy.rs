@@ -2,7 +2,7 @@
 //! Guards for the egress proxy per allowlist: the network names and one proxy per distinct list.
 
 use candler_core::isolation::model::NetworkName;
-use candler_core::resolve::steps::egress::{HostPort, settle};
+use candler_core::resolve::steps::egress::HostPort;
 use candler_schemas::primitives::JobId;
 use serde_json::json;
 
@@ -13,9 +13,7 @@ fn job(mid: &str) -> JobId {
 }
 
 fn list(entries: &[&str]) -> Vec<HostPort> {
-    settle(Some(&json!(entries)), None)
-        .expect("a list")
-        .expect("not empty")
+    crate::support::pins::hostports(entries)
 }
 
 /// Guards: the allow network is the allowlist's own, per job — agents with equal allowlists meet

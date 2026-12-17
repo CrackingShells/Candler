@@ -191,7 +191,7 @@ fn hostname_defect(host: &str) -> Option<&'static str> {
 /// [`EgressRefusal::Invalid`] naming the first entry (in written order) that breaks the rule or a
 /// value that is not a list of strings, and [`EgressRefusal::WithBridge`] when the list holds an
 /// entry and the network is `bridge`.
-pub fn settle(
+pub(crate) fn settle(
     egress: Option<&Value>,
     network: Option<&Value>,
 ) -> Result<Option<Vec<HostPort>>, EgressRefusal> {
@@ -293,3 +293,6 @@ impl PreflightStep for EgressStep {
         Box::pin(async move { outcome })
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -5,9 +5,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use crate::support::pins::layers;
 use candler_core::resolve::config::{Config, ConfigEnv, ConfigError, UserConfig};
 use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput, is_setting};
-use crate::support::pins::layers;
 use candler_core::resolve::preflight::{
     CheckResult, PreflightError, PreflightStep, ResolveContext, ResolveError, Resolver, StepReport,
 };

@@ -21,13 +21,11 @@ use candler_core::isolation::gateway::{
     UpstreamConfig, egress_create_args,
 };
 use candler_core::isolation::model::NetworkName;
-use candler_core::resolve::steps::egress::settle;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::container::ContainerRecord;
 use candler_schemas::primitives::{Digest, RunKey};
 use candler_test_core::fakes::events::Silent;
 use candler_test_std::wait::{HANG, until};
-use serde_json::json;
 
 use crate::support::gateway::{
     CELL_HEX, EXPERIMENT, FAKE_SCRIPT, PYTHON_IMAGE, SECRET_NAME, UPSTREAM_HOST, UPSTREAM_PORT,
@@ -50,6 +48,20 @@ const LISTED: [&str; 10] = [
     "low.test:443",
     "upstream.test:8443",
     "silent.test:7005",
+];
+
+/// `LISTED` as `isolation.egress` settles it: sorted by its `host:port` text, written out by hand.
+const LISTED_SORTED: [&str; 10] = [
+    "a.test:9443",
+    "allowed.test:8080",
+    "b.test:9443",
+    "ll.test:7002",
+    "loop.test:7001",
+    "low.test:443",
+    "multi.test:7004",
+    "rebind.test:7003",
+    "silent.test:7005",
+    "upstream.test:8443",
 ];
 
 /// A TLS client that verifies the fake's certificate against the rig's authority, sends one
@@ -676,9 +688,7 @@ async fn egress_allowlist_holds_on_a_real_daemon() {
     let ip_resolver = ip_on(&resolver, &egress_net);
 
     // One proxy for the allowlist, made from the core's arguments plus the rig's resolver.
-    let list = settle(Some(&json!(LISTED)), None)
-        .expect("a list")
-        .expect("not empty");
+    let list = crate::support::pins::hostports(&LISTED_SORTED);
     let allow = NetworkName::allow_for(&job, &list);
     let allow_id = must(
         &[

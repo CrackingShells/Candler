@@ -918,8 +918,8 @@ fn t3_a_file_plans_the_bodies_it_always_planned() {
 /// Bite: read the file's `replicates` again in the plan.
 #[test]
 fn set_replicates_is_honoured() {
-    use candler_core::resolve::config::{Config, UserConfig};
     use crate::support::pins::layers;
+    use candler_core::resolve::config::{Config, UserConfig};
     use candler_core::resolve::layers::{FileValues, ResolveInput};
 
     let root = tempfile::tempdir().expect("a temp dir");
