@@ -7,13 +7,10 @@ use candler_schemas::primitives::RunKey;
 
 use candler_core::supervise::EventSink;
 
-/// A sink that drops every event.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
+// The sink that drops every event is one source shared with the core's own unit tests.
+#[path = "../../../candler-core/src/test_support/events.rs"]
+mod silent;
+pub use silent::Silent;
 
 /// A sink that keeps every event it is given, in order.
 #[derive(Debug, Default)]

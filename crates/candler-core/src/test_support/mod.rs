@@ -1,0 +1,16 @@
+//! Helpers that more than one unit test of this crate needs. Compiled only for tests.
+//!
+//! - **T1.** Only a test build compiles this module (`#[cfg(test)]` in `lib.rs`); nothing in it is
+//!   reachable from a production build.
+//! - **T2.** It holds only what at least two guards need. A helper one guard uses stays with it.
+//! - **T3.** It reads nothing outside this package, so the crate stays publishable.
+//! - **T4.** A file here that names the core only as `candler_core::` is one source for several
+//!   test builds: `lib.rs` has `#[cfg(test)] extern crate self as candler_core;`, so the path
+//!   resolves in the crate itself, and the integration tests and `candler-test-core` include the
+//!   file by `#[path]`. Such a file is written with `pub` items so that those builds can re-export
+//!   them; the module is private, so nothing leaves the crate. A helper that needs a `pub(crate)`
+//!   item of the core stays in-crate only and has no such include.
+
+pub(crate) mod docker;
+#[cfg(unix)]
+pub(crate) mod events;
