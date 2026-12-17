@@ -40,13 +40,7 @@ fn rows() -> Vec<Row> {
 }
 
 fn strata(row: &Row) -> Vec<Stratum> {
-    (0..row.pa.len())
-        .map(|k| Stratum {
-            key: Vec::new(),
-            a: (row.pa[k], row.na[k]),
-            b: (row.pb[k], row.nb[k]),
-        })
-        .collect()
+    crate::analysis::tests::strata(&row.pa, &row.na, &row.pb, &row.nb)
 }
 
 fn run(row: &Row) -> CmhResult {

@@ -23,7 +23,8 @@ struct MidpRow {
 /// likely as the observed one.
 /// Oracle: scipy `hypergeom` pmfs, themselves asserted by the generator against exact rational
 /// arithmetic and brute-force enumeration.
-/// Bite: the half dropped from the tied tables (the mid-p becomes Fisher's p).
+/// Bite: the half dropped from the tied tables (the mid-p becomes Fisher's p). It also turns red
+/// with `TIE_TOLERANCE` set to 0, the Bite of the plain Fisher tie guard this one replaced.
 #[test]
 fn midp_matches_scipy_hypergeom() {
     let rows = vector::<MidpRow>("midp.toml");

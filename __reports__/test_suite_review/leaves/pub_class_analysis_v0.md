@@ -243,3 +243,14 @@ moved from `it` to `analysis::blocking::tests`.
 - `candler-test-core`'s `ids.rs` and `manifest.rs` split their shared pieces into `test_support`.
 - Doc links to now-private items became plain backticks in `blocking.rs`, `report.rs`, `mod.rs`,
   `runner/order.rs`.
+
+## Verification (one Sonnet `spec-verifier` pass)
+
+No defect. (a) No narrowed item is C1–C4: the CLI's analyze and inspect verbs import only the items that stay `pub`, and `cargo check` gives no `private_interfaces` warning. (b) 16 mutants on route A and route B guards each turned their guard red, and each restore turned it green; route B guards read `AnalysisReport` fields only. (c) Four nits, three fixed by the coordinator before the merge:
+
+- `midp_matches_scipy_hypergeom`'s `Bite:` now also names `TIE_TOLERANCE = 0`, the Bite of the deleted plain-Fisher tie guard.
+- The "four parallel block lists → `Vec<Stratum>`" mapper, written twice (`cmh/tests.rs`, `exact_strata/tests.rs`), is one `analysis::tests::strata`. It cannot live in `test_support`, since `Stratum` is `pub(super)`.
+- `guard_stats.rs` uses `guard_analysis_report::evaluator` instead of its own copy.
+- Kept: `cmh/tests.rs`'s own `close` (relative plus absolute floor, over `Option<f64>`) differs in contract from `test_support::vectors::{close, close_relative, agrees}`, and has one user.
+
+Out of scope and noted for the later campaign: `blocking::{unit_block_keys, holm_families, REPLICATES, LEVEL}` and `analysis::z_two_sided` are `pub` with no user outside the crate at all (the unused list), and `z_two_sided`'s doc now names the private `ALPHA`.

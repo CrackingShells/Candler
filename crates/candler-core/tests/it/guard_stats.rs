@@ -12,14 +12,12 @@ use candler_core::evaluation::selection::rates::{CellKey, Rates, rates};
 use candler_core::evaluation::selection::select::select;
 use candler_schemas::analysis::{AnalysisReport, Arm, ArmExpectation};
 use candler_schemas::outcome::{Cause, OutcomeRecord, OutcomeRecordBuilder, Role, Status, Weight};
-use candler_schemas::primitives::{ExpectationId, NameVersion};
-use candler_test_core::fixtures::analysis::{EVALUATOR, Spec, view};
+use candler_schemas::primitives::ExpectationId;
+use candler_test_core::fixtures::analysis::{Spec, view};
 use candler_test_core::fixtures::ids::{digest_of, request};
 use serde_json::json;
 
-fn evaluator() -> NameVersion {
-    EVALUATOR.parse().expect("an evaluator")
-}
+use super::guard_analysis_report::evaluator;
 
 fn expectation(id: &str) -> ExpectationId {
     id.parse().expect("an expectation id")

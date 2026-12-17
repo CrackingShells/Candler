@@ -2,7 +2,6 @@
 //! The vectors are written by `tests/vectors/stats/gen_stats.py`; a row is never edited to make a
 //! guard pass.
 
-use candler_core::analysis::blocking::Stratum;
 use candler_core::analysis::exact_strata::exact_conditional;
 use serde::Deserialize;
 
@@ -26,27 +25,7 @@ struct ExactRow {
 fn exact_strata_matches_convolution() {
     let rows = vector::<ExactRow>("exact.toml");
     for row in &rows {
-        let blocks = row.a_k.len();
-        assert!(
-            [row.a_n.len(), row.b_k.len(), row.b_n.len()]
-                .iter()
-                .all(|len| *len == blocks),
-            "a row has ragged block lists: {:?}",
-            row.a_n
-        );
-        let strata: Vec<Stratum> = (0..blocks)
-            .map(|k| Stratum {
-                key: Vec::new(),
-                a: (
-                    *row.a_k.get(k).expect("same length"),
-                    *row.a_n.get(k).expect("same length"),
-                ),
-                b: (
-                    *row.b_k.get(k).expect("same length"),
-                    *row.b_n.get(k).expect("same length"),
-                ),
-            })
-            .collect();
+        let strata = crate::analysis::tests::strata(&row.a_k, &row.a_n, &row.b_k, &row.b_n);
         let got = exact_conditional(&strata).unwrap_or_else(|e| panic!("{:?}: {e}", row.a_n));
         assert!(
             agrees(got, row.p),
