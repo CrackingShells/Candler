@@ -16,8 +16,8 @@ No product crate holds an item test-only by construction: candler-core has no `t
 ## Status
 ```mermaid
 graph TD
-    narrow_core[Narrow core]:::planned
-    narrow_schemas_drivers[Narrow schemas and drivers]:::planned
+    narrow_core[Narrow core]:::inprogress
+    narrow_schemas_drivers[Narrow schemas and drivers]:::inprogress
     close[Close]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -29,8 +29,8 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `narrow_core.md` | 📄 Leaf Task | ⬜ Planned |
-| `narrow_schemas_drivers.md` | 📄 Leaf Task | ⬜ Planned |
+| `narrow_core.md` | 📄 Leaf Task | 🔄 In Progress |
+| `narrow_schemas_drivers.md` | 📄 Leaf Task | 🔄 In Progress |
 | `close/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log

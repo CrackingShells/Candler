@@ -17,10 +17,10 @@ Every test-only seam in candler-core is deleted, made a pure decision, or kept w
 ## Status
 ```mermaid
 graph TD
-    signal_decision[Signal decision]:::planned
-    supervisor_seams[Supervisor seams]:::planned
-    pub_inventory[Pub inventory]:::planned
-    level2[Narrowing]:::planned
+    signal_decision[Signal decision]:::done
+    supervisor_seams[Supervisor seams]:::done
+    pub_inventory[Pub inventory]:::done
+    level2[Narrowing]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -31,10 +31,10 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `signal_decision.md` | 📄 Leaf Task | ⬜ Planned |
-| `supervisor_seams.md` | 📄 Leaf Task | ⬜ Planned |
-| `pub_inventory.md` | 📄 Leaf Task | ⬜ Planned |
-| `level2/` | 📁 Directory | ⬜ Planned |
+| `signal_decision.md` | 📄 Leaf Task | ✅ Done |
+| `supervisor_seams.md` | 📄 Leaf Task | ✅ Done |
+| `pub_inventory.md` | 📄 Leaf Task | ✅ Done |
+| `level2/` | 📁 Directory | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
@@ -43,3 +43,6 @@ graph TD
 ## Progress
 | Node | Branch | Commits | Notes |
 |:-----|:-------|:--------|:------|
+| `signal_decision.md` | --- | 3 | Done. Branch `test/interlude-signal`, merge e35f1c9a. Guard split into `signal/{mod,decide,read}.rs`, sweep into `decide_sweep` over `SweepFacts`; overrides `with_verifier`, `with_inspector`, `Inspector`, `with_identity`, `seed_unchecked`, `with_listing` deleted. Scope `orchestrator` (cog has no `supervisor`). Verifier: pass; one behaviour note added to the equivalence table (leader read once, refuses in the race the old code let through, the safe direction). Linux `/proc` reader compiled, not run on this host. |
+| `supervisor_seams.md` | --- | 4 | Done. Branch `test/interlude-seams`, merge 8ec7a44f. Rulings: `with_signaller`, `kill_all`, `destroyer_for_tests`, `secret_hex`, `holds_group` deleted; guards observe real TERM-trapping children with bystander groups; `secret_hex` spec defect accepted (scan the `run_tag` of a foreign run key); reap→register refusal rows (own pid, pid 1) dropped as unsafe with real signals, guarded at unit level; `container_stop_e2e` and b36 destroy through `over_docker` (no public constructor for an allowlisted real destroyer, `pub` not widened); probe branch waived, variant described in the report. `run_in` kept, ruled at depth 2. Docker e2e guards run: 17/17 pass, foreign-tag Bite seen red. |
+| `pub_inventory.md` | --- | 1 | Done. Branch `test/interlude-inventory`, merge 5299d73b. Classes decided by the compiler; 544 items only tests use (core 481, schemas 51, harness 10, claude-code 2), the evidence for campaign 2's design classification; a probe narrowed them all at once with product targets building. Feature-gated users invisible to the probe; 186 macro-generated items unresolved. |
