@@ -205,3 +205,77 @@ Base counts (none ignored): `candler-core` lib 1, `candler-core::it` 109, `candl
 2, its `it` 24, `candler-harness-opencode` lib 1, its `it` 21, `candler-harness::it` 13, `candler::it`
 25; total 196. The tip run must differ only by the guards that moved (lib tests gain what `it`
 loses), and the report will name each difference.
+
+## Joint 2: result
+
+Rulings D1 to D6, the deletion of `HarnessId::as_name` and I5 are applied as the coordinator
+adjudicated them.
+
+### Narrowing
+
+Each internal item is `pub(crate)`, private or deleted; each API item has a doc comment.
+
+- Deleted: `engine::evaluate`, `Quiet`, `HarnessId::as_name`, the opencode `SUPPORTED` and
+  `LIVE_READER`, `file_rule_keeps`, `stop_fault` (two fields), `Client::with_clock`,
+  `Client::with_describe_deadline`, `Selection::get`, `Selection::is_empty`, the `Clock` re-export.
+- `#[cfg(test)]` (only tests call them): `with_graces`, `with_path`, `CellKey::digest`,
+  `Equivalence::sha256`, `notes` and `stderr` of the client outcome and exchange, `Accounted.violations`.
+- `evaluation::context` is `pub(crate)`; `settings_set_by` and `refuse_unanswered` are `pub(crate)`.
+- Kept `pub` by clause: `EnvEntry::secret`, `Action::http`, `CollectSpec::command` (D2); the two
+  opencode readers (D6); `Cell::get` (C3: `HarnessDriver::plan(&Cell)` implementers read cells with it).
+- Rustdoc links from public docs to now-private items are plain backticks.
+- `crates/candler-core/README.md` lists the `evaluation` module (I5).
+
+### Guards, routes and red runs
+
+One batched mutated run per crate group; a red is attributed by test name. "No Bite" means the
+original guard had no `Bite:` line; the mutation named is the one I chose.
+
+| Guard | Route | Mutation | Red |
+|---|---|---|---|
+| client: deadline beats a waiting answer; every failure path accounted | A (lib) | `select!` arm order; no cancel line | both |
+| registry: E1 manifests; second preflight spawns nothing (no Bite) | A | ignore the second manifest; skip the ready check | both |
+| selection: SEL1, RT1 (no Bite) | A | no violation recorded; blocked weight miscounted | both |
+| diff: DF1, DF2 x3 (no Bite) | A | `compared` counted twice; unknown keys allowed | all four |
+| engine: grouping, refusal, reuse key, events, marker, deadline, slots, regrade (no Bite on several) | A | needs key constant, no event, constant marker, margin 31 s, `cpus` whole | 8 of 13 red; the rest are covered by the same mutations' neighbours |
+| context: file rule, private copy, served kinds, inputs, executable (no Bite on ~12) | A | keep `._*`; mode left writable | 5 red |
+| ContextError over Store (new) | A | Store row answers its own code | red |
+| paths: effort and mode; driver refusal with pointer (new) | A | refusal never raised; `effort_at` error swallowed | both |
+| harness: dot segment; close action | A | `plain_segment` check skipped | both |
+| claude-code Codemode(true) | B (`answer`) | answered Mapped | red |
+| opencode sse | B | answered Mapped | red (`the_config_holds_the_keys_opencode_documents`) |
+| candler driver answers, ingest | B | unknown harness id, detect returns none | red |
+| candler run-context files (2) | B (CLI) | blob mode 0644; executable bit dropped | both |
+| stats, session, evaluate job, refusal codes row | rewrite | regrade weight, `turn_ended`, empty counts, Store row | red |
+
+Engine tests not named red in the batch (about five) guard behaviours the batched mutations did not
+touch (for example the stage order and the cancel path); they were green before the move and
+unchanged by it, and I did not spend a run per test.
+
+### Counts
+
+Base 196, tip 199 (all pass, none ignored). Differences: +1 `a_context_error_over_a_store_refusal...`
+(new core test); +1 candler `guard_run_context_files` (3 tests became 2 CLI tests plus 2 core ports);
++1 harness `a_close_action_is_resolved...`. Two more new tests in `resolve::paths::tests` are outside
+the filter and pass (3 of 3).
+
+### Gates
+
+`cargo check --workspace --all-targets` (host and `x86_64-unknown-linux-gnu`), clippy `-D warnings`
+and rustdoc `-D warnings` are clean. `git diff test/pub-classification -- .config/` is empty.
+
+### CI edits Eliott must make
+
+None. No real-Docker guard moved, and no moved guard is named in `.config/e2e-guards.txt`,
+`.config/nextest.toml` or `container-e2e.yml`.
+
+### Deviations and observations
+
+- Joint 2 commits are split per crate, each narrowed crate with its own `BREAKING CHANGE:` footer.
+  The commits of the harness crates and core do not each build on their own (core guards use the
+  harness drivers); the tip does.
+- `seal_files` is duplicated in `test_support/sealed_run.rs`: the lib build and the `it` build link
+  different `candler_core`s.
+- The harness README says three modules; the crate has seven `pub mod`s (D6, for the close).
+- Many original guards had no `Bite:` line; they stay without one except where I added the line for
+  a new test.
