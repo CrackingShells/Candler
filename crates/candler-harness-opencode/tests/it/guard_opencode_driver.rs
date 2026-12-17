@@ -1595,15 +1595,12 @@ fn opencode_answers_the_instruction_hook_and_check_rows_as_mapped() {
 /// `user`, or read the title request.
 #[test]
 fn opencode_census_names_the_instruction_files_of_the_first_request_with_tools() -> Res<()> {
-    use candler_core::runner::evidence::census::census_instructions;
     let driver = OpenCodeDriver::new();
     let bytes = std::fs::read(fixtures().join("gateway/census_instructions.jsonl"))?;
     let stream: StreamName = GATEWAY_STREAM.parse()?;
     let loaded = driver.loaded_instructions(&stream, &bytes);
-    let value = census_instructions(&loaded)?.ok_or("nothing recorded")?;
-    assert_eq!(value.path().to_string(), "census.instructions");
     assert_eq!(
-        serde_json::to_value(value.value())?,
+        serde_json::to_value(&loaded)?,
         json!([
             {"path": "/home/agent/.xdg/config/opencode/AGENTS.md", "scope": "user"},
             {"path": "AGENTS.md", "scope": "project"},

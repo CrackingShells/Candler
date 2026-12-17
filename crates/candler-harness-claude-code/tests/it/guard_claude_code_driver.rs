@@ -581,7 +581,6 @@ fn a_payload_cannot_reach_beyond_hooks_and_the_hooks_directory() -> Res<()> {
 /// Bite: list the `Stop` line, keep the absolute workspace path, or record an empty list.
 #[test]
 fn the_census_names_the_instruction_files_the_hook_log_shows() -> Res<()> {
-    use candler_core::runner::evidence::census::census_instructions;
     let driver = ClaudeCodeDriver::new();
     let bytes = fs::read(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/instructions/hooks.jsonl"),
@@ -598,10 +597,8 @@ fn the_census_names_the_instruction_files_the_hook_log_shows() -> Res<()> {
         })
         .ok_or("the driver collects no hook log")?;
     let loaded = driver.loaded_instructions(&stream, &bytes);
-    let value = census_instructions(&loaded)?.ok_or("nothing recorded")?;
-    assert_eq!(value.path().to_string(), "census.instructions");
     assert_eq!(
-        serde_json::to_value(value.value())?,
+        serde_json::to_value(&loaded)?,
         json!([
             {"path": "/home/agent/.claude/CLAUDE.md", "scope": "user"},
             {"path": "CLAUDE.md", "scope": "project"},
@@ -609,7 +606,6 @@ fn the_census_names_the_instruction_files_the_hook_log_shows() -> Res<()> {
     );
     let other: candler_schemas::raw::StreamName = "stdout".parse()?;
     assert_eq!(driver.loaded_instructions(&other, &bytes), []);
-    assert!(census_instructions(&[])?.is_none());
     Ok(())
 }
 

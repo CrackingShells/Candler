@@ -149,20 +149,20 @@ impl JobMeter {
     }
 
     /// Adds `tokens` and `micro_usd` (millionths of a dollar) to the totals.
-    pub fn add(&self, tokens: u64, micro_usd: u64) {
+    pub(crate) fn add(&self, tokens: u64, micro_usd: u64) {
         self.tokens.fetch_add(tokens, Ordering::Relaxed);
         self.micro_usd.fetch_add(micro_usd, Ordering::Relaxed);
     }
 
     /// The tokens so far.
     #[must_use]
-    pub fn tokens(&self) -> u64 {
+    pub(crate) fn tokens(&self) -> u64 {
         self.tokens.load(Ordering::Relaxed)
     }
 
     /// The cost so far, in millionths of a dollar.
     #[must_use]
-    pub fn micro_usd(&self) -> u64 {
+    pub(crate) fn micro_usd(&self) -> u64 {
         self.micro_usd.load(Ordering::Relaxed)
     }
 }

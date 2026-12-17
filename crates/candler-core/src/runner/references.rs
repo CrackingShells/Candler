@@ -23,7 +23,7 @@ use crate::runner::plan::{PlanError, differ};
 
 /// The levels, by factor index, a cell holds of the factors that hold a reference: the key of the
 /// resolution the cell is resolved under.
-pub type Tuple = Vec<(usize, usize)>;
+pub(crate) type Tuple = Vec<(usize, usize)>;
 
 /// A resolution with the tuple of reference-factor levels it was resolved for. A plan with no
 /// reference factor holds one, under the empty tuple.

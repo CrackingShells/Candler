@@ -142,8 +142,9 @@ impl Drop for Slot {
 }
 
 /// What a slot looks like from outside.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SlotInfo {
+pub(crate) struct SlotInfo {
     /// The slot's number.
     pub index: u32,
     /// Who holds it, if anyone.
@@ -226,7 +227,8 @@ impl Slots {
     ///
     /// # Errors
     /// [`SlotError`] when the slots cannot be read.
-    pub fn try_acquire(&self, holder: &Holder) -> Result<Option<Slot>, SlotError> {
+    #[cfg(test)]
+    pub(crate) fn try_acquire(&self, holder: &Holder) -> Result<Option<Slot>, SlotError> {
         let Ok(permit) = Arc::clone(&self.permits).try_acquire_owned() else {
             return Ok(None);
         };
@@ -292,7 +294,8 @@ impl Slots {
     ///
     /// # Errors
     /// [`SlotError`] when a slot cannot be read.
-    pub fn held(&self) -> Result<Vec<SlotInfo>, SlotError> {
+    #[cfg(test)]
+    pub(crate) fn held(&self) -> Result<Vec<SlotInfo>, SlotError> {
         let mut infos = Vec::new();
         for n in 0..self.count {
             let path = lock_path(&self.dir, n);
@@ -329,6 +332,7 @@ fn open_lock(path: &Path) -> Result<File, SlotError> {
 }
 
 /// The holder a `<n>.json` names, if it is there and readable.
+#[cfg(test)]
 fn read_holder(path: &Path) -> Option<Holder> {
     let bytes = fs::read(path).ok()?;
     let file: HolderFile = serde_json::from_slice(&bytes).ok()?;

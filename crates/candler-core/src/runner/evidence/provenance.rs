@@ -32,7 +32,7 @@ pub struct EvalInfra {
 /// `provenance.harness_config_check` as `clean` when the harness's own check found nothing in the
 /// files installed for the cell. A value that is unknown is left out.
 #[must_use]
-pub fn provenance_values(
+pub(crate) fn provenance_values(
     infra: &EvalInfra,
     packages: &PackageReadings,
     config_clean: bool,

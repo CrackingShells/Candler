@@ -41,9 +41,12 @@ pub struct Inputs {
 
 /// What a run left behind.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Evidence {
+pub(crate) struct Evidence {
     /// The files the run produced.
     pub outputs: Vec<OutputDigest>,
     /// The tree of the run.
     pub tree: RunTree,
 }
+
+#[cfg(test)]
+mod tests;

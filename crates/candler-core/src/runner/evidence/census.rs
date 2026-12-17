@@ -87,7 +87,9 @@ pub fn census(init: Option<&InitReport>) -> Result<Vec<MeasuredValue>, CensusErr
 ///
 /// # Errors
 /// [`CensusError::Value`] when the value cannot be built.
-pub fn census_instructions(loaded: &[LoadedFile]) -> Result<Option<MeasuredValue>, CensusError> {
+pub(crate) fn census_instructions(
+    loaded: &[LoadedFile],
+) -> Result<Option<MeasuredValue>, CensusError> {
     if loaded.is_empty() {
         return Ok(None);
     }

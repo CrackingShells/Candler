@@ -2,9 +2,9 @@
 //! driver's tracker reports, and closes the input once the agent has yielded with nothing pending.
 //!
 //! The close rule is [`CloseRule`], a pure state machine over the tracker's [`PendingState`] and
-//! the readings of a clock it is handed: it never reads one itself. [`SessionWatch`] holds the
+//! the readings of a clock it is handed: it never reads one itself. `SessionWatch` holds the
 //! tracker and the rule behind one lock, so a frame and a close decision never interleave; the live
-//! observer feeds it each stdout frame as the frame is flushed, and [`SessionRun`] reads the hook
+//! observer feeds it each stdout frame as the frame is flushed, and `SessionRun` reads the hook
 //! log into it, archives the log as a raw stream and decides: wait, close the input, or end the run
 //! at the turn cap of the cell.
 
@@ -28,7 +28,8 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 
-pub use crate::runner::evidence::session::{Idle, SessionEnd, SessionMeasures};
+pub use crate::runner::evidence::session::Idle;
+pub(crate) use crate::runner::evidence::session::{SessionEnd, SessionMeasures};
 
 use super::gather::read_home_log;
 use super::spawn::RunStopper;
@@ -44,11 +45,11 @@ const POLL: Duration = Duration::from_millis(50);
 
 /// A reading of a monotonic clock: the time since the clock's origin.
 // TRAIT_OBJECT: the clock is the run's own, or a test's
-pub type Clock = Arc<dyn Fn() -> Duration + Send + Sync>;
+pub(crate) type Clock = Arc<dyn Fn() -> Duration + Send + Sync>;
 
 /// A clock whose origin is now and which reads the monotonic time since.
 #[must_use]
-pub fn monotonic_clock() -> Clock {
+pub(crate) fn monotonic_clock() -> Clock {
     let origin = Instant::now();
     Arc::new(move || origin.elapsed())
 }
@@ -64,7 +65,7 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// What a cell asks of a session run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct SessionConfig {
+pub(crate) struct SessionConfig {
     /// How long the session stays open after the agent yields with nothing pending.
     pub idle: Idle,
     /// The turn limit across the session, when the cell has one.
@@ -83,7 +84,7 @@ fn plan_error(detail: String) -> IsolationError {
 /// # Errors
 /// [`IsolationError::Plan`] when the cell fails the session rule or its turn limit is not a whole
 /// number.
-pub fn session_config(cell: &Cell<'_>) -> Result<Option<SessionConfig>, IsolationError> {
+pub(crate) fn session_config(cell: &Cell<'_>) -> Result<Option<SessionConfig>, IsolationError> {
     let mode = cell
         .value_str(paths::RUNNER_MODE)
         .map_err(|error| crate::isolation::cell_path_error(&error))?;
@@ -168,7 +169,7 @@ impl CloseRule {
 
     /// Whether the input closes at the reading `now`.
     #[must_use]
-    pub fn is_due(&self, now: Duration) -> bool {
+    pub(crate) fn is_due(&self, now: Duration) -> bool {
         self.due_at().is_some_and(|due| now >= due)
     }
 }
@@ -176,7 +177,7 @@ impl CloseRule {
 /// What the runner does next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Verdict {
+pub(crate) enum Verdict {
     /// Nothing yet.
     Wait,
     /// Close the input.
@@ -222,7 +223,7 @@ fn result_of(frame: &[u8]) -> Option<ResultFacts> {
 
 /// Adds `new`, one result's usage, to the running sum: whole numbers add, objects add field by
 /// field, and anything else (a service level, a speed, a list) takes the latest value.
-pub fn add_usage(sum: &mut Option<Value>, new: &Value) {
+pub(crate) fn add_usage(sum: &mut Option<Value>, new: &Value) {
     match sum {
         None => *sum = Some(new.clone()), // BORROW: the sum owns its copy
         Some(total) => merge_usage(total, new),
@@ -253,7 +254,7 @@ fn merge_usage(total: &mut Value, new: &Value) {
 }
 
 /// The tracker and the close rule behind one lock, fed by the live observer and the hook log.
-pub struct SessionWatch {
+pub(crate) struct SessionWatch {
     inner: Mutex<Inner>,
     clock: Clock,
     wake: Notify,
@@ -265,7 +266,7 @@ pub struct SessionWatch {
 impl SessionWatch {
     /// A watch over `tracker` with the rule `rule`, reading `clock`.
     #[must_use]
-    pub fn new(
+    pub(crate) fn new(
         tracker: Box<dyn SessionTracker>, // TRAIT_OBJECT: the tracker is the harness driver's
         rule: CloseRule,
         turn_limit: Option<u64>,
@@ -320,19 +321,19 @@ impl SessionWatch {
 
     /// Feeds one frame of the harness's stdout. A `result` frame also gives the turns and the
     /// token usage its turn counted, read from the frame itself.
-    pub fn feed_stream(&self, frame: &[u8]) {
+    pub(crate) fn feed_stream(&self, frame: &[u8]) {
         self.take(SessionRecord::Stream(frame), result_of(frame));
     }
 
     /// Feeds one line of the hook log, without its newline.
-    pub fn feed_hook(&self, line: &[u8]) {
+    pub(crate) fn feed_hook(&self, line: &[u8]) {
         self.take(SessionRecord::Hook(line), None);
     }
 
     /// What to do now: end at the cap when the turns across the session exceed the limit, close
     /// when the rule is due, else wait.
     #[must_use]
-    pub fn verdict(&self) -> Verdict {
+    pub(crate) fn verdict(&self) -> Verdict {
         let now = (self.clock)();
         let inner = locked(&self.inner);
         if inner
@@ -349,14 +350,14 @@ impl SessionWatch {
 
     /// The tracker's state, when the last turn ended and the turns summed over the session.
     #[must_use]
-    pub fn snapshot(&self) -> (PendingState, Option<Duration>, u64) {
+    pub(crate) fn snapshot(&self) -> (PendingState, Option<Duration>, u64) {
         let inner = locked(&self.inner);
         (inner.state.clone(), inner.last_turn_end, inner.turns_sum) // BORROW: the snapshot owns its state
     }
 
     /// The token usage summed over the session's results, when any result gave one.
     #[must_use]
-    pub fn usage(&self) -> Option<Value> {
+    pub(crate) fn usage(&self) -> Option<Value> {
         locked(&self.inner).usage_sum.clone() // BORROW: the caller owns the sum
     }
 }
@@ -441,7 +442,7 @@ impl HookLog {
 // ---------------------------------------------------------------------------------------------
 
 /// A session that is prepared and not yet started: the hook log is open, the watch exists.
-pub struct SessionRun {
+pub(crate) struct SessionRun {
     watch: Arc<SessionWatch>,
     input: Vec<u8>,
     grace: Duration,
@@ -453,7 +454,7 @@ pub struct SessionRun {
 /// How a session run stands once the child has ended.
 #[derive(Debug)]
 #[non_exhaustive]
-pub struct SessionOutcome {
+pub(crate) struct SessionOutcome {
     /// What the runner observed, before the run's end is known.
     pub watch: Arc<SessionWatch>,
     /// The raw stream of the hook log, when there was one and it was archived.
@@ -487,7 +488,7 @@ impl SessionRun {
     /// # Errors
     /// [`IsolationError::Plan`] when the driver declares a session it gives no tracker for, closes
     /// it by an action (which the runner does not run), or when the archive cannot be made.
-    pub fn prepare(
+    pub(crate) fn prepare(
         harness: &dyn HarnessDriver, // TRAIT_OBJECT: the driver is the binary's choice, or a fake in tests
         spec: &SessionSpec,
         home: &Path,
@@ -536,7 +537,7 @@ impl SessionRun {
 
     /// The watch the live observer feeds.
     #[must_use]
-    pub fn watch(&self) -> Arc<SessionWatch> {
+    pub(crate) fn watch(&self) -> Arc<SessionWatch> {
         Arc::clone(&self.watch)
     }
 
@@ -544,7 +545,7 @@ impl SessionRun {
     ///
     /// # Errors
     /// [`IsolationError::Plan`] when the child has no stdin pipe.
-    pub fn start(
+    pub(crate) fn start(
         self,
         child: &mut Child,
         stop: RunStopper,
@@ -572,7 +573,7 @@ impl SessionRun {
 }
 
 /// A started session: the task that decides, and what it needs to report once the child ended.
-pub struct SessionHandle {
+pub(crate) struct SessionHandle {
     watch: Arc<SessionWatch>,
     task: JoinHandle<()>,
     log: Arc<Mutex<Option<HookLog>>>,
@@ -640,7 +641,7 @@ async fn control(
 impl SessionHandle {
     /// Ends the task, reads what the hook log still holds, finishes its archive and reports.
     #[must_use]
-    pub fn finish(self) -> SessionOutcome {
+    pub(crate) fn finish(self) -> SessionOutcome {
         self.task.abort();
         drain_hooks(&self.watch, &self.log);
         let mut log = locked(&self.log).take();
@@ -675,7 +676,7 @@ impl SessionHandle {
 /// session is `Closed` when the runner closed the input and `HarnessExit` when the harness left
 /// first.
 #[must_use]
-pub fn session_end(closed: bool, ended_by: &EndedBy) -> SessionEnd {
+pub(crate) fn session_end(closed: bool, ended_by: &EndedBy) -> SessionEnd {
     if let EndedBy::Cap { cap, .. } = ended_by {
         if *cap == Cap::Cost {
             SessionEnd::Budget
@@ -692,7 +693,7 @@ pub fn session_end(closed: bool, ended_by: &EndedBy) -> SessionEnd {
 impl SessionOutcome {
     /// The turn limit the run was ended at, when it was.
     #[must_use]
-    pub const fn cap(&self) -> Option<Cap> {
+    pub(crate) const fn cap(&self) -> Option<Cap> {
         if self.capped { Some(Cap::Turns) } else { None }
     }
 
@@ -701,27 +702,27 @@ impl SessionOutcome {
     /// not be read. The value names the instrument, not the cause: the hook channel did not say
     /// what was pending, whatever the reason.
     #[must_use]
-    pub fn hooks_incomplete(&self) -> bool {
+    pub(crate) fn hooks_incomplete(&self) -> bool {
         let state = self.watch.snapshot().0;
         state.turns > 0 && !state.known
     }
 
     /// The token usage summed over the session's results.
     #[must_use]
-    pub fn usage_counted(&self) -> Option<Value> {
+    pub(crate) fn usage_counted(&self) -> Option<Value> {
         self.watch.usage()
     }
 
     /// The turns the session counted, summed over its results.
     #[must_use]
-    pub fn turns_counted(&self) -> u64 {
+    pub(crate) fn turns_counted(&self) -> u64 {
         self.watch.snapshot().2
     }
 
     /// The measures of the session. `own_end` is whether the run's end is the arm's own: it is not
     /// when the experimenter stopped the run or the run failed, and no end is recorded then.
     #[must_use]
-    pub fn measures(
+    pub(crate) fn measures(
         &self,
         ended_by: &EndedBy,
         own_end: bool,
