@@ -18,7 +18,7 @@ const REASON_INSTRUMENT_ERROR: &str = "instrument_error";
 /// Why an item has no record from the evaluator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum UnreportedReason {
+pub(crate) enum UnreportedReason {
     /// The request deadline fired before the evaluator reported the item. This is the only path
     /// that writes `deadline`.
     Deadline,
@@ -29,7 +29,7 @@ pub enum UnreportedReason {
 impl UnreportedReason {
     /// The reason code of the `not_measured` record's cause `{reason: <code>}`.
     #[must_use]
-    pub const fn code(self) -> &'static str {
+    pub(crate) const fn code(self) -> &'static str {
         match self {
             Self::Deadline => REASON_DEADLINE,
             Self::InstrumentError => REASON_INSTRUMENT_ERROR,
@@ -40,7 +40,7 @@ impl UnreportedReason {
 /// An item that no record answers, with what the client can say about why.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct Unreported {
+pub(crate) struct Unreported {
     /// The item.
     pub expectation_id: ExpectationId,
     /// Why there is no record.
@@ -51,11 +51,7 @@ pub struct Unreported {
 
 /// The one outcome of one requested item.
 #[derive(Debug, Clone, PartialEq)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "EXHAUSTIVE: an item is either reported or not; a third state would be a change of the model"
-)]
-pub enum ItemOutcome {
+pub(crate) enum ItemOutcome {
     /// The evaluator reported this record.
     Reported(Box<OutcomeRecord>),
     /// The evaluator did not report the item; the engine writes `not_measured`.
@@ -65,7 +61,7 @@ pub enum ItemOutcome {
 impl ItemOutcome {
     /// The item this outcome answers.
     #[must_use]
-    pub fn expectation_id<'a>(&'a self) -> &'a ExpectationId {
+    pub(crate) fn expectation_id<'a>(&'a self) -> &'a ExpectationId {
         match self {
             Self::Reported(record) => record.expectation_id(),
             Self::Unreported(missing) => &missing.expectation_id,
@@ -84,6 +80,7 @@ pub(crate) struct Shortfall {
 #[derive(Debug)]
 pub(crate) struct Accounted {
     pub(crate) items: Vec<ItemOutcome>,
+    #[cfg(test)]
     pub(crate) violations: Vec<String>,
 }
 
@@ -136,5 +133,9 @@ pub(crate) fn account_items(
             }),
         })
         .collect();
-    Accounted { items, violations }
+    Accounted {
+        items,
+        #[cfg(test)]
+        violations,
+    }
 }

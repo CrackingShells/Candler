@@ -1,12 +1,12 @@
 //! The protocol client: one evaluator process per request, driven through the supervisor.
 //!
-//! A [`Client`] spawns the evaluator through [`Supervisor::spawn`], writes one `RpcRequest` line to
+//! A `Client` spawns the evaluator through [`Supervisor::spawn`], writes one `RpcRequest` line to
 //! its stdin, reads `rpc::Message` lines from its stdout and keeps the tail of its stderr as
 //! evidence. Stdin stays open until the answer arrives, because the `cancel` notification travels
 //! on it; it is then closed.
 //!
 //! Every item ends with exactly one outcome, in item order. An item the evaluator never reports is
-//! an [`Unreported`] with the reason `instrument_error`, or `deadline` when the request deadline
+//! an `Unreported` with the reason `instrument_error`, or `deadline` when the request deadline
 //! fired: the engine turns it into a `not_measured` record. At the deadline, and on a caller's
 //! cancel, the client sends `cancel`, closes stdin, waits a grace and then stops the process
 //! through the child's stop handle; nothing here signals a process (I22). A result or outcome that
@@ -28,8 +28,8 @@ use self::session::{Ending, Exchange, Settings, exchange};
 use crate::supervise::spawn::{OutputSpec, SpawnRequest, StdinSpec};
 use crate::supervise::{SuperviseError, Supervisor};
 
-pub use self::accounting::{ItemOutcome, Unreported, UnreportedReason};
-pub use self::deadline::{Clock, SystemClock};
+pub(crate) use self::accounting::{ItemOutcome, Unreported, UnreportedReason};
+pub(crate) use self::deadline::SystemClock;
 
 mod accounting;
 mod deadline;
@@ -37,10 +37,10 @@ mod framing;
 mod session;
 
 /// How long an evaluator gets between `cancel` (with stdin closed) and the stop, unless set.
-pub const DEFAULT_CANCEL_GRACE: Duration = Duration::from_secs(2);
+pub(crate) const DEFAULT_CANCEL_GRACE: Duration = Duration::from_secs(2);
 
 /// How long `describe` may take, unless set.
-pub const DEFAULT_DESCRIBE_DEADLINE: Duration = Duration::from_secs(30);
+pub(crate) const DEFAULT_DESCRIBE_DEADLINE: Duration = Duration::from_secs(30);
 
 /// How much evidence of the evaluator's stderr a missing item carries.
 const EVIDENCE_STDERR: usize = 2 * 1024;
@@ -73,7 +73,7 @@ pub enum ClientError {
 /// How to start an evaluator: its command line and the exact environment it runs in.
 #[derive(Debug)]
 #[non_exhaustive]
-pub struct EvaluatorCommand {
+pub(crate) struct EvaluatorCommand {
     argv: Vec<String>,
     env: Vec<(String, String)>,
     cwd: Option<PathBuf>,
@@ -86,7 +86,7 @@ impl EvaluatorCommand {
     /// A command: `argv` (the first element is the program), the `marker` its process carries and
     /// the directory that receives its child record.
     #[must_use]
-    pub const fn new(argv: Vec<String>, marker: Marker, record_dir: PathBuf) -> Self {
+    pub(crate) const fn new(argv: Vec<String>, marker: Marker, record_dir: PathBuf) -> Self {
         Self {
             argv,
             env: Vec::new(),
@@ -99,21 +99,21 @@ impl EvaluatorCommand {
 
     /// The same command with exactly this environment.
     #[must_use]
-    pub fn env(mut self, env: Vec<(String, String)>) -> Self {
+    pub(crate) fn env(mut self, env: Vec<(String, String)>) -> Self {
         self.env = env;
         self
     }
 
     /// The same command in this working directory.
     #[must_use]
-    pub fn cwd(mut self, cwd: PathBuf) -> Self {
+    pub(crate) fn cwd(mut self, cwd: PathBuf) -> Self {
         self.cwd = Some(cwd);
         self
     }
 
     /// The same command with its events attributed to `run`.
     #[must_use]
-    pub fn run(mut self, run: RunKey) -> Self {
+    pub(crate) fn run(mut self, run: RunKey) -> Self {
         self.run = Some(run);
         self
     }
@@ -145,22 +145,22 @@ impl EvaluatorCommand {
 /// What a request came to: one outcome per requested item, in item order.
 #[derive(Debug)]
 #[non_exhaustive]
-pub struct ClientOutcome {
+pub(crate) struct ClientOutcome {
     /// The id the request carried.
     pub request_id: RequestId,
     /// One outcome per requested item, in item order.
     pub items: Vec<ItemOutcome>,
     /// Faults of the evaluator that did not end the request: lines that were no protocol message,
     /// records for unknown or repeated items, a partial frame, a missing exit.
+    #[cfg(test)]
     pub notes: Vec<String>,
     /// The end of the evaluator's stderr.
+    #[cfg(test)]
     pub stderr: String,
-    /// Why the evaluator process could not be ended, when it could not.
-    pub stop_fault: Option<String>,
 }
 
 /// Runs evaluator requests through a supervisor.
-pub struct Client<'a> {
+pub(crate) struct Client<'a> {
     supervisor: &'a Supervisor,
     settings: Settings,
     describe_deadline: Duration,
@@ -175,7 +175,7 @@ impl std::fmt::Debug for Client<'_> {
 impl<'a> Client<'a> {
     /// A client that spawns through `supervisor` on the system clock.
     #[must_use]
-    pub fn new(supervisor: &'a Supervisor) -> Self {
+    pub(crate) fn new(supervisor: &'a Supervisor) -> Self {
         Self {
             supervisor,
             settings: Settings {
@@ -187,27 +187,13 @@ impl<'a> Client<'a> {
         }
     }
 
-    /// The same client measuring time on `clock`.
-    #[must_use]
-    // TRAIT_OBJECT: the clock is injected so that tests can drive deadlines
-    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
-        self.settings.clock = clock;
-        self
-    }
-
     /// The same client with `cancel` as the wait between `cancel` and the stop, and `stop` as the
     /// grace of the supervisor's stop ladder.
     #[must_use]
-    pub const fn with_graces(mut self, cancel: Duration, stop: Duration) -> Self {
+    #[cfg(test)]
+    pub(crate) const fn with_graces(mut self, cancel: Duration, stop: Duration) -> Self {
         self.settings.cancel_grace = cancel;
         self.settings.stop_grace = stop;
-        self
-    }
-
-    /// The same client giving `describe` this long.
-    #[must_use]
-    pub const fn with_describe_deadline(mut self, deadline: Duration) -> Self {
-        self.describe_deadline = deadline;
         self
     }
 
@@ -216,7 +202,7 @@ impl<'a> Client<'a> {
     /// # Errors
     /// Returns [`ClientError::Spawn`] or [`ClientError::Pipes`] if the evaluator cannot be run and
     /// [`ClientError::Describe`] if it ends, errs or times out without a describe result.
-    pub async fn describe(
+    pub(crate) async fn describe(
         &self,
         command: &EvaluatorCommand,
     ) -> Result<DescribeResult, ClientError> {
@@ -258,7 +244,7 @@ impl<'a> Client<'a> {
     /// for the request, and [`ClientError::Spawn`], [`ClientError::Pipes`] or
     /// [`ClientError::Encode`] when it could not be run. An item the evaluator did not report is
     /// an [`ItemOutcome::Unreported`], never an error.
-    pub async fn evaluate(
+    pub(crate) async fn evaluate(
         &self,
         command: &EvaluatorCommand,
         params: EvaluateParams,
@@ -286,9 +272,10 @@ impl<'a> Client<'a> {
         let Exchange {
             ending,
             outcomes,
+            #[cfg(test)]
             notes,
             stderr,
-            stop_fault,
+            ..
         } = done;
         let shortfall = match ending {
             Ending::Cancelled => return Err(ClientError::Cancelled),
@@ -337,14 +324,19 @@ impl<'a> Client<'a> {
             },
         };
         let accounted = account_items(&requested, outcomes, &shortfall);
-        let mut notes = notes;
-        notes.extend(accounted.violations);
+        #[cfg(test)]
+        let notes = {
+            let mut notes = notes;
+            notes.extend(accounted.violations);
+            notes
+        };
         Ok(ClientOutcome {
             request_id: id,
             items: accounted.items,
+            #[cfg(test)]
             notes,
+            #[cfg(test)]
             stderr,
-            stop_fault,
         })
     }
 }
@@ -364,3 +356,6 @@ fn with_stderr(detail: String, stderr: &str) -> String {
         .unwrap_or_default();
     format!("{detail}; stderr ends: {tail}")
 }
+
+#[cfg(test)]
+mod tests;

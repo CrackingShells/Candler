@@ -17,13 +17,14 @@ pub struct CellKey(Digest);
 impl CellKey {
     /// The cell with this digest.
     #[must_use]
-    pub const fn new(cell: Digest) -> Self {
+    pub(crate) const fn new(cell: Digest) -> Self {
         Self(cell)
     }
 
     /// The digest of the cell.
     #[must_use]
-    pub const fn digest<'a>(&'a self) -> &'a Digest {
+    #[cfg(test)]
+    pub(crate) const fn digest<'a>(&'a self) -> &'a Digest {
         &self.0
     }
 }
@@ -76,7 +77,7 @@ impl Rates {
     }
 }
 
-/// The rates per cell of one evaluator version over its outcomes ([`Selection::outcomes`]).
+/// The rates per cell of one evaluator version over its outcomes (`Selection::outcomes`).
 ///
 /// Per cell, the numerators and denominators of the effective weights are summed over the records
 /// whose own role is `gate` (into the gate pair) or `quality` (into the quality pair) and whose

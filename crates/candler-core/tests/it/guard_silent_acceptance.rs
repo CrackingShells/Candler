@@ -11,7 +11,6 @@ use std::error::Error;
 use crate::support::pins::layers;
 use candler_core::resolve::config::{Config, UserConfig};
 use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput};
-use candler_core::resolve::paths::settings_set_by;
 use candler_core::runner::plan::{Force, PlanMode, plan_runs};
 use candler_harness::mcp::servers;
 use candler_harness::spec::Cell;
@@ -116,17 +115,6 @@ fn at_servers(entries: &[(&str, Value)]) -> Option<Refused> {
         .map(|error| refused_by(&error))
 }
 
-/// The refusal of the keys a cell that sets `entries` is read as setting, if any.
-fn at_set_by(entries: &[(&str, Value)]) -> Option<Refused> {
-    let values: Vec<ResolvedValue> = entries
-        .iter()
-        .map(|(path, value)| ResolvedValue::recorded(fp(path), js(value.clone())))
-        .collect();
-    settings_set_by(&Cell::new(&values))
-        .err()
-        .map(|error| refused_by(&error))
-}
-
 struct Row {
     name: &'static str,
     code: &'static str,
@@ -134,7 +122,7 @@ struct Row {
     run: fn() -> Option<Refused>,
 }
 
-const ROWS: [Row; 15] = [
+const ROWS: [Row; 13] = [
     Row {
         name: "an env name equal to model.token_secret",
         code: "experiment.env_token_secret",
@@ -227,18 +215,6 @@ const ROWS: [Row; 15] = [
                 ("mcp.servers.fs.env.token", json!(7)),
             ])
         },
-    },
-    Row {
-        name: "an effort that names no level",
-        code: "experiment.cell_value_invalid",
-        pointer: Some("/model/effort"),
-        run: || at_set_by(&[("model.effort", json!("turbo"))]),
-    },
-    Row {
-        name: "a permission mode that names no mode",
-        code: "experiment.cell_value_invalid",
-        pointer: Some("/permission_mode"),
-        run: || at_set_by(&[("permission_mode", json!("yolo"))]),
     },
 ];
 

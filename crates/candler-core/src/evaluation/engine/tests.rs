@@ -3,11 +3,10 @@
 //! received, and two regrades under one key are an I4 violation. The plug-ins run for real, from
 //! `python/candler-evaluator` under `uv run --frozen`; every expected value is a literal or comes
 //! from the independent Python vectors.
-#![cfg(test)]
-#![cfg(unix)]
 
-use crate::support::legacy_import;
-use candler_test_core::fakes::events::Recorder;
+use crate::test_support::events::{Recorder, Silent};
+use crate::test_support::mini_store::mini_into;
+use crate::test_support::sealed_run::seal_with_inputs;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -18,23 +17,43 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use candler_core::evaluation::engine::{
-    EvaluateReport, EvaluateRequest, EvaluatorSlots, RunSelection, evaluate, evaluate_reporting,
+use crate::evaluation::engine::{
+    EvaluateError, EvaluateReport, EvaluateRequest, EvaluatorSlots, RunSelection, evaluate_reporting,
 };
-use candler_core::evaluation::selection::select::select;
-use candler_core::jobs::slots::{Holder, Slots};
-use candler_core::store::Store;
-use candler_core::store::outcome::OutcomeWriter;
-use candler_core::supervise::{EventSink, Supervisor};
+use crate::evaluation::selection::select::select;
+use crate::jobs::slots::{Holder, Slots};
+use crate::store::Store;
+use crate::store::outcome::OutcomeWriter;
+use crate::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::{EventPayload, StopStep};
 use candler_schemas::outcome::{Cause, OutcomeRecord, Status};
 use candler_schemas::primitives::{NameVersion, RunKey};
 use candler_test_core::fixtures::env::evaluator_env;
 use candler_test_std::wait::{HANG, until};
-use legacy_import::mini_copy_into;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use tokio::sync::watch;
+
+/// `target/tmp` of the build that runs this test, where cargo itself puts the scratch of an
+/// integration test: the nearest ancestor of the test binary that holds `CACHEDIR.TAG`.
+fn target_tmp() -> PathBuf {
+    let exe = std::env::current_exe().expect("the test binary has a path");
+    let root = exe
+        .ancestors()
+        .find(|dir| dir.join("CACHEDIR.TAG").is_file())
+        .expect("a target directory above the test binary");
+    root.join("tmp")
+}
+
+/// Grades as [`evaluate_reporting`] does, with a sink that drops what it is given.
+async fn evaluate(
+    request: EvaluateRequest,
+    supervisor: Arc<Supervisor>,
+    cancel: watch::Receiver<bool>,
+) -> Result<EvaluateReport, EvaluateError> {
+    // TRAIT_OBJECT: the engine takes its sink as a trait object
+    evaluate_reporting(request, supervisor, cancel, Arc::new(Silent)).await
+}
 
 /// The root of the repository.
 fn repo() -> PathBuf {
@@ -80,7 +99,7 @@ fn rig_of(manifest_name: &str) -> Rig {
     let tmp = tempfile::tempdir().expect("a scratch directory");
     let store_dir = tmp.path().join("store");
     fs::create_dir(&store_dir).expect("a store directory");
-    mini_copy_into(&store_dir);
+    mini_into(&store_dir);
 
     // The plug-in directory holds the manifest and a link to the helper's project, which is the
     // `uv` project the manifest names.
@@ -97,7 +116,7 @@ fn rig_of(manifest_name: &str) -> Rig {
     let plugin = plugin_dir.join("plugin.toml");
     fs::write(&plugin, manifest).expect("the manifest writes");
 
-    let env_root = evaluator_env(&helper(), Path::new(env!("CARGO_TARGET_TMPDIR")));
+    let env_root = evaluator_env(&helper(), &target_tmp());
 
     let suites = tmp.path().join("suites");
     fs::create_dir(&suites).expect("a suite directory");
@@ -594,7 +613,7 @@ async fn a_kinds_refusal_ignores_the_kinds_beside_it() {
     let template = sealed.run_of(6);
     let bare = {
         let store = Store::open(&sealed.store).expect("the store opens");
-        crate::guard_run_context::seal_with_inputs(&store, &template, 2, &[], &[])
+        seal_with_inputs(&store, &template, 2, &[], &[])
     };
     let report = sealed
         .grade("suite_needs_beside.toml", "*-r6-a2", Path::new("unused"))

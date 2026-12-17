@@ -12,7 +12,7 @@ use super::fields::FourFields;
 /// the evaluator received and the digest of the suite entry it was given.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[non_exhaustive]
-pub struct I4Key {
+pub(crate) struct I4Key {
     /// The evaluator, `name@version`.
     pub evaluator: NameVersion,
     /// The run that was evaluated.
@@ -28,7 +28,7 @@ pub struct I4Key {
 impl I4Key {
     /// The key of `record`.
     #[must_use]
-    pub fn of(record: &OutcomeRecord) -> Self {
+    pub(crate) fn of(record: &OutcomeRecord) -> Self {
         Self {
             // BORROW: the key owns copies of the record's identifiers
             evaluator: record.evaluator().clone(),
@@ -44,7 +44,7 @@ impl I4Key {
 /// earlier one is not an error outcome that the later one recovers from.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct I4Violation {
+pub(crate) struct I4Violation {
     /// The key both records share.
     pub key: I4Key,
     /// The earlier record, the current one when the later one arrived.
@@ -70,7 +70,7 @@ impl Selection {
     /// The outcome of each `(evaluator, run, expectation)`: of its current records, which differ
     /// only in their context and suite entry digests, the one with the latest request id. These
     /// are the records a rate counts, one per run and expectation, in key order.
-    pub fn outcomes<'a>(&'a self) -> impl Iterator<Item = &'a OutcomeRecord> {
+    pub(crate) fn outcomes<'a>(&'a self) -> impl Iterator<Item = &'a OutcomeRecord> {
         // The key orders by evaluator, run and expectation first, so the records of one outcome
         // are adjacent.
         let mut records = self.current.values().peekable();
@@ -85,23 +85,11 @@ impl Selection {
         })
     }
 
-    /// The current record under `key`, if there is one.
-    #[must_use]
-    pub fn get<'a>(&'a self, key: &I4Key) -> Option<&'a OutcomeRecord> {
-        self.current.get(key)
-    }
-
     /// The I4 violations, in the order the later records arrived.
     #[must_use]
-    pub const fn violations<'a>(&'a self) -> &'a [I4Violation] {
+    pub(crate) const fn violations<'a>(&'a self) -> &'a [I4Violation] {
         // BORROW: explicit .as_slice() instead of Deref coercion
         self.violations.as_slice()
-    }
-
-    /// Reports whether the selection holds no current record.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.current.is_empty()
     }
 
     /// The part of the selection that belongs to `evaluator`, violations included.
@@ -156,7 +144,7 @@ fn same_outcome(a: &OutcomeRecord, b: &OutcomeRecord) -> bool {
 ///
 /// Records under a key are ordered by request id, which is a v7 UUID and so time-ordered; equal
 /// ids keep their input order. The latest record is current. A record that differs from the one
-/// before it in `status`, `value`, `weight` or `cause` is an [`I4Violation`], except that a
+/// before it in `status`, `value`, `weight` or `cause` is an `I4Violation`, except that a
 /// measured record after an error outcome (`not_measured` with the cause `instrument_error` or
 /// `deadline`) is a recovery and is not flagged. A measured record is any status but
 /// `not_measured`.

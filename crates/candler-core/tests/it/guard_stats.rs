@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use candler_core::analysis::error::StatsError;
 use candler_core::analysis::record::analysis_report;
 use candler_core::analysis::report::{Report, ReportInput, RunView};
-use candler_core::evaluation::selection::rates::{CellKey, Rates, rates};
+use candler_core::evaluation::selection::rates::rates;
 use candler_core::evaluation::selection::select::select;
 use candler_schemas::analysis::{AnalysisReport, Arm, ArmExpectation};
 use candler_schemas::outcome::{Cause, OutcomeRecord, OutcomeRecordBuilder, Role, Status, Weight};
@@ -83,7 +83,7 @@ fn record_of(records: Vec<OutcomeRecord>, runs: Vec<RunView>) -> AnalysisReport 
 
 /// The arm of the run `run`'s cell.
 fn arm_of<'a>(record: &'a AnalysisReport, run: &RunView) -> &'a Arm {
-    let cell = CellKey::new(run.manifest.run().cell().clone()).to_string(); // BORROW: the key owns its digest
+    let cell = run.manifest.run().cell().hex().to_owned();
     record
         .arms
         .iter()
@@ -134,8 +134,9 @@ fn t3_regraded_outcomes_count_once() {
     assert_eq!(rate_of(a.rates.gate), (2, 2));
     let sums = rates(&selection, &evaluator());
     assert_eq!(
-        sums.get(&CellKey::new(runs[0].manifest.run().cell().clone())) // BORROW: the key owns its digest
-            .map(Rates::gate),
+        sums.iter()
+            .find(|(key, _)| key.to_string() == runs[0].manifest.run().cell().hex())
+            .map(|(_, rates)| rates.gate()),
         Some((2, 2))
     );
 }

@@ -16,7 +16,7 @@ use crate::store::Store;
 /// # Errors
 ///
 /// Returns [`EvaluateError::Store`] when an outcome file of a run cannot be listed or read.
-pub fn pending_runs(
+pub(crate) fn pending_runs(
     store: &Store,
     plans: Vec<RunPlan>,
     identities: &BTreeMap<Name, NameVersion>,

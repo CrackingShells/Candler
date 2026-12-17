@@ -666,7 +666,7 @@ fn session_profiles_table_levels_reach_each_cells_argv() {
 use std::time::Duration;
 
 use candler_core::runner::exec::session::{CloseRule, Idle};
-use candler_harness::spec::{SessionRecord, SessionTracker};
+use candler_harness::spec::SessionRecord;
 
 /// One record of a replay.
 #[derive(Clone)]
@@ -727,7 +727,9 @@ struct Replayed {
 
 /// Feeds `events` to the Claude Code tracker and a rule, as the runner does.
 fn replay(events: &[(Duration, Rec)], idle: Idle) -> Replayed {
-    let mut tracker = candler_harness_claude_code::session::Tracker::default();
+    let mut tracker = ClaudeCodeDriver::new()
+        .session_tracker()
+        .expect("Claude Code follows its session with a tracker");
     let mut rule = CloseRule::new(idle);
     let mut quiet_when_due = true;
     for (at, record) in events {

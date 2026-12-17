@@ -26,15 +26,15 @@ mod plan;
 mod run;
 mod write;
 
-pub use pending::pending_runs;
+pub(crate) use pending::pending_runs;
 
-pub use plan::{Batch, PlanError, RunPlan, applies, plan};
-pub use run::REQUEST_DEADLINE_MARGIN;
+pub use plan::PlanError;
+pub(crate) use plan::RunPlan;
 
 /// The machine-wide pool an evaluation's requests take their slot from: one slot per evaluator
 /// process in flight, whoever holds the others.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EvaluatorSlots {
+pub(crate) struct EvaluatorSlots {
     /// The pool's directory, `jobs::slots::evaluator_slots_dir` for a job.
     pub dir: PathBuf,
     /// How many slots the pool has.
@@ -54,13 +54,13 @@ pub enum RunSelection {
     /// The runs whose key is in the list.
     Keys(Vec<RunKey>),
     /// The runs with no complete outcome set for the suite's evaluator versions, as
-    /// [`pending_runs`] decides.
+    /// `pending_runs` decides.
     Pending,
 }
 
 /// What one `evaluate` call grades: which runs of which store, by which plug-ins and suite.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EvaluateRequest {
+pub(crate) struct EvaluateRequest {
     /// The store root.
     pub store: PathBuf,
     /// The plug-in manifest paths.
@@ -116,7 +116,7 @@ impl EvaluateReport {
     /// where `refusal` is the `refusal/1` record of the error that failed the request: its `code`,
     /// `side`, `path`, `message` and `causes`.
     #[must_use]
-    pub fn to_document(&self) -> serde_json::Value {
+    pub(crate) fn to_document(&self) -> serde_json::Value {
         serde_json::json!({
             "request_ids": self.request_ids.iter().map(ToString::to_string).collect::<Vec<_>>(),
             "counts": self.counts,
@@ -209,28 +209,6 @@ pub enum EvaluateError {
 /// own business, so no plug-in process is given it.
 const STORE_ROOT_VARIABLE: &str = "CANDLER_STORE_ROOT";
 
-/// Drops what the engine reports: the sink of a call that does not ask for events.
-struct Quiet;
-
-impl EventSink for Quiet {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
-
-/// Grades the runs `request` selects and records their outcomes, as [`evaluate_reporting`] does,
-/// and reports nothing to anyone but the supervisor's sink.
-///
-/// # Errors
-///
-/// Returns the errors of [`evaluate_reporting`].
-pub async fn evaluate(
-    request: EvaluateRequest,
-    supervisor: Arc<Supervisor>,
-    cancel: watch::Receiver<bool>,
-) -> Result<EvaluateReport, EvaluateError> {
-    // TRAIT_OBJECT: the call reports through a sink that drops what it is given
-    evaluate_reporting(request, supervisor, cancel, Arc::new(Quiet)).await
-}
-
 /// Grades the runs `request` selects and records their outcomes. Every evaluator process is
 /// spawned and stopped through `supervisor`; when `cancel` turns `true`, the requests in flight are
 /// cancelled through the client and commit no outcome file.
@@ -251,7 +229,7 @@ pub async fn evaluate(
 /// Returns [`EvaluateError::EnvironmentNotReady`] when a plug-in the suite names has no built
 /// environment, and the other [`EvaluateError`] variants when the manifests, the suite or the store
 /// cannot be read, a plug-in cannot describe itself, the suite fails its check or cannot be planned.
-pub async fn evaluate_reporting(
+pub(crate) async fn evaluate_reporting(
     request: EvaluateRequest,
     supervisor: Arc<Supervisor>,
     cancel: watch::Receiver<bool>,
@@ -561,3 +539,6 @@ where
         .await
         .map_err(|error| EvaluateError::Task(error.to_string()))
 }
+
+#[cfg(test)]
+mod tests;

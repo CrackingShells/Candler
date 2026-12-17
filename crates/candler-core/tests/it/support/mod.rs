@@ -22,7 +22,6 @@ pub mod pins;
 #[path = "../../../src/test_support/process.rs"]
 pub mod process;
 pub mod run_plan;
-pub mod sealed_run;
 pub mod session_rig;
 pub mod supervision_gates;
 #[path = "../../../src/test_support/test_image.rs"]

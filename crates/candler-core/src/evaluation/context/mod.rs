@@ -18,15 +18,14 @@ mod materialise;
 mod rule;
 mod union;
 
-pub use assemble::{Assembled, AssembledFile, AssembledInput, Served, assemble};
-pub use materialise::{Workspace, materialise};
-pub use rule::{FileRule, file_rule_keeps};
-pub use union::union_needs;
+pub(crate) use assemble::assemble;
+pub(crate) use materialise::materialise;
+pub(crate) use union::union_needs;
 
 /// A part of a stored run that a kind may declare and a run may lack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum RunPart {
+pub(crate) enum RunPart {
     /// The normalised trace, `trace.jsonl`.
     Trace,
     /// The raw streams, `raw/<stream>.jsonl.gz`.
@@ -45,7 +44,7 @@ impl fmt::Display for RunPart {
 /// Why a run's context could not be assembled or materialised.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
-pub enum ContextError {
+pub(crate) enum ContextError {
     /// The store could not give the run's manifest or tree.
     #[error("the store: {0}")]
     Store(#[from] StoreError),
@@ -130,3 +129,6 @@ pub enum ContextError {
     #[error("the context: {0}")]
     Build(#[from] EvaluationError),
 }
+
+#[cfg(test)]
+mod tests;

@@ -2,10 +2,10 @@
 //! rule that chooses the artifacts, and the isolation of the workspace from the store. The digest
 //! vectors come from the independent Python generator `gen_live_context.py`; the path sets are
 //! written out by hand below.
-#![cfg(test)]
 
-use crate::support::legacy_import;
-use crate::support::sealed_run::{File, seal_workspace};
+use crate::test_support::legacy::import::{cell_of, copy_tree, import_with_reader, mini};
+use crate::test_support::mini_store::{mini_copy, mini_into};
+use crate::test_support::sealed_run::{File, seal_with_inputs, seal_workspace};
 use candler_test_std::oracle::file_set;
 
 use std::collections::BTreeSet;
@@ -15,14 +15,12 @@ use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::str::FromStr as _;
 
-use candler_core::evaluation::context::{ContextError, assemble, materialise, union_needs};
-use candler_core::store::Store;
-use candler_core::store::run::{Existing, RunWriter};
-use candler_schemas::evaluation::{Needs, RunContext};
-use candler_schemas::execution::{RunManifest, RunTree, TreeEntry};
+use super::{ContextError, assemble, materialise, union_needs};
+use crate::store::Store;
+use candler_schemas::evaluation::{ContextArtifact, Needs, RunContext};
+use candler_schemas::execution::TreeEntry;
 use candler_schemas::primitives::{Digest, FieldPath, RelPath, RunKey};
 use candler_schemas::refusal::Refusal as _;
-use legacy_import::{cell_of, copy_tree, import_with_reader, mini, mini_copy, mini_copy_into};
 use sha2::{Digest as _, Sha256};
 
 /// The metadata path every suite entry of the parity suite needs.
@@ -586,7 +584,7 @@ fn a_workspace_that_contains_the_store_is_refused() {
     let holder = tempfile::tempdir().expect("a holder directory");
     let root = holder.path().join("store");
     fs::create_dir(&root).expect("a store directory");
-    let store = mini_copy_into(&root);
+    let store = mini_into(&root);
     let run = key_of(&store, 6);
     let assembled = assemble(&store, &run, &parity_needs()).expect("the run assembles");
     for workspace in [holder.path(), root.as_path()] {
@@ -670,51 +668,6 @@ fn store_inputs(store: &Store, vector: &toml::Value) -> Vec<HeldInput> {
     held
 }
 
-/// Seals a run beside `template` whose manifest names `comparable` in `comparable.inputs` and
-/// `evaluation` in `evaluation_inputs`, as `(kind, digest)` pairs, and has no outputs.
-pub(crate) fn seal_with_inputs(
-    store: &Store,
-    template: &RunKey,
-    attempt: u32,
-    comparable: &[(String, String)],
-    evaluation: &[(String, String)],
-) -> RunKey {
-    let refs = |list: &[(String, String)]| -> serde_json::Value {
-        let mut sorted = list.to_vec();
-        sorted.sort();
-        sorted
-            .iter()
-            .map(|(kind, digest)| serde_json::json!({"kind": kind, "digest": digest}))
-            .collect()
-    };
-    let mut manifest = serde_json::to_value(store.read_manifest(template).expect("the manifest"))
-        .expect("a manifest serialises");
-    *manifest
-        .pointer_mut("/run/attempt")
-        .expect("the manifest names an attempt") = attempt.into();
-    *manifest
-        .pointer_mut("/comparable/inputs")
-        .expect("the manifest has inputs") = refs(comparable);
-    if !evaluation.is_empty() {
-        manifest
-            .as_object_mut()
-            .expect("a manifest is an object")
-            .insert("evaluation_inputs".into(), refs(evaluation));
-    }
-    // The key names the digest of the cell, which the new inputs change: read it from a probe.
-    let probe: RunManifest = serde_json::from_value(manifest.clone()).expect("a manifest reads");
-    *manifest
-        .pointer_mut("/run/cell")
-        .expect("the manifest names a cell") = probe.cell_digest().to_string().into();
-    let manifest: RunManifest = serde_json::from_value(manifest).expect("a manifest reads");
-    let key = manifest.run().clone();
-    let mut writer = RunWriter::create(store, &manifest, Existing::Refuse).expect("a run starts");
-    writer
-        .tree(&RunTree::builder().build().expect("a tree"))
-        .expect("the tree writes");
-    writer.done().expect("the run seals");
-    key
-}
 
 /// Needs that name only the input `kinds`.
 fn input_needs(kinds: &[&str]) -> Needs {
@@ -949,4 +902,168 @@ fn a_stray_entry_in_raw_refuses_the_context() {
         );
         fs::remove_file(&path).expect("the stray entry is removed");
     }
+}
+
+/// Guards: R1 — a `ContextError::Store` over a sealed-run refusal answers through the walk of
+/// causes with the code and the side of the error it wraps, and its own impl answers with the same
+/// pair. This is the case of `ContextError::Store` that `guard_refusal_codes` leaves to this unit,
+/// since the enum is private to the core. Oracle: the row `store.run_sealed` of
+/// `docs/contract/codes.toml`, written here by hand (code `store.run_sealed`, side `environment`).
+/// Bite: make `ContextError`'s `Refusal` impl answer for `Store` with its own fallback code instead
+/// of delegating.
+#[test]
+fn a_context_error_over_a_store_refusal_answers_with_the_code_of_the_store() {
+    let error = ContextError::Store(crate::store::StoreError::RunSealed {
+        run: "r".to_owned(),
+    });
+    let wrapper: &(dyn std::error::Error + 'static) = &error;
+    let found = crate::refusal::find(wrapper).expect("the walk finds a refusal");
+    assert_eq!(
+        (found.code().as_str(), found.side().as_str()),
+        ("store.run_sealed", "environment"),
+        "the record the walk finds"
+    );
+    assert_eq!(
+        (error.code().as_str(), error.side().as_str()),
+        ("store.run_sealed", "environment"),
+        "the wrapper's own answer"
+    );
+}
+
+/// One row of the file-rule table: artifact globs, the files the agent leaves (each holds its own
+/// path as bytes), and the hand-listed set of paths that the context carries.
+struct Case {
+    name: &'static str,
+    globs: &'static [&'static str],
+    stored: &'static [&'static str],
+    kept: &'static [&'static str],
+}
+
+/// The file-rule table; the sets in `kept` are written by hand from R03's file rule.
+const CASES: &[Case] = &[
+    Case {
+        name: "a nested match counts",
+        globs: &["outputs/**"],
+        stored: &["a.py", "sub/deep/b.py", "sub/c.json"],
+        kept: &["a.py", "sub/c.json", "sub/deep/b.py"],
+    },
+    Case {
+        name: "AppleDouble files are dropped",
+        globs: &["outputs/**"],
+        stored: &["domain.py", "._domain.py", "sub/._b.py", "sub/b.py"],
+        kept: &["domain.py", "sub/b.py"],
+    },
+    Case {
+        name: ".DS_Store is dropped",
+        globs: &["outputs/**"],
+        stored: &["x.py", ".DS_Store", "sub/.DS_Store"],
+        kept: &["x.py"],
+    },
+    Case {
+        name: "a hidden directory below a nested path is dropped",
+        globs: &["outputs/**"],
+        stored: &["sub/.hidden/y.py", "sub/z.py"],
+        kept: &["sub/z.py"],
+    },
+    Case {
+        name: "an empty outputs gives no artifact and no error",
+        globs: &["outputs/**"],
+        stored: &[],
+        kept: &[],
+    },
+    Case {
+        name: "a literal dot file is kept by its own glob and not by another",
+        globs: &["outputs/**", "outputs/.env"],
+        stored: &[".env", "a/.env", "x"],
+        kept: &[".env", "x"],
+    },
+    Case {
+        name: "a glob keeps only what it matches",
+        globs: &["outputs/*.py"],
+        stored: &["a.py", "sub/b.py", "c.json"],
+        kept: &["a.py"],
+    },
+];
+
+/// Guards: R9 — the paths of a materialised context and the paths its digest covers are exactly the
+/// files the file rule keeps: a nested match counts, `._*` and `.DS_Store` are dropped unless a glob names them, and an empty
+/// `outputs/` gives no artifact and no error. Each run is sealed beside a run of the mini-corpus with the case's files, each
+/// holding its own path as bytes. Oracle: hand-listed path sets, and the digest of a context built
+/// from the listed paths and the literal bytes. Bite: let the rule keep `._*` files, or drop a
+/// nested match.
+#[test]
+fn the_file_rule_decides_the_paths_and_the_digest() {
+    let (_keep, store) = mini_copy();
+    let template = key_of(&store, 12);
+    for (n, case) in (2_u32..).zip(CASES) {
+        let stored: Vec<File> = case
+            .stored
+            .iter()
+            .map(|path| File {
+                path,
+                bytes: path.as_bytes(),
+            })
+            .collect();
+        let run = seal_workspace(&store, &template, n, &stored);
+        let workspace = tempfile::tempdir().expect("a workspace");
+        let context = context_of(&store, &run, &needs_of(case.globs), workspace.path());
+        let expected: BTreeSet<String> = case.kept.iter().map(|p| (*p).to_owned()).collect();
+        assert_eq!(
+            file_set(&workspace.path().join("outputs")),
+            expected,
+            "materialised files: {}",
+            case.name
+        );
+        let artifacts: BTreeSet<String> = context
+            .artifacts()
+            .iter()
+            .map(|a| a.path.to_string())
+            .collect();
+        assert_eq!(artifacts, expected, "digest path list: {}", case.name);
+        let mut builder = RunContext::builder()
+            .run(run.clone())
+            .root("/unused".into());
+        for path in case.kept {
+            builder = builder.artifact(ContextArtifact::new(
+                RelPath::from_str(path).expect("a path"),
+                String::from("/unused"),
+                Digest::of_bytes(path.as_bytes()),
+            ));
+        }
+        assert_eq!(
+            context.context_digest(),
+            builder.build().expect("a context").context_digest(),
+            "digest: {}",
+            case.name
+        );
+    }
+}
+
+/// Guards: R9 and I11 — a file of a sealed run is materialised as a private read-only copy, not a
+/// link: a fresh inode with one link and mode `0444`, while the store blob keeps its own inode and
+/// mode `0444`. Oracle: `stat` of the copy and of the blob.
+/// Bite: link the blob into the workspace instead of copying it.
+#[test]
+fn a_materialised_file_is_a_private_read_only_copy() {
+    let (_keep, store) = mini_copy();
+    let template = key_of(&store, 12);
+    let run = seal_workspace(
+        &store,
+        &template,
+        2,
+        &[File {
+            path: "plain.py",
+            bytes: b"plain.py",
+        }],
+    );
+    let workspace = tempfile::tempdir().expect("a workspace");
+    context_of(&store, &run, &needs_of(&["outputs/**"]), workspace.path());
+
+    let copy = fs::metadata(workspace.path().join("outputs/plain.py")).expect("a copy");
+    let blob = fs::metadata(store.blob_path(&Digest::of_bytes(b"plain.py"))).expect("a blob");
+    assert_eq!(copy.mode() & 0o777, 0o444, "the mode of the copy");
+    assert_eq!(copy.nlink(), 1, "the copy has one link");
+    assert_ne!(copy.ino(), blob.ino(), "the copy is not the blob");
+    assert_eq!(blob.nlink(), 1, "the blob gained no link");
+    assert_eq!(blob.mode() & 0o777, 0o444, "the mode of the blob");
 }

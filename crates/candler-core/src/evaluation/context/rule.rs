@@ -23,7 +23,7 @@ struct Rule {
 /// The file rule over a set of artifact globs.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
-pub struct FileRule {
+pub(crate) struct FileRule {
     rules: Vec<Rule>,
 }
 
@@ -37,7 +37,7 @@ impl FileRule {
     ///
     /// # Errors
     /// Returns [`ContextError::Glob`] for a glob that does not compile.
-    pub fn new(globs: &[String]) -> Result<Self, ContextError> {
+    pub(crate) fn new(globs: &[String]) -> Result<Self, ContextError> {
         let mut rules = Vec::with_capacity(globs.len());
         for glob in globs {
             let compiled = GlobBuilder::new(glob.as_str()) // BORROW: explicit .as_str()
@@ -62,7 +62,7 @@ impl FileRule {
 
     /// Reports whether the rule keeps the file at `path`, relative to `outputs/`.
     #[must_use]
-    pub fn keeps(&self, path: &RelPath) -> bool {
+    pub(crate) fn keeps(&self, path: &RelPath) -> bool {
         let full = format!("{OUTPUTS}/{path}");
         self.rules.iter().any(|rule| {
             rule.matcher.is_match(full.as_str()) // BORROW: explicit .as_str()
@@ -75,10 +75,3 @@ impl FileRule {
     }
 }
 
-/// Reports whether the file rule of `globs` keeps the file at `path`, relative to `outputs/`.
-///
-/// # Errors
-/// Returns [`ContextError::Glob`] for a glob that does not compile.
-pub fn file_rule_keeps(globs: &[String], path: &RelPath) -> Result<bool, ContextError> {
-    Ok(FileRule::new(globs)?.keeps(path))
-}

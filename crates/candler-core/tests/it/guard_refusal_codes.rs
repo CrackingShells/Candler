@@ -581,6 +581,10 @@ fn r1_every_variant_code_equals_its_row() {
     }
 }
 
+/// The `delegate` rows whose case is a unit test of the core, beside the private enum.
+#[cfg(unix)]
+const MOVED_TO_UNIT_TESTS: &[(&str, &str)] = &[("ContextError", "Store")];
+
 /// An error that is a refusal.
 #[cfg(unix)]
 trait Both: std::error::Error + Refusal + 'static {}
@@ -608,7 +612,6 @@ struct Wrapped {
 /// error, each built over a cause.
 #[cfg(unix)]
 fn wrapped_cases() -> Vec<Wrapped> {
-    use candler_core::evaluation::context::ContextError;
     use candler_core::evaluation::engine::{EvaluateError, PlanError as EvalPlanError};
     use candler_core::evaluation::registry::{NeedError, RegistryError};
     use candler_core::import::ImportError;
@@ -1038,12 +1041,6 @@ fn wrapped_cases() -> Vec<Wrapped> {
             }),
             "plugin.need_glob_invalid",
         ),
-        case(
-            "ContextError",
-            "Store",
-            Box::new(ContextError::Store(sealed())),
-            "store.run_sealed",
-        ),
         // The jobs'.
         case(
             "RecoverError",
@@ -1129,12 +1126,25 @@ fn r1_every_wrapper_answers_with_a_registered_code_and_side() {
     let mut catalogue = catalogue();
     catalogue.extend(candler_harness::refusal::catalog());
     let cases = wrapped_cases();
+    // The wrappers of private enums are cased by the unit tests beside them, and named here so that
+    // a row that goes away is noticed.
+    for (enum_name, variant) in MOVED_TO_UNIT_TESTS {
+        assert!(
+            catalogue.iter().any(|row| row.delegates
+                && row.enum_name == *enum_name
+                && row.variant == *variant),
+            "the unit test of {enum_name}::{variant} guards a row the catalogue no longer has"
+        );
+    }
     // `ConfigCheckError` is internal to the core: its cases are in
     // `jobs::refusal::tests` (a_config_check_error_answers_with_its_own_code_or_the_wrapped_one).
     for row in catalogue
         .iter()
         .filter(|row| row.delegates && row.enum_name != "ConfigCheckError")
     {
+        if MOVED_TO_UNIT_TESTS.contains(&(row.enum_name, row.variant)) {
+            continue;
+        }
         assert!(
             cases
                 .iter()

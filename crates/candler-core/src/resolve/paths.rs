@@ -537,7 +537,7 @@ fn covers(kind: Kind, root: &FieldPath, path: &FieldPath) -> bool {
 /// # Errors
 /// [`DriverError::InvalidValue`] when the effort or the permission mode is text no level or mode
 /// names, or the value is not text, and the error of the reader of `mcp.servers`.
-pub fn settings_set_by(cell: &Cell<'_>) -> Result<Vec<(AgentSetting, FieldPath)>, DriverError> {
+pub(crate) fn settings_set_by(cell: &Cell<'_>) -> Result<Vec<(AgentSetting, FieldPath)>, DriverError> {
     let mut set: Vec<(AgentSetting, FieldPath)> = Vec::new();
     for row in &CONFIGURATION_PATHS {
         let Reach::Agent(families) = row.reach else {
@@ -601,7 +601,7 @@ pub fn settings_set_by(cell: &Cell<'_>) -> Result<Vec<(AgentSetting, FieldPath)>
 /// # Errors
 /// [`DriverError::Unsupported`] for the first set setting the driver refuses, and the error of
 /// [`settings_set_by`] when a value of the cell cannot be read.
-pub fn refuse_unanswered(
+pub(crate) fn refuse_unanswered(
     driver: &dyn HarnessDriver, // TRAIT_OBJECT: the check reads any driver
     cell: &Cell<'_>,
 ) -> Result<(), DriverError> {
@@ -663,19 +663,4 @@ pub(crate) fn config_keys(file: ConfigFile) -> impl Iterator<Item = (&'static st
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::resolve::layers::is_known_path;
-
-    /// Guards: a path below the per-run caps that no row names is not a known path, though the
-    /// `budget` family encloses it.
-    /// Oracle: the per-run caps are the three rows `budget.per_run.*`; `budget.per_run.wall` is
-    /// a misspelling of one.
-    #[test]
-    fn a_misspelt_per_run_cap_is_not_known() {
-        let known = |text: &str| is_known_path(&text.parse().expect("a field path"));
-        assert!(known("budget.per_run.wall_s"));
-        assert!(known("budget.per_run"));
-        assert!(known("budget.total.usd"));
-        assert!(!known("budget.per_run.wall"));
-    }
-}
+mod tests;

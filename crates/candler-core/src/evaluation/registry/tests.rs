@@ -1,7 +1,5 @@
-#![cfg(test)]
 //! Guards for the plug-in registry: the refusals of `check_suite` and the reuse of a built
 //! environment.
-#![cfg(unix)]
 
 use candler_test_std::oracle::copy_tree;
 use std::collections::BTreeMap;
@@ -10,17 +8,17 @@ use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use candler_core::evaluation::registry::{
+use crate::evaluation::registry::{
     EnvironmentStep, MANIFEST_NAMES, NeedError, Registry, RegistryError, default_env_root,
     discover_manifests,
 };
-use candler_core::resolve::config::{Config, UserConfig};
-use candler_core::resolve::layers::ResolveInput;
-use candler_core::resolve::preflight::Resolver;
-use candler_core::supervise::Supervisor;
+use crate::resolve::config::{Config, UserConfig};
+use crate::resolve::layers::ResolveInput;
+use crate::resolve::preflight::Resolver;
+use crate::supervise::Supervisor;
 use candler_schemas::evaluation::{DescribeResult, SuiteFile};
 use candler_schemas::primitives::Name;
-use candler_test_core::fakes::events::Silent;
+use crate::test_support::events::Silent;
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/registry");
 

@@ -6,3 +6,6 @@ pub mod diff;
 pub mod fields;
 pub mod rates;
 pub mod select;
+
+#[cfg(test)]
+mod tests;
