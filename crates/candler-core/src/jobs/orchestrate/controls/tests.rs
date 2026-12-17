@@ -12,8 +12,6 @@ use std::sync::Arc;
 use candler_harness::driver::HarnessDriver;
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_harness_opencode::driver::OpenCodeDriver;
-use candler_schemas::execution::EventPayload;
-use candler_schemas::primitives::{JobId, RunKey};
 use candler_schemas::raw::FrameData;
 use candler_schemas::trace::{EventKind, TraceFile};
 use serde_json::{Value, json};
@@ -36,39 +34,11 @@ use crate::runner::Runtime;
 use crate::runner::evidence::provenance::EvalInfra;
 use crate::store::Store;
 use crate::supervise::{EventSink, Supervisor};
-
-/// An event sink that drops what it is given.
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
+use crate::test_support::docker::{docker, image_id, random_job};
+use crate::test_support::events::Silent;
 
 /// The build context of the gateway sidecar.
 const SIDECAR_CONTEXT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/docker/gateway");
-
-/// Whether `docker` ran `args` to success, and what it printed.
-fn docker(args: &[&str]) -> (bool, String) {
-    let out = std::process::Command::new("docker")
-        .args(args)
-        .output()
-        .expect("docker runs");
-    (
-        out.status.success(),
-        String::from_utf8_lossy(&out.stdout).into_owned(), // BORROW: .into_owned() gives the text its own copy
-    )
-}
-
-/// The id of the image `reference`, when docker holds it.
-fn image_id(reference: &str) -> Option<String> {
-    let (ok, out) = docker(&["image", "inspect", "--format", "{{.Id}}", reference]);
-    ok.then(|| out.trim().to_owned()) // BORROW: .to_owned() gives the id its own text
-}
-
-/// A job id with random digits, so that its containers and networks are its own.
-fn random_job() -> JobId {
-    uuid::Uuid::now_v7().to_string().parse().expect("a job id")
-}
 
 /// The production controls' world for one harness: the agent base image, the fake model's image,
 /// the production gateway sidecar's image, and a runtime over them. Dropping it removes, by exact
@@ -153,13 +123,14 @@ impl World {
             Arc::clone(&driver),
         );
         let base = service.base().await.expect("the agent base image builds");
-        let (_, version) = docker(&[
+        let version = docker(&[
             "image",
             "inspect",
             "--format",
             "{{index .Config.Labels \"candler.cc_version\"}}",
             &base.id.0,
-        ]);
+        ])
+        .must("the base image's inspect");
 
         let cli = DockerCli::new(
             Arc::clone(&supervisor),
@@ -204,7 +175,7 @@ impl World {
     fn finish(self) {
         for key in ["candler.job", "candler.control_job"] {
             let label = format!("label={key}={}", self.rt.job);
-            let (_, left) = docker(&["ps", "-aq", "--filter", &label]);
+            let left = docker(&["ps", "-aq", "--filter", &label]).must("docker ps");
             assert_eq!(
                 left.trim(),
                 "",
@@ -221,8 +192,12 @@ impl Drop for World {
         let sidecar = self.sidecar.1.then(|| self.sidecar.0.clone()); // BORROW: .clone() copies the id out
         let base = self.base_made.then(|| self.base.id.0.clone()); // BORROW: .clone() copies the id out
         for id in [fake, sidecar, base].into_iter().flatten() {
-            if !docker(&["image", "rm", &id]).0 {
-                eprintln!("the test image {id} was not removed");
+            let removed = docker(&["image", "rm", &id]);
+            if !removed.ok() {
+                eprintln!(
+                    "the test image {id} was not removed: {}",
+                    removed.both().trim()
+                );
             }
         }
     }

@@ -34,11 +34,7 @@ use crate::support::run_plan::Facts;
 use crate::support::test_image::{SIDECAR_CONTEXT, TestImage};
 use gateway_support::docker;
 
-/// The id of the image `reference`, when docker holds it.
-pub(super) fn image_id(reference: &str) -> Option<String> {
-    let found = docker(&["image", "inspect", "--format", "{{.Id}}", reference]);
-    found.ok().then(|| found.out.trim().to_owned())
-}
+pub(super) use gateway_support::image_id;
 
 /// The agent base image of `context`, found or built by the core's image service, as a job's
 /// image step finds or builds it.

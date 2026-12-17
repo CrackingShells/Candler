@@ -163,6 +163,42 @@ tag and a GitHub release per new version, and with publishing to crates.io off u
 enabled), `cocogitto` (`cog verify` in a
 `commit-msg` hook and in CI). `serde_json` with `float_roundtrip`.
 
+#### What a crate exposes
+
+An item is **API** when a consumer the README names needs it to use candler-core: a library user
+doing execution or evaluation, or a surface (the CLI today, the MCP server later). It is API when it
+is one of:
+
+| Clause | API item | Example |
+|---|---|---|
+| C1 | an operation (§Operation API), its input, its result or record, or its error | the `analyze` result |
+| C2 | a module entry point the core README or this design documents | `Store`, `Resolver` |
+| C3 | an extension point a consumer implements | `EventSink` |
+| C4 | a type that appears in the signature of an API item, so it stays nameable | `EffortLevel` and its `from_text` |
+
+An item is **internal** when it is a step in how core carries out an operation: a statistics step,
+an argv builder, the input of a private decision, a constructor only the orchestrator wires.
+
+- Tests are not consumers. Neither a caller count nor test convenience decides a verdict.
+- The target is this design: the operations, the documented entry points, the extension points and
+  the types they name. Today's set of `pub` modules is not the target.
+- An internal item is not `pub`. Its guard sits beside the code (a sibling `tests.rs`) or drives
+  the operation or entry point that uses it from `tests/`, preferring the second where a consumer
+  path exists.
+- A doubtful item goes to the maintainer; it is never kept `pub` "to be safe".
+
+Worked examples:
+
+- `EffortLevel::from_text` is API by C4. `EffortLevel` sits in the signature of an API item, and
+  its parser is how a consumer builds one from text, so it stays `pub` even though no consumer calls
+  it yet; a caller count of zero would have made it private.
+- `holm_groups` is internal. It is one step of the statistics behind the `analyze` operation, whose
+  result is the API (C1); no consumer composes the step on its own. A count of its callers, all of
+  them tests, would have made it look like API.
+- `EndInput` is internal, by route A. It carries the facts of a private decision (which end a run
+  had, `runner::exec::ends`) and no API signature names it, so it is private and its guard moves beside the decision. A
+  count of the tests that build it would have kept it `pub`.
+
 ### Workspace targets
 
 Candler builds and runs on Linux and macOS. On Windows it runs inside WSL2, where it is Linux;
