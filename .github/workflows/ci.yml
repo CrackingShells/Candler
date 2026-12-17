@@ -128,6 +128,11 @@ jobs:
         run: cargo doc --workspace --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
+      # The tests keep their scratch under target/tmp. The cache step cleans target/ by deleting
+      # files and keeping directories and symlinks, so a saved virtual environment would come back
+      # without its pyvenv.cfg, with bin/python still pointing at the system interpreter.
+      - name: Keep the test scratch out of the cache
+        run: rm -rf target/tmp
 
   helper:
     name: Python helper
