@@ -1,14 +1,14 @@
 //! Reference resolution: the one place a reference's `source` becomes bytes.
 //!
-//! [`local_source`] is the seam: it gives every reader the local directory of a reference's
-//! source, and nothing else in the core reads a `source`. [`PinStore::pin`] takes a reference
+//! `local_source` is the seam: it gives every reader the local directory of a reference's
+//! source, and nothing else in the core reads a `source`. `PinStore::pin` takes a reference
 //! through it, resolves its tag or commit, extracts its `path` at that commit and digests the
 //! extraction. The pin and the extraction are shared by every cell, the image build and the
 //! ground-truth refusal; none of them archives a tree again.
 //!
-//! The remote-source feature (`reports/remote-reference-sources`) extends [`local_source`] alone:
+//! The remote-source feature (`reports/remote-reference-sources`) extends `local_source` alone:
 //! a URL becomes a fetch into a cache of the store, and the function returns that cache directory
-//! as a git directory. It lifts the refusal [`PinError::NotLocal`] and changes no reader.
+//! as a git directory. It lifts the refusal `PinError::NotLocal` and changes no reader.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -44,7 +44,7 @@ fn failed(detail: String) -> PreflightError {
 /// Why a reference cannot be pinned.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum PinError {
+pub(crate) enum PinError {
     /// The `source` is not a local directory: it has a URL scheme.
     NotLocal {
         /// The source as written.
@@ -86,7 +86,7 @@ pub(crate) fn is_url(text: &str) -> bool {
 
 /// A reference's source as a directory on this machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LocalSource {
+pub(crate) struct LocalSource {
     /// The directory, absolute.
     pub(crate) dir: PathBuf,
     /// Whether it is the root of a git checkout, so a tag or a commit can be read in it.
@@ -99,7 +99,10 @@ pub struct LocalSource {
 /// # Errors
 /// [`PinError::NotLocal`] for a URL, [`PinError::Failed`] when the directory does not exist or
 /// `git` cannot be run.
-pub async fn local_source(supervisor: &Supervisor, source: &str) -> Result<LocalSource, PinError> {
+pub(crate) async fn local_source(
+    supervisor: &Supervisor,
+    source: &str,
+) -> Result<LocalSource, PinError> {
     if is_url(source) {
         return Err(PinError::NotLocal {
             source: source.to_owned(), // BORROW: the error owns the source
@@ -138,13 +141,13 @@ pub struct Pinned {
 impl Pinned {
     /// The pin the cell holds.
     #[must_use]
-    pub const fn pin<'a>(&'a self) -> &'a ReferencePin {
+    pub(crate) const fn pin<'a>(&'a self) -> &'a ReferencePin {
         &self.pin
     }
 
     /// The extracted file or directory.
     #[must_use]
-    pub fn root(&self) -> &Path {
+    pub(crate) fn root(&self) -> &Path {
         &self.extraction.root
     }
 
@@ -259,7 +262,7 @@ impl PinStore {
     /// # Errors
     /// [`PinError`] when the source is not local, a tag or commit names nothing, the path is not
     /// in the commit, or the tree cannot be read.
-    pub async fn pin(&self, reference: &Reference) -> Result<Arc<Pinned>, PinError> {
+    pub(crate) async fn pin(&self, reference: &Reference) -> Result<Arc<Pinned>, PinError> {
         let cell = {
             let mut made = self.made.lock().unwrap_or_else(PoisonError::into_inner);
             // BORROW: `.clone()` gives the map its own key; `Arc::clone` shares the cell

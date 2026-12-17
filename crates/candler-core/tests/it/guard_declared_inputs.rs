@@ -16,14 +16,12 @@ use candler_core::isolation::image::{
 use candler_core::isolation::model::{ImageId, ImageRef};
 use candler_core::resolve::config::{Config, UserConfig};
 use candler_core::resolve::layers::{FileValues, ResolveInput};
-use candler_core::resolve::preflight::Resolver;
-use candler_core::resolve::steps::image::ImageIdStep;
+use candler_core::resolve::steps::ground_truth::GroundTruth;
 use candler_core::store::Store;
-use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::supervise::Supervisor;
 use candler_schemas::execution::{ExperimentInput, InputAudience};
 use candler_schemas::primitives::{FieldPath, Name, RunKey};
 use candler_schemas::values::JsonValue;
-use candler_test_core::fakes::events::Silent;
 use futures::future::BoxFuture;
 use serde_json::json;
 
@@ -249,24 +247,21 @@ async fn resolved_inputs(
         UserConfig::default(),
         Some(cwd.join("state")),
     ));
-    let sink: Arc<dyn EventSink> = Arc::new(Silent);
-    let step = ImageIdStep::new(
-        Arc::new(OneImage),
-        Arc::new(candler_core::resolve::reference::PinStore::new(Arc::new(
-            Supervisor::new(sink),
-        ))),
-    )
-    .expect("a step");
     let values = settings
         .into_iter()
         .map(|(path, value)| (fp(path), js(value)))
+        .chain([crate::support::pins::claude_code()])
         .collect();
-    let resolution = Resolver::new(config)
-        .register(Box::new(step))
-        .expect("registers")
-        .resolve(ResolveInput::new(Vec::new()).file(FileValues::new(values)))
-        .await
-        .expect("resolves with no step deriving a path twice");
+    let resolution = crate::support::pins::production(
+        config,
+        &crate::support::pins::fresh_pins(),
+        Arc::new(OneImage),
+        GroundTruth::default(),
+        false,
+    )
+    .resolve(ResolveInput::new(Vec::new()).file(FileValues::new(values)))
+    .await
+    .expect("resolves with no step deriving a path twice");
     resolution
         .values
         .iter()

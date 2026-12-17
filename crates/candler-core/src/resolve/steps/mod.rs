@@ -43,7 +43,7 @@ pub struct M2bServices {
 ///
 /// # Errors
 /// [`ResolveError`] when a step name is already registered, or a step name is malformed.
-pub fn register_reference_steps(
+pub(crate) fn register_reference_steps(
     resolver: Resolver,
     pins: &Arc<PinStore>,
     ground_truth: ground_truth::GroundTruthStep,

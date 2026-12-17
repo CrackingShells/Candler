@@ -3,15 +3,16 @@
 //! R01 sentence each cites (`fixtures/comparability/verdicts.json`); no row computes its
 //! expectation from `compare`. Nothing here spawns a process or a container.
 
-use crate::support::legacy_import;
-use crate::support::legacy_rules;
+use crate::test_support::legacy::import as legacy_import;
+use crate::test_support::legacy::rules as legacy_rules;
 
 use std::path::Path;
 use std::str::FromStr;
 
-use candler_core::import::assemble::import;
-use candler_core::manifest::compare::{ArmView, Verdict, VerdictError, class_verdict};
-use candler_core::store::Store;
+use crate::import::assemble::import;
+use crate::manifest::compare::{ArmView, Verdict, VerdictError, class_verdict};
+use crate::store::Store;
+use crate::test_support::run_spec::{CellSpec, RunSpec};
 use candler_schemas::execution::RunManifest;
 use candler_schemas::primitives::Digest;
 use candler_schemas::primitives::FieldPath;
@@ -575,4 +576,83 @@ fn an_owned_input_entry_is_matched_like_a_value_leaf() {
     ]);
     let want = FieldPath::from_str("inputs").expect("a path");
     assert_eq!(unowned, Verdict::Refused(vec![want]));
+}
+
+/// A row of the verdict guard: its name, two arms' census values and the verdict between them.
+type ArmsRow<'a> = (
+    &'a str,
+    &'a [(&'a str, Value)],
+    &'a [(&'a str, Value)],
+    Verdict,
+);
+
+/// The manifest of an arm: a clean provenance block, and the census values `census` lists.
+fn arm(census: &[(&str, Value)]) -> Result<ArmView, VerdictError> {
+    let base = RunSpec::new(CellSpec::of(&[])).manifest();
+    let mut doc = serde_json::to_value(&base).expect("manifest JSON");
+    let source = json!({"kind": "experiment_file"});
+    let mut measured = vec![
+        json!({"path": "provenance.eval_infra.commit", "value": "abc1234", "source": source}),
+        json!({"path": "provenance.eval_infra.dirty", "value": false, "source": source}),
+        json!({"path": "provenance.sandbox_contract", "value": "candler-container@1", "source": source}),
+    ];
+    for (path, value) in census {
+        measured.push(json!({"path": path, "value": value, "source": source}));
+    }
+    doc["measured"] = Value::Array(measured); // INDEX: a JSON object member
+    let manifest: RunManifest = serde_json::from_value(doc).expect("a manifest");
+    ArmView::from_manifest(&manifest)
+}
+
+/// Guards: amendment A1 — a tool list the gateway saw never equals a harness's own report, a
+/// collected command's, or none, however alike the names; two gateway lists of the same names
+/// are comparable, and of other names are not.
+/// Oracle: the A1 decision's condition 3, written as one row per pair of arms.
+/// Bite: `census.source` ignored by the verdict (the first three rows pass as comparable), or
+/// compared in place of the names (the control row refuses).
+#[test]
+fn census_gateway_verdict_never_takes_a_gateway_list_for_another_source() {
+    let tools = json!(["Read", "Write"]);
+    let gateway = [
+        ("census.init_tools", tools.clone()),
+        ("census.source", json!("gateway")),
+    ]; // BORROW: the row owns its list
+    let harness = [("census.init_tools", tools.clone())]; // BORROW: the row owns its list
+    let collected = [
+        ("census.init_tools", tools.clone()),
+        ("census.source", json!("collected")),
+    ]; // BORROW: the row owns its list
+    let other = [
+        ("census.init_tools", json!(["Read"])),
+        ("census.source", json!("gateway")),
+    ];
+    let refused = Verdict::Refused(vec![
+        "census.init_tools".parse::<FieldPath>().expect("a path"),
+    ]);
+    let rows: [ArmsRow<'_>; 5] = [
+        (
+            "against the harness's own",
+            &gateway,
+            &harness,
+            refused.clone(),
+        ), // BORROW: the row owns its verdict
+        (
+            "against a collected one",
+            &gateway,
+            &collected,
+            refused.clone(),
+        ), // BORROW: the row owns its verdict
+        ("against none", &gateway, &[], refused.clone()), // BORROW: the row owns its verdict
+        ("against other names", &gateway, &other, refused),
+        (
+            "against the same names",
+            &gateway,
+            &gateway,
+            Verdict::Comparable,
+        ),
+    ];
+    for (case, one, two, want) in rows {
+        let verdict = class_verdict(&[arm(one), arm(two)]);
+        assert_eq!(verdict, want, "{case}");
+    }
 }

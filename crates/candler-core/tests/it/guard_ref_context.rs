@@ -19,16 +19,11 @@ use candler_core::isolation::image::{
 use candler_core::isolation::model::{ImageId, ImageRef};
 use candler_core::resolve::config::{Config, ConfigEnv};
 use candler_core::resolve::layers::{FileValues, ResolveInput};
-use candler_core::resolve::preflight::{ResolveError, Resolver};
-use candler_core::resolve::reference::PinStore;
-use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep, TruthFile};
-use candler_core::resolve::steps::image::ImageIdStep;
-use candler_core::resolve::steps::reference_pin::ReferencePinStep;
-use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::resolve::preflight::ResolveError;
+use candler_core::resolve::steps::ground_truth::GroundTruth;
 use candler_schemas::primitives::{Digest, FieldPath};
 use candler_schemas::refusal::Refusal;
 use candler_schemas::values::JsonValue;
-use candler_test_core::fakes::events::Silent;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
@@ -158,11 +153,9 @@ impl Repo {
 }
 
 fn truth(sha: &str) -> GroundTruth {
-    GroundTruth::new(vec![TruthFile {
-        kind: "truth".to_owned(),
-        path: "gt.txt".to_owned(),
-        digest: Digest::from_str(&format!("sha256:{sha}")).expect("a digest"),
-    }])
+    crate::support::pins::ground_truth(
+        Digest::from_str(&format!("sha256:{sha}")).expect("a digest"),
+    )
 }
 
 /// Guards: G2 — a `ref:` context is `<path>` of the pinned commit, not of the working tree,
@@ -246,15 +239,6 @@ async fn resolve(
 ) -> (Result<(), ResolveError>, Arc<Mutex<Built>>) {
     let built = Arc::new(Mutex::new(Built::default()));
     let config = Arc::new(Config::load(&repo.exp, &ConfigEnv::default()).expect("a config"));
-    let sink: Arc<dyn EventSink> = Arc::new(Silent);
-    let pins = Arc::new(PinStore::new(Arc::new(Supervisor::new(sink))));
-    let image = ImageIdStep::new(
-        // TRAIT_OBJECT: the image service is a fake
-        Arc::new(Fake(Arc::clone(&built))),
-        Arc::clone(&pins),
-    )
-    .expect("a step");
-    let gate = GroundTruthStep::new(truth, Arc::clone(&pins)).expect("a step");
     let values = vec![
         (fp("isolation.build.dockerfile"), js(json!("Dockerfile"))),
         (fp("isolation.build.context"), js(json!(context))),
@@ -262,19 +246,22 @@ async fn resolve(
             fp("skills.cfg"),
             js(json!({"source": repo.root, "commit": commit})),
         ),
+        crate::support::pins::claude_code(),
     ];
     let layer = FileValues::new(values)
         .relative_to(&repo.exp)
         .expect("absolute paths");
-    let outcome = Resolver::new(config)
-        .register(Box::new(ReferencePinStep::new(pins).expect("a step")))
-        .expect("registers")
-        .register(Box::new(gate))
-        .expect("registers")
-        .register(Box::new(image))
-        .expect("registers")
-        .resolve(ResolveInput::new(Vec::new()).file(layer))
-        .await
-        .map(|_| ());
+    // TRAIT_OBJECT: the image service is a fake
+    let images = Arc::new(Fake(Arc::clone(&built)));
+    let outcome = crate::support::pins::production(
+        config,
+        &crate::support::pins::fresh_pins(),
+        images,
+        truth,
+        false,
+    )
+    .resolve(ResolveInput::new(Vec::new()).file(layer))
+    .await
+    .map(|_| ());
     (outcome, built)
 }

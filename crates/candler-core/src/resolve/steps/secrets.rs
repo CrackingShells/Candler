@@ -17,7 +17,7 @@ use crate::resolve::preflight::{
 use std::sync::Arc;
 
 /// Checks that every declared secret is present.
-pub struct SecretsStep {
+pub(crate) struct SecretsStep {
     name: NameToken,
     declared: Vec<SecretName>,
     present: BTreeSet<SecretName>,
@@ -28,7 +28,7 @@ impl SecretsStep {
     ///
     /// # Errors
     /// [`FormatError`] when the step name is not a name token.
-    pub fn new(
+    pub(crate) fn new(
         declared: Vec<SecretName>,
         present: BTreeSet<SecretName>,
     ) -> Result<Self, FormatError> {

@@ -17,8 +17,7 @@ use candler_core::isolation::image::{
 use candler_core::isolation::model::{ImageId, ImageRef};
 use candler_core::resolve::config::{Config, UserConfig};
 use candler_core::resolve::layers::{FileValues, ResolveInput};
-use candler_core::resolve::preflight::Resolver;
-use candler_core::resolve::steps::image::ImageIdStep;
+use candler_core::resolve::steps::ground_truth::GroundTruth;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_schemas::primitives::FieldPath;
@@ -438,13 +437,6 @@ async fn image_step_refusal(rig: &Rig, values: &[(&str, serde_json::Value)]) -> 
     ));
     // TRAIT_OBJECT: the step takes its image service as a trait object
     let images: Arc<dyn ImageService> = rig.service.clone(); // BORROW: .clone() shares the service
-    let step = ImageIdStep::new(
-        images,
-        Arc::new(candler_core::resolve::reference::PinStore::new(Arc::clone(
-            &rig.sup,
-        ))),
-    )
-    .expect("a step");
     // The sources `values` does not name itself.
     let sources = ("isolation.build.requirements", json!(["req.txt"]));
     let named = values
@@ -460,15 +452,20 @@ async fn image_step_refusal(rig: &Rig, values: &[(&str, serde_json::Value)]) -> 
                     JsonValue::new(value.clone()).expect("a JSON value"), // BORROW: .clone() owns the value
                 )
             })
+            .chain([crate::support::pins::claude_code()])
             .collect(),
     );
-    Resolver::new(config)
-        .register(Box::new(step))
-        .expect("registers")
-        .resolve(ResolveInput::new(Vec::new()).file(file))
-        .await
-        .err()
-        .map(|error| error.to_string())
+    crate::support::pins::production(
+        config,
+        &crate::support::pins::fresh_pins(),
+        images,
+        GroundTruth::default(),
+        false,
+    )
+    .resolve(ResolveInput::new(Vec::new()).file(file))
+    .await
+    .err()
+    .map(|error| error.to_string())
 }
 
 /// Guards: an experiment whose `isolation.build.requirements` names
@@ -577,7 +574,7 @@ async fn image_step_refuses_malformed_names_before_docker() {
 }
 
 /// The env lock and image the image step derives from a lock file holding `text`, resolved for a
-/// treatment level whose tag is `tag`, over the rig's service.
+/// level whose label is `tag`, over the rig's service.
 async fn level_image(rig: &Rig, tag: &str, text: &str) -> (String, String) {
     let cwd = tempfile::tempdir().expect("a directory");
     std::fs::write(cwd.path().join("lock.txt"), text).expect("a lock");
@@ -589,16 +586,10 @@ async fn level_image(rig: &Rig, tag: &str, text: &str) -> (String, String) {
     ));
     // TRAIT_OBJECT: the step takes its image service as a trait object
     let images: Arc<dyn ImageService> = rig.service.clone(); // BORROW: .clone() shares the service
-    let step = ImageIdStep::new(
-        images,
-        Arc::new(candler_core::resolve::reference::PinStore::new(Arc::clone(
-            &rig.sup,
-        ))),
-    )
-    .expect("a step");
     let values = [
         ("isolation.build.lock", json!("lock.txt")),
-        ("skills.htn", json!({"source": ".", "tag": tag})),
+        // the level differs by a value no step reads: the image must not follow it
+        ("fixed.level", json!(tag)),
     ];
     let file = FileValues::new(
         values
@@ -609,14 +600,19 @@ async fn level_image(rig: &Rig, tag: &str, text: &str) -> (String, String) {
                     JsonValue::new(value.clone()).expect("a JSON value"), // BORROW: .clone() owns the value
                 )
             })
+            .chain([crate::support::pins::claude_code()])
             .collect(),
     );
-    let resolution = Resolver::new(config)
-        .register(Box::new(step))
-        .expect("registers")
-        .resolve(ResolveInput::new(Vec::new()).file(file))
-        .await
-        .expect("a resolution");
+    let resolution = crate::support::pins::production(
+        config,
+        &crate::support::pins::fresh_pins(),
+        images,
+        GroundTruth::default(),
+        false,
+    )
+    .resolve(ResolveInput::new(Vec::new()).file(file))
+    .await
+    .expect("a resolution");
     let at = |path: &str| {
         let value = resolution
             .values

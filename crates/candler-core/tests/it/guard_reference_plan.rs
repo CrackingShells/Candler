@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use candler_core::resolve::layers::Resolution;
 use candler_core::resolve::reference::{PinStore, Pinned};
-use candler_core::resolve::steps::ground_truth::{GroundTruth, TruthFile};
 use candler_core::runner::evidence::Inputs;
 use candler_core::runner::exec::{CellRun, stage_cell};
 use candler_core::runner::plan::{
@@ -30,7 +29,7 @@ use serde_json::json;
 use crate::guard_reference_pin::{fp, js};
 use crate::support::job_orchestrate::QuietDriver;
 use crate::support::job_orchestrate::Rig;
-use crate::support::pins::resolve_references;
+use crate::support::pins::{ground_truth, resolve_references};
 use crate::support::run_plan::{Facts, experiment, fresh_store, plan_ctx, resolution};
 use candler_test_core::fakes::events::Silent;
 
@@ -279,11 +278,7 @@ async fn a_level_holding_an_evaluator_only_input_is_refused() {
     let dir = references_dir();
     let file = file_of("", TEXTS);
     let store = pin_store();
-    let truth = GroundTruth::new(vec![TruthFile {
-        kind: "truth".to_owned(),
-        path: "gt.txt".to_owned(),
-        digest: Digest::of_bytes(b"be brief\n"),
-    }]);
+    let truth = ground_truth(Digest::of_bytes(b"be brief\n"));
     let error = resolve_references(
         &file,
         dir.path(),

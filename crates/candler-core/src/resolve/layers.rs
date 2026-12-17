@@ -28,7 +28,7 @@ use candler_schemas::execution::paths::{
 /// Reports whether `path` is an operational setting, by its path alone: the row of
 /// [`CONFIGURATION_PATHS`](super::paths::CONFIGURATION_PATHS) with the most segments that names it
 /// is of a setting class. A setting never reaches a cell digest. The paths an explicit argument
-/// marks are settings too; [`Layered::is_setting`] adds them.
+/// marks are settings too; `Layered::is_setting` adds them.
 ///
 /// The match follows path segments, so `isolation.image` and `isolation.builder` are not
 /// settings and `model.id` is not one either.
@@ -209,7 +209,7 @@ pub struct Resolution {
 /// The six layers of values, each holding the entries that set a path.
 #[derive(Debug, Clone, Default, PartialEq)]
 #[non_exhaustive]
-pub struct Layered {
+pub(crate) struct Layered {
     /// Explicit arguments.
     pub explicit: Vec<(FieldPath, JsonValue)>,
     /// The experiment file's values.
@@ -236,7 +236,7 @@ impl Layered {
     ///
     /// # Errors
     /// Returns [`ResolveError::NonUtf8Path`] if a configured path is not UTF-8.
-    pub fn new(config: &Config, input: ResolveInput) -> Result<Self, ResolveError> {
+    pub(crate) fn new(config: &Config, input: ResolveInput) -> Result<Self, ResolveError> {
         let written: Vec<(&FieldPath, &JsonValue)> = input
             .file
             .iter()
@@ -325,12 +325,12 @@ impl Layered {
     /// Reports whether `path` resolves into settings: [`is_setting`] names it, or an explicit
     /// argument marked it.
     #[must_use]
-    pub fn is_setting(&self, path: &FieldPath) -> bool {
+    pub(crate) fn is_setting(&self, path: &FieldPath) -> bool {
         is_setting(path) || self.settings.contains(path)
     }
 
     /// Layers in the values a step derived.
-    pub fn derive(&mut self, step: &NameToken, derived: &[(FieldPath, JsonValue)]) {
+    pub(crate) fn derive(&mut self, step: &NameToken, derived: &[(FieldPath, JsonValue)]) {
         for (path, value) in derived {
             // BORROW: `.clone()` makes the owned step, path and value the layer entry holds
             self.derived
@@ -339,7 +339,7 @@ impl Layered {
     }
 
     /// Records the location each derived value at a path was read from.
-    pub fn origin(&mut self, origins: &[(FieldPath, String)]) {
+    pub(crate) fn origin(&mut self, origins: &[(FieldPath, String)]) {
         for (path, from) in origins {
             // BORROW: `.clone()` makes the owned path and text the map holds
             self.origins.insert(path.clone(), from.clone());
@@ -349,7 +349,7 @@ impl Layered {
     /// Picks, for every path, the value of the highest layer that sets it. The `preflight` of the
     /// result is empty.
     #[must_use]
-    pub fn resolve<'a>(&'a self) -> Resolution {
+    pub(crate) fn resolve<'a>(&'a self) -> Resolution {
         let layer = |entries: &'a [(FieldPath, JsonValue)], source: ValueSource| {
             entries
                 .iter()
@@ -511,3 +511,6 @@ fn path_json(path: &Path) -> Result<JsonValue, ResolveError> {
     // BORROW: `.to_owned()` makes the owned text the JSON string holds
     Ok(JsonValue::new(Value::String(path_text(path)?.to_owned()))?)
 }
+
+#[cfg(test)]
+mod tests;
