@@ -3,6 +3,8 @@ use std::collections::BTreeMap;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use super::docker_fakes::RecordingDestroyer;
+use super::ids::digest;
 use candler_core::isolation::docker::DockerError;
 use candler_core::isolation::driver::{DestroyDriver, DockerDriver};
 use candler_core::isolation::model::{
@@ -11,8 +13,6 @@ use candler_core::isolation::model::{
 };
 use candler_schemas::container::{ContainerLabels, ContainerRecord, ContainerRole};
 use candler_schemas::primitives::{ContainerId, JobId, Marker, RunKey, Timestamp};
-use candler_test_core::fakes::docker::RecordingDestroyer;
-use candler_test_core::fixtures::ids::digest;
 use futures::future::BoxFuture;
 
 /// A fixed creation time.

@@ -5,7 +5,6 @@
 //! container's labels name the test, and only then allows it in the [`AllowlistDriver`]; the
 //! driver refuses any other id. Every destroy goes through the [`ContainerGuard`]; nothing here
 //! removes a container by name or prefix.
-#![cfg(test)]
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -14,6 +13,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::test_support::docker_fakes::{AllowlistDriver, CleanupDestroyer, FakeJobView};
+use crate::test_support::events::Silent;
 use candler_core::isolation::container::expiry::wrap_expiry;
 use candler_core::isolation::container::guard::{ContainerGuard, Destroyed, GuardError};
 use candler_core::isolation::container::mounts::{MountMode, MountSpec};
@@ -30,11 +31,9 @@ use candler_core::supervise::{EventSink, Supervisor};
 use candler_harness::spec::CommandSpec;
 use candler_schemas::primitives::{Digest, JobId, RunKey};
 use candler_schemas::process::ExitStatus;
-use candler_test_core::fakes::docker::{AllowlistDriver, CleanupDestroyer, FakeJobView};
-use candler_test_core::fakes::events::Silent;
 use serde_json::Value;
 
-use crate::support::test_image::{TESTAGENT_CONTEXT, TestImage};
+use crate::test_support::test_image::{TESTAGENT_CONTEXT, TestImage};
 
 /// A debian-slim python image on the real coreutils `timeout`, pulled by its index digest.
 const DEBIAN_SLIM: &str =

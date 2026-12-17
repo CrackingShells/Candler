@@ -25,7 +25,8 @@ use crate::isolation::model::{
 use crate::jobs::view::{ChildEntry, JobView};
 use crate::supervise::EventSink;
 
-/// Why a sweep could not run.
+/// Why a sweep could not run: the error a consumer reads from a [`ContainerSweeper`], and from
+/// recovering a lost job.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum SweepError {
@@ -43,7 +44,8 @@ pub enum SweepError {
     },
 }
 
-/// Finds and destroys the containers in a scope.
+/// Finds and destroys the containers in a scope. A consumer that recovers a lost job passes one to
+/// [`recover`](crate::jobs::lost::recover), which asks it to sweep the job's containers.
 pub trait ContainerSweeper: Send + Sync {
     /// Destroys what the guard allows in `scope` and says what it did.
     ///
@@ -89,20 +91,20 @@ pub trait ContainerSweeper: Send + Sync {
 
 /// A record in the job directory that could not be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnreadableRecord {
+pub(crate) struct UnreadableRecord {
     /// The file.
-    pub path: PathBuf,
+    pub(crate) path: PathBuf,
     /// Why it could not be read.
-    pub error: String,
+    pub(crate) error: String,
 }
 
 /// What a sweep did, with the records it could not read.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SweepReport {
+pub(crate) struct SweepReport {
     /// What the sweep destroyed and refused, and whether it is complete.
-    pub sweep: ContainerSweep,
+    pub(crate) sweep: ContainerSweep,
     /// The records that could not be read; when there are any, `sweep.unknown` is set.
-    pub unreadable: Vec<UnreadableRecord>,
+    pub(crate) unreadable: Vec<UnreadableRecord>,
 }
 
 /// The sweeper that finds containers by their labels and by the job's records.
@@ -149,7 +151,7 @@ impl LabelSweeper {
     ///
     /// # Errors
     /// [`SweepError::List`] when docker cannot list the job's containers.
-    pub async fn sweep_report(&self, scope: &SweepScope) -> Result<SweepReport, SweepError> {
+    pub(crate) async fn sweep_report(&self, scope: &SweepScope) -> Result<SweepReport, SweepError> {
         self.sweep_with(scope, None, None).await
     }
 
@@ -158,7 +160,7 @@ impl LabelSweeper {
     ///
     /// # Errors
     /// [`SweepError::List`] when a record's container cannot be inspected as a list.
-    pub async fn sweep_listed_report(
+    pub(crate) async fn sweep_listed_report(
         &self,
         scope: &SweepScope,
         listed: Vec<ContainerRef>,
@@ -170,7 +172,10 @@ impl LabelSweeper {
     ///
     /// # Errors
     /// [`SweepError::List`] when docker cannot list the job's containers.
-    pub async fn sweep_lost_report(&self, proof: &LostProof) -> Result<SweepReport, SweepError> {
+    pub(crate) async fn sweep_lost_report(
+        &self,
+        proof: &LostProof,
+    ) -> Result<SweepReport, SweepError> {
         let scope = SweepScope::Lost(proof.job().clone()); // BORROW: .clone() gives the scope its own job
         self.sweep_with(&scope, Some(proof), None).await
     }

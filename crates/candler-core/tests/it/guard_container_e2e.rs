@@ -6,10 +6,6 @@
 //! gate cannot pass before they hold their own guards.
 #![cfg(unix)]
 
-#[path = "guard_container_e2e/container_run_e2e.rs"]
-mod container_run_e2e;
-#[path = "guard_container_e2e/container_stop_e2e.rs"]
-mod container_stop_e2e;
 #[path = "guard_container_e2e/control_e2e.rs"]
 mod control_e2e;
 #[path = "guard_container_e2e/controls_e2e.rs"]

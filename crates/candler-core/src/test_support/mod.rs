@@ -15,15 +15,28 @@
 //!   test reaches it as `crate::test_support::legacy::{import, oracle, rules}`.
 
 pub(crate) mod analysis_fixtures;
+pub(crate) mod container_stop;
 pub(crate) mod design;
 pub(crate) mod digest;
 pub(crate) mod docker;
+#[expect(dead_code, reason = "each include site uses only part of the file")]
+pub(crate) mod docker_fakes;
 #[cfg(unix)]
 pub(crate) mod events;
+#[expect(
+    unused_imports,
+    reason = "each include site uses only part of the file"
+)]
+pub(crate) mod ids;
 #[expect(
     dead_code,
     reason = "a unit test uses part of what the integration binary shares"
 )]
 pub(crate) mod legacy;
+#[cfg(unix)]
+#[expect(dead_code, reason = "each include site uses only part of the file")]
+pub(crate) mod process;
 pub(crate) mod run_spec;
+#[cfg(unix)]
+pub(crate) mod test_image;
 pub(crate) mod vectors;

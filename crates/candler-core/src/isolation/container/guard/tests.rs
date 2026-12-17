@@ -1,16 +1,17 @@
 //! Guards for the container guard and its callers, against recording fakes. No test here reaches
 //! docker: the read driver is scripted and the destroy driver is the recording one from
 //! `candler-test-core`, so a mutated guard destroys nothing.
-#![cfg(test)]
 
-use crate::support;
-use candler_test_core::fakes::events::Silent;
+use crate::test_support as support;
+use crate::test_support::events::Silent;
 
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::test_support::docker_fakes::{FakeJobView, RecordingDestroyer, RecordingDocker};
+use crate::test_support::ids::{cid, job, run_key};
 use candler_core::isolation::container::guard::{
     ContainerGuard, Destroyed, GuardError, GuardRefusal, LostProof,
 };
@@ -34,8 +35,6 @@ use candler_schemas::container::ContainerRole;
 use candler_schemas::execution::{EventPayload, JobEnd, StopStep};
 use candler_schemas::primitives::{ContainerId, JobId, RunKey};
 use candler_schemas::process::ExitStatus;
-use candler_test_core::fakes::docker::{FakeJobView, RecordingDestroyer, RecordingDocker};
-use candler_test_core::fixtures::ids::{cid, job, run_key};
 use futures::future::BoxFuture;
 use rustix::process::Signal;
 use support::container_stop::{
@@ -907,7 +906,8 @@ fn twins() -> (ContainerId, ContainerId) {
 /// passes the rule, refuses the other by its own facts, and sends no verb for the refused id.
 /// Oracle: derived by hand: the twin of another job must answer `other_job`, whatever its
 /// neighbour's facts say; the destroyer's list is the passing twin's `stop` and `rm` alone.
-/// Bite: key the verified facts by the first 63 digits of the id in `verify_many`.
+/// Bite: in `verify_many_inner`, take docker's answers from the back (`answers.next_back()`), so
+/// each twin is judged by the other's facts.
 #[tokio::test]
 async fn reuse_never_crosses_containers() {
     let current = job(1);

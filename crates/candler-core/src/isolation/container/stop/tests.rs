@@ -4,6 +4,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::test_support::docker_fakes::{FakeJobView, RecordingDestroyer, RecordingDocker};
+use crate::test_support::events::Silent;
+use crate::test_support::ids::run_key;
 use candler_core::isolation::EndFacts;
 use candler_core::isolation::container::guard::ContainerGuard;
 use candler_core::isolation::container::stop::ContainerStopHook;
@@ -17,12 +20,9 @@ use candler_core::supervise::stop::Ended;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_harness::spec::{StopSignal, StopSpec};
 use candler_schemas::primitives::RunKey;
-use candler_test_core::fakes::docker::{FakeJobView, RecordingDestroyer, RecordingDocker};
-use candler_test_core::fakes::events::Silent;
-use candler_test_core::fixtures::ids::run_key;
 use futures::future::BoxFuture;
 
-use crate::support::process::{KillGroups, await_trap, caught};
+use crate::test_support::process::{KillGroups, await_trap, caught};
 
 /// The hook of a run whose `pre_stop` is the daemon's stop, as the container hook is.
 struct DaemonHook(Arc<FakeDaemon>);
@@ -214,8 +214,8 @@ async fn stop_asks_the_daemon_and_falls_back_to_the_client() {
 /// Bite: `ContainerStopHook::stop_agent` without its once-only cell: the log holds two `stop` lines.
 #[tokio::test]
 async fn a_cancel_racing_the_deadline_stops_once() {
-    use crate::support::container_stop::{container_ref, inspect, labels};
-    use candler_test_core::fixtures::ids::{cid, job, run_key};
+    use crate::test_support::container_stop::{container_ref, inspect, labels};
+    use crate::test_support::ids::{cid, job, run_key};
     let current = job(1);
     let key = run_key(3);
     let id = cid(0xabc);

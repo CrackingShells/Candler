@@ -309,3 +309,6 @@ pub fn build_start_request(
             detail: source.to_string(),
         })
 }
+
+#[cfg(test)]
+mod tests;

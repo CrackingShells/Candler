@@ -18,6 +18,7 @@ from `candler-schemas`. Layering is [R01 §Workspace](../../__design__/architect
 | `store` | `Store` with `layout` (every path), `blob` (write-once content), `run` (a run written step by step and sealed by `run.done`) and `outcome` (outcome files, never replaced). Unix only. |
 | `import` | `assemble::import` writes a legacy results folder into a store, and `raw::ingest_raw_with` writes raw trace directories; `rules` carries the caller's domain names and `report` states every difference. `read` (the folder typed), `manifest` (runs mapped to run manifests), `grading` (rows mapped to outcome records), `assets` and `streams` (files and traces imported) are internal steps of the import, as the statistics steps are of `analysis`. |
 | `analysis` | `Report::build` turns a selection of outcomes and the listed runs into a `Report`, and `record::analysis_report` writes it as the `analysis/1` record. The error is `StatsError`, or `ReportError` on the refusal path. The statistics steps (`wilson`, `midp`, `cmh`, the permutation and BCa tests) are internal and pinned by tests beside them. |
+| `isolation::container` | What a consumer that hosts or recovers a job meets of the docker isolation: `DockerIsolation` (the `Isolation` of a job host), `ContainerSweeper` with its error `SweepError` and `LostProof` (the recovery of a lost job), `ContainerGuard` (the guard a recovery names) and `MountSpec` with `MountMode` (the bind mounts of a `ContainerPlan`). Argv builders, sweeps and destroy steps are internal. |
 
 ## Dev-dependencies
 
