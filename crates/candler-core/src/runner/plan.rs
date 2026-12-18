@@ -1416,7 +1416,7 @@ fn seal_open(
 /// facts (image ID, harness version, secrets present, tag-to-commit) must still hold. Under
 /// [`PlanMode::Hold`] every unfinished attempt of the experiment is sealed first; a replicate
 /// with a valid sealed attempt is skipped and any other gets the next attempt number. The runs
-/// are in the order [`run_order`] gives, seeded from the experiment digest.
+/// are in the order `run_order` gives, seeded from the experiment digest.
 ///
 /// # Errors
 /// [`PlanError::ExperimentLocked`] when another supervisor holds the experiment,
