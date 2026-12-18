@@ -98,6 +98,7 @@ graph TD
 | ID | Date | Source | Nodes Added | Rationale |
 |:---|:-----|:-------|:------------|:----------|
 | A1 | 2026-12-18 | `__reports__/test_suite_review/leaves/pub_class_amendment_a1_v0.md` | ["second/third/fourth/", "second/third/fourth/rigs.md"] | Level 1 found guards built on the tests/it job rigs that no single leaf can route, and Eliott's D2 ruling let e2e guards move into the lib: adds the rigs leaf, sweeps the open gates, re-sizes the isolation leaves |
+| A2 | 2026-12-18 | `__reports__/test_suite_review/leaves/pub_class_rigs_v0.md` | [] | The rigs map showed that driver crates depend on candler-harness only, so driver-naming guards may move into the lib, and that the harness crates' tests reach up into candler-core; Eliott chose the full scope: three agents, the harness crates lose candler-core as a dev-dependency, D-R1/2/4/6/7 ruled |
 
 ## Progress
 | Node | Branch | Commits | Notes |
