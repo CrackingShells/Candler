@@ -18,9 +18,11 @@ pub mod job_evaluate;
 pub mod job_orchestrate;
 pub mod job_runtime;
 pub mod job_store;
+pub use candler_test_core::fixtures::start;
 pub mod legacy_import;
 pub use crate::legacy::rules as legacy_rules;
 pub mod pins;
+#[expect(dead_code, reason = "each include site uses only part of the file")]
 #[path = "../../../src/test_support/process.rs"]
 pub mod process;
 pub mod run_plan;

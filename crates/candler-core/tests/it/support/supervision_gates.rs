@@ -16,7 +16,7 @@ use candler_core::runner::Runtime;
 use candler_core::supervise::spawn::SpawnRequest;
 use candler_schemas::execution::JobEnd;
 use candler_schemas::primitives::{Digest, JobId, Marker, RunKey};
-use candler_schemas::process::ProcessStart;
+use candler_test_std::start::Start;
 use futures::future::BoxFuture;
 
 use super::gateway::{
@@ -281,7 +281,7 @@ pub fn gates_body(
     clippy::unnecessary_wraps,
     reason = "the Linux listing can fail, so an `expect` would be unfulfilled on Linux"
 )]
-pub fn marked(marker: &str, known: &[(u32, ProcessStart)]) -> Result<Vec<u32>, String> {
+pub fn marked(marker: &str, known: &[(u32, Start)]) -> Result<Vec<u32>, String> {
     #[cfg(target_os = "linux")]
     {
         let wanted = format!("CANDLER_RUN={marker}");

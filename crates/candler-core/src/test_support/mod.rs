@@ -40,6 +40,8 @@ pub(crate) mod mini_store;
 pub(crate) mod process;
 pub(crate) mod run_spec;
 pub(crate) mod sealed_run;
+#[expect(dead_code, reason = "each include site uses only part of the file")]
+pub(crate) mod start;
 #[cfg(unix)]
 pub(crate) mod test_image;
 pub(crate) mod vectors;

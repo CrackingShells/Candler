@@ -297,10 +297,7 @@ fn assert_failed_before_any_process(rig: &EvalRig, dir: &candler_core::jobs::dir
 use std::time::Instant;
 
 #[cfg(target_os = "linux")]
-use candler_core::supervise::platform::process_start;
-#[cfg(target_os = "linux")]
-use candler_schemas::process::ProcessStart;
-
+use candler_test_std::start::{Start, of};
 #[cfg(target_os = "linux")]
 use candler_test_std::wait::{poll, until};
 #[cfg(target_os = "linux")]
@@ -327,14 +324,14 @@ async fn e3_a_setsid_term_ignoring_stray_of_an_evaluator_is_dead_by_job_ended() 
     let mut child = rig.start(&job, &spec, "guard_evaluate_job::evaluate_child", None);
 
     // Read the start time of the stray while it lives.
-    let mut strays: Vec<(u32, ProcessStart)> = Vec::new();
+    let mut strays: Vec<(u32, Start)> = Vec::new();
     let ends = Instant::now() + Duration::from_secs(180);
     let status = loop {
         for line in fs::read_to_string(&pidfile).unwrap_or_default().lines() {
             if let Ok(pid) = line.trim().parse::<u32>()
                 && !strays.iter().any(|(seen, _)| *seen == pid)
             {
-                strays.push((pid, process_start(pid)));
+                strays.push((pid, of(pid)));
             }
         }
         if let Some(status) = child.try_wait().expect("a wait") {
@@ -402,7 +399,7 @@ async fn e3_a_lost_evaluate_job_is_recovered_and_its_evaluator_is_reaped() {
         rig.child_err()
     );
     let python: u32 = pid_of().expect("the plug-in wrote its pid");
-    let mut tracked: Vec<(u32, ProcessStart)> = vec![(python, process_start(python))];
+    let mut tracked: Vec<(u32, Start)> = vec![(python, of(python))];
     for entry in fs::read_dir(dir.path().join("children")).expect("the job's children") {
         let path = entry.expect("an entry").path();
         if path.extension().is_some_and(|ext| ext == "json")
@@ -411,7 +408,7 @@ async fn e3_a_lost_evaluate_job_is_recovered_and_its_evaluator_is_reaped() {
                 .and_then(|stem| stem.to_str())
                 .and_then(|stem| stem.parse::<u32>().ok())
         {
-            tracked.push((pid, process_start(pid)));
+            tracked.push((pid, of(pid)));
         }
     }
     // A record lives as long as its child, so the in-flight evaluator has one; the records of

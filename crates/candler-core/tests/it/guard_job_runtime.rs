@@ -23,9 +23,8 @@ use candler_core::runner::Runtime;
 use candler_core::runner::evidence::provenance::EvalInfra;
 use candler_core::store::Store;
 use candler_core::supervise::Supervisor;
-use candler_core::supervise::platform::process_start;
 use candler_schemas::execution::{EventPayload, JobEnd, JobState};
-use candler_schemas::process::ProcessStart;
+use candler_test_std::start::{Start, of};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::sync::watch;
@@ -149,10 +148,10 @@ fn b32_sigterm_seals_killed() {
             fs::read_to_string(work.path().join("child.err")).unwrap_or_default()
         );
     };
-    let children: Vec<(u32, ProcessStart)> = pids
+    let children: Vec<(u32, Start)> = pids
         .lines()
         .filter_map(|line| line.strip_prefix("child ")?.trim().parse().ok())
-        .map(|pid: u32| (pid, process_start(pid)))
+        .map(|pid: u32| (pid, of(pid)))
         .collect();
     assert_eq!(children.len(), 2);
     // Reaps the children whatever path the test leaves by.

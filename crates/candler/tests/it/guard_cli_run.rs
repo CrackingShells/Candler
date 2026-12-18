@@ -10,8 +10,9 @@ use std::time::Duration;
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::lock::{JobLock, LockState};
 use candler_core::store::layout::StoreLayout;
-use candler_core::supervise::platform::process_start;
 use candler_schemas::primitives::JobId;
+use candler_test_core::fixtures::start::is_recorded_start;
+use candler_test_std::start::of;
 
 use cli_run::{World, world};
 
@@ -46,9 +47,8 @@ fn b35_run_returns_supervisor_outlives() {
     let record = dir.record().unwrap();
     let supervisor = record.supervisor();
     assert_ne!(supervisor.pid(), std::process::id());
-    assert_eq!(
-        process_start(supervisor.pid()),
-        *supervisor.start(),
+    assert!(
+        is_recorded_start(&of(supervisor.pid()), supervisor.start()),
         "the supervisor named in job.json is alive with the recorded start time"
     );
     // A test-side try of the job lock reads held: the supervisor holds it.

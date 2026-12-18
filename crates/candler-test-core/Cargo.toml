@@ -12,6 +12,7 @@ publish = false
 candler-core.workspace = true
 candler-harness.workspace = true
 candler-schemas.workspace = true
+candler-test-std.workspace = true
 futures.workspace = true
 rustix.workspace = true
 serde.workspace = true

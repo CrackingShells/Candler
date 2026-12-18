@@ -24,5 +24,7 @@ pub mod ids;
 pub mod manifest;
 #[path = "../../../candler-core/src/test_support/run_spec.rs"]
 mod run_spec;
+#[path = "../../../candler-core/src/test_support/start.rs"]
+pub mod start;
 pub mod store;
 pub mod template;

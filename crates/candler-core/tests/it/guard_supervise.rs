@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
-use candler_core::supervise::platform::process_start;
 use candler_core::supervise::reap::ReapRefusal;
 use candler_core::supervise::spawn::{OutputSpec, SpawnRequest, SpawnRequestBuilder};
 use candler_core::supervise::stop::{Ended, StraySweeper};
@@ -18,17 +17,19 @@ use candler_harness::spec::Framing;
 use candler_harness::spec::{Action, CommandSpec, HttpMethod, StopSignal, StopSpec};
 use candler_schemas::execution::{Envelope, StrayProcess};
 use candler_schemas::primitives::{JobId, Marker, Timestamp};
-use candler_schemas::process::{ChildRecord, ExitStatus, ProcessStart};
+use candler_schemas::process::{ChildRecord, ExitStatus};
 use candler_schemas::raw::StreamName;
+use candler_test_std::start::{Start, of};
 use candler_test_std::wait::{HANG, until};
-use rustix::process::{Pid, Signal, kill_process};
+use rustix::process::{Pid, Signal, getpgrp, kill_process};
 use serde_json::{Value, json};
 
 use candler_test_core::fakes::events::Recorder;
 use candler_test_core::fixtures::ids::run_key;
+use candler_test_core::fixtures::start::as_recorded;
 
 use crate::support;
-use crate::support::job_runtime::{all_gone, gone, read_tree};
+use crate::support::job_runtime::{all_gone, gone, gone_as_recorded, read_tree};
 use crate::support::process::{
     Bystander, KillGroups, KillPids, at, await_trap, caught, only_record, trapping_argv,
 };
@@ -320,7 +321,7 @@ async fn a_grandchild_holding_the_pipe_does_not_hold_wait() {
         .trim()
         .parse()
         .expect("a pid");
-    let start = process_start(pid);
+    let start = of(pid);
     let _stray = KillPids(vec![(pid, start.clone())]); // BORROW: .clone() keeps the start for the probe
     assert!(
         !gone(pid, &start),
@@ -682,8 +683,11 @@ async fn reap_signals_nothing_for_a_record_it_cannot_verify() {
             "{label}: the sweep did not run once"
         );
     }
-    assert!(!gone(record.pid(), record.start()), "the child was ended");
-    assert!(!gone(other_record.pid(), other_record.start()));
+    assert!(
+        !gone_as_recorded(record.pid(), record.start()),
+        "the child was ended"
+    );
+    assert!(!gone_as_recorded(other_record.pid(), other_record.start()));
 
     // The positive control: the true record is signalled, by the ladder, in the child's group.
     let recorder = Arc::new(Recorder::default());
@@ -711,7 +715,7 @@ async fn reap_signals_nothing_for_a_record_it_cannot_verify() {
             signal: Signal::KILL.as_raw()
         }
     );
-    assert!(gone(record.pid(), record.start()));
+    assert!(gone_as_recorded(record.pid(), record.start()));
     assert_eq!(pid, record.pid());
 }
 
@@ -756,8 +760,8 @@ async fn a_stopped_and_a_reaped_tree_leave_no_survivor() {
     let _cleanup = KillGroups::in_dir(records.path());
     let tree = read_tree(&pidfile).await;
     let starts = tree.starts();
-    let _detached = KillPids(vec![(tree.detached, process_start(tree.detached))]);
-    let in_group: Vec<(u32, ProcessStart)> = starts
+    let _detached = KillPids(vec![(tree.detached, of(tree.detached))]);
+    let in_group: Vec<(u32, Start)> = starts
         .iter()
         .filter(|(pid, _)| *pid != tree.detached)
         .cloned() // BORROW: .cloned() copies the starts for the poll
@@ -786,8 +790,8 @@ async fn a_stopped_and_a_reaped_tree_leave_no_survivor() {
         .expect("a child");
     let _spawner_cleanup = KillGroups::in_dir(records.path());
     let tree = read_tree(&pidfile).await;
-    let _detached = KillPids(vec![(tree.detached, process_start(tree.detached))]);
-    let in_group: Vec<(u32, ProcessStart)> = tree
+    let _detached = KillPids(vec![(tree.detached, of(tree.detached))]);
+    let in_group: Vec<(u32, Start)> = tree
         .starts()
         .into_iter()
         .filter(|(pid, _)| *pid != tree.detached)
@@ -815,7 +819,7 @@ async fn a_stopped_and_a_reaped_tree_leave_no_survivor() {
 /// group.
 struct Killer {
     pidfile: PathBuf,
-    noted: Mutex<Option<(u32, ProcessStart)>>,
+    noted: Mutex<Option<(u32, Start)>>,
     markers: Mutex<Vec<String>>,
 }
 
@@ -839,12 +843,14 @@ impl StraySweeper for Killer {
                 if written
                     && pid > 1
                     && pid != std::process::id()
-                    && start != ProcessStart::Unavailable
-                    && process_start(pid) == start
+                    && start != Start::Unavailable
+                    && of(pid) == start
                     // EXPLICIT: single-pid kill of a process this test spawned, re-verified by its start time
                     && kill_process(target, Signal::KILL).is_ok() =>
             {
-                StrayProcess::new(pid, start).into_iter().collect()
+                StrayProcess::new(pid, as_recorded(&start))
+                    .into_iter()
+                    .collect()
             }
             Some(_) | None => Vec::new(),
         }
@@ -879,7 +885,7 @@ async fn the_sweeper_is_called_once_after_kill_group_and_run_stray_names_its_kil
         .expect("a child");
     let _cleanup = KillGroups::in_dir(records.path());
     let tree = read_tree(&pidfile).await;
-    let detached = (tree.detached, process_start(tree.detached));
+    let detached = (tree.detached, of(tree.detached));
     *killer.noted.lock().expect("a lock") = Some(detached.clone()); // BORROW: .clone() gives the sweeper its own copy
     let _detached = KillPids(vec![detached.clone()]); // BORROW: .clone() gives the cleanup its own copy
     let exit = child.stop().await.expect("an exit");
@@ -1104,7 +1110,7 @@ async fn a_pre_stop_command_leaves_nothing_in_its_group() {
         .trim()
         .parse()
         .expect("a pid");
-    let start = process_start(pid);
+    let start = of(pid);
     let _left = KillPids(vec![(pid, start.clone())]); // BORROW: .clone() gives the cleanup its own start
     settle("what the pre-stop command left to be gone", HANG, {
         let left = [(pid, start)];
@@ -1186,35 +1192,36 @@ async fn the_parents_environment_reaches_neither_the_child_nor_its_pre_stop() {
     );
 }
 
-/// Guards: I22 — `reap` refuses a record whose process the operating system puts in another group than the record names, though the pid and the start time verify. Oracle: the report names `GroupMismatch`, and the child, which is in the test's own group, is alive after the reap; getpgid(2) for the group of a process that never called setpgid. No group of that number exists to signal, so the refusal in the report is what shows the check.
+/// Guards: I22 — `reap` refuses a record whose process the operating system puts in another group than the record names, though the pid and the start time verify. Oracle: the report names `GroupMismatch`, and the child, which moved into the test's own group and whose record is the true one the supervisor wrote, is alive after the reap; getpgrp(2) for the group the child joined. No group of its record's number exists to signal any more, so the refusal in the report is what shows the check.
 /// Bite: skip the check that the process leads the group the record names.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reap_refuses_a_record_whose_group_the_process_does_not_lead() {
     let records = tempfile::tempdir().expect("a temp dir");
+    let work = tempfile::tempdir().expect("a temp dir");
+    let ready = work.path().join("ready");
+    let ready_arg = ready.to_str().expect("a UTF-8 path");
+    let own_group = getpgrp().as_raw_nonzero().get().to_string();
+    // The child leads the group the supervisor gave it, then joins the test's own, so the record
+    // it wrote names a group that its process no longer leads.
+    let script = "use POSIX; POSIX::setpgid(0, $ARGV[0]) or die $!; open(F, '>', $ARGV[1]); close F; sleep 30";
     let (spawner, _events) = supervisor();
-    let template = spawner
+    let child = spawner
         .spawn(
-            request(&["sleep", "30"], records.path())
-                .build()
-                .expect("a request"),
+            request(
+                &["perl", "-e", script, own_group.as_str(), ready_arg],
+                records.path(),
+            )
+            .build()
+            .expect("a request"),
         )
         .expect("a child");
     let _cleanup = KillGroups::in_dir(records.path());
-    let (_, json, _) = only_record(records.path());
-    // A child that stays in the test's own group, with a record that says it leads its own.
-    let work = tempfile::tempdir().expect("a temp dir");
-    let mut bystander = Bystander::spawn(&work.path().join("bystander"), false);
-    let pid = bystander.pid();
-    let mut forged = json.clone(); // BORROW: .clone() forges a copy and leaves the true record alone
-    if let Some(map) = forged.as_object_mut() {
-        map.insert("pid".to_owned(), json!(pid));
-        map.insert("pgid".to_owned(), json!(pid));
-        map.insert(
-            "start".to_owned(),
-            serde_json::to_value(process_start(pid)).expect("JSON"),
-        );
-    }
-    let record: ChildRecord = serde_json::from_value(forged).expect("a forged record");
+    until("the child to join the test's group", HANG, || {
+        ready.exists()
+    });
+    let (_, _, record) = only_record(records.path());
+    let pid = record.pid();
+    let _left = KillPids(vec![(pid, of(pid))]);
 
     let recorder = Arc::new(Recorder::default());
     // TRAIT_OBJECT: the supervisor takes its sink as a trait object
@@ -1225,12 +1232,12 @@ async fn reap_refuses_a_record_whose_group_the_process_does_not_lead() {
         .reap(None, &record, &stop_spec(None, 200))
         .await
         .expect("a report");
-    let alive_after = bystander.alive();
-    let heard = bystander.caught();
     assert_eq!(report.refusal, Some(ReapRefusal::GroupMismatch));
-    assert!(alive_after, "the bystander was ended");
-    assert!(heard.is_empty(), "the bystander caught {heard:?}");
-    drop(template);
+    assert!(
+        !gone_as_recorded(pid, record.start()),
+        "the child was ended"
+    );
+    drop(child);
 }
 
 /// Guards: R01 §escalation (the events of a child that exits by itself) — a child that exits with no stop reports `process.spawned`, the one `sweep` step, then `process.exited`, each validating against the published schema. Oracle: the literal ordered list written here.

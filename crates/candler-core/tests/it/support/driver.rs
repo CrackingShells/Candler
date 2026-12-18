@@ -191,7 +191,6 @@ impl<D: HarnessDriver> HarnessDriver for Graced<D> {
     }
 }
 
-
 /// The quiet harness with a live reader that reads Claude Code's stream-json, and an end of its
 /// own: the exit classifies as completed and the observed end as an agent error, so the end a run
 /// records says which of the two the core asked.
