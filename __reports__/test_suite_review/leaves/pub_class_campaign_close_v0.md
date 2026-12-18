@@ -64,18 +64,33 @@ for the core alone was $50–70.
 
 ## What the code shows
 
-These are measured on the diff of product sources (`crates/*/src`, test files and test-support
-crates excluded) against `origin/main` `7b2b9a52`. They cover interlude 2 and this campaign.
+Counted over the product sources of each crate (`crates/<crate>/src`, without `tests.rs`, `tests/`
+and `test_support/`) at `origin/main` `7b2b9a52` and at the tip. These numbers cover interlude 2
+together with this campaign. A declaration is a `fn`, `struct`, `enum`, `trait`, `type`, `const`,
+`static` or `mod` line. "Public" means plain `pub`, and "crate-private" means `pub(crate)` or
+`pub(super)`.
 
-| Measure | Count |
-|---|---:|
-| `pub` item declarations narrowed to `pub(crate)` or private (counted by kind and name) | about 500 |
-| `pub` items deleted as dead (R-DEAD) | 23 |
-| Product files touched | 148 |
-| Rows ruled API and documented (I5), as the leaf tables give them | about 135 |
+| Crate | Public, main | Public, tip | Crate-private, main | Crate-private, tip |
+|---|---:|---:|---:|---:|
+| candler-core | 1,362 | 713 | 224 | 834 |
+| candler-harness | 166 | 157 | 2 | 10 |
+| candler-harness-claude-code | 25 | 12 | 37 | 50 |
+| candler-harness-opencode | 15 | 9 | 20 | 24 |
+| candler, candler-schemas | unchanged | | | |
 
-The per-leaf tables differ in shape, so the API count is approximate. The leaf reports hold the
-row-by-row verdicts.
+- **candler-core.** Its public declarations fell by 649. About 610 moved to crate-private, and
+  about 40 left the product sources: the 23 dead items deleted under R-DEAD, plus test-only
+  helpers that moved into tests.
+- **The harness crates.** About 30 declarations went private.
+- **The surface itself is smaller still.** These are declaration counts, not the reachable API.
+  A `pub` item inside a private module counts as public here, so 713 is an upper bound on
+  candler-core's API.
+- **API rows.** The rows ruled API and documented (I5) number about 135, as the leaf tables give
+  them. The tables differ in shape, so this figure is approximate. The leaf reports hold the
+  row-by-row verdicts.
+
+An earlier draft of this report gave "about 500" narrowed. It counted by kind and name, so
+items sharing a name were counted once.
 
 ## Tests on the tip
 
@@ -162,7 +177,8 @@ the rule for what a crate exposes and applies it to every crate of the workspace
   `candler-test-core`.
 - **Every test-only `pub` item classified,** about 480 rows across `candler-core`,
   `candler-harness` and the two drivers:
-  - about 500 declarations are now `pub(crate)` or private;
+  - candler-core's public declarations fall from 1,362 to 713, and the harness crates lose about
+    30;
   - 23 dead items are deleted;
   - each API item kept has a doc comment and a README row.
 - **Guards follow the code.** A guard of an internal step now sits beside it, in a lib
