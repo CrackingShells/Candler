@@ -379,7 +379,7 @@ impl Output {
 
 /// Where the gateway forwards to, and how it trusts it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UpstreamConfig {
+pub(crate) struct UpstreamConfig {
     host: String,
     port: u16,
     ca_pem: Option<Vec<u8>>,
@@ -388,7 +388,7 @@ pub struct UpstreamConfig {
 impl UpstreamConfig {
     /// Starts a configuration; `host` must be set before it builds.
     #[must_use]
-    pub fn builder() -> UpstreamConfigBuilder {
+    pub(crate) fn builder() -> UpstreamConfigBuilder {
         UpstreamConfigBuilder::default()
     }
 
@@ -412,7 +412,7 @@ impl UpstreamConfig {
 
 /// Builds an [`UpstreamConfig`].
 #[derive(Debug, Clone, Default)]
-pub struct UpstreamConfigBuilder {
+pub(crate) struct UpstreamConfigBuilder {
     host: Option<String>,
     port: Option<u16>,
     ca_pem: Option<Vec<u8>>,
@@ -421,7 +421,7 @@ pub struct UpstreamConfigBuilder {
 impl UpstreamConfigBuilder {
     /// Sets the upstream's host name; the certificate must be valid for it.
     #[must_use]
-    pub fn host(mut self, host: &str) -> Self {
+    pub(crate) fn host(mut self, host: &str) -> Self {
         // BORROW: .to_owned() keeps the host
         self.host = Some(host.to_owned());
         self
@@ -429,7 +429,7 @@ impl UpstreamConfigBuilder {
 
     /// Sets the upstream's port; the default is 443.
     #[must_use]
-    pub const fn port(mut self, port: u16) -> Self {
+    pub(crate) const fn port(mut self, port: u16) -> Self {
         self.port = Some(port);
         self
     }
@@ -437,7 +437,7 @@ impl UpstreamConfigBuilder {
     /// Sets the certificate authority, in PEM, that the upstream's certificate must chain to.
     /// Without it the sidecar uses the image's system bundle.
     #[must_use]
-    pub fn ca_pem(mut self, pem: Vec<u8>) -> Self {
+    pub(crate) fn ca_pem(mut self, pem: Vec<u8>) -> Self {
         self.ca_pem = Some(pem);
         self
     }
@@ -447,7 +447,7 @@ impl UpstreamConfigBuilder {
     /// # Errors
     /// [`GatewayError::Config`] when `host` is not set, or holds a character outside letters,
     /// digits, `.`, `_` and `-`.
-    pub fn build(self) -> Result<UpstreamConfig, GatewayError> {
+    pub(crate) fn build(self) -> Result<UpstreamConfig, GatewayError> {
         let host = self.host.ok_or_else(|| GatewayError::Config {
             // BORROW: .to_owned() keeps the message
             detail: String::from("the upstream host is not set"),
@@ -468,7 +468,7 @@ impl UpstreamConfigBuilder {
 
 /// The nginx sidecar gateway: design B, an `--internal` network per job and one sidecar that
 /// holds the real token in a tmpfs file written through `docker exec -i`.
-pub struct DockerGateway {
+pub(crate) struct DockerGateway {
     image: ImageRef,
     upstream: UpstreamConfig,
     max_parallel: u32,
@@ -481,7 +481,7 @@ impl DockerGateway {
     /// `max_parallel` calls at once. Every docker command runs through `cli`, its process carrying
     /// `marker`; `sup` runs every command after `start`.
     #[must_use]
-    pub const fn new(
+    pub(crate) const fn new(
         image: ImageRef,
         upstream: UpstreamConfig,
         max_parallel: u32,
@@ -500,7 +500,7 @@ impl DockerGateway {
 
     /// The reader of the sidecar's logs.
     #[must_use]
-    pub fn logs(&self) -> GatewayLogs {
+    pub(crate) fn logs(&self) -> GatewayLogs {
         GatewayLogs {
             // BORROW: .clone() shares the runner
             runner: self.runner.clone(),
@@ -979,7 +979,7 @@ impl Gateway for DockerGateway {
 /// `Authorization` header or a prompt), the census and context lines of the model requests, and
 /// nginx's error log.
 #[derive(Clone)]
-pub struct GatewayLogs {
+pub(crate) struct GatewayLogs {
     runner: Runner,
     sup: Arc<Supervisor>,
 }
@@ -991,7 +991,7 @@ impl GatewayLogs {
     /// # Errors
     /// [`GatewayError::Start`] when `docker logs` fails, and [`GatewayError::Unavailable`] when
     /// the output reaches the client's capture limit and so may be cut short.
-    pub fn read_since<'a>(
+    pub(crate) fn read_since<'a>(
         &'a self,
         handle: &'a GatewayHandle,
         since: SystemTime,
@@ -1066,7 +1066,7 @@ pub(crate) fn render_egress(allowlist: &[HostPort]) -> String {
 /// The arguments of `docker create` for an egress proxy of `image` on `allow`, after `create`.
 /// The proxy has no network alias: the agents reach it by the address they are given.
 #[must_use]
-pub fn egress_create_args(
+pub(crate) fn egress_create_args(
     image: &str,
     job: &JobId,
     experiment: &Digest,

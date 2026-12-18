@@ -487,7 +487,7 @@ impl GatewayHandle {
     ///
     /// # Errors
     /// The text of the refusal when `network` is neither `internal` nor `bridge`.
-    pub fn agent_networks(
+    pub(crate) fn agent_networks(
         &self,
         job: &JobId,
         allowlist: Option<&[crate::resolve::steps::egress::HostPort]>,
@@ -529,7 +529,7 @@ impl GatewayHandle {
     /// The base url of one run: `<base_url>/r/<tag>/run/<run key>`. The gateway strips the prefix
     /// before the upstream and logs the tag and the run key, so a log line names its run.
     #[must_use]
-    pub fn run_base_url(&self, run: &RunKey) -> Url {
+    pub(crate) fn run_base_url(&self, run: &RunKey) -> Url {
         let text = format!(
             "{}/r/{}/run/{run}",
             // BORROW: explicit .as_str() instead of Deref coercion

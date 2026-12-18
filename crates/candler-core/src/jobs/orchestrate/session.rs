@@ -209,7 +209,7 @@ pub trait JobHost: Send + Sync {
     }
 }
 
-/// The host of a real job: the `docker` on `PATH` and a [`DockerGateway`] from the sidecar image
+/// The host of a real job: the `docker` on `PATH` and a `DockerGateway` from the sidecar image
 /// docker holds under the tag of the gateway's build context. Only a host made by
 /// [`DockerHost::with_controls`] knows that context; any other refuses a job that needs a gateway
 /// with `sidecar_image_missing`.
