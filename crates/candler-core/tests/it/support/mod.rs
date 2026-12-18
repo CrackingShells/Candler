@@ -9,6 +9,15 @@ pub use candler_test_core::fixtures::store as store_fixtures;
 #[expect(dead_code, reason = "each include site uses only part of the file")]
 #[path = "../../../src/test_support/container_stop.rs"]
 pub mod container_stop;
+#[path = "../../../src/test_support/docker.rs"]
+#[expect(dead_code, reason = "each include site uses only part of the file")]
+pub mod docker;
+#[expect(
+    dead_code,
+    unused_imports,
+    reason = "each include site uses only part of the file"
+)]
+#[path = "../../../src/test_support/gateway.rs"]
 pub mod gateway;
 pub mod harness_facts;
 #[path = "../../../src/test_support/hostports.rs"]
@@ -22,7 +31,11 @@ pub mod job_runtime;
 pub mod job_store;
 pub mod legacy_import;
 pub use crate::legacy::rules as legacy_rules;
-#[expect(dead_code, reason = "each include site uses only part of the file")]
+#[expect(
+    dead_code,
+    unused_imports,
+    reason = "each include site uses only part of the file"
+)]
 #[path = "../../../src/test_support/pins.rs"]
 pub mod pins;
 #[path = "../../../src/test_support/process.rs"]
@@ -32,7 +45,6 @@ pub mod process;
 pub mod run_plan;
 #[path = "../../../src/test_support/scan.rs"]
 pub mod scan;
-pub mod supervision_gates;
 #[path = "../../../src/test_support/test_image.rs"]
 pub mod test_image;
 pub use gateway::fake_docker;

@@ -1,4 +1,3 @@
-#![cfg(test)]
 //! The allowlist against a real daemon: one rig, eleven rows, each judged by the connection log of
 //! the target it concerns and never by the client's error.
 //!
@@ -15,6 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::test_support::events::Silent;
 use candler_core::isolation::docker::{ClientEnv, DockerCli as DockerClient};
 use candler_core::isolation::gateway::{
     ChildRecorder, DockerGateway, Gateway, GatewayStart, SecretError, SecretSource, SecretValue,
@@ -24,14 +24,13 @@ use candler_core::isolation::model::NetworkName;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::container::ContainerRecord;
 use candler_schemas::primitives::{Digest, RunKey};
-use candler_test_core::fakes::events::Silent;
 use candler_test_std::wait::{HANG, until};
 
-use crate::support::gateway::{
+use crate::test_support::gateway::{
     CELL_HEX, EXPERIMENT, FAKE_SCRIPT, PYTHON_IMAGE, SECRET_NAME, UPSTREAM_HOST, UPSTREAM_PORT,
     canary, docker, make_ca, make_server_cert, random_job,
 };
-use crate::support::test_image::{SIDECAR_CONTEXT, TESTAGENT_CONTEXT, TestImage};
+use crate::test_support::test_image::{SIDECAR_CONTEXT, TESTAGENT_CONTEXT, TestImage};
 
 /// The listed names. Port 8080 belongs to one host, 9443 is shared, the last three resolve to
 /// loopback, link-local and, at first, to a decoy; `multi.test` answers two addresses, the first
@@ -688,7 +687,7 @@ async fn egress_allowlist_holds_on_a_real_daemon() {
     let ip_resolver = ip_on(&resolver, &egress_net);
 
     // One proxy for the allowlist, made from the core's arguments plus the rig's resolver.
-    let list = crate::support::pins::hostports(&LISTED_SORTED);
+    let list = crate::test_support::hostports::hostports(&LISTED_SORTED);
     let allow = NetworkName::allow_for(&job, &list);
     let allow_id = must(
         &[

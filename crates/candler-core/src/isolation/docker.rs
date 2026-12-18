@@ -186,7 +186,7 @@ impl ClientEnv {
 
     /// The pairs, in the order they were given.
     #[must_use]
-    pub fn pairs<'a>(&'a self) -> &'a [(String, String)] {
+    pub(crate) fn pairs<'a>(&'a self) -> &'a [(String, String)] {
         // BORROW: explicit .as_slice() instead of Deref coercion
         self.pairs.as_slice()
     }

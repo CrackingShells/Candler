@@ -5,7 +5,6 @@
 //! then allows it in the [`AllowlistDriver`], which refuses any other id. Every destroy goes
 //! through the [`ContainerGuard`]. The one signal the test sends is the SIGKILL to the supervisor
 //! it spawned and holds a `Child` of.
-#![cfg(test)]
 
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::Path;
@@ -15,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use candler_test_std::wait::HANG;
 
+use crate::test_support::docker_fakes::{AllowlistDriver, CleanupDestroyer, FakeJobView};
 use candler_core::isolation::container::guard::{ContainerGuard, LostProof};
 use candler_core::isolation::docker::{ClientEnv, DockerCli};
 use candler_core::isolation::driver::{DestroyDriver, DockerDriver};
@@ -31,20 +31,17 @@ use candler_core::supervise::platform::process_start;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::{JobEnd, JobState};
 use candler_schemas::primitives::JobId;
-use candler_test_core::fakes::docker::{AllowlistDriver, CleanupDestroyer, FakeJobView};
 
-use crate::support;
+use crate::test_support::gateway::{canary, client_env, random_job};
+use crate::test_support::job_store::job_record;
+use crate::test_support::scan::assert_clean;
 
-use support::assert_clean;
-use support::gateway::{canary, client_env, random_job};
-use support::job_runtime::{job_spec, services};
-use support::job_store::job_record;
-use support::supervision_gates::{
+use super::gates::{
     ENV_AGENT, ENV_JOB, ENV_SIDECAR, ENV_STORE, ENV_TOKEN, ENV_WORK, TEST_LABEL, daemon_up,
-    gates_body, label_of, labelled, make_certs, marked, network_exists, require_python_image,
-    run_fake, run_key, running,
+    gates_body, job_spec, label_of, labelled, make_certs, marked, network_exists,
+    require_python_image, run_fake, run_key, running, services,
 };
-use support::test_image::{SIDECAR_CONTEXT, TESTAGENT_CONTEXT, TestImage};
+use crate::test_support::test_image::{SIDECAR_CONTEXT, TESTAGENT_CONTEXT, TestImage};
 
 /// How long the supervisor child may take to start the gateway and the agent.
 const READY_LIMIT: Duration = Duration::from_secs(120);

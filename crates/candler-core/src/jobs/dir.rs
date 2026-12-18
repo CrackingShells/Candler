@@ -208,7 +208,7 @@ impl JobDir {
 
     /// The directory of the records of control calls; the children reader never reads it.
     #[must_use]
-    pub fn control_dir(&self) -> PathBuf {
+    pub(crate) fn control_dir(&self) -> PathBuf {
         self.path.join(CONTROL_DIR)
     }
 

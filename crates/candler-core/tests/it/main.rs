@@ -11,7 +11,6 @@ mod guard_agent_config;
 mod guard_analysis_report;
 mod guard_analysis_summary;
 mod guard_assert_clean;
-mod guard_container_e2e;
 mod guard_detach;
 mod guard_evaluate_job;
 mod guard_frames;

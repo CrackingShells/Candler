@@ -24,6 +24,11 @@ pub(crate) mod docker_fakes;
 pub(crate) mod driver;
 #[cfg(unix)]
 pub(crate) mod events;
+#[expect(
+    unused_imports,
+    reason = "each include site uses only part of the file"
+)]
+pub(crate) mod gateway;
 pub(crate) mod hostports;
 #[expect(
     unused_imports,
@@ -60,6 +65,5 @@ pub(crate) mod test_image;
 pub(crate) mod vectors;
 pub(crate) mod wiring;
 pub(crate) use docker::fake_docker;
-#[expect(dead_code, reason = "each include site uses only part of the file")]
 pub(crate) mod scan;
 pub(crate) use scan::scan;

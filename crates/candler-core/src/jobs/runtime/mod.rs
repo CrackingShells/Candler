@@ -139,3 +139,6 @@ pub fn supervise_entry<'a>(
 ) -> BoxFuture<'a, Result<JobOutcome, RuntimeError>> {
     Box::pin(session::run(entry, body))
 }
+
+#[cfg(test)]
+mod tests;

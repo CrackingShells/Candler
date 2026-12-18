@@ -6,7 +6,6 @@
 //! inspects runs in control containers it creates with `docker create`, labelled
 //! `candler.test=env_image`. Every container and image it created is removed by exact id, by
 //! [`Created::finish`] and, when a test panics first, by its `Drop`.
-#![cfg(test)]
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -14,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
+use crate::test_support::events::Silent;
 use candler_core::isolation::docker::{ClientEnv, DockerCli};
 use candler_core::isolation::image::{
     BuildSetting, DockerImageService, ImageAssets, ImageService, LockDigest, LockRequest,
@@ -22,7 +22,6 @@ use candler_core::isolation::image::{
 use candler_core::isolation::model::ImageRef;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
-use candler_test_core::fakes::events::Silent;
 use serde_json::{Value, json};
 use sha2::Digest as _;
 

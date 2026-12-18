@@ -5,7 +5,6 @@
 //! test-side allowlist, and tears down only what carries its own job label. The upstream is a
 //! Python-stdlib TLS server (`fixtures/gateway/tls_upstream.py`) with a certificate made by the
 //! `openssl` CLI; the only token is a random canary.
-#![cfg(test)]
 
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt as _;
@@ -14,6 +13,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::test_support::docker_fakes::{AllowlistDriver, CleanupDestroyer, FakeJobView};
+use crate::test_support::events::Silent;
 use candler_core::isolation::container::guard::ContainerGuard;
 use candler_core::isolation::docker::{ClientEnv, DockerCli as DockerClient};
 use candler_core::isolation::driver::{DestroyDriver, DockerDriver};
@@ -27,13 +28,11 @@ use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::container::{ContainerRecord, ContainerRole};
 use candler_schemas::primitives::{Digest, JobId, RunKey};
 use candler_schemas::trace::EventKind;
-use candler_test_core::fakes::docker::{AllowlistDriver, CleanupDestroyer, FakeJobView};
-use candler_test_core::fakes::events::Silent;
 use candler_test_std::oracle::assert_clean;
 
 // The helpers the supervision gates share.
-use crate::support::gateway as gateway_support;
-use crate::support::test_image::{SIDECAR_CONTEXT, TESTAGENT_CONTEXT, TestImage};
+use crate::test_support::gateway as gateway_support;
+use crate::test_support::test_image::{SIDECAR_CONTEXT, TESTAGENT_CONTEXT, TestImage};
 
 use gateway_support::{
     CELL_HEX, EXPERIMENT, FAKE_SCRIPT, PYTHON_IMAGE, Ran, SECRET_NAME, UPSTREAM_HOST,
