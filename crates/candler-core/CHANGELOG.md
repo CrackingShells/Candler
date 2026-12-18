@@ -7,6 +7,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.0](https://github.com/CrackingShells/Candler/compare/v0.24.0...v0.25.0) - 2026-12-18
+
+### Documentation
+
+- *(test-suite)* bring the core and harness READMEs to the narrowed API
+- *(test-suite)* unlink the now private order and close rule
+- *(test-suite)* unlink the now private hardening limits
+
+### Refactoring
+
+- *(test-suite)* [**breaking**] make the SecretValue constructor internal
+- *(test-suite)* [**breaking**] make the run seal internal to candler-core
+- *(test-suite)* [**breaking**] narrow the last held items, one liveness probe
+- *(test-suite)* [**breaking**] narrow the items the merged rigs held, move R4 in
+- *(test-suite)* [**breaking**] make Runtime opaque, move its guards into the lib
+- *(test-suite)* [**breaking**] make the file collector of core private
+- *(test-suite)* [**breaking**] keep the gateway steps private
+- *(test-suite)* [**breaking**] narrow the runner, jobs and isolation rigs seams
+- *(test-suite)* [**breaking**] make the job lock state of core private
+- *(test-suite)* [**breaking**] make the process start reader of core private
+- *(test-suite)* [**breaking**] narrow lost::recover and unlink its docs
+- *(test-suite)* [**breaking**] narrow two items no test names
+- *(test-suite)* [**breaking**] keep only the API of runner public
+- *(test-suite)* [**breaking**] delete the unused TreeJson alias of runner
+- *(test-suite)* [**breaking**] make the hardening limits private
+- *(test-suite)* [**breaking**] keep only the API of isolation model image public
+- *(test-suite)* [**breaking**] delete the unused container user constant
+- *(test-suite)* [**breaking**] keep only the API of isolation gateway public
+- *(test-suite)* [**breaking**] drop the dead gateway and docker client items
+- *(test-suite)* [**breaking**] keep only the API of evaluation harness public
+- *(test-suite)* [**breaking**] narrow JobEvents::append, drop its failure state
+- *(test-suite)* [**breaking**] keep only the API of jobs public
+- *(test-suite)* delete the unreached orchestration code of jobs
+- *(test-suite)* [**breaking**] keep only the API of supervise public
+- *(test-suite)* [**breaking**] keep the comparability verdict private
+- *(test-suite)* build the egress list by hand in the guard tests
+- *(test-suite)* [**breaking**] keep the preflight steps private
+- *(test-suite)* [**breaking**] keep SessionRefusal::check private
+- *(test-suite)* fix lints of the inputs guards
+- *(test-suite)* [**breaking**] keep egress settle private
+- *(test-suite)* [**breaking**] keep EgressRefusal::detail private
+- *(test-suite)* [**breaking**] keep Layered and the egress detail private
+- *(test-suite)* [**breaking**] keep only the API of inputs public
+- *(test-suite)* [**breaking**] remove the unused run caps
+- *(test-suite)* [**breaking**] move the container e2e guards into the crate
+- *(test-suite)* [**breaking**] keep only the API of isolation_container public
+- *(test-suite)* [**breaking**] move the import mapping guards beside import
+- *(test-suite)* [**breaking**] keep only the API of data public
+- *(test-suite)* [**breaking**] remove the unused import helpers
+- *(test-suite)* [**breaking**] keep only the API of analysis public
+
+### Style
+
+- *(test-suite)* format the merged evaluation and harness tests
+
 ## [0.24.0](https://github.com/CrackingShells/Candler/compare/v0.23.0...v0.24.0) - 2026-12-17
 
 ### Documentation

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.0](https://github.com/CrackingShells/Candler/compare/v0.24.0...v0.25.0) - 2026-12-18
+
+### Documentation
+
+- *(test-suite)* bring the core and harness READMEs to the narrowed API
+
+### Refactoring
+
+- *(test-suite)* [**breaking**] make the file collector of core private
+- *(test-suite)* [**breaking**] keep only the API of the harness crate public
+
+### Style
+
+- *(test-suite)* format the merged evaluation and harness tests
+
 ## [0.24.0](https://github.com/CrackingShells/Candler/compare/v0.23.0...v0.24.0) - 2026-12-17
 
 ### Refactoring
