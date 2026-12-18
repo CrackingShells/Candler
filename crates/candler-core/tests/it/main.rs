@@ -19,7 +19,6 @@ mod guard_ref_context;
 mod guard_reference_pin;
 mod guard_resolve;
 mod guard_resolve_surface;
-mod guard_run_exec;
 mod guard_seams;
 mod guard_secrets_step;
 mod guard_settings_out_of_cell;

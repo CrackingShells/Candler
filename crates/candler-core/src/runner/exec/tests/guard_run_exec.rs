@@ -1,9 +1,8 @@
-#![cfg(test)]
 //! Guards for executing a run: the table of how a run ends, and the order in which a run is
 //! sealed. The expected values are literals or recorded files; the tests import neither the
 //! store's layout nor the experiment paths.
 
-use crate::support;
+use crate::test_support as support;
 use candler_test_std::oracle::file_list;
 
 use std::collections::BTreeSet;
@@ -13,16 +12,16 @@ use std::io::Write;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
-use candler_core::runner::exec::seal::{
+use crate::runner::exec::seal::{
     RawStreamFile, SealProgress, SealStep, seal_run, seal_run_observed,
 };
-use candler_core::store::run::{Existing, RunWriter};
-use candler_core::store::{Store, StoreError};
+use crate::store::run::{Existing, RunWriter};
+use crate::store::{Store, StoreError};
+use crate::test_support::manifest::plain;
 use candler_schemas::execution::RunTree;
 use candler_schemas::primitives::Digest;
 use candler_schemas::raw::StreamName;
 use candler_schemas::trace::TraceFile;
-use candler_test_core::fixtures::manifest::plain;
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use serde_json::json;
@@ -258,5 +257,5 @@ fn b30_sealed_layout_and_done_last() {
     let found = support::scan(control.path(), needle).expect("scan the control");
     assert_eq!(found.hits.len(), 1, "the positive control is found");
     let root_text = root.path().to_str().expect("a UTF-8 temporary root");
-    support::assert_clean(root.path(), root_text);
+    support::scan::assert_clean(root.path(), root_text);
 }

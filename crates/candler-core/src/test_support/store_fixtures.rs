@@ -1,14 +1,11 @@
-//! Runs stored through the producers that store them: [`RunWriter`] and [`seal_run`].
-
-use std::ops::ControlFlow;
-use std::path::Path;
+//! Runs stored through the producers that store them: the steps of [`RunWriter`], written in the
+//! order a consumer writes a run.
 
 use candler_schemas::execution::{RunManifest, RunTree};
 use candler_schemas::primitives::{NameVersion, RunKey};
 use candler_schemas::trace::{TraceFile, TraceHeader};
 
 use super::manifest::RunSpec;
-use candler_core::runner::exec::seal::{SealStep, seal_run, seal_run_observed};
 use candler_core::store::Store;
 use candler_core::store::run::{Existing, RunWriter};
 
@@ -27,22 +24,21 @@ fn empty_trace() -> TraceFile {
 /// Panics when the run already exists or a step of the seal fails.
 pub fn seal(store: &Store, manifest: &RunManifest) {
     let tree = RunTree::builder().build().expect("an empty tree");
-    // An empty tree names no file, so the workspace is never read.
-    seal_files(store, manifest, Path::new("/"), &tree);
-}
-
-/// Seals the run of `manifest` in `store` as the runner does: each output file of `tree` is read
-/// below `workspace` and stored as a blob, then the manifest, the tree, an empty trace and
-/// `run.done` are written.
-///
-/// # Panics
-///
-/// Panics when the run already exists or a step of the seal fails.
-pub fn seal_files(store: &Store, manifest: &RunManifest, workspace: &Path, tree: &RunTree) {
-    let writer = RunWriter::create(store, manifest, Existing::Refuse)
+    let mut writer = RunWriter::create(store, manifest, Existing::Refuse)
         .unwrap_or_else(|e| panic!("run {} starts: {e}", manifest.run()));
-    seal_run(writer, workspace, manifest, tree, &[], &empty_trace())
-        .unwrap_or_else(|e| panic!("run {} seals: {e}", manifest.run()));
+    let run = manifest.run();
+    writer
+        .manifest(manifest)
+        .unwrap_or_else(|e| panic!("run {run} seals: {e}"));
+    writer
+        .tree(&tree)
+        .unwrap_or_else(|e| panic!("run {run} seals: {e}"));
+    writer
+        .trace(&empty_trace())
+        .unwrap_or_else(|e| panic!("run {run} seals: {e}"));
+    writer
+        .done()
+        .unwrap_or_else(|e| panic!("run {run} seals: {e}"));
 }
 
 /// Seals the run of `run` into `store`, holding no output, and returns its key.
@@ -65,24 +61,10 @@ pub fn sealed(store: &Store, run: &RunSpec) -> RunKey {
 /// As [`sealed`].
 pub fn unsealed(store: &Store, run: &RunSpec) -> RunKey {
     let manifest = run.manifest();
-    let tree = RunTree::builder().build().expect("an empty tree");
-    let writer = RunWriter::create(store, &manifest, Existing::Refuse)
+    let mut writer = RunWriter::create(store, &manifest, Existing::Refuse)
         .unwrap_or_else(|e| panic!("run {} starts: {e}", manifest.run()));
-    seal_run_observed(
-        writer,
-        Path::new("/"),
-        &manifest,
-        &tree,
-        &[],
-        &empty_trace(),
-        |step| {
-            if step == SealStep::Manifest {
-                ControlFlow::Break(())
-            } else {
-                ControlFlow::Continue(())
-            }
-        },
-    )
-    .unwrap_or_else(|e| panic!("run {} stops after its manifest: {e}", manifest.run()));
+    writer
+        .manifest(&manifest)
+        .unwrap_or_else(|e| panic!("run {} stops after its manifest: {e}", manifest.run()));
     manifest.run().clone() // BORROW: the caller owns the key
 }
