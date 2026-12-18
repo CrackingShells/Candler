@@ -119,7 +119,7 @@ A change that makes any record valid before invalid is never a plain `fix(schema
 | `release-plz` | Versions, changelogs and releases from the commits | 0.4.3, as the release job pins it |
 | `cargo-nextest` | Running the tests | 0.9.150 |
 | `uv` | The evaluator helper's tests and lints, and the evaluation guards that run it | 0.9.18 |
-| Docker | The container guards (`guard_container_e2e`, ignored by default) | Docker Desktop or a Linux engine |
+| Docker | The container guards (the lib `tests::e2e` modules and `guard_cli_e2e`, ignored by default) | Docker Desktop or a Linux engine |
 | `python3` and `openssl` | The gateway's TLS fake in the container guards (`tests/fixtures/gateway/`) | Python 3.9 or later |
 
 ```

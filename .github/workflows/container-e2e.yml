@@ -1,6 +1,6 @@
-# The real-Docker guards (the guard_container_e2e and guard_cli_e2e modules
-# of the `it` test binaries; guard_cli_e2e covers `candler kill`) on a Linux
-# engine: the supervision gates that need the child subreaper, /proc and a host
+# The real-Docker guards (the `<module>::tests::e2e` modules of candler-core's
+# lib and the guard_cli_e2e module of candler's `it` test binary, which covers
+# `candler kill`) on a Linux engine: the supervision gates that need the child subreaper, /proc and a host
 # uid that differs from the container's. They are ignored by default and run
 # here only.
 name: container-e2e
@@ -64,5 +64,5 @@ jobs:
       - name: Run the container guards
         run: |
           filter=$(sed -n 's/^# filter: //p' .config/e2e-guards.txt)
-          cargo nextest run -p candler-core -p candler --test it -E "$filter" \
+          cargo nextest run -p candler-core -p candler --lib --test it -E "$filter" \
             --run-ignored only --no-tests=fail --no-fail-fast

@@ -17,7 +17,7 @@ test-group = "container-e2e-parallel"
 slow-timeout = { period = "60s", terminate-after = 3 }
 
 [[profile.default.overrides]]
-filter = "test(/^guard_container_e2e::/) | (test(/^guard_cli_e2e::/) & !test(/^guard_cli_e2e::shim_refusals::/))"
+filter = "test(/::tests::e2e::/) | (test(/^guard_cli_e2e::/) & !test(/^guard_cli_e2e::shim_refusals::/))"
 test-group = "container-e2e-serial"
 # A hang ceiling, not an oracle: a cold runner builds the harness images in whichever real-harness
 # guard runs first, and 12 periods are the 720 s the i8 guard had.
