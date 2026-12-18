@@ -6,8 +6,8 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::fakes::events::Silent;
-use crate::fixtures::template::built_in_place;
+use super::events::Silent;
+use super::template::built_in_place;
 use candler_core::evaluation::registry::{EnvironmentKey, EnvironmentStep, Registry};
 use candler_core::resolve::config::{Config, UserConfig};
 use candler_core::resolve::layers::ResolveInput;

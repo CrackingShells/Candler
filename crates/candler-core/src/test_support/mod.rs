@@ -22,6 +22,7 @@ pub(crate) mod docker;
 #[expect(dead_code, reason = "each include site uses only part of the file")]
 pub(crate) mod docker_fakes;
 pub(crate) mod driver;
+pub(crate) mod evaluator_env;
 #[cfg(unix)]
 pub(crate) mod events;
 #[expect(
@@ -35,7 +36,9 @@ pub(crate) mod hostports;
     reason = "each include site uses only part of the file"
 )]
 pub(crate) mod ids;
+pub(crate) mod job_evaluate;
 pub(crate) mod job_orchestrate;
+pub(crate) mod job_runtime;
 pub(crate) mod job_store;
 #[expect(
     dead_code,
@@ -59,10 +62,10 @@ pub(crate) mod run_plan;
 pub(crate) mod run_spec;
 pub(crate) mod sealed_run;
 pub(crate) mod session_rig;
-#[expect(dead_code, reason = "each include site uses only part of the file")]
 pub(crate) mod start;
 pub(crate) mod store_fixtures;
 #[cfg(unix)]
+pub(crate) mod template;
 pub(crate) mod test_image;
 pub(crate) mod vectors;
 pub(crate) mod wiring;

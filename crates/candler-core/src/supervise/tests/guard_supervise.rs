@@ -1,5 +1,4 @@
 //! Guards for the process supervisor: records, liveness, handles, events, stops and reaping.
-#![cfg(test)]
 
 use std::fmt::Write as _;
 use std::fs;
@@ -9,10 +8,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
-use candler_core::supervise::reap::ReapRefusal;
-use candler_core::supervise::spawn::{OutputSpec, SpawnRequest, SpawnRequestBuilder};
-use candler_core::supervise::stop::{Ended, StraySweeper};
-use candler_core::supervise::{EventSink, Supervisor};
+use crate::supervise::reap::ReapRefusal;
+use crate::supervise::spawn::{OutputSpec, SpawnRequest, SpawnRequestBuilder};
+use crate::supervise::stop::{Ended, StraySweeper};
+use crate::supervise::{EventSink, Supervisor};
 use candler_harness::spec::Framing;
 use candler_harness::spec::{Action, CommandSpec, HttpMethod, StopSignal, StopSpec};
 use candler_schemas::execution::{Envelope, StrayProcess};
@@ -24,13 +23,13 @@ use candler_test_std::wait::{HANG, until};
 use rustix::process::{Pid, Signal, getpgrp, kill_process};
 use serde_json::{Value, json};
 
-use candler_test_core::fakes::events::Recorder;
-use candler_test_core::fixtures::ids::run_key;
-use candler_test_core::fixtures::start::as_recorded;
+use crate::test_support::events::Recorder;
+use crate::test_support::ids::run_key;
+use crate::test_support::start::as_recorded;
 
-use crate::support;
-use crate::support::job_runtime::{all_gone, gone, gone_as_recorded, read_tree};
-use crate::support::process::{
+use crate::test_support as support;
+use crate::test_support::job_runtime::{all_gone, gone, gone_as_recorded, read_tree};
+use crate::test_support::process::{
     Bystander, KillGroups, KillPids, at, await_trap, caught, only_record, trapping_argv,
 };
 
@@ -239,7 +238,7 @@ async fn a_stopped_child_reports_each_step_in_order() {
     assert_eq!(at(last, &["payload", "group_empty"]), &json!(true));
 }
 
-/// Guards: Cond 2 (no secret reaches disk, an event or a `Debug` print) — a canary placed in the child's environment appears in no file under `record_dir`, no event and no `Debug` output of the request, the supervisor, the child or the exit, and the child did receive it. Oracle: `tests/support::assert_clean` scanning the written files, and a `printf` child that echoes the variable as the positive control.
+/// Guards: Cond 2 (no secret reaches disk, an event or a `Debug` print) — a canary placed in the child's environment appears in no file under `record_dir`, no event and no `Debug` output of the request, the supervisor, the child or the exit, and the child did receive it. Oracle: `tests/support::scan::assert_clean` scanning the written files, and a `printf` child that echoes the variable as the positive control.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_secret_in_the_environment_is_written_nowhere() {
     const CANARY: &str = "canary-7d3f9a51c2e84b06";
@@ -273,7 +272,7 @@ async fn a_secret_in_the_environment_is_written_nowhere() {
     let _cleanup = KillGroups::in_dir(records.path());
     writeln!(debug, "{child:?}\n{:?}", child.record()).expect("a write");
     // The record is read while it is on disk: the wait removes it.
-    support::assert_clean(records.path(), CANARY);
+    support::scan::assert_clean(records.path(), CANARY);
     let exit = child.stop().await.expect("an exit");
     writeln!(debug, "{exit:?}\n{echoed:?}").expect("a write");
 
@@ -285,7 +284,7 @@ async fn a_secret_in_the_environment_is_written_nowhere() {
         .join("\n");
     fs::write(scratch.path().join("events.jsonl"), events).expect("written");
     fs::write(scratch.path().join("debug.txt"), debug).expect("written");
-    support::assert_clean(scratch.path(), CANARY);
+    support::scan::assert_clean(scratch.path(), CANARY);
 }
 
 /// Guards: R01 §escalation (wait ends by exit plus the grace) — a grandchild in another session that holds the child's standard output does not hold `wait`: it returns while the grandchild is still alive, and the frames written before the cut-off are kept. Oracle: a signal-0 probe of the grandchild's own pid, which it wrote to a file, after `wait` returned, with the held pipe proved by its `ready` line in the raw file. Bite: `wait` that joins the output pumps without the cut-off returns only when the grandchild ends, so the probe finds it gone.
@@ -332,7 +331,7 @@ async fn a_grandchild_holding_the_pipe_does_not_hold_wait() {
 }
 
 /// A request that fails or ignores its pre-stop and a child that ignores `TERM`.
-async fn stop_after_failed_pre_stop(action: Action) -> candler_core::supervise::stop::Exit {
+async fn stop_after_failed_pre_stop(action: Action) -> crate::supervise::stop::Exit {
     let records = tempfile::tempdir().expect("a temp dir");
     let ready = records.path().join("ready");
     let ready_arg = ready.to_str().expect("a UTF-8 path");

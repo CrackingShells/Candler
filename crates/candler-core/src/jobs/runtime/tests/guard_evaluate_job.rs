@@ -4,20 +4,19 @@
 //! the guards of the job runtime run theirs, because it makes itself a session leader and the
 //! subreaper of its descendants. The plug-ins run for real, from `python/candler-evaluator` under
 //! `uv run --frozen`.
-#![cfg(test)]
 #![cfg(unix)]
 
-use crate::support;
-use crate::support::job_evaluate;
+use crate::test_support as support;
+use crate::test_support::job_evaluate;
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::time::Duration;
 
-use candler_core::evaluation::engine::RunSelection;
-use candler_core::jobs::lost::{JobLiveness, classify};
-use candler_core::jobs::model::{EvaluateSpec, JobSpecFile};
-use candler_core::store::Store;
+use crate::evaluation::engine::RunSelection;
+use crate::jobs::lost::{JobLiveness, classify};
+use crate::jobs::model::{EvaluateSpec, JobSpecFile};
+use crate::store::Store;
 use candler_schemas::execution::{EventPayload, JobEnd};
 use candler_test_std::lock::is_held;
 use job_evaluate::{EvalRig, end_of, events_of, wait_exit};
@@ -134,7 +133,12 @@ async fn e1_the_evaluate_job_ends_with_one_outcome_event_per_committed_record() 
     let suite = rig.suite("suite_pool_ok.toml", &[]);
     let spec = rig.spec(&suite, RunSelection::Glob("*-r{6,12}-a1".to_owned()));
     let (job, dir) = rig.job(1);
-    let mut child = rig.start(&job, &spec, "guard_evaluate_job::evaluate_child", None);
+    let mut child = rig.start(
+        &job,
+        &spec,
+        "jobs::runtime::tests::guard_evaluate_job::evaluate_child",
+        None,
+    );
     let status = wait_exit(&mut child, Duration::from_secs(180)).expect("the job ends");
     assert!(status.success(), "{status:?}: {}", rig.child_err());
 
@@ -236,7 +240,12 @@ async fn e1_the_evaluate_job_refuses_a_changed_suite_and_zero_slots() {
     text.push_str("# edited after the spec was written\n");
     fs::write(&suite, text).expect("the suite writes");
     let (job, dir) = rig.job(2);
-    let mut child = rig.start(&job, &spec, "guard_evaluate_job::evaluate_child", None);
+    let mut child = rig.start(
+        &job,
+        &spec,
+        "jobs::runtime::tests::guard_evaluate_job::evaluate_child",
+        None,
+    );
     let status = wait_exit(&mut child, Duration::from_secs(60)).expect("the job ends");
     assert!(status.success(), "{status:?}: {}", rig.child_err());
     assert_failed_before_any_process(&rig, &dir);
@@ -254,7 +263,7 @@ async fn e1_the_evaluate_job_refuses_a_changed_suite_and_zero_slots() {
     let mut child = rig.start(
         &job,
         &spec,
-        "guard_evaluate_job::evaluate_child",
+        "jobs::runtime::tests::guard_evaluate_job::evaluate_child",
         Some("[slots]\nevaluators = 0\n"),
     );
     let status = wait_exit(&mut child, Duration::from_secs(60)).expect("the job ends, not hangs");
@@ -269,7 +278,7 @@ async fn e1_the_evaluate_job_refuses_a_changed_suite_and_zero_slots() {
 
 /// Checks that the job of `dir` ended `failed`, planned nothing, started no process and committed
 /// no outcome file.
-fn assert_failed_before_any_process(rig: &EvalRig, dir: &candler_core::jobs::dir::JobDir) {
+fn assert_failed_before_any_process(rig: &EvalRig, dir: &crate::jobs::dir::JobDir) {
     let events = events_of(dir);
     assert_eq!(end_of(&events), Some(JobEnd::Failed));
     assert!(
@@ -321,7 +330,12 @@ async fn e3_a_setsid_term_ignoring_stray_of_an_evaluator_is_dead_by_job_ended() 
     );
     let spec = rig.spec(&suite, RunSelection::Glob("*-r6-a1".to_owned()));
     let (job, dir) = rig.job(4);
-    let mut child = rig.start(&job, &spec, "guard_evaluate_job::evaluate_child", None);
+    let mut child = rig.start(
+        &job,
+        &spec,
+        "jobs::runtime::tests::guard_evaluate_job::evaluate_child",
+        None,
+    );
 
     // Read the start time of the stray while it lives.
     let mut strays: Vec<(u32, Start)> = Vec::new();
@@ -381,7 +395,12 @@ async fn e3_a_lost_evaluate_job_is_recovered_and_its_evaluator_is_reaped() {
     );
     let spec = rig.spec(&suite, RunSelection::Glob("*-r6-a1".to_owned()));
     let (job, dir) = rig.job(5);
-    let mut child = rig.start(&job, &spec, "guard_evaluate_job::evaluate_child", None);
+    let mut child = rig.start(
+        &job,
+        &spec,
+        "jobs::runtime::tests::guard_evaluate_job::evaluate_child",
+        None,
+    );
 
     // A request is in flight once the plug-in has written its pid into its marks; the file can
     // exist before the pid is in it.
@@ -429,7 +448,10 @@ async fn e3_a_lost_evaluate_job_is_recovered_and_its_evaluator_is_reaped() {
     assert_eq!(end_of(&events_of(&dir)), None, "no `job.ended`");
     assert_eq!(classify(&dir).expect("a class"), JobLiveness::Lost);
 
-    let recovered = rig.recover(&job, "guard_evaluate_job::recover_child");
+    let recovered = rig.recover(
+        &job,
+        "jobs::runtime::tests::guard_evaluate_job::recover_child",
+    );
     assert!(recovered.contains("Recovered"), "{recovered}");
     until(
         &format!("the evaluator process the recovery left to be gone: {recovered}"),

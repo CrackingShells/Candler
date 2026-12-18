@@ -17,14 +17,14 @@ use candler_core::jobs::runtime::session::recover_job_dir;
 use candler_core::store::Store;
 use candler_schemas::execution::{EventPayload, JobEnd, JobState};
 use candler_schemas::primitives::{Digest, JobId};
-use candler_test_core::fixtures::env::evaluator_env;
 use serde_json::{Value, json};
 use sha2::Digest as _;
 
-use crate::support::job_runtime::HeldChild;
-use crate::support::job_store::job_record;
-use crate::support::legacy_import::mini_copy_into;
-use candler_test_core::fixtures::ids::job as job_id;
+use super::evaluator_env::evaluator_env;
+use super::ids::job as job_id;
+use super::job_runtime::HeldChild;
+use super::job_store::job_record;
+use super::mini_store::mini_copy_into;
 
 /// The job the supervisor child runs.
 pub const ENV_JOB: &str = "CANDLER_TEST_EVALUATE_JOB";
@@ -159,7 +159,7 @@ impl EvalRig {
             .replace("@KINDS@", &fixtures().join("kinds").display().to_string());
         fs::write(plugin_dir.join("plugin.toml"), manifest).expect("the manifest writes");
 
-        let env_root = evaluator_env(&helper(), Path::new(env!("CARGO_TARGET_TMPDIR")));
+        let env_root = evaluator_env(&helper(), &scratch_root());
 
         let work = tmp.path().join("work");
         fs::create_dir(&work).expect("a work directory");
@@ -348,4 +348,10 @@ pub fn end_of(events: &[EventPayload]) -> Option<JobEnd> {
             None
         }
     })
+}
+
+/// The directory the templates live under: the integration-test scratch when there is one, else the
+/// system's.
+fn scratch_root() -> PathBuf {
+    option_env!("CARGO_TARGET_TMPDIR").map_or_else(std::env::temp_dir, PathBuf::from)
 }

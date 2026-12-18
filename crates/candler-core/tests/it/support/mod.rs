@@ -22,11 +22,6 @@ pub mod gateway;
 pub mod harness_facts;
 #[path = "../../../src/test_support/hostports.rs"]
 pub mod hostports;
-pub mod job_evaluate;
-#[expect(dead_code, reason = "each include site uses only part of the file")]
-#[path = "../../../src/test_support/job_orchestrate.rs"]
-pub mod job_orchestrate;
-pub mod job_runtime;
 #[path = "../../../src/test_support/job_store.rs"]
 pub mod job_store;
 pub use candler_test_core::fixtures::start;

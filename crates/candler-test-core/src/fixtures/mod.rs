@@ -18,6 +18,7 @@
 pub mod analysis;
 #[path = "../../../candler-core/src/test_support/digest.rs"]
 mod digest;
+#[path = "../../../candler-core/src/test_support/evaluator_env.rs"]
 pub mod env;
 #[path = "../../../candler-core/src/test_support/ids.rs"]
 pub mod ids;
@@ -33,4 +34,6 @@ pub mod start;
 )]
 #[path = "../../../candler-core/src/test_support/store_fixtures.rs"]
 pub mod store;
+#[path = "../../../candler-core/src/test_support/template.rs"]
 pub mod template;
+pub use crate::fakes::events;

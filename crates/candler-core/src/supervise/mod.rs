@@ -151,3 +151,6 @@ pub(crate) fn now() -> Result<Timestamp, SuperviseError> {
             detail: e.to_string(),
         })
 }
+
+#[cfg(test)]
+mod tests;

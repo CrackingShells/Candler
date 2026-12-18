@@ -1,6 +1,5 @@
 //! Guards for the job runtime: a supervisor that is killed ends its job `killed` and leaves no
 //! process behind, and a process that left its group is found through the subreaper.
-#![cfg(test)]
 
 use std::fs;
 use std::io::Write as _;
@@ -9,19 +8,19 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use candler_core::isolation::docker::{ClientEnv, DockerCli};
-use candler_core::jobs::dir::JobDir;
-use candler_core::jobs::events::{JobEvents, TailPos};
-use candler_core::jobs::lost::{JobLiveness, classify};
-use candler_core::jobs::model::{JobCause, JobControl};
-use candler_core::jobs::runtime::session::reap_lost_jobs;
-use candler_core::jobs::runtime::{JobEntry, supervise_entry};
-use candler_core::jobs::slots::Slots;
-use candler_core::resolve::reference::PinStore;
-use candler_core::runner::Runtime;
-use candler_core::runner::evidence::provenance::EvalInfra;
-use candler_core::store::Store;
-use candler_core::supervise::Supervisor;
+use crate::isolation::docker::{ClientEnv, DockerCli};
+use crate::jobs::dir::JobDir;
+use crate::jobs::events::{JobEvents, TailPos};
+use crate::jobs::lost::{JobLiveness, classify};
+use crate::jobs::model::{JobCause, JobControl};
+use crate::jobs::runtime::session::reap_lost_jobs;
+use crate::jobs::runtime::{JobEntry, supervise_entry};
+use crate::jobs::slots::Slots;
+use crate::resolve::reference::PinStore;
+use crate::runner::Runtime;
+use crate::runner::evidence::provenance::EvalInfra;
+use crate::store::Store;
+use crate::supervise::Supervisor;
 use candler_schemas::execution::{EventPayload, JobEnd, JobState};
 use candler_test_std::lock::is_held;
 use candler_test_std::start::{Start, of};
@@ -31,10 +30,10 @@ use tokio::sync::watch;
 
 use candler_test_std::wait::{HANG, poll, until};
 
-use crate::support;
+use crate::test_support as support;
 
-use candler_test_core::fakes::events::Silent;
-use candler_test_core::fixtures::ids::job as job_id;
+use crate::test_support::events::Silent;
+use crate::test_support::ids::job as job_id;
 use support::job_orchestrate::{QuietDriver, Rig};
 use support::job_runtime::{
     ENV_JOB, ENV_STORE, ENV_WORK, HeldChild, all_gone, child_log, job_spec, killed_body, services,
@@ -118,7 +117,7 @@ fn b32_sigterm_seals_killed() {
         Command::new(std::env::current_exe().expect("this binary"))
             .args([
                 "--exact",
-                "guard_job_runtime::supervisor_child",
+                "jobs::runtime::tests::guard_job_runtime::supervisor_child",
                 "--nocapture",
             ])
             .env_clear()
@@ -231,13 +230,13 @@ fn b32_sigterm_seals_killed() {
 async fn b33_setsid_descendant_dies() {
     use std::sync::Arc;
 
-    use candler_core::jobs::runtime::session::{ZombieTick, become_subreaper};
-    use candler_core::jobs::runtime::sweep::sweep_orphans;
-    use candler_core::supervise::spawn::SpawnRequest;
-    use candler_core::supervise::stop::Ended;
-    use candler_core::supervise::{EventSink, Supervisor};
+    use crate::jobs::runtime::session::{ZombieTick, become_subreaper};
+    use crate::jobs::runtime::sweep::sweep_orphans;
+    use crate::supervise::spawn::SpawnRequest;
+    use crate::supervise::stop::Ended;
+    use crate::supervise::{EventSink, Supervisor};
+    use crate::test_support::events::Recorder;
     use candler_harness::spec::{StopSignal, StopSpec};
-    use candler_test_core::fakes::events::Recorder;
     use support::job_runtime::{marked_tree, read_tree};
 
     /// The marker the orphan of the tree carries.
@@ -448,7 +447,11 @@ fn b42_reap_lost_jobs_spares_own_and_stops_on_cancel() {
     .expect("a client");
     fs::set_permissions(&client, fs::Permissions::from_mode(0o755)).expect("a mode");
     let status = Command::new(std::env::current_exe().expect("this binary"))
-        .args(["--exact", "guard_job_runtime::reap_child", "--nocapture"])
+        .args([
+            "--exact",
+            "jobs::runtime::tests::guard_job_runtime::reap_child",
+            "--nocapture",
+        ])
         .env_clear()
         .env(REAP_WORK, work)
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
