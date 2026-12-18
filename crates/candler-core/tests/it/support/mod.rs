@@ -29,6 +29,7 @@ pub mod job_orchestrate;
 pub mod job_runtime;
 #[path = "../../../src/test_support/job_store.rs"]
 pub mod job_store;
+pub use candler_test_core::fixtures::start;
 pub mod legacy_import;
 pub use crate::legacy::rules as legacy_rules;
 #[expect(
@@ -38,6 +39,7 @@ pub use crate::legacy::rules as legacy_rules;
 )]
 #[path = "../../../src/test_support/pins.rs"]
 pub mod pins;
+#[expect(dead_code, reason = "each include site uses only part of the file")]
 #[path = "../../../src/test_support/process.rs"]
 pub mod process;
 #[expect(dead_code, reason = "each include site uses only part of the file")]

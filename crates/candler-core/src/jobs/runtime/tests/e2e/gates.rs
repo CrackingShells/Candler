@@ -21,7 +21,7 @@ use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_schemas::execution::ExperimentFile;
 use candler_schemas::execution::JobEnd;
 use candler_schemas::primitives::{Digest, JobId, Marker, RunKey};
-use candler_schemas::process::ProcessStart;
+use candler_test_std::start::Start;
 use futures::future::BoxFuture;
 
 use crate::test_support::gateway::{
@@ -323,7 +323,7 @@ pub fn gates_body(
         reason = "the Linux listing can fail, so an `expect` would be unfulfilled on Linux"
     )
 )]
-pub fn marked(marker: &str, known: &[(u32, ProcessStart)]) -> Result<Vec<u32>, String> {
+pub fn marked(marker: &str, known: &[(u32, Start)]) -> Result<Vec<u32>, String> {
     #[cfg(target_os = "linux")]
     {
         let wanted = format!("CANDLER_RUN={marker}");
@@ -365,13 +365,12 @@ pub fn marked(marker: &str, known: &[(u32, ProcessStart)]) -> Result<Vec<u32>, S
 /// Whether the process `pid` still answers a signal-0 probe and is the one that started at
 /// `start`, not a process that took its number.
 #[cfg(not(target_os = "linux"))]
-fn alive_since(pid: u32, start: &ProcessStart) -> bool {
+fn alive_since(pid: u32, start: &Start) -> bool {
     use rustix::process::{Pid, test_kill_process};
     i32::try_from(pid)
         .ok()
         .and_then(Pid::from_raw)
         .is_some_and(|target| {
-            test_kill_process(target).is_ok()
-                && candler_core::supervise::platform::process_start(pid) == *start
+            test_kill_process(target).is_ok() && candler_test_std::start::of(pid) == *start
         })
 }

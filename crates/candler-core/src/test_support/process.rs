@@ -5,8 +5,8 @@ use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 
-use candler_core::supervise::platform::process_start;
-use candler_schemas::process::{ChildRecord, ProcessStart};
+use candler_schemas::process::ChildRecord;
+use candler_test_std::start::{Start, of};
 use candler_test_std::wait::{HANG, until};
 use rustix::process::{
     Pid, Signal, getpgrp, kill_process, kill_process_group, test_kill_process,
@@ -51,8 +51,7 @@ impl Drop for KillGroups {
                 continue;
             };
             // An unreadable start equals any other unreadable start, so it identifies nothing.
-            let led = *record.start() != ProcessStart::Unavailable
-                && process_start(record.pid()) == *record.start();
+            let led = super::start::is_recorded_start(&of(record.pid()), record.start());
             // A leader that is gone and whose id nobody took: the group may still have members.
             let orphaned =
                 test_kill_process(pid).is_err() && test_kill_process_group(group).is_ok();
@@ -68,7 +67,7 @@ impl Drop for KillGroups {
 /// Kills, when it goes out of scope, each process that still has the start time it was noted
 /// with, so a failed assertion leaves no process. It signals one process id at a time, never a
 /// group, and never 0, 1 or the test process.
-pub struct KillPids(pub Vec<(u32, ProcessStart)>);
+pub struct KillPids(pub Vec<(u32, Start)>);
 
 impl Drop for KillPids {
     fn drop(&mut self) {
@@ -78,8 +77,8 @@ impl Drop for KillPids {
                 && *pid > 1
                 && *pid != std::process::id()
                 // An unreadable start equals any other unreadable start, so it identifies nothing.
-                && *start != ProcessStart::Unavailable
-                && process_start(*pid) == *start
+                && *start != Start::Unavailable
+                && of(*pid) == *start
             {
                 // EXPLICIT: single-pid kill of a process this test spawned, re-verified by its start time
                 let _ = kill_process(target, Signal::KILL);

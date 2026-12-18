@@ -25,6 +25,8 @@ pub mod ids;
 pub mod manifest;
 #[path = "../../../candler-core/src/test_support/run_spec.rs"]
 mod run_spec;
+#[path = "../../../candler-core/src/test_support/start.rs"]
+pub mod start;
 #[expect(
     clippy::must_use_candidate,
     reason = "the run is written to the store; a guard often needs no key"

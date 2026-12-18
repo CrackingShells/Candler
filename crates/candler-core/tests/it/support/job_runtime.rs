@@ -12,14 +12,16 @@ use candler_core::jobs::runtime::JobServices;
 use candler_core::runner::Runtime;
 use candler_core::runner::evidence::provenance::EvalInfra;
 use candler_core::supervise::Supervisor;
-use candler_core::supervise::platform::process_start;
 use candler_core::supervise::spawn::SpawnRequest;
 use candler_harness::spec::{StopSignal, StopSpec};
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_schemas::execution::JobEnd;
 use candler_schemas::primitives::Marker;
 use candler_schemas::process::ProcessStart;
+use candler_test_std::start::{Start, of};
 use candler_test_std::wait::HANG;
+
+use super::start::is_recorded_start;
 use futures::future::BoxFuture;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal, kill_process, test_kill_process};
@@ -132,12 +134,23 @@ impl Drop for HeldChild {
 /// process than the one that started at `before`, or is a zombie: a process that has exited and
 /// waits for a parent to reap it. A zombie answers the probe and keeps its start time, and under a
 /// PID 1 that does not reap (a container started without `--init`) it stays one.
-pub fn gone(pid: u32, before: &ProcessStart) -> bool {
+pub fn gone(pid: u32, before: &Start) -> bool {
+    gone_unless(pid, || of(pid) == *before)
+}
+
+/// [`gone`] for a process that a record names: the start the record holds is the one it had.
+pub fn gone_as_recorded(pid: u32, recorded: &ProcessStart) -> bool {
+    gone_unless(pid, || is_recorded_start(&of(pid), recorded))
+}
+
+/// Whether `pid` is gone by the signal-0 probe, or is not the process `same` says it is, or is a
+/// zombie.
+fn gone_unless(pid: u32, same: impl Fn() -> bool) -> bool {
     let Some(target) = i32::try_from(pid).ok().and_then(Pid::from_raw) else {
         return true;
     };
     match test_kill_process(target) {
-        Ok(()) => process_start(pid) != *before || is_zombie(pid),
+        Ok(()) => !same() || is_zombie(pid),
         Err(error) => error == Errno::SRCH,
     }
 }
@@ -187,7 +200,7 @@ pub fn marked_tree(dir: &Path, marker: &str) -> PathBuf {
 }
 
 /// Whether every process of `starts` is gone now.
-pub fn all_gone(starts: &[(u32, ProcessStart)]) -> bool {
+pub fn all_gone(starts: &[(u32, Start)]) -> bool {
     starts.iter().all(|(pid, before)| gone(*pid, before))
 }
 
@@ -200,10 +213,10 @@ pub struct Tree {
 
 impl Tree {
     /// Every process of the tree with its start time as the system reports it now.
-    pub fn starts(&self) -> Vec<(u32, ProcessStart)> {
+    pub fn starts(&self) -> Vec<(u32, Start)> {
         [self.leader, self.group, self.detached]
             .into_iter()
-            .map(|pid| (pid, process_start(pid)))
+            .map(|pid| (pid, of(pid)))
             .collect()
     }
 }

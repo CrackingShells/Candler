@@ -12,6 +12,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use candler_test_std::start::of;
 use candler_test_std::wait::HANG;
 
 use crate::test_support::docker_fakes::{AllowlistDriver, CleanupDestroyer, FakeJobView};
@@ -27,7 +28,6 @@ use candler_core::jobs::runtime::session::recover_job_dir_with;
 use candler_core::jobs::runtime::{JobEntry, supervise_entry};
 use candler_core::jobs::view::JobView as _;
 use candler_core::store::Store;
-use candler_core::supervise::platform::process_start;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::{JobEnd, JobState};
 use candler_schemas::primitives::JobId;
@@ -325,7 +325,7 @@ async fn b36_supervisor_sigkill_nothing_left() {
             .any(|cid| label_of(cid, "candler.test").as_deref() == Some("supervision_gates")),
         "no container carries {TEST_LABEL}"
     );
-    let known = vec![(agent_client, process_start(agent_client))];
+    let known = vec![(agent_client, of(agent_client))];
     let alive = marked(&marker, &known).expect("the process listing");
     assert!(
         alive.contains(&agent_client),

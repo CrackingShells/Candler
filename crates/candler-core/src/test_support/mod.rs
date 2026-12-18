@@ -59,6 +59,8 @@ pub(crate) mod run_plan;
 pub(crate) mod run_spec;
 pub(crate) mod sealed_run;
 pub(crate) mod session_rig;
+#[expect(dead_code, reason = "each include site uses only part of the file")]
+pub(crate) mod start;
 pub(crate) mod store_fixtures;
 #[cfg(unix)]
 pub(crate) mod test_image;

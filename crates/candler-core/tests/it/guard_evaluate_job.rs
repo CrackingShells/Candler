@@ -15,11 +15,11 @@ use std::fs;
 use std::time::Duration;
 
 use candler_core::evaluation::engine::RunSelection;
-use candler_core::jobs::lock::{JobLock, LockState};
 use candler_core::jobs::lost::{JobLiveness, classify};
 use candler_core::jobs::model::{EvaluateSpec, JobSpecFile};
 use candler_core::store::Store;
 use candler_schemas::execution::{EventPayload, JobEnd};
+use candler_test_std::lock::is_held;
 use job_evaluate::{EvalRig, end_of, events_of, wait_exit};
 use serde_json::Value;
 use support::job_runtime::job_spec;
@@ -213,7 +213,7 @@ async fn e1_the_evaluate_job_ends_with_one_outcome_event_per_committed_record() 
         .map(|path| path.as_str().expect("a path").to_owned())
         .collect();
     assert_eq!(named, files.into_iter().collect::<BTreeSet<_>>());
-    assert_eq!(JobLock::probe(&dir).expect("a probe"), LockState::Free);
+    assert!(!is_held(dir.path()));
     assert_eq!(
         classify(&dir).expect("a class"),
         JobLiveness::Ended(JobEnd::Completed)
@@ -283,7 +283,7 @@ fn assert_failed_before_any_process(rig: &EvalRig, dir: &candler_core::jobs::dir
         .unwrap_or_default();
     assert!(records.is_empty(), "a process record: {records:?}");
     assert_eq!(pool_outcomes(&rig.store).0, Vec::<String>::new(), "no file");
-    assert_eq!(JobLock::probe(dir).expect("a probe"), LockState::Free);
+    assert!(!is_held(dir.path()));
     assert!(
         rig.returned()["error"].is_string(),
         "the supervisor returned an error: {}",
@@ -297,10 +297,7 @@ fn assert_failed_before_any_process(rig: &EvalRig, dir: &candler_core::jobs::dir
 use std::time::Instant;
 
 #[cfg(target_os = "linux")]
-use candler_core::supervise::platform::process_start;
-#[cfg(target_os = "linux")]
-use candler_schemas::process::ProcessStart;
-
+use candler_test_std::start::{Start, of};
 #[cfg(target_os = "linux")]
 use candler_test_std::wait::{poll, until};
 #[cfg(target_os = "linux")]
@@ -327,14 +324,14 @@ async fn e3_a_setsid_term_ignoring_stray_of_an_evaluator_is_dead_by_job_ended() 
     let mut child = rig.start(&job, &spec, "guard_evaluate_job::evaluate_child", None);
 
     // Read the start time of the stray while it lives.
-    let mut strays: Vec<(u32, ProcessStart)> = Vec::new();
+    let mut strays: Vec<(u32, Start)> = Vec::new();
     let ends = Instant::now() + Duration::from_secs(180);
     let status = loop {
         for line in fs::read_to_string(&pidfile).unwrap_or_default().lines() {
             if let Ok(pid) = line.trim().parse::<u32>()
                 && !strays.iter().any(|(seen, _)| *seen == pid)
             {
-                strays.push((pid, process_start(pid)));
+                strays.push((pid, of(pid)));
             }
         }
         if let Some(status) = child.try_wait().expect("a wait") {
@@ -402,7 +399,7 @@ async fn e3_a_lost_evaluate_job_is_recovered_and_its_evaluator_is_reaped() {
         rig.child_err()
     );
     let python: u32 = pid_of().expect("the plug-in wrote its pid");
-    let mut tracked: Vec<(u32, ProcessStart)> = vec![(python, process_start(python))];
+    let mut tracked: Vec<(u32, Start)> = vec![(python, of(python))];
     for entry in fs::read_dir(dir.path().join("children")).expect("the job's children") {
         let path = entry.expect("an entry").path();
         if path.extension().is_some_and(|ext| ext == "json")
@@ -411,7 +408,7 @@ async fn e3_a_lost_evaluate_job_is_recovered_and_its_evaluator_is_reaped() {
                 .and_then(|stem| stem.to_str())
                 .and_then(|stem| stem.parse::<u32>().ok())
         {
-            tracked.push((pid, process_start(pid)));
+            tracked.push((pid, of(pid)));
         }
     }
     // A record lives as long as its child, so the in-flight evaluator has one; the records of
@@ -428,7 +425,7 @@ async fn e3_a_lost_evaluate_job_is_recovered_and_its_evaluator_is_reaped() {
         !gone(python, &tracked[0].1),
         "the evaluator outlives its supervisor"
     );
-    assert_eq!(JobLock::probe(&dir).expect("a probe"), LockState::Free);
+    assert!(!is_held(dir.path()));
     assert_eq!(end_of(&events_of(&dir)), None, "no `job.ended`");
     assert_eq!(classify(&dir).expect("a class"), JobLiveness::Lost);
 

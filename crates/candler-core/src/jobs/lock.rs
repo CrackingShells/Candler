@@ -22,7 +22,7 @@ const RETRY_EVERY: Duration = Duration::from_millis(10);
 /// Whether some process holds the lock of a job.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum LockState {
+pub(crate) enum LockState {
     /// A process holds the lock.
     Held,
     /// Nobody holds the lock.
@@ -96,7 +96,7 @@ impl JobLock {
     ///
     /// # Errors
     /// [`JobError::Io`] when the lock cannot be tried.
-    pub fn probe(dir: &JobDir) -> Result<LockState, JobError> {
+    pub(crate) fn probe(dir: &JobDir) -> Result<LockState, JobError> {
         let (file, path) = open_lock(dir)?;
         if try_lock(&file, &path)? {
             Ok(LockState::Free)

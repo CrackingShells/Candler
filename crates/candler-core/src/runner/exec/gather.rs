@@ -413,7 +413,7 @@ pub(crate) fn glob_regex(glob: &str) -> Result<Regex, regex::Error> {
 /// # Errors
 /// An I/O error when the tree cannot be read, and an invalid-input error for a bad glob or a
 /// path that is not text.
-pub fn collect_files(root: &Path, specs: &[CollectSpec]) -> io::Result<Vec<OutputDigest>> {
+pub(crate) fn collect_files(root: &Path, specs: &[CollectSpec]) -> io::Result<Vec<OutputDigest>> {
     let bad = |error: regex::Error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string());
     let mut keep: Vec<Regex> = Vec::new();
     let mut drop: Vec<Regex> = Vec::new();
@@ -518,6 +518,55 @@ mod tests {
         fs::create_dir(&log).expect("a directory");
         let read = collect_home(home.path(), &specs, None);
         assert!(read[0].output.is_err(), "a directory is refused");
+    }
+
+    /// Guards: what a run stores of a tree under the file specs of each real driver is the files
+    /// the agent wrote and no file the harness laid out: the skill tree of the harness, its plug-in
+    /// tree and the workspace instruction file at the root go unstored, while a nested instruction
+    /// file, a file next to the skills and the agent's own files are kept.
+    /// Oracle: the tree written by hand, and the kept paths listed by hand.
+    /// Bite: make `collect_files` ignore the `!` globs; the harness files are then stored.
+    #[test]
+    fn collect_files_keeps_the_agents_files_under_each_real_driver() {
+        use candler_harness::driver::HarnessDriver as _;
+        use candler_harness::spec::{Observed, Workspace};
+        use candler_harness_claude_code::driver::ClaudeCodeDriver;
+        use candler_harness_opencode::driver::OpenCodeDriver;
+
+        let agent = ["notes.md", "outputs/answer.txt", "sub/AGENTS.md", "out.txt"];
+        let cases: [(Vec<CollectSpec>, &[&str]); 2] = [
+            (
+                ClaudeCodeDriver::new()
+                    .collect(&Workspace::new(Path::new("/work")), &Observed::default()),
+                &[".claude/skills/s/SKILL.md", "CLAUDE.md"],
+            ),
+            (
+                OpenCodeDriver::new()
+                    .collect(&Workspace::new(Path::new("/work")), &Observed::default()),
+                &[
+                    ".opencode/skills/s/SKILL.md",
+                    ".opencode/plugins/p.js",
+                    "AGENTS.md",
+                ],
+            ),
+        ];
+        for (specs, harness) in cases {
+            let root = tempfile::tempdir().expect("a workspace");
+            for path in agent.iter().chain(harness) {
+                let at = root.path().join(path);
+                fs::create_dir_all(at.parent().expect("a parent")).expect("a directory");
+                fs::write(at, "x\n").expect("a file");
+            }
+            let mut kept: Vec<String> = collect_files(root.path(), &specs)
+                .expect("collected")
+                .into_iter()
+                .map(|file| file.path)
+                .collect();
+            kept.sort();
+            let mut want: Vec<&str> = agent.to_vec();
+            want.sort_unstable();
+            assert_eq!(kept, want, "under {harness:?}");
+        }
     }
 }
 

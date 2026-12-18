@@ -18,7 +18,6 @@ mod kill_live {
 
     use candler_core::jobs::dir::JobDir;
     use candler_core::jobs::events::{JobEvents, TailPos};
-    use candler_core::jobs::lock::{JobLock, LockState};
     use candler_core::jobs::lost::{JobLiveness, classify};
     use candler_core::jobs::model::{JobCause, JobControl, JobOutcome, JobSpec};
     use candler_core::jobs::runtime::launch::own_identity;
@@ -27,11 +26,11 @@ mod kill_live {
     use candler_core::runner::Runtime;
     use candler_core::runner::evidence::provenance::EvalInfra;
     use candler_core::store::Store;
-    use candler_core::supervise::platform::process_start;
     use candler_harness_claude_code::driver::ClaudeCodeDriver;
     use candler_schemas::execution::{EventPayload, ExperimentFile, JobEnd, JobRecord};
     use candler_schemas::primitives::JobId;
-    use candler_schemas::process::ProcessStart;
+    use candler_test_std::lock::is_held;
+    use candler_test_std::start::{Start, of};
 
     /// The job a re-executed supervisor serves.
     const ENV_JOB: &str = "CANDLER_TEST_KILL_LIVE_JOB";
@@ -386,12 +385,11 @@ exit 1
         for (held, rig) in held.iter_mut().zip(&rigs) {
             pids.push(wait_ready(held, rig));
         }
-        let starts: Vec<(u32, ProcessStart)> =
-            pids.iter().map(|pid| (*pid, process_start(*pid))).collect();
+        let starts: Vec<(u32, Start)> = pids.iter().map(|pid| (*pid, of(*pid))).collect();
         for ((rig, held), (pid, _)) in rigs.iter().zip(&held).zip(&starts) {
             assert_eq!(held.0.id(), *pid, "the ready pid is not the child's");
             // The control: the supervisor holds the lock and the log says only that it began.
-            assert_eq!(JobLock::probe(&rig.dir).expect("a probe"), LockState::Held);
+            assert!(is_held(rig.dir.path()));
             assert_eq!(
                 classify(&rig.dir).expect("a class"),
                 JobLiveness::Running,
@@ -501,11 +499,7 @@ exit 1
             );
         }
         for (pid, before) in &starts {
-            assert_ne!(
-                process_start(*pid),
-                *before,
-                "supervisor {pid} is still there"
-            );
+            assert_ne!(of(*pid), *before, "supervisor {pid} is still there");
         }
         for rig in &rigs {
             assert_eq!(
@@ -526,7 +520,7 @@ exit 1
                 rig.id
             );
             assert_eq!(ends, [JobEnd::Killed], "{}", rig.id);
-            assert_eq!(JobLock::probe(&rig.dir).expect("a probe"), LockState::Free);
+            assert!(!is_held(rig.dir.path()));
         }
 
         // No destroy verb reached the shim, and nothing it refused.
