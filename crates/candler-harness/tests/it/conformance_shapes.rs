@@ -131,9 +131,11 @@ fn stored_paths(root: &Path, specs: &[CollectSpec]) -> std::io::Result<Vec<Strin
     }
     let globs: Vec<&str> = specs
         .iter()
-        .filter_map(|spec| match spec {
-            CollectSpec::File { glob, .. } => Some(glob.as_str()), // BORROW: .as_str() borrows the glob
-            _ => None,
+        .filter_map(|spec| {
+            let CollectSpec::File { glob, .. } = spec else {
+                return None;
+            };
+            Some(glob.as_str()) // BORROW: .as_str() borrows the glob
         })
         .collect();
     let mut found = Vec::new();

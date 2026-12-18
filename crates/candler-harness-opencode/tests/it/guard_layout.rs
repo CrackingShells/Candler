@@ -102,9 +102,11 @@ fn opencode_collect_leaves_out_what_it_lays_out() {
         OpenCodeDriver::new().collect(&Workspace::new(Path::new("/work")), &Observed::default());
     let globs: Vec<&str> = specs
         .iter()
-        .filter_map(|spec| match spec {
-            CollectSpec::File { glob, .. } => Some(glob.as_str()), // BORROW: .as_str() borrows the glob
-            _ => None,
+        .filter_map(|spec| {
+            let CollectSpec::File { glob, .. } = spec else {
+                return None;
+            };
+            Some(glob.as_str()) // BORROW: .as_str() borrows the glob
         })
         .collect();
     assert_eq!(

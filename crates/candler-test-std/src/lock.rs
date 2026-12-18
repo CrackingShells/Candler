@@ -15,6 +15,10 @@ const LOCK_FILE: &str = "lock";
 /// # Panics
 /// Panics when the file cannot be opened or the lock cannot be tried: an error is never "free".
 #[must_use]
+#[expect(
+    clippy::panic,
+    reason = "a test helper: a lock that cannot be read fails the test, it is never free"
+)]
 pub fn is_held(job_dir: &Path) -> bool {
     let path = job_dir.join(LOCK_FILE);
     let file: File = OpenOptions::new()
