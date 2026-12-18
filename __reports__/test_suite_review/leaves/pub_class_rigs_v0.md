@@ -98,3 +98,55 @@ Filter (every guard built on a rig, in `candler-core::it` and `candler::it`; the
 ```
 
 Base (`cargo nextest list --workspace --run-ignored all`, on `test/pub-classification` tip `96c49945`): 247 = `candler-core::it` 178 + `candler::it` 69, lib 0. Real-Docker (`#[ignore]`) in it: `guard_container_e2e` 14 (`gateway_e2e` 4, `create_e2e` 2, `env_image_e2e` 2, `supervision_gates_e2e` 1 and one non-ignored, `control_e2e`, `controls_e2e`, `egress_e2e`, `mcp_tools_e2e`, `opencode_stop_e2e` 1 each), `guard_job_store` 1, `guard_cli_e2e` 5 (`kill_e2e` 1, `agent_config_e2e` 2, `graded_trace_e2e` 1, `i8_e2e` 1). The ignored count is from source (`#[ignore]` per file); the oneline listing does not mark them.
+
+## Joint 2 (Agent A, amendment A2)
+
+### Moves
+
+`6c8c9c10` moves the R1/R2/R3/R5 rigs and their guards into the lib (`jobs::orchestrate::tests`,
+`isolation::container::tests`, `runner::exec::tests`, `isolation::image::tests`); the four real-Docker
+files built on R1 (`create_e2e`, `mcp_tools_e2e`, `controls_e2e`, `control_e2e`) and B's
+`opencode_stop_e2e` (it imports `control_e2e::build_base_image`) sit under `<module>::tests::e2e`,
+still `#[ignore]`. `54148040` moves `guard_refusal_codes` (to `refusal::tests`), the order guards cut
+from `guard_run_plan` (to `runner::order::tests`) and `guard_egress_setting`, and narrows the items
+listed in its `BREAKING CHANGE` footer. `76799522` unlinks two docs.
+
+### Held `pub`
+
+| Item | Reason |
+|---|---|
+| `Runtime` fields, `Slots`, `Slot`, `Holder`, `JobGateway`, `CellId`, `Inputs`, `ControlRef`, `JobDir::new` | D-R1 blocked: C's `guard_job_runtime` (in `it`) builds a `Runtime` literal and uses `support::job_orchestrate`; `candler`'s `guard_cli_kill_live` names `Runtime`. Edit after C moves `guard_job_runtime`: make the fields private, add an operation for the `candler` guard. |
+| `ExecError` was narrowed; `PackageProbe`, `census_of`, `census_context`, `DockerDirs`, `with_sweeper`, `with_binary`, `IsolatedRequest::new` | named by B's `gateway_e2e`/`env_image_e2e`, `harness_facts`, or by `job_orchestrate` while it is still dual-source (`it` includes it for `guard_job_runtime`) |
+| `seal_run*`, `SealStep`, `SealProgress` | used by the `store_fixtures` fixtures that `candler-test-core` shares and by `guard_run_exec`; not cheaply resolvable |
+| `ZombieTick`, `become_subreaper`, `sweep_orphans` | b33's red run needs Linux |
+
+`job_orchestrate`, `pins` and `run_plan` stay dual-source (lib and `it`) until C moves
+`guard_job_runtime`; `guard_seams`, `guard_agent_config`, `guard_run_plan` stay in `it` on the pins/run_plan API.
+
+### Red runs (one representative Bite per file; about 104 guards moved, not one run each)
+
+| Guard | Mutation | Result |
+|---|---|---|
+| `b3_other_seed_other_order` | seed fixed to 0 | red, restored, green |
+| `control_each_kind_runs_on_the_real_base` (Docker) | probe env without `HOME` | red, restored, green |
+| `isolation::image::tests` (`guard_image`) | env key without the prune list | 5 of 9 red, restored, green |
+
+### Docker runs
+
+Under the lock, `create_e2e` (2), `mcp_tools_e2e`, `controls_e2e`, `control_e2e`, `opencode_stop_e2e`:
+6 green serially in 50 s wall (`controls_e2e` 32 s). With the default parallelism two fail on
+`No such image`, so the serial group is required (CI edits below). The red Docker run above is `control_e2e`.
+
+### CI edits (not made)
+
+- `e2e-guards.txt`: replace each moved `it` entry by its lib path, for example
+  `isolation::container::tests::e2e::create_e2e::agent_create_then_attach`, and the same for the others.
+- `# filter:` line equals the nextest serial filter (`ci.yml:115-117`).
+- List with `--lib --test it`; `container-e2e.yml` runs the lib binary with `--run-ignored only`.
+- Serial group: `| (binary_id(candler-core) & test(/^isolation::container::tests::e2e::/))` and
+  `| (binary_id(candler-core) & test(/^jobs::orchestrate::tests::e2e::/))`.
+
+### Filter counts
+
+Base 247 (`candler-core::it` 178, `candler::it` 69). Tip: `candler-core::it` 62, `candler::it` 69, plus
+119 in the lib modules (includes B's e2e and the new order/refusal tests, not in the base filter).
