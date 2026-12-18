@@ -2,7 +2,7 @@
 use std::path::Path;
 
 /// The upstream fake, written into the fake's own directory at test time.
-pub const FAKE_SCRIPT: &str = include_str!("../../fixtures/gateway/tls_upstream.py");
+pub const FAKE_SCRIPT: &str = include_str!("../../tests/fixtures/gateway/tls_upstream.py");
 
 /// The pinned Python image the fake runs in (3.12, slim-bookworm), by digest.
 pub const PYTHON_IMAGE: &str =
@@ -29,10 +29,7 @@ pub const EXPERIMENT: &str =
 // ---------------------------------------------------------------------------------------------
 
 // The runner is one source shared with the core's own unit tests; see its module doc.
-#[allow(dead_code, reason = "each include site uses only part of the file")]
-#[path = "../../../src/test_support/docker.rs"]
-mod docker_shell;
-pub use docker_shell::{Ran, client_env, docker, image_id, random_hex, random_job, run};
+pub use super::docker::{Ran, client_env, docker, image_id, random_hex, random_job, run};
 
 /// A random canary token: it stands in for the real one.
 pub fn canary() -> String {

@@ -23,6 +23,11 @@ pub(crate) mod docker;
 pub(crate) mod docker_fakes;
 #[cfg(unix)]
 pub(crate) mod events;
+#[expect(
+    unused_imports,
+    reason = "each include site uses only part of the file"
+)]
+pub(crate) mod gateway;
 pub(crate) mod hostports;
 #[expect(
     unused_imports,

@@ -1,5 +1,7 @@
 //! Guards of the gateway's pure steps: the egress proxy's server blocks.
 
+mod e2e;
+
 use super::render_egress;
 use crate::test_support::hostports::hostports;
 

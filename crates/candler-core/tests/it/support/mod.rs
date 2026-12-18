@@ -9,7 +9,15 @@ pub use candler_test_core::fixtures::ids;
 #[expect(dead_code, reason = "each include site uses only part of the file")]
 #[path = "../../../src/test_support/container_stop.rs"]
 pub mod container_stop;
+#[path = "../../../src/test_support/docker.rs"]
+#[expect(dead_code, reason = "each include site uses only part of the file")]
+pub mod docker;
 pub mod driver;
+#[expect(
+    unused_imports,
+    reason = "each include site uses only part of the file"
+)]
+#[path = "../../../src/test_support/gateway.rs"]
 pub mod gateway;
 pub mod harness_facts;
 #[path = "../../../src/test_support/hostports.rs"]
