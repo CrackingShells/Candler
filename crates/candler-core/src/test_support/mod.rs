@@ -18,6 +18,7 @@ pub(crate) mod analysis_fixtures;
 pub(crate) mod container_stop;
 pub(crate) mod design;
 pub(crate) mod digest;
+pub(crate) mod dir_scan;
 pub(crate) mod docker;
 #[expect(dead_code, reason = "each include site uses only part of the file")]
 pub(crate) mod docker_fakes;
@@ -34,6 +35,7 @@ pub(crate) mod hostports;
     reason = "each include site uses only part of the file"
 )]
 pub(crate) mod ids;
+pub(crate) mod job_store;
 #[expect(
     dead_code,
     reason = "a unit test uses part of what the integration binary shares"

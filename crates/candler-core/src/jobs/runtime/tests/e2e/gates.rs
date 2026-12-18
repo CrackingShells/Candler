@@ -1,4 +1,4 @@
-//! Helpers for the guards of the supervision gates: builders and fixtures, never expected values.
+//! Helpers for the guard of the supervision gates: builders and fixtures, never expected values.
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -12,17 +12,56 @@ use candler_core::isolation::gateway::{
 use candler_core::isolation::model::{ImageId, ImageRef, NetworkName};
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::model::{JobCause, JobControl, JobOutcome, JobSpec};
+use candler_core::jobs::runtime::JobServices;
 use candler_core::runner::Runtime;
+use candler_core::runner::evidence::provenance::EvalInfra;
+use candler_core::runner::references::Resolved;
 use candler_core::supervise::spawn::SpawnRequest;
+use candler_harness_claude_code::driver::ClaudeCodeDriver;
+use candler_schemas::execution::ExperimentFile;
 use candler_schemas::execution::JobEnd;
 use candler_schemas::primitives::{Digest, JobId, Marker, RunKey};
 use candler_schemas::process::ProcessStart;
 use futures::future::BoxFuture;
 
-use super::gateway::{
+use crate::test_support::gateway::{
     CELL_HEX, EXPERIMENT, FAKE_SCRIPT, PYTHON_IMAGE, SECRET_NAME, UPSTREAM_HOST, UPSTREAM_PORT,
     docker, make_ca, make_server_cert,
 };
+
+/// What the harness gives every run, as stubs the body never calls.
+pub fn services() -> JobServices {
+    JobServices {
+        // TRAIT_OBJECT: the driver is the harness's real one, which the body never calls
+        driver: Arc::new(ClaudeCodeDriver::new()),
+        eval_infra: EvalInfra::default(),
+    }
+}
+
+/// A spec of no runs: [`gates_body`] ignores it, and the supervisor only needs one to start.
+pub fn job_spec() -> JobSpec {
+    let text = "schema = \"experiment/1\"\nreplicates = 1\n\n[[factors]]\npath = \"model.id\"\nlevels = [\"m\"]\n\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n";
+    let file = ExperimentFile::from_toml_str(text).expect("an experiment file");
+    let resolution = serde_json::from_value(serde_json::json!({
+        "values": [],
+        "settings": [],
+        "sources": [],
+        "preflight": [],
+    }))
+    .expect("a resolution");
+    JobSpec {
+        budget: file.budget().clone(), // BORROW: the spec owns its budget
+        experiment: file,
+        resolutions: vec![Resolved {
+            tuple: Vec::new(),
+            resolution,
+        }],
+        plans: Vec::new(),
+        force: false,
+        inputs: Vec::new(),
+        evaluation_inputs: Vec::new(),
+    }
+}
 
 /// The job the re-executed supervisor serves.
 pub const ENV_JOB: &str = "CANDLER_TEST_GATES_JOB";
@@ -314,8 +353,22 @@ pub fn marked(marker: &str, known: &[(u32, ProcessStart)]) -> Result<Vec<u32>, S
         let _ = marker;
         Ok(known
             .iter()
-            .filter(|(pid, start)| !super::job_runtime::gone(*pid, start))
+            .filter(|(pid, start)| alive_since(*pid, start))
             .map(|(pid, _)| *pid)
             .collect())
     }
+}
+
+/// Whether the process `pid` still answers a signal-0 probe and is the one that started at
+/// `start`, not a process that took its number.
+#[cfg(not(target_os = "linux"))]
+fn alive_since(pid: u32, start: &ProcessStart) -> bool {
+    use rustix::process::{Pid, test_kill_process};
+    i32::try_from(pid)
+        .ok()
+        .and_then(Pid::from_raw)
+        .is_some_and(|target| {
+            test_kill_process(target).is_ok()
+                && candler_core::supervise::platform::process_start(pid) == *start
+        })
 }

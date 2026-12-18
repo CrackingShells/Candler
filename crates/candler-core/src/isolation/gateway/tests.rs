@@ -1,5 +1,6 @@
 //! Guards of the gateway's pure steps: the egress proxy's server blocks.
 
+#[cfg(unix)]
 mod e2e;
 
 use super::render_egress;

@@ -1,9 +1,9 @@
 //! The real-Docker guards of the container runner, ignored by default and run in the
 //! `container-e2e-serial` and `container-e2e-parallel` nextest groups (`--run-ignored only`).
 //!
-//! `container_run_e2e`, `container_stop_e2e`, `env_image_e2e`, `controls_e2e` and
-//! `opencode_stop_e2e` hold their guards. `gateway_e2e` and `supervision_gates_e2e` each hold one ignored placeholder that panics, so the container
-//! gate cannot pass before they hold their own guards.
+//! The guards of the gateway, the supervision gates and the env image live in the crate
+//! (`isolation::gateway::tests::e2e`, `jobs::runtime::tests::e2e`, `isolation::image::tests::e2e`),
+//! so the items only they reach stay private.
 #![cfg(unix)]
 
 #[path = "guard_container_e2e/control_e2e.rs"]
@@ -12,11 +12,7 @@ mod control_e2e;
 pub(crate) mod controls_e2e_runs;
 #[path = "guard_container_e2e/create_e2e.rs"]
 mod create_e2e;
-#[path = "guard_container_e2e/env_image_e2e.rs"]
-mod env_image_e2e;
 #[path = "guard_container_e2e/mcp_tools_e2e.rs"]
 mod mcp_tools_e2e;
 #[path = "guard_container_e2e/opencode_stop_e2e.rs"]
 mod opencode_stop_e2e;
-#[path = "guard_container_e2e/supervision_gates_e2e.rs"]
-mod supervision_gates_e2e;

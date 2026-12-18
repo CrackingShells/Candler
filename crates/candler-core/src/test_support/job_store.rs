@@ -2,7 +2,8 @@
 use candler_schemas::execution::{JobRecord, JobState, SupervisorIdentity};
 use candler_schemas::primitives::JobId;
 use candler_schemas::process::ProcessStart;
-use candler_test_core::fixtures::ids::digest_of;
+
+use super::ids::digest_of;
 
 /// A job record of `job` in `state`.
 pub fn job_record(job: &JobId, state: JobState) -> JobRecord {
