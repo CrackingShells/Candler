@@ -2,10 +2,10 @@
 //! something, such as a version probe, a package probe, a lock compile, a
 //! collect of a run's sessions or the fake model.
 //!
-//! A [`ControlSpec`] is every control container's flags in one place: it removes itself, wears the
+//! A `ControlSpec` is every control container's flags in one place: it removes itself, wears the
 //! label `candler.role=control` and no job label (so no sweep meets it and the guard never
 //! destroys it; a control that runs for a job names it in `candler.control_job`), carries `hardening` over the limits its kind needs, and has a network chosen by
-//! its kind. [`outcome`] is the one reading of how it ended.
+//! its kind. `outcome` is the one reading of how it ended.
 
 use candler_schemas::process::ExitStatus;
 

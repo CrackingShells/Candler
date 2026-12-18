@@ -149,7 +149,7 @@ struct Verified {
 }
 
 /// Destroys containers and networks, and only those it may. The recovery of a lost job names it
-/// ([`recover_job_dir_with`](crate::jobs::runtime::session::recover_job_dir_with)).
+/// (`recover_job_dir_with`).
 pub struct ContainerGuard {
     // TRAIT_OBJECT: the destroy driver is docker, or a recording fake in tests
     destroy: Arc<dyn DestroyDriver>,

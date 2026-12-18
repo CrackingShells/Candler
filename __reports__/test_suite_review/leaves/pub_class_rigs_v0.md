@@ -150,3 +150,53 @@ Under the lock, `create_e2e` (2), `mcp_tools_e2e`, `controls_e2e`, `control_e2e`
 
 Base 247 (`candler-core::it` 178, `candler::it` 69). Tip: `candler-core::it` 62, `candler::it` 69, plus
 119 in the lib modules (includes B's e2e and the new order/refusal tests, not in the base filter).
+
+## Final pass (Agent A, on the merged branch)
+
+### Commits
+
+- `fd9874dd` D-R1: `Runtime` opaque (fields crate-private, `Runtime::store()` added because `candler supervise` reads the store root in production); `guard_job_runtime`, `guard_evaluate_job`, `guard_supervise` and their rigs, with the evaluator environment and template helpers, move into the lib.
+- `aa5ed70b` R4 route A: `harness_facts` and `guard_harness_facts` into the lib (`runner::exec::tests`); `guard_job_store` and `guard_run_plan` into the lib; the docker fakes leave `candler-test-core` (nothing outside core used them); narrowing.
+- `27147056` narrowing, and the job spec/services and liveness probe become one each (`candler-test-std::start::{gone, gone_unless}`, std only, replacing `alive_since` and `job_runtime::gone`).
+- A last commit fixes four doc links of private items.
+
+### Made private
+
+`Runtime` fields; `CellRun` (type), `Inputs`, `ControlRef`, `JobGateway`; `Slots` (with `open`, `acquire`), `Slot` (its unread `index` field removed), `Holder`; `JobDir::new`, `JobLock::acquire`; `ExecOutput::printed` (`exited` is `#[cfg(test)]`); `NetworkName::{for_job, egress_for_job, allow_for, belongs_to}`, `GatewayHandle::run_tag`; `DockerCli::{binary, control, with_binary}`, `ControlSpec`, `ControlSpec::args`, `control::outcome`; `census_of`, `census_context`, `PackageProbe`, `IsolatedRequest::new`, `with_sweeper`, `DockerDirs`; `ContainerGuard::{over_docker, destroy_lost (cfg(test))}`, `DockerIsolation::guard`, `recover_job_dir_with`. All verdicts come from the compiler: narrow one item, `cargo check --workspace --all-targets` with no error and no warning.
+
+### Left `pub`, with the reason
+
+| Item | Reason |
+|---|---|
+| `ClientEnv` | a consumer builds it: `candler`'s `commands/preflight.rs` (production) and `candler`'s test image helper; it is named by `DockerCli::new` and `DockerImageService::new`, which are public. |
+| `SecretValue` | named by the public trait `SecretSource::resolve`, which `candler-core`'s consumers implement or call through the orchestration; narrowing it is a `private_interfaces` warning. `SecretValue::new` has no non-test user outside `gateway.rs`; left, because the type is `pub` by the trait. |
+| `NetworkName` | named by `ContainerGuard::destroy_network*` and the `DockerDriver` trait (`networks_of_job`, `network_create`), which is nameable by C4. |
+| `seal_run*`, `SealStep`, `SealProgress` | users: `store_fixtures::{sealed, unsealed}` (shared with `candler-test-core`, so a second crate's guards) and `guard_run_exec`. Route: moving `guard_run_exec` into `runner::exec::tests` is easy (one file, no `Runtime`), but the fixtures are included by `candler-test-core`, so `seal_run` stays reachable from outside until the fixtures leave `candler-test-core` or `candler`'s guards stop using `store::sealed`. Cost: one file move plus asking which `candler` guards use the fixtures; not done for lack of a ruling on whether `store_fixtures` may become lib-only. The coordinator should rule. |
+| `ZombieTick`, `become_subreaper`, `sweep_orphans` | b33's red run needs Linux (said in joint 2). |
+
+### Red runs of guards whose body changed
+
+A script compared every moved or edited guard file with its base after dropping `use` lines, comments and the mechanical `candler_core::`/`support::` path rewrites. What remains: renamed re-exec strings (`--exact` names), `fp`/`js` helpers replaced by the shared ones, `failed_check`, `gone` replaced by the shared probe, `JobLock::probe` and `process_start` replaced by `is_held` and `start::of` (C), the order guards cut verbatim from `guard_run_plan`. Every other moved guard is a verbatim move (identical after that normalisation).
+
+| Guard | Mutation | Result |
+|---|---|---|
+| `guard_session` (`failed_check`) | check name `idle_s_needs_session@1` made `@9` | 2 red, restored, green |
+| `guard_supervise`, `guard_job_runtime` (the shared `gone`) | `gone_unless` made always false | 5 red (b32 included), restored, green |
+
+Re-exec strings were proven by running the guards that use them (`guard_job_store::slot_worker`, `supervisor_child`, `reap_child`, `evaluate_child` all pass). C's and B's changed guards carry their red runs in their reports.
+
+### Docker runs
+
+All 21 `--run-ignored only` tests of the lib, serially, under the lock: 21 green in 188 s wall, including `supervision_gates_e2e` after `alive_since` became the shared probe.
+
+### Consolidated CI edit list (not made)
+
+- `e2e-guards.txt`: every `it` e2e path becomes its lib path. The 17 lib e2e guards: `isolation::container::tests::e2e::{container_run_e2e::{b06_kernel_facts, b08_self_expiry}, container_stop_e2e::{b13_client_killed_container_gone, destroy_verifies_by_one_inspect}, control_e2e::control_each_kind_runs_on_the_real_base, create_e2e::{agent_create_then_attach, server_that_exits_refuses_the_job_in_docker}, mcp_tools_e2e::experiment_environment_serves_live_mcp_tools, opencode_stop_e2e::opencode_real_binary_is_interrupted_by_the_stop_script}`; `isolation::gateway::tests::e2e::{egress_e2e::egress_allowlist_holds_on_a_real_daemon, gateway_e2e::{b17_canary_absent, b18_internal_network_no_route, b37_untrusted_upstream_gets_no_credential, trace_context_gateway_records_the_first_request_with_tools_that_holds_a_context}}`; `isolation::image::tests::e2e::env_image_e2e::{x1_env_image_prunes_the_named_file_and_reads_the_pin, x1_env_image_without_requirements_has_only_seed_packages}`; `jobs::orchestrate::tests::e2e::controls_e2e::controls_e2e_pinned_harness_passes`; `jobs::runtime::tests::e2e::supervision_gates_e2e::b36_supervisor_sigkill_nothing_left`; `runner::exec::tests::e2e::workspace_file_reads_and_refuses_a_write_in_docker`.
+- The `# filter:` line equals the nextest serial filter (`ci.yml:115-117`).
+- List with `--lib --test it`; `container-e2e.yml` runs the lib binary with `--run-ignored only`.
+- Serial group entries: `| (binary_id(candler-core) & test(/^isolation::container::tests::e2e::/))`, `| (binary_id(candler-core) & test(/^isolation::gateway::tests::e2e::/))`, `| (binary_id(candler-core) & test(/^isolation::image::tests::e2e::/))`, `| (binary_id(candler-core) & test(/^jobs::orchestrate::tests::e2e::/))`, `| (binary_id(candler-core) & test(/^jobs::runtime::tests::e2e::/))`. Without them two of the container e2e guards fail on `No such image` when run in parallel.
+- Two ignored tests are not under an `e2e::` path: `jobs::orchestrate::controls::tests::trace_context_first_event_is_the_first_request_with_tools_on_both_harnesses` (a Docker guard, run green above; it sits in a module B did not move) and `jobs::slots::tests::guard_job_store::slot_worker` (a re-exec entry, no Docker, ignored by design). The first needs a path under `e2e::` or its own serial entry.
+
+### Counts
+
+Whole workspace at the tip: `candler-core` lib 334, `candler-core::it` 102, `candler::it` 177. The `it` binary of core fell from 178 to 102 guards, the rest are in the lib.
