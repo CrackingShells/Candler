@@ -1,4 +1,3 @@
-#![cfg(test)]
 //! Guards for the egress proxy per allowlist: the network names and one proxy per distinct list.
 
 use candler_core::isolation::model::NetworkName;
@@ -13,7 +12,7 @@ fn job(mid: &str) -> JobId {
 }
 
 fn list(entries: &[&str]) -> Vec<HostPort> {
-    crate::support::pins::hostports(entries)
+    crate::test_support::pins::hostports(entries)
 }
 
 /// Guards: the allow network is the allowlist's own, per job — agents with equal allowlists meet
@@ -69,8 +68,8 @@ use candler_core::supervise::Supervisor;
 use candler_schemas::primitives::RunKey;
 use futures::future::BoxFuture;
 
-use crate::support::job_orchestrate::{FakeGateway, Rig, spec};
-use crate::support::run_plan::Facts;
+use crate::test_support::job_orchestrate::{FakeGateway, Rig, spec};
+use crate::test_support::run_plan::Facts;
 
 const DIGEST: &str = "sha256:0000000000000000000000000000000000000000000000000000000000000001";
 

@@ -196,3 +196,6 @@ async fn run_job(
         refusal: None,
     }
 }
+
+#[cfg(test)]
+mod tests;

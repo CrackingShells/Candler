@@ -1,4 +1,3 @@
-#![cfg(test)]
 //! Guards for the session controls (R01 §Session runner): a job that runs a session cell
 //! first checks that the instrument works, and only the instrument can refuse.
 //!
@@ -6,9 +5,9 @@
 //! broken or a working harness without a container. The real controls run in
 //! `e2e/controls_e2e.rs`.
 
-use crate::support;
-use crate::support::driver::Graced;
-use crate::support::session_rig as rig;
+use crate::test_support as support;
+use crate::test_support::driver::Graced;
+use crate::test_support::session_rig as rig;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

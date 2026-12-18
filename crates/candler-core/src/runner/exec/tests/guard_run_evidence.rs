@@ -1,4 +1,3 @@
-#![cfg(test)]
 //! Guards for the evidence of a run: the input-leak check, the census and the run tree.
 
 use std::fs::File;
@@ -20,7 +19,7 @@ use support::job_orchestrate::{FakeReads, Rig, spec};
 use support::run_plan::Facts;
 use tokio::sync::watch;
 
-use crate::support;
+use crate::test_support as support;
 
 /// The lines of the recorded Claude Code stream `synthetic_mcp`, read by relative path.
 fn stream_lines() -> Vec<String> {

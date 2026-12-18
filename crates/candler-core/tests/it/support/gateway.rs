@@ -32,7 +32,7 @@ pub const EXPERIMENT: &str =
 #[allow(dead_code, reason = "each include site uses only part of the file")]
 #[path = "../../../src/test_support/docker.rs"]
 mod docker_shell;
-pub use docker_shell::{Ran, client_env, docker, image_id, random_hex, random_job, run};
+pub use docker_shell::{Ran, client_env, docker, fake_docker, random_hex, random_job, run};
 
 /// A random canary token: it stands in for the real one.
 pub fn canary() -> String {

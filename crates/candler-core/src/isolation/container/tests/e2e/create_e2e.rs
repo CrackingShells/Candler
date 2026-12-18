@@ -4,13 +4,14 @@
 //!
 //! Every container carries `candler.test=create_attach` and the test's own job label; each
 //! one is destroyed by its id through the guard, and the network by its exact name.
-#![cfg(test)]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::test_support::docker_fakes::{AllowlistDriver, CleanupDestroyer};
+use crate::test_support::events::Silent;
 use candler_core::frames::FrameReader;
 use candler_core::isolation::container::DockerIsolation;
 use candler_core::isolation::container::expiry::wrap_expiry;
@@ -35,17 +36,15 @@ use candler_harness::spec::{CommandSpec, Framing, Workspace};
 use candler_schemas::execution::JobState;
 use candler_schemas::primitives::{ContainerId, Digest, JobId, Marker, RunKey};
 use candler_schemas::process::ExitStatus;
-use candler_test_core::fakes::docker::{AllowlistDriver, CleanupDestroyer};
-use candler_test_core::fakes::events::Silent;
 use candler_test_std::wait::until;
 use tokio::io::AsyncWriteExt as _;
 
-use crate::support::container_stop::{container_ref, inspect, labels};
-use crate::support::job_orchestrate::quiet_gateway;
-use crate::support::job_store::job_record;
-use crate::support::run_plan::fresh_store;
-use crate::support::test_image::{TESTAGENT_CONTEXT, TestImage};
-use candler_test_core::fixtures::ids::cid;
+use crate::test_support::container_stop::{container_ref, inspect, labels};
+use crate::test_support::ids::cid;
+use crate::test_support::job_orchestrate::quiet_gateway;
+use crate::test_support::job_store::job_record;
+use crate::test_support::run_plan::fresh_store;
+use crate::test_support::test_image::{TESTAGENT_CONTEXT, TestImage};
 
 /// The label every container and network of this test carries.
 const TEST_LABEL: &str = "candler.test=create_attach";

@@ -4,12 +4,12 @@
 //! writes a marker that its `image inspect` reads, and it takes a second to build, so calls made
 //! together really overlap. It is an environment, not an argv oracle: what is asserted is how
 //! many builds the world saw, never an argv built by the code under test.
-#![cfg(test)]
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::test_support::events::Silent;
 use candler_core::isolation::docker::{ClientEnv, DockerCli};
 use candler_core::isolation::image::{
     BuildSetting, DockerImageService, ImageAssets, ImageService, LockDigest, PackageProbe,
@@ -22,11 +22,10 @@ use candler_core::supervise::{EventSink, Supervisor};
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_schemas::primitives::FieldPath;
 use candler_schemas::values::JsonValue;
-use candler_test_core::fakes::events::Silent;
 use serde_json::json;
 use sha2::Digest as _;
 
-use crate::support;
+use crate::test_support as support;
 
 /// The image id the fake prints for every build and answers for every inspect.
 const FAKE_ID: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -452,12 +451,12 @@ async fn image_step_refusal(rig: &Rig, values: &[(&str, serde_json::Value)]) -> 
                     JsonValue::new(value.clone()).expect("a JSON value"), // BORROW: .clone() owns the value
                 )
             })
-            .chain([crate::support::pins::claude_code()])
+            .chain([crate::test_support::pins::claude_code()])
             .collect(),
     );
-    crate::support::pins::production(
+    crate::test_support::pins::production(
         config,
-        &crate::support::pins::fresh_pins(),
+        &crate::test_support::pins::fresh_pins(),
         images,
         GroundTruth::default(),
         false,
@@ -600,12 +599,12 @@ async fn level_image(rig: &Rig, tag: &str, text: &str) -> (String, String) {
                     JsonValue::new(value.clone()).expect("a JSON value"), // BORROW: .clone() owns the value
                 )
             })
-            .chain([crate::support::pins::claude_code()])
+            .chain([crate::test_support::pins::claude_code()])
             .collect(),
     );
-    let resolution = crate::support::pins::production(
+    let resolution = crate::test_support::pins::production(
         config,
-        &crate::support::pins::fresh_pins(),
+        &crate::test_support::pins::fresh_pins(),
         images,
         GroundTruth::default(),
         false,

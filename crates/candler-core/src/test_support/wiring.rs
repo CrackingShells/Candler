@@ -30,11 +30,11 @@ use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
-use crate::support::driver::Graced;
-use crate::support::job_orchestrate::{FakeAgent, FakeGateway, FakeHost, Rig, Until, spec};
-use crate::support::run_plan::{Facts, Run, manifest};
-use candler_test_core::fakes::events::Recorder;
-use candler_test_core::fixtures::ids::{cid, digest};
+use crate::test_support::driver::Graced;
+use crate::test_support::events::Recorder;
+use crate::test_support::ids::{cid, digest};
+use crate::test_support::job_orchestrate::{FakeAgent, FakeGateway, FakeHost, Rig, Until, spec};
+use crate::test_support::run_plan::{Facts, Run, manifest};
 
 /// The image id the scripted inspect gives the agent.
 const IMAGE_ID: &str = "sha256:5555555555555555555555555555555555555555555555555555555555555555";

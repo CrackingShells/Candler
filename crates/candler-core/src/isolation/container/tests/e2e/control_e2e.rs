@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::test_support::events::Silent;
 use candler_core::isolation::container::exec::collect_spec;
 use candler_core::isolation::container::mounts::{MountMode, MountSpec};
 use candler_core::isolation::control::outcome;
@@ -22,10 +23,9 @@ use candler_harness::spec::CommandSpec;
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_harness_opencode::driver::OpenCodeDriver;
 use candler_schemas::primitives::JobId;
-use candler_test_core::fakes::events::Silent;
 
-use super::controls_e2e_runs::image_id;
-use crate::support::gateway::docker;
+use crate::test_support::docker::docker;
+use crate::test_support::docker::image_id;
 
 /// The command `argv`, as the control containers take one.
 fn command(argv: &[&str]) -> CommandSpec {

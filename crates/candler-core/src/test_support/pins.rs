@@ -5,6 +5,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use super::events::Silent;
 use candler_core::experiment::inputs::InputFiles;
 use candler_core::isolation::image::{
     BuildSetting, ImageError, ImageService, LockDigest, LockRequest,
@@ -22,7 +23,6 @@ use candler_schemas::execution::InputEntry;
 use candler_schemas::execution::{ExperimentFile, ReferencePin};
 use candler_schemas::primitives::{Digest, FieldPath, RelPath};
 use candler_schemas::values::JsonValue;
-use candler_test_core::fakes::events::Silent;
 use futures::future::BoxFuture;
 use std::str::FromStr as _;
 
@@ -180,4 +180,14 @@ pub fn claude_code() -> (FieldPath, JsonValue) {
         FieldPath::from_str("request.harness").expect("a field path"),
         JsonValue::new(serde_json::json!({"name": "claude-code"})).expect("a JSON value"),
     )
+}
+
+/// The field path `text`.
+pub fn fp(text: &str) -> FieldPath {
+    text.parse().expect("a field path")
+}
+
+/// The JSON value `value`.
+pub fn js(value: serde_json::Value) -> JsonValue {
+    JsonValue::new(value).expect("a JSON value")
 }

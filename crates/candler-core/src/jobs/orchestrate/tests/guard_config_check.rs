@@ -5,15 +5,14 @@
 //! The job runs over the fake docker client of the job guards; the isolation is wrapped by a
 //! double that answers each command run for its output from a script, so no container exists. The
 //! harness is a stand-in whose check, files and workspace file the test sets.
-#![cfg(test)]
 
-use crate::support;
+use crate::test_support as support;
 
 use std::fs;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::support::pins::resolve_references;
+use crate::test_support::pins::resolve_references;
 use candler_core::isolation::ExecOutput;
 use candler_core::isolation::container::mounts::{MountMode, MountSpec};
 use candler_core::jobs::model::{JobOutcome, JobSpec};
@@ -600,7 +599,7 @@ fn a_reference_laid_out_over_a_rendered_file_is_refused() {
     let file = ExperimentFile::from_toml_str(&text).expect("an experiment file");
     let mut job = job(&["m1"]);
     let supervisor = Arc::new(Supervisor::new(Arc::new(
-        candler_test_core::fakes::events::Silent,
+        crate::test_support::events::Silent,
     )));
     let base = job.resolutions[0].resolution.clone(); // BORROW: the job keeps its facts
     let resolved = tokio::runtime::Builder::new_current_thread()

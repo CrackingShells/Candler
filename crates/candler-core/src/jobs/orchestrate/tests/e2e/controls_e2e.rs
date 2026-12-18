@@ -4,13 +4,13 @@
 //! spent and no real model is called.
 //!
 //! The test removes, by exact id, the images it made, and checks that it left no container.
-#![cfg(test)]
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use candler_harness::driver::HarnessDriver;
 
+use crate::test_support::events::Silent;
 use candler_core::isolation::docker::{ClientEnv, DockerCli};
 use candler_core::isolation::image::{
     DockerImageService, ImageAssets, context_digest, sidecar_tag,
@@ -24,14 +24,13 @@ use candler_core::runner::Runtime;
 use candler_core::runner::evidence::provenance::EvalInfra;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
-use candler_test_core::fakes::events::Silent;
 use serde_json::{Value, json};
 
-use crate::support::gateway as gateway_support;
+use crate::test_support::docker as gateway_support;
 
-use crate::support::job_orchestrate::{Rig, spec};
-use crate::support::run_plan::Facts;
-use crate::support::test_image::{SIDECAR_CONTEXT, TestImage};
+use crate::test_support::job_orchestrate::{Rig, spec};
+use crate::test_support::run_plan::Facts;
+use crate::test_support::test_image::{SIDECAR_CONTEXT, TestImage};
 use gateway_support::docker;
 
 pub(super) use gateway_support::image_id;

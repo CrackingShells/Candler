@@ -34,8 +34,8 @@ use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
-use crate::support::driver::Graced;
-use crate::support::job_orchestrate::Rig;
+use crate::test_support::driver::Graced;
+use crate::test_support::job_orchestrate::Rig;
 
 /// The stub harness.
 const STUB: &str = r#"

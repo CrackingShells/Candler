@@ -124,3 +124,9 @@ pub fn image_id(reference: &str) -> Option<String> {
     let found = docker(&["image", "inspect", "--format", "{{.Id}}", reference]);
     found.ok().then(|| found.out.trim().to_owned()) // BORROW: .to_owned() gives the id its own text
 }
+
+/// The fake `docker` script of the fixtures: it logs its arguments to `$FAKE_DOCKER_LOG` and
+/// answers from `$FAKE_DOCKER_DIR/<verb>.out` and `<verb>.code`.
+pub fn fake_docker() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/docker/fake-docker")
+}

@@ -1,4 +1,3 @@
-#![cfg(test)]
 //! Guards of the `OpenCode` wiring in the run loop: the collect command runs before the container
 //! goes and its export is the trace, the pre-stop runs inside the agent's container with the
 //! observed session id, and the run keeps what the driver resolved from its cell.
@@ -10,8 +9,8 @@ use std::time::Duration;
 
 use candler_test_std::wait::{HANG, until};
 
-use crate::support::job_orchestrate::{AGENT_RELEASE, Until};
-use crate::support::wiring;
+use crate::test_support::job_orchestrate::{AGENT_RELEASE, Until};
+use crate::test_support::wiring;
 
 use std::fs;
 

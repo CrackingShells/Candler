@@ -3,3 +3,8 @@
 
 mod container_run_e2e;
 mod container_stop_e2e;
+
+mod control_e2e;
+mod create_e2e;
+mod mcp_tools_e2e;
+mod opencode_stop_e2e;

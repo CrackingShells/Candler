@@ -7,7 +7,7 @@ use candler_schemas::execution::{RunManifest, RunTree};
 use candler_schemas::primitives::{NameVersion, RunKey};
 use candler_schemas::trace::{TraceFile, TraceHeader};
 
-use crate::fixtures::manifest::RunSpec;
+use super::manifest::RunSpec;
 use candler_core::runner::exec::seal::{SealStep, seal_run, seal_run_observed};
 use candler_core::store::Store;
 use candler_core::store::run::{Existing, RunWriter};
@@ -50,10 +50,6 @@ pub fn seal_files(store: &Store, manifest: &RunManifest, workspace: &Path, tree:
 /// # Panics
 ///
 /// As [`seal`], and when the spec is not a valid manifest.
-#[expect(
-    clippy::must_use_candidate,
-    reason = "the run is written to the store; a guard often needs no key"
-)]
 pub fn sealed(store: &Store, run: &RunSpec) -> RunKey {
     let manifest = run.manifest();
     seal(store, &manifest);
@@ -67,10 +63,6 @@ pub fn sealed(store: &Store, run: &RunSpec) -> RunKey {
 /// # Panics
 ///
 /// As [`sealed`].
-#[expect(
-    clippy::must_use_candidate,
-    reason = "the run is written to the store; a guard often needs no key"
-)]
 pub fn unsealed(store: &Store, run: &RunSpec) -> RunKey {
     let manifest = run.manifest();
     let tree = RunTree::builder().build().expect("an empty tree");

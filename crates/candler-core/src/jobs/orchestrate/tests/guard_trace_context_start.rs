@@ -1,4 +1,3 @@
-#![cfg(test)]
 //! Guards of the trace's starting context: a trace stored without the event still reads, and the
 //! reader of the gateway log takes the first request with tools. The live proof, that the first
 //! event of a run's trace is the first model request's system text and first message as the
@@ -8,7 +7,7 @@ use candler_core::isolation::gateway::{census_context, census_of};
 use candler_schemas::primitives::RunKey;
 use candler_schemas::trace::{EventKind, TraceFile};
 
-use crate::support::wiring::{Scenario, run};
+use crate::test_support::wiring::{Scenario, run};
 
 /// Guards: a trace stored without a `context_start` still reads — the run of the wiring (the
 /// `OpenCode` driver over the fake docker client and the recorded gateway log, which holds no

@@ -1,4 +1,3 @@
-#![cfg(test)]
 //! Guards for the refusal of ground truth in what the agent receives: an experiment whose
 //! evaluator-only input has the bytes of a file in the experiment's Dockerfile or build context,
 //! or in a referenced skill tree is refused at resolve with `isolation.ground_truth_exposed`.
@@ -6,7 +5,7 @@
 //! Every experiment is resolved as `candler run` resolves it, over a tree the test writes. The
 //! expectations are digests worked by hand with `shasum -a 256` and the messages the author reads.
 
-use crate::support;
+use crate::test_support as support;
 
 use std::fs;
 use std::path::PathBuf;
@@ -86,10 +85,10 @@ async fn resolve(tree: &Tree, truth: GroundTruth, own_layer: bool) -> Result<(),
     let layer = FileValues::new(values)
         .relative_to(&exp)
         .expect("absolute paths");
-    crate::support::pins::production(
+    crate::test_support::pins::production(
         config,
-        &crate::support::pins::fresh_pins(),
-        Arc::new(crate::support::pins::StubImages),
+        &crate::test_support::pins::fresh_pins(),
+        Arc::new(crate::test_support::pins::StubImages),
         truth,
         false,
     )

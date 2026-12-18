@@ -1,4 +1,3 @@
-#![cfg(test)]
 //! Guards of the gateway census (amendment A1): the lines the core takes from the gateway's log,
 //! the census a run records from them, and what a verdict makes of their source.
 //!
@@ -6,7 +5,7 @@
 //! image on requests carrying tool descriptions and schemas, message text and a system prompt
 //! that held canary words, and none of them is in it.
 
-use crate::support::wiring;
+use crate::test_support::wiring;
 
 use candler_core::isolation::gateway::census_of;
 use candler_schemas::primitives::RunKey;

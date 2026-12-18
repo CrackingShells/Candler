@@ -21,8 +21,14 @@ mod digest;
 pub mod env;
 #[path = "../../../candler-core/src/test_support/ids.rs"]
 pub mod ids;
+#[path = "../../../candler-core/src/test_support/manifest.rs"]
 pub mod manifest;
 #[path = "../../../candler-core/src/test_support/run_spec.rs"]
 mod run_spec;
+#[expect(
+    clippy::must_use_candidate,
+    reason = "the run is written to the store; a guard often needs no key"
+)]
+#[path = "../../../candler-core/src/test_support/store_fixtures.rs"]
 pub mod store;
 pub mod template;

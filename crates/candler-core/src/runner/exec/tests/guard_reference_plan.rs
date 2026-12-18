@@ -1,4 +1,3 @@
-#![cfg(test)]
 //! Guards for planning with references: a reference at a path no harness lays out is refused, and
 //! another harness's instruction text stays unused.
 
@@ -6,6 +5,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::test_support::manifest::{CellSpec, RunSpec};
+use crate::test_support::store_fixtures::seal;
 use candler_core::resolve::layers::Resolution;
 use candler_core::resolve::reference::{PinStore, Pinned};
 use candler_core::runner::evidence::Inputs;
@@ -22,16 +23,14 @@ use candler_schemas::execution::{Comparable, ExperimentFile, ReferencePin};
 use candler_schemas::primitives::Digest;
 use candler_schemas::refusal::Refusal;
 use candler_schemas::values::{JsonValue, ResolvedValue};
-use candler_test_core::fixtures::manifest::{CellSpec, RunSpec};
-use candler_test_core::fixtures::store::seal;
 use serde_json::json;
 
-use crate::guard_reference_pin::{fp, js};
-use crate::support::job_orchestrate::QuietDriver;
-use crate::support::job_orchestrate::Rig;
-use crate::support::pins::{ground_truth, resolve_references};
-use crate::support::run_plan::{Facts, experiment, fresh_store, plan_ctx, resolution};
-use candler_test_core::fakes::events::Silent;
+use crate::test_support::events::Silent;
+use crate::test_support::job_orchestrate::QuietDriver;
+use crate::test_support::job_orchestrate::Rig;
+use crate::test_support::pins::{fp, js};
+use crate::test_support::pins::{ground_truth, resolve_references};
+use crate::test_support::run_plan::{Facts, experiment, fresh_store, plan_ctx, resolution};
 
 /// A resolution that holds a pin at each of `paths`, as `reference_pin@1` leaves a reference.
 fn pinned_at(paths: &[&str]) -> Resolution {

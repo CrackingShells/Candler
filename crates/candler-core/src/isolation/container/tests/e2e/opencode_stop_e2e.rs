@@ -3,7 +3,6 @@
 //!
 //! The test builds the base image under the tag the control guard's `OpenCode` row uses and removes that image
 //! by exact id when the build created it; it names its one container and docker removes it on exit.
-#![cfg(test)]
 
 use std::error::Error;
 use std::path::Path;

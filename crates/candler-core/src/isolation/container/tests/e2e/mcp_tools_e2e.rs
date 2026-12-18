@@ -6,7 +6,6 @@
 //! The test builds with [`DockerImageService`] and runs through `DockerIsolation::run_request`.
 //! Every image it built is removed by exact id, and the container and the network by theirs, by
 //! [`Cleanup`] and, when the test panics first, by its `Drop`.
-#![cfg(test)]
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -15,6 +14,8 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::test_support::docker_fakes::{AllowlistDriver, CleanupDestroyer};
+use crate::test_support::events::Silent;
 use candler_core::experiment::inputs::resolve_inputs;
 use candler_core::frames::FrameReader;
 use candler_core::isolation::container::DockerIsolation;
@@ -46,16 +47,14 @@ use candler_schemas::execution::ExperimentFile;
 use candler_schemas::primitives::{Digest, JobId, RunKey};
 use candler_schemas::process::ExitStatus;
 use candler_schemas::raw::FrameData;
-use candler_test_core::fakes::docker::{AllowlistDriver, CleanupDestroyer};
-use candler_test_core::fakes::events::Silent;
 use serde_json::{Value, json};
 use sha2::Digest as _;
 
-use crate::support::container_stop::{container_ref, inspect, labels};
-use crate::support::job_orchestrate::quiet_gateway;
-use crate::support::job_store::job_record;
-use crate::support::run_plan::fresh_store;
-use candler_test_core::fixtures::ids::cid;
+use crate::test_support::container_stop::{container_ref, inspect, labels};
+use crate::test_support::ids::cid;
+use crate::test_support::job_orchestrate::quiet_gateway;
+use crate::test_support::job_store::job_record;
+use crate::test_support::run_plan::fresh_store;
 
 /// The label every container and network of this test carries.
 const TEST_LABEL: &str = "candler.test=mcp_tools";

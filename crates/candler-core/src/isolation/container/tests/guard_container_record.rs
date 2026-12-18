@@ -1,10 +1,9 @@
-#![cfg(test)]
 //! Guards for the record of a run's agent container: the isolation creates the container and
 //! writes its record through the job's recorder before the start is spawned, and every destroy
 //! path then finds the container recorded.
 //! The docker half is the recording fake of `candler-test-core`; no test reaches docker.
 
-use crate::support;
+use crate::test_support as support;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -12,6 +11,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use crate::test_support::docker_fakes::{RecordingDestroyer, RecordingDocker};
+use crate::test_support::events::Recorder;
+use crate::test_support::ids::{cid, digest, job, run_key};
 use candler_core::isolation::container::DockerIsolation;
 use candler_core::isolation::container::guard::ContainerGuard;
 use candler_core::isolation::container::mounts::{MountMode, MountSpec};
@@ -42,9 +44,6 @@ use candler_schemas::execution::{EventPayload, InvalidReason, JobState};
 use candler_schemas::primitives::{ContainerId, JobId, Marker, RunKey, Timestamp};
 use candler_schemas::process::ExitStatus;
 use candler_schemas::trace::EndedBy;
-use candler_test_core::fakes::docker::{RecordingDestroyer, RecordingDocker};
-use candler_test_core::fakes::events::Recorder;
-use candler_test_core::fixtures::ids::{cid, digest, job, run_key};
 use candler_test_std::wait::{HANG, poll};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
@@ -1069,6 +1068,7 @@ mod unstarted_destroy {
     use std::sync::Arc;
     use std::time::Duration;
 
+    use crate::test_support::docker_fakes::{RecordingDestroyer, RecordingDocker};
     use candler_core::isolation::container::DockerIsolation;
     use candler_core::isolation::container::guard::ContainerGuard;
     use candler_core::isolation::container::mounts::{MountMode, MountSpec};
@@ -1085,11 +1085,10 @@ mod unstarted_destroy {
     use candler_harness::spec::{CommandSpec, Framing};
     use candler_schemas::execution::JobState;
     use candler_schemas::primitives::{ContainerId, JobId, Timestamp};
-    use candler_test_core::fakes::docker::{RecordingDestroyer, RecordingDocker};
     use futures::future::BoxFuture;
 
-    use crate::support;
-    use candler_test_core::fixtures::ids::{cid, digest, job, run_key};
+    use crate::test_support as support;
+    use crate::test_support::ids::{cid, digest, job, run_key};
     use support::container_stop::{container_ref, inspect, labels};
     use support::job_store::job_record;
     use support::run_plan::fresh_store;

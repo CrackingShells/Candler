@@ -3,14 +3,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use super::ids::digest_text;
+use super::manifest::{CellSpec, RunSpec, treatment};
+use super::store_fixtures::{sealed, unsealed};
 use candler_core::resolve::layers::Resolution;
 use candler_core::runner::plan::PlanCtx;
 use candler_core::store::Store;
 use candler_schemas::execution::{Comparable, ExperimentFile, RunManifest};
 use candler_schemas::primitives::SecretName;
-use candler_test_core::fixtures::ids::digest_text;
-use candler_test_core::fixtures::manifest::{CellSpec, RunSpec, treatment};
-use candler_test_core::fixtures::store::{sealed, unsealed};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 

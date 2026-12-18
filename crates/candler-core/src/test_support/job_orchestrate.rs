@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use super::docker_fakes::ProbingIsolation;
+use super::events::Silent;
 use candler_core::isolation::container::DockerIsolation;
 use candler_core::isolation::container::sweeper::ContainerSweeper;
 use candler_core::isolation::docker::{ClientEnv, DockerCli, DockerError};
@@ -49,16 +51,14 @@ use candler_schemas::execution::{Budget, ExperimentFile, JobState};
 use candler_schemas::primitives::{ContainerId, JobId, Marker, RunKey};
 use candler_schemas::raw::StreamName;
 use candler_schemas::trace::{EndedBy, Session};
-use candler_test_core::fakes::docker::ProbingIsolation;
-use candler_test_core::fakes::events::Silent;
 use futures::future::BoxFuture;
 use serde_json::json;
 use tempfile::TempDir;
 use tokio::sync::watch;
 
+use super::ids::job as job_id;
 use super::job_store::job_record;
 use super::run_plan::{Facts, fresh_store, resolution};
-use candler_test_core::fixtures::ids::job as job_id;
 
 /// The container id the fake gateway reports: twelve lowercase hex digits.
 const GATEWAY_CID: &str = "0123456789ab";
@@ -650,7 +650,11 @@ impl Rig {
 pub fn skill_repo() -> &'static (PathBuf, String) {
     static REPO: OnceLock<(PathBuf, String)> = OnceLock::new();
     REPO.get_or_init(|| {
-        let scratch = Path::new(env!("CARGO_TARGET_TMPDIR"));
+        // The integration binary has the build's scratch directory; the unit-test binary has none and
+        // uses the system's.
+        let scratch =
+            option_env!("CARGO_TARGET_TMPDIR").map_or_else(std::env::temp_dir, PathBuf::from);
+        let scratch = scratch.as_path();
         let root = scratch.join("job_skill_repo");
         let own = root.with_extension(std::process::id().to_string());
         let git = |dir: &Path, args: &[&str]| {

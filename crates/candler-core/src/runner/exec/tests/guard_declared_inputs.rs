@@ -1,4 +1,3 @@
-#![cfg(test)]
 //! Guards for the inputs an experiment declares: what is refused, how the build inputs and the
 //! declared ones merge into the `inputs` root, and how the inputs reach the container and the
 //! manifest.
@@ -250,11 +249,11 @@ async fn resolved_inputs(
     let values = settings
         .into_iter()
         .map(|(path, value)| (fp(path), js(value)))
-        .chain([crate::support::pins::claude_code()])
+        .chain([crate::test_support::pins::claude_code()])
         .collect();
-    let resolution = crate::support::pins::production(
+    let resolution = crate::test_support::pins::production(
         config,
-        &crate::support::pins::fresh_pins(),
+        &crate::test_support::pins::fresh_pins(),
         Arc::new(OneImage),
         GroundTruth::default(),
         false,
@@ -342,7 +341,7 @@ async fn declared_input_without_build_inputs_stands_alone() {
     assert_eq!(with, agent);
 }
 
-use crate::support;
+use crate::test_support as support;
 
 use std::path::PathBuf;
 use std::sync::Mutex;

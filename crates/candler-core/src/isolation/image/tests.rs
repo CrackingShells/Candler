@@ -27,3 +27,5 @@ fn a_package_name_is_a_field_path_segment() {
         assert_eq!(package_name_ok(name), expected, "{name:?}");
     }
 }
+
+mod guard_image;

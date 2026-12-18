@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
+use crate::support::pins::{fp, js};
 use candler_core::isolation::image::{
     BuildSetting, ImageError, ImageService, LockDigest, LockRequest,
 };
@@ -524,14 +525,6 @@ async fn ground_truth_reads_the_pin_the_pin_step_made() {
         ),
         "{refused}"
     );
-}
-
-pub(crate) fn fp(text: &str) -> FieldPath {
-    text.parse().expect("a field path")
-}
-
-pub(crate) fn js(value: Value) -> JsonValue {
-    JsonValue::new(value).expect("a JSON value")
 }
 
 /// Derives the typed roots that no step of the test derives.

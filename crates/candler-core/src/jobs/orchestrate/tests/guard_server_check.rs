@@ -3,14 +3,13 @@
 //!
 //! The job runs over the fake docker client of the job guards; the isolation is wrapped by a
 //! double that answers each server's start probe from a script, so no container exists.
-#![cfg(test)]
 
-use crate::support;
+use crate::test_support as support;
 
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use crate::support::pins::resolve_references;
+use crate::test_support::pins::resolve_references;
 use candler_core::isolation::StartProbe;
 use candler_core::jobs::model::{JobOutcome, JobSpec};
 use candler_core::jobs::orchestrate::session::JobHost;
@@ -51,7 +50,7 @@ fn job_of(servers: &[(&str, Value)], skill: bool) -> JobSpec {
     job.experiment = ExperimentFile::from_toml_str(&text).expect("an experiment file");
     if skill {
         let supervisor = Arc::new(Supervisor::new(Arc::new(
-            candler_test_core::fakes::events::Silent,
+            crate::test_support::events::Silent,
         )));
         let base = job.resolutions[0].resolution.clone(); // BORROW: the job keeps its facts
         job.resolutions = tokio::runtime::Builder::new_current_thread()

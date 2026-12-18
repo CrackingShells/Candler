@@ -3,9 +3,8 @@
 //! The job runs end to end over a store in a temporary directory, a PATH-fake docker client whose
 //! `run` verb sleeps, a gateway that serves nothing and a harness that reads no output. The real
 //! supervisor spawns and stops the fake runs; no container exists.
-#![cfg(test)]
 
-use crate::support;
+use crate::test_support as support;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -15,6 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use crate::test_support::events::Recorder;
 use candler_core::jobs::model::{JobCause, JobControl, JobOutcome};
 use candler_core::jobs::orchestrate::orchestrate_with;
 use candler_core::runner::{RunStatus, run_order, seed_of};
@@ -22,7 +22,6 @@ use candler_core::supervise::EventSink;
 use candler_schemas::execution::{InvalidReason, JobEnd};
 use candler_schemas::primitives::{Digest, RunKey};
 use candler_schemas::trace::EndedBy;
-use candler_test_core::fakes::events::Recorder;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use support::job_orchestrate::{FakeHost, Rig, spec};

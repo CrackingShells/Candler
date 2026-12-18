@@ -1,4 +1,3 @@
-#![cfg(test)]
 //! Guards for session mode: how a cell opts in, what the driver's command line holds per cell,
 //! when the input of a session closes, what a session records and what the observation hooks
 //! may do.
@@ -6,7 +5,7 @@
 //! The expected values are literals, the recorded session fixtures of the Claude Code crate, or
 //! counts made by hand.
 
-use crate::support::driver::Graced;
+use crate::test_support::driver::Graced;
 use candler_test_std::oracle::file_list;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -31,8 +30,8 @@ use candler_schemas::refusal::{Refusal, Side};
 use candler_schemas::values::{JsonValue, ValueSource};
 use serde_json::{Value, json};
 
-use crate::support;
-use crate::support::session_rig as rig;
+use crate::test_support as support;
+use crate::test_support::session_rig as rig;
 
 fn fp(text: &str) -> FieldPath {
     text.parse().expect("a field path")
@@ -57,10 +56,10 @@ async fn resolve(file: &[(&str, Value)], capable: bool) -> Result<Resolution, Re
         .map(|(path, value)| (fp(path), js(value.clone())))
         .chain([(fp("request.harness"), js(json!({"name": "claude-code"})))])
         .collect();
-    crate::support::pins::production(
+    crate::test_support::pins::production(
         config,
-        &crate::support::pins::fresh_pins(),
-        Arc::new(crate::support::pins::StubImages),
+        &crate::test_support::pins::fresh_pins(),
+        Arc::new(crate::test_support::pins::StubImages),
         GroundTruth::default(),
         capable,
     )
@@ -1595,8 +1594,6 @@ async fn a_refused_hook_log_is_not_archived() {
 
 /// The name of the check a refusal says failed, read from the public field of its variant.
 fn failed_check(refusal: &SessionRefusal) -> &str {
-    match refusal {
-        SessionRefusal::Refused { check, .. } => check.as_str(),
-        other => panic!("an unknown refusal: {other:?}"),
-    }
+    let SessionRefusal::Refused { check, .. } = refusal;
+    check.as_str()
 }
