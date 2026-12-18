@@ -48,7 +48,7 @@ pub struct SecretValue(String);
 impl SecretValue {
     /// Wraps a value.
     #[must_use]
-    pub const fn new(value: String) -> Self {
+    pub(crate) const fn new(value: String) -> Self {
         Self(value)
     }
 
