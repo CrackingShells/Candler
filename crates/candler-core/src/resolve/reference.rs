@@ -133,7 +133,7 @@ pub(crate) async fn local_source(
 
 /// What a reference was pinned to: the pin a cell holds, and the extraction every reader reads.
 #[derive(Debug)]
-pub struct Pinned {
+pub(crate) struct Pinned {
     pin: ReferencePin,
     extraction: Extracted,
 }
@@ -282,7 +282,7 @@ impl PinStore {
     /// The pin and extraction made for `pin`, when a reference of this store gave it. A reader
     /// finds the extraction of a pin it reads in a cell this way.
     #[must_use]
-    pub fn held(&self, pin: &ReferencePin) -> Option<Arc<Pinned>> {
+    pub(crate) fn held(&self, pin: &ReferencePin) -> Option<Arc<Pinned>> {
         self.held
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

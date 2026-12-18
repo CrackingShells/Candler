@@ -37,7 +37,7 @@ pub(crate) fn pid_of(raw: u32) -> Option<Pid> {
 /// Reads the start time of the process `pid`: [`ProcessStart::Unavailable`] when the process is
 /// gone or the system does not report it.
 #[must_use]
-pub fn process_start(pid: u32) -> ProcessStart {
+pub(crate) fn process_start(pid: u32) -> ProcessStart {
     read_start(pid).unwrap_or(ProcessStart::Unavailable)
 }
 

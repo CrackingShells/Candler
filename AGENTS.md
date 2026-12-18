@@ -79,7 +79,7 @@ repository adds and where each is held.
   test runs on a short grace (`Graced::with_grace`). A hang deadline (`candler_test_std::wait::until`
   with `HANG`, never under 30 s) and the product's own bounded waits are not oracles.
 - Stored state comes from Candler's producers: `candler_test_core::fixtures` builds it over
-  `RunManifest::builder`, `RunWriter` and `seal_run` (see [What sane work means](#what-sane-work-means-in-candler)).
+  `RunManifest::builder` and the steps of `RunWriter` (see [What sane work means](#what-sane-work-means-in-candler)).
 - Test support lives in three test crates, each named for the layer it may reach:
   `candler-test-std` reaches nothing in Candler (the oracle side: leak scans, waits);
   `candler-test-driver` reaches candler-harness and candler-schemas (the shared driver suite);

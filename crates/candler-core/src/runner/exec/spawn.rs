@@ -169,7 +169,7 @@ pub(crate) struct Started {
 /// code. The client is ended by the supervisor's ladder only when the daemon could not be asked or
 /// the client outlives the container by `relay`.
 #[derive(Clone)]
-pub struct RunStopper {
+pub(crate) struct RunStopper {
     handle: StopHandle,
     // TRAIT_OBJECT: the facts come from the hook the request carries
     facts: Arc<dyn EndFacts>,

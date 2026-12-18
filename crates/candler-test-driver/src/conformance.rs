@@ -277,8 +277,8 @@ pub struct Setup<'a> {
     /// values of the secrets the core holds.
     pub canaries: &'a [String],
     /// What a run stores of a workspace: the file specs applied to the tree, as the paths kept.
-    /// The driver crates' tests give the core's file collector here, applied to the driver's
-    /// specs.
+    /// The tests of the crate that owns no collector give a stand-in here, so the suite's own
+    /// oracle can be guarded; the core's collector is guarded in the core, with the real drivers.
     pub collector: Option<Collector>,
 }
 

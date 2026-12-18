@@ -14,7 +14,7 @@ use candler_schemas::primitives::Digest;
 
 /// A file the run produced and its digest.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OutputDigest {
+pub(crate) struct OutputDigest {
     /// The path relative to the workspace.
     pub path: String,
     /// The digest of the content.
@@ -34,7 +34,7 @@ pub struct InputDigest {
 
 /// What the run was given.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Inputs {
+pub(crate) struct Inputs {
     /// The digest of every input file.
     pub digests: Vec<InputDigest>,
 }

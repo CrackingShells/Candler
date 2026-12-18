@@ -2,10 +2,10 @@
 //! something, such as a version probe, a package probe, a lock compile, a
 //! collect of a run's sessions or the fake model.
 //!
-//! A [`ControlSpec`] is every control container's flags in one place: it removes itself, wears the
+//! A `ControlSpec` is every control container's flags in one place: it removes itself, wears the
 //! label `candler.role=control` and no job label (so no sweep meets it and the guard never
 //! destroys it; a control that runs for a job names it in `candler.control_job`), carries `hardening` over the limits its kind needs, and has a network chosen by
-//! its kind. [`outcome`] is the one reading of how it ended.
+//! its kind. `outcome` is the one reading of how it ended.
 
 use candler_schemas::process::ExitStatus;
 
@@ -37,7 +37,7 @@ pub(crate) enum ControlNetwork {
 
 /// A control container: its image, limits, network and command.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ControlSpec {
+pub(crate) struct ControlSpec {
     image: String,
     limits: HardLimits,
     network: ControlNetwork,
@@ -135,7 +135,7 @@ impl ControlSpec {
 
     /// The arguments of `docker`, from `run` to the end of the command.
     #[must_use]
-    pub fn args(&self) -> Vec<String> {
+    pub(crate) fn args(&self) -> Vec<String> {
         let mut args = vec![String::from("run"), String::from("--rm")];
         if self.detach {
             args.push(String::from("-d"));
@@ -186,7 +186,7 @@ impl ControlSpec {
 /// # Errors
 /// [`DockerError::Failed`] when the command's own `timeout` ended it (exit 124), for another exit,
 /// a signal, or an end the container did not make on its own.
-pub fn outcome(captured: Captured) -> Result<Vec<u8>, DockerError> {
+pub(crate) fn outcome(captured: Captured) -> Result<Vec<u8>, DockerError> {
     if !matches!(captured.exit.ended, Ended::Exited) {
         return Err(DockerError::Failed {
             detail: String::from("the control container did not end on its own"),

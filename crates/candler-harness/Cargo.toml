@@ -17,7 +17,6 @@ serde_path_to_error.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-candler-core.workspace = true
 candler-test-driver.workspace = true
 
 [lints]

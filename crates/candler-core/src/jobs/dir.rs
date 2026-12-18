@@ -138,7 +138,7 @@ pub struct JobDir {
 impl JobDir {
     /// The directory `path` of the job `job`.
     #[must_use]
-    pub const fn new(job: JobId, path: PathBuf) -> Self {
+    pub(crate) const fn new(job: JobId, path: PathBuf) -> Self {
         Self { job, path }
     }
 
@@ -208,7 +208,7 @@ impl JobDir {
 
     /// The directory of the records of control calls; the children reader never reads it.
     #[must_use]
-    pub fn control_dir(&self) -> PathBuf {
+    pub(crate) fn control_dir(&self) -> PathBuf {
         self.path.join(CONTROL_DIR)
     }
 

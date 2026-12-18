@@ -17,7 +17,7 @@ use crate::supervise::SuperviseError;
 /// Everything about a cell that the manifest of its runs repeats, resolved once for the job.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
-pub struct CellRun {
+pub(crate) struct CellRun {
     /// The cell's comparable fields.
     pub comparable: Comparable,
     /// The digest of the experiment the cell belongs to.
@@ -47,7 +47,7 @@ pub struct CellRun {
 impl CellRun {
     /// A cell's record, from what the job resolved.
     #[must_use]
-    pub const fn new(
+    pub(crate) const fn new(
         comparable: Comparable,
         experiment: Digest,
         treatment: Vec<TreatmentEntry>,
@@ -71,7 +71,7 @@ impl CellRun {
 
     /// The record with the session controls its runs rely on.
     #[must_use]
-    pub fn with_control(mut self, control: ControlRef) -> Self {
+    pub(crate) fn with_control(mut self, control: ControlRef) -> Self {
         self.control = Some(control);
         self
     }
@@ -95,7 +95,7 @@ impl CellRun {
 /// was made, or the run is left unsealed for `Store::seal_interrupted`.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
-pub enum ExecError {
+pub(crate) enum ExecError {
     /// The run cannot be placed in a container, or the runtime has no isolation.
     #[error(transparent)]
     Isolation(#[from] IsolationError),

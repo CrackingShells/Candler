@@ -74,7 +74,7 @@ fn io_error<'a>(op: &'static str, path: &'a Path) -> impl FnOnce(io::Error) -> S
 
 /// Who holds a slot.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Holder {
+pub(crate) struct Holder {
     /// The job that holds it.
     pub job: String,
     /// The run that holds it, when a run does.
@@ -123,9 +123,7 @@ impl<'de> Deserialize<'de> for HolderFile {
 
 /// A held slot; dropping it releases the slot.
 #[derive(Debug)]
-pub struct Slot {
-    /// The slot's number.
-    pub index: u32,
+pub(crate) struct Slot {
     json: PathBuf,
     // The descriptor holds the lock; dropping it releases it.
     _lock: File,
@@ -155,7 +153,7 @@ pub(crate) struct SlotInfo {
 
 /// The slots of a store.
 #[derive(Debug, Clone)]
-pub struct Slots {
+pub(crate) struct Slots {
     dir: PathBuf,
     count: u32,
     // One permit per slot, shared by every clone in this process.
@@ -181,7 +179,7 @@ impl Slots {
     ///
     /// # Errors
     /// [`SlotError`] when the slot files cannot be opened.
-    pub fn open(dir: &Path, count: u32) -> Result<Self, SlotError> {
+    pub(crate) fn open(dir: &Path, count: u32) -> Result<Self, SlotError> {
         fs::create_dir_all(dir).map_err(io_error("create the slots directory", dir))?;
         for n in 0..count {
             let path = lock_path(dir, n);
@@ -203,7 +201,10 @@ impl Slots {
     ///
     /// # Errors
     /// [`SlotError`] when the slots cannot be read.
-    pub fn acquire<'a>(&'a self, holder: &'a Holder) -> BoxFuture<'a, Result<Slot, SlotError>> {
+    pub(crate) fn acquire<'a>(
+        &'a self,
+        holder: &'a Holder,
+    ) -> BoxFuture<'a, Result<Slot, SlotError>> {
         Box::pin(async move {
             let mut permit = Arc::clone(&self.permits)
                 .acquire_owned()
@@ -249,7 +250,6 @@ impl Slots {
                 continue;
             }
             return Ok(Ok(Slot {
-                index: n,
                 json: self.write_holder(n, holder)?,
                 _lock: file,
                 _permit: permit,

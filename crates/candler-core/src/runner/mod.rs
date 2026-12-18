@@ -39,45 +39,54 @@ use self::exec::ends::Retry;
 /// The order is deterministic: the same `cells`, `replicates` and `seed` give the same order. Each
 /// replicate round holds every cell index once, shuffled from `seed`, and rounds follow replicate
 /// order.
-pub use self::order::{run_order, seed_of};
+#[cfg(test)]
+pub(crate) use self::order::{run_order, seed_of};
 use self::plan::CellId;
 
 /// What a run needs from the job around it.
 pub struct Runtime {
     /// The supervisor that spawns and stops the run's children.
-    pub supervisor: Arc<Supervisor>,
+    pub(crate) supervisor: Arc<Supervisor>,
     /// The store the run is written to.
-    pub store: Store,
+    pub(crate) store: Store,
     // TRAIT_OBJECT: the sink is the job's event log, or a recorder in tests
     /// Where the run's events go.
-    pub sink: Arc<dyn EventSink>,
+    pub(crate) sink: Arc<dyn EventSink>,
     /// The slots that bound parallelism.
-    pub slots: Slots,
+    pub(crate) slots: Slots,
     // TRAIT_OBJECT: the driver is docker, or a recording fake in tests
     /// The read half of docker.
-    pub docker: Arc<dyn DockerDriver>,
+    pub(crate) docker: Arc<dyn DockerDriver>,
     // TRAIT_OBJECT: the isolation is docker, or a fake in tests
     /// How the run's agent is placed in a container. `None` until the job's gateway has started;
     /// a run that finds `None` fails and never runs on the host.
-    pub isolation: Option<Arc<dyn Isolation>>,
+    pub(crate) isolation: Option<Arc<dyn Isolation>>,
     /// The job's gateway. `None` until it has started.
-    pub gateway: Option<JobGateway>,
+    pub(crate) gateway: Option<JobGateway>,
     /// The job the runs belong to.
-    pub job: JobId,
+    pub(crate) job: JobId,
     // TRAIT_OBJECT: the driver is the harness's, or a recording fake in tests
     /// What the runner needs from the harness, as data.
-    pub driver: Arc<dyn HarnessDriver>,
+    pub(crate) driver: Arc<dyn HarnessDriver>,
     /// The pins of the job's references and their extractions: each distinct reference is
     /// extracted once, and every cell stages from it.
-    pub pins: Arc<PinStore>,
+    pub(crate) pins: Arc<PinStore>,
     /// What each cell of the job is, by its digest.
-    pub cells: BTreeMap<CellId, Arc<CellRun>>,
+    pub(crate) cells: BTreeMap<CellId, Arc<CellRun>>,
     /// The build of the evaluation infrastructure that runs the job.
-    pub eval_infra: EvalInfra,
+    pub(crate) eval_infra: EvalInfra,
+}
+
+impl Runtime {
+    /// The store the run is written to.
+    #[must_use]
+    pub const fn store(&self) -> &Store {
+        &self.store
+    }
 }
 
 /// The job's gateway: the service that talks to it and the handle of the running container.
-pub struct JobGateway {
+pub(crate) struct JobGateway {
     // TRAIT_OBJECT: the service is the gateway container, or a fake in tests
     /// The service.
     pub service: Arc<dyn Gateway>,
@@ -124,7 +133,7 @@ pub struct RunOutcome {
 }
 
 /// What the job tells a run while it runs.
-pub struct RunControl {
+pub(crate) struct RunControl {
     /// A cause arrives here when the job stops.
     pub cancel: watch::Receiver<Option<JobCause>>,
     /// The job's running totals.
@@ -133,7 +142,7 @@ pub struct RunControl {
 
 /// The job's running totals of tokens and cost, shared by its runs.
 #[derive(Debug, Default)]
-pub struct JobMeter {
+pub(crate) struct JobMeter {
     tokens: AtomicU64,
     micro_usd: AtomicU64,
 }
@@ -141,7 +150,7 @@ pub struct JobMeter {
 impl JobMeter {
     /// A meter at zero.
     #[must_use]
-    pub const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             tokens: AtomicU64::new(0),
             micro_usd: AtomicU64::new(0),

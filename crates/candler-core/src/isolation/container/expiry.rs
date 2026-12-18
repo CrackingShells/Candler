@@ -24,7 +24,7 @@ pub const fn ceil_secs(limit: Duration) -> u64 {
 /// # Errors
 /// [`CommandSpecError`] when the wrapped command cannot be built, which `cmd` being a valid
 /// command rules out.
-pub fn wrap_expiry(cmd: &CommandSpec, secs: u64) -> Result<CommandSpec, CommandSpecError> {
+pub(crate) fn wrap_expiry(cmd: &CommandSpec, secs: u64) -> Result<CommandSpec, CommandSpecError> {
     let mut argv = vec![
         String::from("timeout"),
         String::from("-s"),

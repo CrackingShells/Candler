@@ -21,7 +21,7 @@ pub(crate) mod git;
 pub mod hook;
 pub(crate) mod http;
 pub(crate) mod output;
-pub mod platform;
+pub(crate) mod platform;
 pub mod reap;
 pub(crate) mod record;
 pub(crate) mod refusal;
@@ -151,3 +151,6 @@ pub(crate) fn now() -> Result<Timestamp, SuperviseError> {
             detail: e.to_string(),
         })
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,252 @@
+//! Guards for the evidence of a run: the input-leak check, the census and the run tree.
+
+use std::fs::File;
+use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use candler_core::isolation::image::parse_packages;
+use candler_core::jobs::model::{JobCause, JobControl};
+use candler_core::jobs::orchestrate::orchestrate_with;
+use candler_core::runner::evidence::census::census;
+use candler_harness::reader::{FrameIn, TraceReader};
+use candler_harness_claude_code::ClaudeCodeReader;
+use candler_schemas::raw::{FrameData, RawFrame, RawRef};
+use candler_schemas::values::MeasuredValue;
+use flate2::read::MultiGzDecoder;
+use serde_json::{Value, json};
+use support::job_orchestrate::{FakeReads, Rig, spec};
+use support::run_plan::Facts;
+use tokio::sync::watch;
+
+use crate::test_support as support;
+
+/// The lines of the recorded Claude Code stream `synthetic_mcp`, read by relative path.
+fn stream_lines() -> Vec<String> {
+    let path: PathBuf = [
+        env!("CARGO_MANIFEST_DIR"),
+        "../candler-harness-claude-code/tests/fixtures/streams/synthetic_mcp/agent_stream.jsonl.gz",
+    ]
+    .iter()
+    .collect();
+    let file = File::open(path).expect("the fixture stream");
+    BufReader::new(MultiGzDecoder::new(file))
+        .lines()
+        .map(|line| line.expect("a line"))
+        .collect()
+}
+
+/// The census of `lines` read through the Claude Code reader: the inventory the reader observed.
+fn census_of(lines: &[String]) -> Vec<MeasuredValue> {
+    let mut reader = ClaudeCodeReader::new();
+    for (index, line) in lines.iter().enumerate() {
+        let frame = RawFrame::new(None, FrameData::from_bytes(line.as_bytes()));
+        let at = u64::try_from(index).expect("a frame index");
+        let raw_ref = RawRef::new("agent_stream.jsonl".parse().expect("a stream name"), at);
+        reader
+            .feed(FrameIn::new(raw_ref, None, &frame))
+            .expect("the frame reads");
+    }
+    census(reader.observed().init.as_ref()).expect("a census")
+}
+
+fn value_at(values: &[MeasuredValue], path: &str) -> Value {
+    values
+        .iter()
+        .find(|value| value.path().to_string() == path) // BORROW: .to_string() gives text to compare
+        .unwrap_or_else(|| panic!("no value at {path}"))
+        .value()
+        .as_value()
+        .clone() // BORROW: .clone() releases the borrow of the values
+}
+
+/// Guards: I10 — the census records the tools the agent saw and no server, however the init
+/// lists them, and `census.init_tools` holds the sorted tool names only.
+/// Oracle: jq over the fixture stream.
+/// Bite: record `mcp_servers` as a census value, or write it into `census.init_tools`.
+#[test]
+fn b25_census_from_a_real_init() {
+    // Provenance: from the stream above, whose first init opens the first session and whose
+    // second init opens another session,
+    //   gzcat <stream> | jq -c 'select(.type=="system" and .subtype=="init")' | head -1 | jq -c .tools
+    //     -> ["Bash","Agent"]
+    //   ... | jq -c '.tools|sort'  -> ["Agent","Bash"]
+    let lines = stream_lines();
+    let values = census_of(lines.as_slice()); // BORROW: explicit .as_slice()
+    assert_eq!(values.len(), 2);
+    assert_eq!(value_at(&values, "census.tools"), json!(["Bash", "Agent"]));
+    assert_eq!(
+        value_at(&values, "census.init_tools"),
+        json!(["Agent", "Bash"])
+    );
+
+    // The recorded init lists no MCP server, so the same stream with two servers listed in its
+    // first init is the control that shows the server list is not read.
+    let servers = json!([
+        {"name": "rikyu-hpc", "status": "connected"},
+        {"name": "aaa-first", "status": "failed"}
+    ]);
+    let mut edited = lines;
+    let first = edited
+        .iter_mut()
+        .find(|line| line.contains(r#""subtype":"init""#))
+        .expect("an init line");
+    let mut frame: Value = serde_json::from_str(first.as_str()).expect("an object"); // BORROW: explicit .as_str()
+    if let Some(object) = frame.as_object_mut() {
+        object.insert("mcp_servers".to_owned(), servers.clone()); // BORROW: .to_owned() and .clone() give the frame its own copies
+    }
+    *first = frame.to_string();
+    let with_servers = census_of(edited.as_slice()); // BORROW: explicit .as_slice()
+    assert_eq!(with_servers.len(), 2);
+    assert_eq!(
+        value_at(&with_servers, "census.init_tools"),
+        json!(["Agent", "Bash"])
+    );
+    assert_eq!(
+        value_at(&with_servers, "census.tools"),
+        json!(["Bash", "Agent"])
+    );
+}
+
+/// The manifest a one-run job seals, with the names the fake container read was asked for.
+///
+/// The job runs over a fake docker client whose env image holds `x` and `y`; `record` is the
+/// value of `isolation.record_packages`, when the experiment sets it.
+fn sealed_with(record: Option<&[&str]>) -> (Value, Vec<Vec<String>>) {
+    // The image's answer, as the probe script prints it.
+    let held = parse_packages(r#"{"x": [["x-dist", "1.2.3"]], "y": [["y-dist", "4.5.6"]]}"#)
+        .expect("a probe answer");
+    let reads = Arc::new(FakeReads {
+        held,
+        ..FakeReads::default()
+    });
+    let rig = Rig::new();
+    let facts = Facts {
+        secrets: Vec::new(),
+        ..Facts::base()
+    };
+    let mut job = spec(&["m1"], &facts, 3600, 1);
+    if let Some(names) = record {
+        let mut resolved =
+            serde_json::to_value(&job.resolutions[0].resolution).expect("resolution JSON");
+        resolved["settings"]
+            .as_array_mut()
+            .expect("settings")
+            .push(json!({"path": "isolation.record_packages", "value": names}));
+        resolved["sources"]
+            .as_array_mut()
+            .expect("sources")
+            .push(json!({
+                "path": "isolation.record_packages",
+                "source": {"kind": "experiment_file"}
+            }));
+        job.resolutions[0].resolution = serde_json::from_value(resolved).expect("a resolution");
+    }
+    let (cancel, _keep) = watch::channel::<Option<JobCause>>(None);
+    let ctl = JobControl {
+        cancel: Arc::new(cancel),
+    };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let outcome = runtime.block_on(orchestrate_with(
+        rig.runtime(),
+        job,
+        ctl,
+        rig.host_reading(&reads),
+    ));
+    let key = outcome.runs.first().expect("one run").key.clone(); // BORROW: .clone() owns the key
+    let path = rig
+        .store
+        .layout()
+        .root()
+        .join("runs")
+        .join(key.to_string())
+        .join("manifest.json");
+    let manifest = serde_json::from_slice(&std::fs::read(path).expect("a manifest file"))
+        .expect("manifest JSON");
+    let asked = reads.asked.lock().expect("the log of reads").clone(); // BORROW: .clone() owns the log
+    (manifest, asked)
+}
+
+/// The paths of the values a manifest lists under `field`.
+fn paths_under(manifest: &Value, field: &[&str]) -> Vec<String> {
+    let mut at = manifest;
+    for key in field {
+        at = &at[*key];
+    }
+    at.as_array()
+        .expect("a list of values")
+        .iter()
+        .map(|value| value["path"].as_str().expect("a path").to_owned()) // BORROW: the list owns its paths
+        .collect()
+}
+
+/// The value the manifest measured at `path`.
+fn measured_at(manifest: &Value, path: &str) -> Option<Value> {
+    manifest["measured"]
+        .as_array()?
+        .iter()
+        .find(|value| value["path"] == path)
+        .map(|value| value["value"].clone()) // BORROW: .clone() owns the value
+}
+
+/// Guards: R01 §Run manifest — the packages an experiment names in `isolation.record_packages`
+/// are measured, each as `provenance.packages.<import>.distribution` and `.version`, and never
+/// enter the cell's `comparable`; a package it does not name is not read, and with no setting no
+/// `provenance.packages.*` entry is written.
+/// Oracle: the manifest rows are written by hand below from the fake image's `x` (x-dist 1.2.3)
+/// and `y` (y-dist 4.5.6), never from the provenance code.
+/// Bite: ignore the setting in `jobs/orchestrate/mod.rs` (no entries), or write the readings
+/// under another path in `provenance.rs`. A setting classed as a cell value, which would put it
+/// into `comparable`, is `b19_every_path_class`'s bite.
+#[test]
+fn a2_record_packages_are_measured_never_comparable() {
+    let (named, asked) = sealed_with(Some(&["x"]));
+    assert_eq!(
+        asked,
+        [["x"]],
+        "the container read asked for the named package only"
+    );
+    assert_eq!(
+        measured_at(&named, "provenance.packages.x.distribution"),
+        Some(json!("x-dist"))
+    );
+    assert_eq!(
+        measured_at(&named, "provenance.packages.x.version"),
+        Some(json!("1.2.3"))
+    );
+    let packages: Vec<String> = paths_under(&named, &["measured"])
+        .into_iter()
+        .filter(|path| path.starts_with("provenance.packages."))
+        .collect();
+    assert_eq!(
+        packages,
+        [
+            "provenance.packages.x.distribution",
+            "provenance.packages.x.version"
+        ],
+        "the unnamed package `y` is not recorded"
+    );
+    let cell = paths_under(&named, &["comparable", "values"]);
+    assert!(
+        cell.iter().all(|path| !path.starts_with("provenance.")),
+        "the cell holds no provenance value: {cell:?}"
+    );
+
+    // Positive control: no setting, no read and no entry.
+    let (none, asked) = sealed_with(None);
+    assert!(asked.is_empty(), "no setting, no container read");
+    assert!(
+        paths_under(&none, &["measured"])
+            .iter()
+            .all(|path| !path.starts_with("provenance.packages.")),
+        "no setting, no provenance.packages entry"
+    );
+    assert!(
+        measured_at(&none, "provenance.sandbox_contract").is_some(),
+        "the manifest still measures provenance"
+    );
+}

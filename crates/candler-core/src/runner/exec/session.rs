@@ -1,7 +1,7 @@
 //! The session runner: it keeps a harness's input open, follows the turns and the pending work the
 //! driver's tracker reports, and closes the input once the agent has yielded with nothing pending.
 //!
-//! The close rule is [`CloseRule`], a pure state machine over the tracker's [`PendingState`] and
+//! The close rule is `CloseRule`, a pure state machine over the tracker's [`PendingState`] and
 //! the readings of a clock it is handed: it never reads one itself. `SessionWatch` holds the
 //! tracker and the rule behind one lock, so a frame and a close decision never interleave; the live
 //! observer feeds it each stdout frame as the frame is flushed, and `SessionRun` reads the hook
@@ -125,7 +125,7 @@ pub(crate) fn session_config(cell: &Cell<'_>) -> Result<Option<SessionConfig>, I
 /// state does not move it, and a new turn, a new turn end, pending work or a state the tracker
 /// could not read takes it away. It never fires with `Idle::Never`.
 #[derive(Debug, Clone)]
-pub struct CloseRule {
+pub(crate) struct CloseRule {
     idle: Idle,
     turns: u64,
     quiet_since: Option<Duration>,

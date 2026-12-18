@@ -1,5 +1,8 @@
 //! Guards of the steps of `isolation::image` that no consumer composes.
 
+#[cfg(unix)]
+mod e2e;
+
 use super::package_name_ok;
 
 /// Guards: an import package name the experiment records must be a field-path segment, because it
@@ -27,3 +30,5 @@ fn a_package_name_is_a_field_path_segment() {
         assert_eq!(package_name_ok(name), expected, "{name:?}");
     }
 }
+
+mod guard_image;

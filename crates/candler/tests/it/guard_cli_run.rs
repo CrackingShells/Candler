@@ -1,5 +1,6 @@
 //! `candler run` starts a detached supervisor and returns; nothing marked outlives the job.
 #![cfg(test)]
+use candler_test_std::lock::is_held;
 use candler_test_std::wait::{poll, until};
 
 use crate::support::cli_run;
@@ -8,10 +9,10 @@ use std::fs;
 use std::time::Duration;
 
 use candler_core::jobs::dir::JobDir;
-use candler_core::jobs::lock::{JobLock, LockState};
 use candler_core::store::layout::StoreLayout;
-use candler_core::supervise::platform::process_start;
 use candler_schemas::primitives::JobId;
+use candler_test_core::fixtures::start::is_recorded_start;
+use candler_test_std::start::of;
 
 use cli_run::{World, world};
 
@@ -46,15 +47,13 @@ fn b35_run_returns_supervisor_outlives() {
     let record = dir.record().unwrap();
     let supervisor = record.supervisor();
     assert_ne!(supervisor.pid(), std::process::id());
-    assert_eq!(
-        process_start(supervisor.pid()),
-        *supervisor.start(),
+    assert!(
+        is_recorded_start(&of(supervisor.pid()), supervisor.start()),
         "the supervisor named in job.json is alive with the recorded start time"
     );
     // A test-side try of the job lock reads held: the supervisor holds it.
-    assert_eq!(
-        JobLock::probe(&dir).unwrap(),
-        LockState::Held,
+    assert!(
+        is_held(dir.path()),
         "the supervisor holds the job lock after the launcher has gone"
     );
 
@@ -62,7 +61,7 @@ fn b35_run_returns_supervisor_outlives() {
     let events = dir.path().join("events.jsonl");
     let ended = poll(Duration::from_secs(90), || {
         fs::read_to_string(&events).is_ok_and(|text| text.contains("job.ended"))
-            && JobLock::probe(&dir).unwrap() == LockState::Free
+            && !is_held(dir.path())
     });
     assert!(
         ended,
@@ -124,7 +123,7 @@ fn finish(world: &World, out: &std::process::Output) -> JobId {
     let events = dir.path().join("events.jsonl");
     let ended = poll(Duration::from_secs(90), || {
         fs::read_to_string(&events).is_ok_and(|text| text.contains("job.ended"))
-            && JobLock::probe(&dir).unwrap() == LockState::Free
+            && !is_held(dir.path())
     });
     assert!(ended, "the job ends\ncalls:\n{}", world.calls());
     world.assert_sealed(1);

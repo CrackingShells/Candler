@@ -114,14 +114,42 @@ fn run_suite(
     )
 }
 
-/// What a run stores of a tree: the core's collector over the driver's file specs, as paths.
+/// What a run stores of a tree, as a stand-in for the core's collector, which this crate cannot
+/// reach: every file under `root` when a spec wants `**/*`, less the files under a directory that
+/// a `!<dir>/**` spec leaves out. It serves only the guard of the suite's own oracle below.
 fn stored_paths(root: &Path, specs: &[CollectSpec]) -> std::io::Result<Vec<String>> {
-    Ok(
-        candler_core::runner::exec::gather::collect_files(root, specs)?
-            .into_iter()
-            .map(|output| output.path)
-            .collect(),
-    )
+    fn walk(dir: &Path, root: &Path, found: &mut Vec<String>) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(dir)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                walk(&path, root, found)?;
+            } else if let Ok(rel) = path.strip_prefix(root) {
+                found.push(rel.to_string_lossy().into_owned()); // BORROW: .into_owned() makes owned text
+            }
+        }
+        Ok(())
+    }
+    let globs: Vec<&str> = specs
+        .iter()
+        .filter_map(|spec| {
+            let CollectSpec::File { glob, .. } = spec else {
+                return None;
+            };
+            Some(glob.as_str()) // BORROW: .as_str() borrows the glob
+        })
+        .collect();
+    let mut found = Vec::new();
+    if globs.contains(&"**/*") {
+        walk(root, root, &mut found)?;
+    }
+    found.retain(|path| {
+        !globs.iter().any(|glob| {
+            glob.strip_prefix('!')
+                .and_then(|rest| rest.strip_suffix("/**"))
+                .is_some_and(|dir| path.starts_with(&format!("{dir}/")))
+        })
+    });
+    Ok(found)
 }
 
 /// The Lines-shaped case: the sessions of `guard_two_shapes`, with an init event naming the tools.

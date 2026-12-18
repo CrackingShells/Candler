@@ -12,3 +12,5 @@ fn e2_default_evaluator_slots_follow_the_cpu_count() {
         assert_eq!(default_evaluator_slots(cpus), slots, "{cpus} CPUs");
     }
 }
+
+mod guard_job_store;

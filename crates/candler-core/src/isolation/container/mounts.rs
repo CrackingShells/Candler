@@ -106,7 +106,7 @@ impl MountSpec {
     /// # Errors
     /// [`MountError::BadPath`] when the source or the target holds a comma or a newline, or the
     /// source is not UTF-8.
-    pub fn to_arg(&self) -> Result<String, MountError> {
+    pub(crate) fn to_arg(&self) -> Result<String, MountError> {
         let source = self
             .source
             .to_str()

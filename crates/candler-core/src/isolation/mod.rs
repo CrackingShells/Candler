@@ -91,7 +91,7 @@ impl std::fmt::Debug for RunOutputs {
 impl RunOutputs {
     /// The two outputs of a run, with no live view.
     #[must_use]
-    pub const fn new(stdout: OutputSpec, stderr: OutputSpec) -> Self {
+    pub(crate) const fn new(stdout: OutputSpec, stderr: OutputSpec) -> Self {
         Self {
             stdout,
             stderr,
@@ -147,7 +147,7 @@ pub struct IsolatedRequest {
 impl IsolatedRequest {
     /// A request with its end facts.
     #[must_use]
-    pub fn new(request: SpawnRequest, end_facts: Arc<dyn EndFacts>) -> Self {
+    pub(crate) fn new(request: SpawnRequest, end_facts: Arc<dyn EndFacts>) -> Self {
         // TRAIT_OBJECT: the facts come from the hook the request carries
         Self {
             request,
@@ -158,7 +158,7 @@ impl IsolatedRequest {
 
     /// The same request attached to the container `cid`.
     #[must_use]
-    pub fn with_container(mut self, cid: ContainerId) -> Self {
+    pub(crate) fn with_container(mut self, cid: ContainerId) -> Self {
         self.container = Some(cid);
         self
     }

@@ -34,7 +34,7 @@ impl RawStreamFile {
 /// One step of the seal, in the order they happen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum SealStep {
+pub(crate) enum SealStep {
     /// The bytes of one file entry of the tree were stored as its blob.
     Blob,
     /// The manifest was written.
@@ -52,7 +52,7 @@ pub enum SealStep {
 /// How far a seal got.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum SealProgress {
+pub(crate) enum SealProgress {
     /// Every step ran and the run is sealed.
     Sealed,
     /// The observer stopped the seal after this step; the run is left unsealed.
@@ -70,7 +70,7 @@ pub enum SealProgress {
 /// # Errors
 /// Returns the store's error of the first step that fails:
 /// [`StoreError::DigestMismatch`] when a file's bytes are no longer those its entry names.
-pub fn seal_run(
+pub(crate) fn seal_run(
     writer: RunWriter,
     workspace: &Path,
     manifest: &RunManifest,
@@ -88,7 +88,7 @@ pub fn seal_run(
 ///
 /// # Errors
 /// Returns the store's error of the first step that fails.
-pub fn seal_run_observed(
+pub(crate) fn seal_run_observed(
     mut writer: RunWriter,
     workspace: &Path,
     manifest: &RunManifest,
