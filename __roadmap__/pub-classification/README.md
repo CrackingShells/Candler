@@ -99,6 +99,7 @@ graph TD
 |:---|:-----|:-------|:------------|:----------|
 | A1 | 2026-12-18 | `__reports__/test_suite_review/leaves/pub_class_amendment_a1_v0.md` | ["second/third/fourth/", "second/third/fourth/rigs.md"] | Level 1 found guards built on the tests/it job rigs that no single leaf can route, and Eliott's D2 ruling let e2e guards move into the lib: adds the rigs leaf, sweeps the open gates, re-sizes the isolation leaves |
 | A2 | 2026-12-18 | `__reports__/test_suite_review/leaves/pub_class_rigs_v0.md` | [] | The rigs map showed that driver crates depend on candler-harness only, so driver-naming guards may move into the lib, and that the harness crates' tests reach up into candler-core; Eliott chose the full scope: three agents, the harness crates lose candler-core as a dev-dependency, D-R1/2/4/6/7 ruled |
+| A3 | 2026-12-18 | Eliott, in the coordinating session | [] | Eliott lifted the rule that left the CI files to him: the coordinator makes the CI edit at the close, once every guard move is known (leaves still never touch CI files); the close's CI gates are reworded from an untouched `.config/` and an edit list to an edit the Gates job's listing step accepts |
 
 ## Progress
 | Node | Branch | Commits | Notes |

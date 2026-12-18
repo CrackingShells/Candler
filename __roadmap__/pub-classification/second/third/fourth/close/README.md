@@ -15,7 +15,7 @@ The branch passes every gate once on its tip, the campaign's cost is measured, a
 ## Status
 ```mermaid
 graph TD
-    close[Close: gates, measure, PR body]:::planned
+    close[Close: gates, measure, PR body]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -26,7 +26,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `close.md` | 📄 Leaf Task | ⬜ Planned |
+| `close.md` | 📄 Leaf Task | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
