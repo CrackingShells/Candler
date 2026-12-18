@@ -300,7 +300,6 @@ dependencies = [
 name = "candler-harness"
 version = "0.24.0"
 dependencies = [
- "candler-core",
  "candler-schemas",
  "candler-test-driver",
  "semver",
@@ -314,7 +313,6 @@ dependencies = [
 name = "candler-harness-claude-code"
 version = "0.24.0"
 dependencies = [
- "candler-core",
  "candler-harness",
  "candler-schemas",
  "candler-test-driver",
@@ -332,7 +330,6 @@ dependencies = [
 name = "candler-harness-opencode"
 version = "0.24.0"
 dependencies = [
- "candler-core",
  "candler-harness",
  "candler-harness-claude-code",
  "candler-schemas",

@@ -17,7 +17,6 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-candler-core.workspace = true
 candler-test-driver.workspace = true
 candler-test-std.workspace = true
 flate2.workspace = true
