@@ -436,7 +436,7 @@ impl JobHost for DockerHost {
 }
 
 /// What a job owns while it runs: the guard it destroys through and the names of what it made.
-pub struct JobSession {
+pub(crate) struct JobSession {
     pub(super) guard: Arc<ContainerGuard>,
     pub(super) sweeper: Arc<LabelSweeper>,
     // TRAIT_OBJECT: the sink is the job's event log, or a recorder in tests
@@ -504,7 +504,7 @@ pub(crate) fn image_of(comparable: &Comparable) -> Option<String> {
 
 /// The cells of a job: what each one is, with the secrets it needs.
 #[must_use]
-pub fn cells_of(
+pub(crate) fn cells_of(
     spec: &JobSpec,
     outcome: &PlanOutcome,
     present: &BTreeSet<SecretName>,
@@ -570,7 +570,7 @@ pub fn cells_of(
 /// The distinct allowlists of a job's cells, each once, in canonical order. A cell without an
 /// allowlist contributes none.
 #[must_use]
-pub fn allowlists_of(cells: &BTreeMap<CellId, Arc<CellRun>>) -> Vec<Vec<HostPort>> {
+pub(crate) fn allowlists_of(cells: &BTreeMap<CellId, Arc<CellRun>>) -> Vec<Vec<HostPort>> {
     let lists: BTreeSet<Vec<HostPort>> = cells
         .values()
         .filter_map(|cell| {

@@ -1,7 +1,6 @@
 //! Guards for the registry of refusal codes: every error type of the workspace is coded or
 //! listed as Candler's own, and every row of the catalogue equals its row in
 //! `docs/contract/codes.toml`.
-#![cfg(test)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

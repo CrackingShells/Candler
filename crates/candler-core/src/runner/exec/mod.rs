@@ -33,7 +33,8 @@ use candler_schemas::values::ValueSource;
 use futures::future::BoxFuture;
 use tokio::sync::watch;
 
-pub use self::cell::{CellRun, ExecError};
+pub use self::cell::CellRun;
+pub(crate) use self::cell::ExecError;
 use self::collect::finish_attempt;
 use self::ends::{EndInput, TraceFacts, classify_end};
 use self::gather::{
@@ -86,7 +87,7 @@ use crate::tree::BuildContext;
 /// [`ExecError::Store`] when the run cannot be written, [`ExecError::Manifest`] when its manifest
 /// cannot be built, [`ExecError::Driver`] when the harness
 /// cannot describe the run and [`ExecError::Supervise`] when the child cannot be run.
-pub fn exec_run<'a>(
+pub(crate) fn exec_run<'a>(
     rt: &'a Runtime,
     plan: &'a RunPlan,
     slot: &'a Slot,
@@ -159,7 +160,7 @@ fn manifest_of(
 /// # Errors
 /// [`ExecError`] when the driver refuses the cell, a reference holds a path the driver renders,
 /// a reference cannot be extracted or a file cannot be written.
-pub async fn stage_cell(
+pub(crate) async fn stage_cell(
     rt: &Runtime,
     cell: &CellRun,
     comparable: &candler_schemas::execution::Comparable,

@@ -140,7 +140,7 @@ pub(crate) fn agent_home(run_dir: &Path) -> PathBuf {
 impl DockerIsolation {
     /// An isolation that reaches the provider through `gateway`.
     #[must_use]
-    pub fn new(
+    pub(crate) fn new(
         gateway: GatewayHandle,
         docker: Arc<dyn DockerDriver>,
         guard: Arc<ContainerGuard>,
@@ -168,7 +168,7 @@ impl DockerIsolation {
 
     /// The same isolation whose agent containers are recorded through `recorder`.
     #[must_use]
-    pub fn with_recorder(mut self, recorder: Arc<dyn ChildRecorder>) -> Self {
+    pub(crate) fn with_recorder(mut self, recorder: Arc<dyn ChildRecorder>) -> Self {
         // TRAIT_OBJECT: the recorder is chosen by the job runtime and by tests
         self.recorder = Some(recorder);
         self
@@ -186,7 +186,7 @@ impl DockerIsolation {
 
     /// The same isolation planning against `dirs`.
     #[must_use]
-    pub fn with_dirs(mut self, dirs: DockerDirs) -> Self {
+    pub(crate) fn with_dirs(mut self, dirs: DockerDirs) -> Self {
         self.dirs = Some(dirs);
         self
     }

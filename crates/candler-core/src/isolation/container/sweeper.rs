@@ -108,7 +108,7 @@ pub(crate) struct SweepReport {
 }
 
 /// The sweeper that finds containers by their labels and by the job's records.
-pub struct LabelSweeper {
+pub(crate) struct LabelSweeper {
     // TRAIT_OBJECT: the driver is docker, or a recording fake in tests
     docker: Arc<dyn DockerDriver>,
     guard: Arc<ContainerGuard>,
@@ -123,7 +123,7 @@ impl LabelSweeper {
     /// A sweeper that lists through `docker`, reads records through `view` and destroys through
     /// `guard`, and gives up after `limit`.
     #[must_use]
-    pub fn new(
+    pub(crate) fn new(
         docker: Arc<dyn DockerDriver>,
         guard: Arc<ContainerGuard>,
         view: Arc<dyn JobView>,

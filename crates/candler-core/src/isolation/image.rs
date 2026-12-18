@@ -649,7 +649,7 @@ print(json.dumps({{n: [[d, m.version(d)] for d in owners.get(n) or []] for n in 
 ///
 /// # Errors
 /// [`ImageError::VersionUnreadable`] for anything but a JSON object of lists of string pairs.
-pub fn parse_packages(output: &str) -> Result<PackageReadings, ImageError> {
+pub(crate) fn parse_packages(output: &str) -> Result<PackageReadings, ImageError> {
     let bad = || {
         unreadable("the package probe output is not an object of lists of [distribution, version]")
     };
@@ -843,7 +843,10 @@ async fn off_thread(
 ///
 /// # Errors
 /// [`std::io::Error`] when a file of the context cannot be read.
-pub fn base_tag(dir: &Path, build_args: &[(String, String)]) -> Result<String, std::io::Error> {
+pub(crate) fn base_tag(
+    dir: &Path,
+    build_args: &[(String, String)],
+) -> Result<String, std::io::Error> {
     Ok(base_tag_of(context_digest(dir)?.as_str(), build_args)) // BORROW: explicit .as_str()
 }
 
@@ -952,7 +955,7 @@ fn unreadable(detail: &str) -> ImageError {
 /// The environment of a probe container: a home the read-only root leaves writable, and the state
 /// variables the harness's driver declares, set by the function a run sets them with.
 #[must_use]
-pub fn probe_env(harness: &dyn HarnessDriver) -> Vec<(String, String)> {
+pub(crate) fn probe_env(harness: &dyn HarnessDriver) -> Vec<(String, String)> {
     let mut env = vec![(String::from("HOME"), String::from(PROBE_HOME))];
     env.extend(layout::state_env(&harness.state_paths(), PROBE_HOME));
     env
@@ -962,7 +965,11 @@ pub fn probe_env(harness: &dyn HarnessDriver) -> Vec<(String, String)> {
 /// read-only root with a tmpfs at `/tmp`, it carries `env`, and its entrypoint is a coreutils
 /// `timeout` over the probe `command`.
 #[must_use]
-pub fn probe_spec(image: &ImageRef, env: &[(String, String)], command: &[String]) -> ControlSpec {
+pub(crate) fn probe_spec(
+    image: &ImageRef,
+    env: &[(String, String)],
+    command: &[String],
+) -> ControlSpec {
     let mut tail: Vec<&str> = vec![PROBE_SECONDS];
     // BORROW: explicit .as_str() lends each word of the probe
     tail.extend(command.iter().map(String::as_str));

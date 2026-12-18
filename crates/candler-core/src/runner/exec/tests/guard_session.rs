@@ -6,6 +6,7 @@
 //! counts made by hand.
 
 use crate::test_support::driver::Graced;
+use crate::test_support::pins::{fp, js};
 use candler_test_std::oracle::file_list;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -25,21 +26,12 @@ use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_harness_opencode::driver::OpenCodeDriver;
 use candler_schemas::execution::ExperimentFile;
 use candler_schemas::execution::paths;
-use candler_schemas::primitives::FieldPath;
 use candler_schemas::refusal::{Refusal, Side};
-use candler_schemas::values::{JsonValue, ValueSource};
+use candler_schemas::values::ValueSource;
 use serde_json::{Value, json};
 
 use crate::test_support as support;
 use crate::test_support::session_rig as rig;
-
-fn fp(text: &str) -> FieldPath {
-    text.parse().expect("a field path")
-}
-
-fn js(value: Value) -> JsonValue {
-    JsonValue::new(value).expect("a JSON value")
-}
 
 /// Resolves `file` with the session step registered for a driver that is, or is not, capable.
 async fn resolve(file: &[(&str, Value)], capable: bool) -> Result<Resolution, ResolveError> {

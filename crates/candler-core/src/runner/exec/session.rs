@@ -125,7 +125,7 @@ pub(crate) fn session_config(cell: &Cell<'_>) -> Result<Option<SessionConfig>, I
 /// state does not move it, and a new turn, a new turn end, pending work or a state the tracker
 /// could not read takes it away. It never fires with `Idle::Never`.
 #[derive(Debug, Clone)]
-pub struct CloseRule {
+pub(crate) struct CloseRule {
     idle: Idle,
     turns: u64,
     quiet_since: Option<Duration>,

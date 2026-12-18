@@ -39,7 +39,8 @@ use self::exec::ends::Retry;
 /// The order is deterministic: the same `cells`, `replicates` and `seed` give the same order. Each
 /// replicate round holds every cell index once, shuffled from `seed`, and rounds follow replicate
 /// order.
-pub use self::order::{run_order, seed_of};
+#[cfg(test)]
+pub(crate) use self::order::{run_order, seed_of};
 use self::plan::CellId;
 
 /// What a run needs from the job around it.
@@ -124,7 +125,7 @@ pub struct RunOutcome {
 }
 
 /// What the job tells a run while it runs.
-pub struct RunControl {
+pub(crate) struct RunControl {
     /// A cause arrives here when the job stops.
     pub cancel: watch::Receiver<Option<JobCause>>,
     /// The job's running totals.
@@ -133,7 +134,7 @@ pub struct RunControl {
 
 /// The job's running totals of tokens and cost, shared by its runs.
 #[derive(Debug, Default)]
-pub struct JobMeter {
+pub(crate) struct JobMeter {
     tokens: AtomicU64,
     micro_usd: AtomicU64,
 }
@@ -141,7 +142,7 @@ pub struct JobMeter {
 impl JobMeter {
     /// A meter at zero.
     #[must_use]
-    pub const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             tokens: AtomicU64::new(0),
             micro_usd: AtomicU64::new(0),

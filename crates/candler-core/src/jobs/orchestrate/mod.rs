@@ -63,7 +63,7 @@ fn refused(what: &str, error: &(dyn std::error::Error + 'static)) -> JobOutcome 
 ///
 /// # Errors
 /// [`OrchestrateError::Controls`] when the controls do not pass or cannot run.
-pub async fn gate_controls(
+pub(crate) async fn gate_controls(
     rt: &mut Runtime,
     spec: &JobSpec,
     // TRAIT_OBJECT: the host is the process's own host, or a fake in tests

@@ -139,7 +139,7 @@ impl Measures {
     /// The measures of the sealed run whose manifest is `manifest`; `valid` says whether the run
     /// carried no invalid reason.
     #[must_use]
-    pub fn from_manifest(manifest: &Value, valid: bool) -> Self {
+    pub(crate) fn from_manifest(manifest: &Value, valid: bool) -> Self {
         let at = |path: &str| {
             manifest["measured"]
                 .as_array()?
@@ -366,7 +366,7 @@ pub(crate) fn is_session(comparable: &Comparable) -> bool {
 /// # Errors
 /// [`OrchestrateError::Controls`] naming the harness version and the control that did not pass,
 /// or `setup` when the controls could not be run at all.
-pub async fn ensure(
+pub(crate) async fn ensure(
     rt: &Runtime,
     spec: &JobSpec,
     runner: &dyn ControlRunner, // TRAIT_OBJECT: the runner is docker, or a fake in tests
@@ -450,7 +450,7 @@ pub struct ControlContexts {
 
 /// Runs the controls in docker: the fake model in a container of its own, the production gateway
 /// sidecar in front of it, and the harness in the base image behind the production isolation.
-pub struct DockerControlRunner {
+pub(crate) struct DockerControlRunner {
     contexts: ControlContexts,
 }
 

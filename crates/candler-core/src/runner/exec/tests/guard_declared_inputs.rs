@@ -2,6 +2,7 @@
 //! declared ones merge into the `inputs` root, and how the inputs reach the container and the
 //! manifest.
 
+use crate::test_support::pins::{fp, js};
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
@@ -19,8 +20,7 @@ use candler_core::resolve::steps::ground_truth::GroundTruth;
 use candler_core::store::Store;
 use candler_core::supervise::Supervisor;
 use candler_schemas::execution::{ExperimentInput, InputAudience};
-use candler_schemas::primitives::{FieldPath, Name, RunKey};
-use candler_schemas::values::JsonValue;
+use candler_schemas::primitives::{Name, RunKey};
 use futures::future::BoxFuture;
 use serde_json::json;
 
@@ -225,14 +225,6 @@ impl ImageService for OneImage {
     ) -> BoxFuture<'a, Result<semver::Version, ImageError>> {
         Box::pin(async { Ok(semver::Version::new(2, 1, 311)) })
     }
-}
-
-fn fp(text: &str) -> FieldPath {
-    text.parse().expect("a field path")
-}
-
-fn js(value: serde_json::Value) -> JsonValue {
-    JsonValue::new(value).expect("a JSON value")
 }
 
 /// Resolves with the image step alone and returns the value of the `inputs` root.

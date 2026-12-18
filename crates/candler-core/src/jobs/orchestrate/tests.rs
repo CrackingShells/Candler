@@ -5,6 +5,7 @@ mod guard_census_gateway;
 mod guard_config_check;
 mod guard_controls;
 mod guard_egress_proxy;
+mod guard_egress_setting;
 mod guard_ground_truth_refusal;
 mod guard_job_orchestrate;
 mod guard_server_check;

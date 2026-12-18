@@ -54,7 +54,7 @@ pub fn exec_args(cid: &ContainerId, cmd: &CommandSpec) -> Result<Vec<String>, Ru
 ///
 /// # Errors
 /// [`RunArgvError`] when a mount is refused, the overlay holds a secret, or a name is misread.
-pub fn collect_spec(
+pub(crate) fn collect_spec(
     plan: &ContainerPlan,
     cmd: &CommandSpec,
     wall: Duration,

@@ -1,10 +1,10 @@
-#![cfg(test)]
 //! Guards for the egress allowlist `isolation.egress`: the parse table, the refusals at resolve
 //! and per cell, and the cell it makes.
 //!
 //! The expected values are the hostname rule of RFC 1123 §2.1 worked by hand, literals, and the
 //! digest of a cell with no egress value, pinned as a literal.
 
+use crate::test_support::pins::{fp, js};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -22,18 +22,10 @@ use candler_schemas::execution::ExperimentFile;
 use candler_schemas::execution::paths;
 use candler_schemas::primitives::FieldPath;
 use candler_schemas::refusal::Refusal;
-use candler_schemas::values::{JsonValue, ResolvedValue, ValueSource};
+use candler_schemas::values::{ResolvedValue, ValueSource};
 use serde_json::{Value, json};
 
-use crate::support;
-
-fn fp(text: &str) -> FieldPath {
-    text.parse().expect("a field path")
-}
-
-fn js(value: Value) -> JsonValue {
-    JsonValue::new(value).expect("a JSON value")
-}
+use crate::test_support as support;
 
 async fn resolve(fixed: &[(&str, Value)]) -> Result<Resolution, ResolveError> {
     let cwd = Path::new("/work");
