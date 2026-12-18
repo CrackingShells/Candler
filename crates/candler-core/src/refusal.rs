@@ -445,3 +445,6 @@ fn values_answer(error: &candler_schemas::values::ValuesError) -> &dyn Refusal {
 fn as_refusal<'e, E: Refusal>(found: &'e E) -> &'e dyn Refusal {
     found
 }
+
+#[cfg(test)]
+mod tests;

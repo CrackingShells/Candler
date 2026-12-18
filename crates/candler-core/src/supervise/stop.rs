@@ -127,7 +127,7 @@ pub struct StepRecord {
 impl StepRecord {
     /// A step record.
     #[must_use]
-    pub const fn new(step: StopStep, at: Timestamp, outcome: String) -> Self {
+    pub(crate) const fn new(step: StopStep, at: Timestamp, outcome: String) -> Self {
         Self { step, at, outcome }
     }
 }
@@ -158,7 +158,7 @@ pub struct Exit {
 impl Exit {
     /// An exit.
     #[must_use]
-    pub const fn new(
+    pub(crate) const fn new(
         status: ExitStatus,
         ended: Ended,
         steps: Vec<StepRecord>,
@@ -211,7 +211,7 @@ pub struct Captured {
 impl Captured {
     /// A captured probe.
     #[must_use]
-    pub const fn new(exit: Exit, stdout: Vec<u8>, stderr: Vec<u8>) -> Self {
+    pub(crate) const fn new(exit: Exit, stdout: Vec<u8>, stderr: Vec<u8>) -> Self {
         Self {
             exit,
             stdout,

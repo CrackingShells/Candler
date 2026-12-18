@@ -144,7 +144,10 @@ fn label<'a>(plan: &'a ContainerPlan, key: &'static str) -> Result<&'a str, RunA
 /// # Errors
 /// [`RunArgvError`] when the plan lacks the job, run or role label, when the overlay is refused
 /// (see [`env_args`]) or repeats a name the plan sets, or when a mount cannot be written.
-pub fn create_argv(plan: &ContainerPlan, cmd: &CommandSpec) -> Result<Vec<String>, RunArgvError> {
+pub(crate) fn create_argv(
+    plan: &ContainerPlan,
+    cmd: &CommandSpec,
+) -> Result<Vec<String>, RunArgvError> {
     label(plan, LABEL_JOB)?;
     label(plan, LABEL_RUN)?;
     label(plan, LABEL_ROLE)?;
@@ -283,7 +286,7 @@ pub fn start_argv(plan: &ContainerPlan, cid: &ContainerId) -> Vec<String> {
 ///
 /// # Errors
 /// [`RunArgvError::Request`] when the request is refused.
-pub fn build_start_request(
+pub(crate) fn build_start_request(
     docker: &dyn DockerDriver, // TRAIT_OBJECT: the driver is docker, or a fake binary in tests
     plan: &ContainerPlan,
     cid: &ContainerId,
@@ -309,3 +312,6 @@ pub fn build_start_request(
             detail: source.to_string(),
         })
 }
+
+#[cfg(test)]
+mod tests;

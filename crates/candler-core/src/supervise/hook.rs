@@ -34,7 +34,7 @@ pub struct StopHookCtx {
 impl StopHookCtx {
     /// The context of one child's stop.
     #[must_use]
-    pub const fn new(run: Option<RunKey>, marker: Marker, ended: Ended) -> Self {
+    pub(crate) const fn new(run: Option<RunKey>, marker: Marker, ended: Ended) -> Self {
         Self { run, marker, ended }
     }
 }

@@ -19,20 +19,20 @@ use super::spawn::{SpawnRequest, StdinSpec};
 use super::stop::{Captured, Ended};
 
 /// The most bytes of a tree archive read; an archive of this size or more is refused.
-pub const ARCHIVE_LIMIT: usize = 64 * 1024 * 1024;
+pub(crate) const ARCHIVE_LIMIT: usize = 64 * 1024 * 1024;
 
 /// The time `git rev-parse` and `git show` get.
-pub const READ_DEADLINE: Duration = Duration::from_secs(60);
+pub(crate) const READ_DEADLINE: Duration = Duration::from_secs(60);
 
 /// The time `git archive` gets.
-pub const ARCHIVE_DEADLINE: Duration = Duration::from_mins(5);
+pub(crate) const ARCHIVE_DEADLINE: Duration = Duration::from_mins(5);
 
 /// Counts the record directories this process made, so two probes never share one.
 static RECORDS: AtomicU64 = AtomicU64::new(0);
 
 /// A directory that holds the record of a probe.
 #[derive(Debug)]
-pub struct RecordDir {
+pub(crate) struct RecordDir {
     path: PathBuf,
     remove: bool,
 }
@@ -42,7 +42,7 @@ impl RecordDir {
     ///
     /// # Errors
     /// The error of creating the directory.
-    pub fn temp(prefix: &str) -> io::Result<Self> {
+    pub(crate) fn temp(prefix: &str) -> io::Result<Self> {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_nanos());
@@ -59,7 +59,7 @@ impl RecordDir {
     ///
     /// # Errors
     /// The error of creating the directory.
-    pub fn at(path: PathBuf) -> io::Result<Self> {
+    pub(crate) fn at(path: PathBuf) -> io::Result<Self> {
         std::fs::create_dir_all(&path)?;
         Ok(Self {
             path,
@@ -69,7 +69,7 @@ impl RecordDir {
 
     /// The directory.
     #[must_use]
-    pub fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.path
     }
 }
@@ -86,7 +86,7 @@ impl Drop for RecordDir {
 /// Why a probe could not be run.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
-pub enum ProbeError {
+pub(crate) enum ProbeError {
     /// The request could not be built.
     #[error("{0}")]
     Request(String),
@@ -97,19 +97,19 @@ pub enum ProbeError {
 
 /// A probe to run to its end.
 #[derive(Debug, Clone)]
-pub struct Probe {
+pub(crate) struct Probe {
     /// The program and its arguments.
-    pub argv: Vec<String>,
+    pub(crate) argv: Vec<String>,
     /// The child's whole environment.
-    pub env: Vec<(String, String)>,
+    pub(crate) env: Vec<(String, String)>,
     /// The marker of the child's record.
-    pub marker: Marker,
+    pub(crate) marker: Marker,
     /// Bytes written to the child's standard input; none leaves it closed.
-    pub stdin: Option<Vec<u8>>,
+    pub(crate) stdin: Option<Vec<u8>>,
     /// The time the child gets; none leaves it unbounded.
-    pub deadline: Option<Duration>,
+    pub(crate) deadline: Option<Duration>,
     /// The most bytes kept from each output.
-    pub limit: usize,
+    pub(crate) limit: usize,
 }
 
 /// Runs `probe` to its end with its record in `record`.
@@ -117,7 +117,7 @@ pub struct Probe {
 /// # Errors
 /// [`ProbeError`] when the request cannot be built or the child cannot be run. A child that
 /// overran its deadline or ended on a signal is an `Ok` whose exit says so.
-pub async fn run_probe(
+pub(crate) async fn run_probe(
     supervisor: &Supervisor,
     probe: Probe,
     record: &RecordDir,
@@ -145,7 +145,7 @@ pub async fn run_probe(
 /// Why a git call did not give an answer.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
-pub enum GitError {
+pub(crate) enum GitError {
     /// The record directory could not be made.
     #[error("cannot make the probe directory: {0}")]
     Record(String),
@@ -171,11 +171,11 @@ pub enum GitError {
 
 /// What a git call that ended by itself printed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GitOutput {
+pub(crate) struct GitOutput {
     /// The exit code.
-    pub code: i32,
+    pub(crate) code: i32,
     /// The first bytes of standard output, up to the call's limit.
-    pub stdout: Vec<u8>,
+    pub(crate) stdout: Vec<u8>,
 }
 
 /// The environment of a git child: the path, the C locale, and no prompt for a credential.
@@ -229,7 +229,7 @@ async fn git_argv(
 /// # Errors
 /// [`GitError`] when git cannot be run, overran `deadline` or ended on a signal. A non-zero code
 /// is an `Ok` for the caller to judge.
-pub async fn run_git(
+pub(crate) async fn run_git(
     supervisor: &Supervisor,
     source: &Path,
     args: &[&str],
@@ -249,7 +249,7 @@ pub async fn run_git(
 
 /// The argv of `git -C source archive --format=tar commit -- subtree`.
 #[must_use]
-pub fn archive_argv(source: &Path, commit: &str, subtree: &str) -> Vec<String> {
+pub(crate) fn archive_argv(source: &Path, commit: &str, subtree: &str) -> Vec<String> {
     [
         "git",
         "-C",
@@ -272,7 +272,7 @@ pub fn archive_argv(source: &Path, commit: &str, subtree: &str) -> Vec<String> {
 /// # Errors
 /// [`GitError::Failed`] for a non-zero exit, [`GitError::TooLarge`] for a tar of
 /// [`ARCHIVE_LIMIT`] bytes or more, and the errors of [`run_git`].
-pub async fn tree_at_commit(
+pub(crate) async fn tree_at_commit(
     supervisor: &Supervisor,
     argv: Vec<String>,
     marker: &str,
@@ -309,7 +309,7 @@ async fn capped_archive(
 ///
 /// # Errors
 /// The error of setting the mode.
-pub fn mark_executable(path: &Path) -> io::Result<()> {
+pub(crate) fn mark_executable(path: &Path) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt as _;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
 }
@@ -320,17 +320,8 @@ mod tests {
     use std::process::Command;
     use std::sync::Arc;
 
-    use candler_schemas::execution::EventPayload;
-    use candler_schemas::primitives::RunKey;
-
     use super::*;
-    use crate::supervise::EventSink;
-
-    struct Silent;
-
-    impl EventSink for Silent {
-        fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-    }
+    use crate::test_support::events::Silent;
 
     fn supervisor() -> Supervisor {
         Supervisor::new(Arc::new(Silent))

@@ -79,7 +79,7 @@ repository adds and where each is held.
   test runs on a short grace (`Graced::with_grace`). A hang deadline (`candler_test_std::wait::until`
   with `HANG`, never under 30 s) and the product's own bounded waits are not oracles.
 - Stored state comes from Candler's producers: `candler_test_core::fixtures` builds it over
-  `RunManifest::builder`, `RunWriter` and `seal_run` (see [What sane work means](#what-sane-work-means-in-candler)).
+  `RunManifest::builder` and the steps of `RunWriter` (see [What sane work means](#what-sane-work-means-in-candler)).
 - Test support lives in three test crates, each named for the layer it may reach:
   `candler-test-std` reaches nothing in Candler (the oracle side: leak scans, waits);
   `candler-test-driver` reaches candler-harness and candler-schemas (the shared driver suite);
@@ -90,9 +90,10 @@ repository adds and where each is held.
   They may use `candler-test-std`, never `candler-test-core` or `candler-test-driver`: those depend
   on the crate under test, so Cargo links a second copy whose types do not unify with the crate's own.
 - Nothing compiled outside `cfg(test)` exists for tests: no test feature, no item gated on one, no
-  override a test swaps in, no test tooling. Whether a `pub` item is API is a design decision about
-  its consumers, never a count of who calls it today; a test under `tests/` uses the API as a
-  consumer would.
+  override a test swaps in, no test tooling.
+  [Whether a `pub` item is API](__design__/architecture.md#what-a-crate-exposes) is a design
+  decision about its consumers, never a count of who calls it today; a test under `tests/` uses
+  the API as a consumer would.
 - The guards of a private decision live beside it in a sibling `tests.rs`, reached by one
   `#[cfg(test)] mod tests;` line. A seam a test needs is built as a pure decision over facts
   (`CloseRule`, the signal guard) or an injected clock (`deadline::Clock`,

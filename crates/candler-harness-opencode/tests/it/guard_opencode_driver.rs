@@ -21,6 +21,7 @@ use candler_schemas::primitives::FieldPath;
 use candler_schemas::process::ExitStatus;
 use candler_schemas::raw::{FrameData, RawFrame, RawRef, StreamName};
 use candler_schemas::refusal::{Refusal, RefusalCode, Side};
+use candler_schemas::servers::McpServerKind;
 use candler_schemas::trace::{EndedBy, Session, SessionEvent, SessionId};
 use candler_schemas::values::{JsonValue, ResolvedValue};
 use serde_json::{Value, json};
@@ -1462,20 +1463,14 @@ fn the_config_holds_the_keys_opencode_documents() -> Res<()> {
         }
     }
     // The documentation lists no SSE transport: an `sse` server is refused, not mapped to `remote`.
-    let cell = values(&[("mcp", json!({"s": {"type": "sse", "url": "http://h"}}))])?;
-    let error =
-        candler_core::resolve::paths::refuse_unanswered(&OpenCodeDriver::new(), &Cell::new(&cell))
-            .err()
-            .ok_or("an sse server ran")?;
-    assert_eq!(
-        Refusal::code(&error).as_str(),
-        "experiment.setting_unsupported"
-    );
+    let Answer::Refused { reason } =
+        OpenCodeDriver::new().answer(AgentSetting::McpTransport(McpServerKind::Sse))
+    else {
+        return Err("an sse server ran".into());
+    };
     assert!(
-        error
-            .to_string()
-            .contains("OpenCode documents no SSE transport; its `remote` is Streamable HTTP"),
-        "{error}"
+        reason.contains("OpenCode documents no SSE transport; its `remote` is Streamable HTTP"),
+        "{reason}"
     );
     Ok(())
 }
@@ -1597,18 +1592,15 @@ fn opencode_answers_the_instruction_hook_and_check_rows_as_mapped() {
 /// Oracle: the recorded system text of an `OpenCode` 2.2.7 request (`fixtures/gateway`) and the
 /// expected value by hand.
 /// Bite: list the "Instructions from the user" sentence of the base prompt, label the workspace file
-/// `user`, or read the title request.
+/// `user`, label the global file `project`, or read the title request.
 #[test]
 fn opencode_census_names_the_instruction_files_of_the_first_request_with_tools() -> Res<()> {
-    use candler_core::runner::evidence::census::census_instructions;
     let driver = OpenCodeDriver::new();
     let bytes = std::fs::read(fixtures().join("gateway/census_instructions.jsonl"))?;
     let stream: StreamName = GATEWAY_STREAM.parse()?;
     let loaded = driver.loaded_instructions(&stream, &bytes);
-    let value = census_instructions(&loaded)?.ok_or("nothing recorded")?;
-    assert_eq!(value.path().to_string(), "census.instructions");
     assert_eq!(
-        serde_json::to_value(value.value())?,
+        serde_json::to_value(&loaded)?,
         json!([
             {"path": "/home/agent/.xdg/config/opencode/AGENTS.md", "scope": "user"},
             {"path": "AGENTS.md", "scope": "project"},

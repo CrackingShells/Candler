@@ -4,7 +4,7 @@
 //! for a cell that does not write it, so every cell that predates session mode keeps its digest.
 //! In session mode the step derives `runner.idle_s = 60` when the cell gives none. `runner.idle_s`
 //! without session mode is refused, and so is session mode on a harness whose driver lacks the
-//! session capability. [`settle`] is that rule as one pure function: the step applies it to the
+//! session capability. `settle` is that rule as one pure function: the step applies it to the
 //! experiment-wide values and planning to each cell's own, so a session cell is the same cell
 //! whether `runner.mode` is fixed or a factor level.
 
@@ -22,19 +22,19 @@ use crate::resolve::preflight::{
 use candler_schemas::execution::paths;
 
 /// The seconds a session stays open after the agent yields, when the cell gives none.
-pub const DEFAULT_IDLE_S: u64 = 60;
+pub(crate) const DEFAULT_IDLE_S: u64 = 60;
 
 /// The text of `runner.idle_s` that keeps a session open until a cap ends it.
-pub const IDLE_NONE: &str = "none";
+pub(crate) const IDLE_NONE: &str = "none";
 
 /// The two modes a cell can run in.
-pub const MODES: [&str; 2] = ["headless", MODE_SESSION];
+pub(crate) const MODES: [&str; 2] = ["headless", MODE_SESSION];
 
 /// The `runner.mode` that keeps the harness's input open.
-pub const MODE_SESSION: &str = "session";
+pub(crate) const MODE_SESSION: &str = "session";
 
 /// The name of the step.
-pub const STEP_NAME: &str = "session_mode@1";
+pub(crate) const STEP_NAME: &str = "session_mode@1";
 
 /// The check that names a refusal.
 fn check(name: &str, passed: bool, explanation: String) -> Result<CheckResult, PreflightError> {
@@ -77,7 +77,7 @@ impl SessionRefusal {
 
     /// The check that failed, as `name@token`.
     #[must_use]
-    pub fn check(&self) -> &str {
+    pub(crate) fn check(&self) -> &str {
         match self {
             Self::Refused { check, .. } => check.as_str(),
         }
@@ -85,7 +85,7 @@ impl SessionRefusal {
 
     /// What is wrong, for the author of the experiment.
     #[must_use]
-    pub fn detail(&self) -> &str {
+    pub(crate) fn detail(&self) -> &str {
         match self {
             Self::Refused { detail, .. } => detail.as_str(),
         }
@@ -94,7 +94,7 @@ impl SessionRefusal {
 
 /// What the session rule asks of a cell that passes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Settled {
+pub(crate) struct Settled {
     /// Whether the cell is a session that gave no `runner.idle_s`, so the default belongs in it.
     pub derive_idle: bool,
 }
@@ -108,7 +108,7 @@ pub struct Settled {
 ///
 /// # Errors
 /// [`SessionRefusal`] naming the check that failed.
-pub fn settle(
+pub(crate) fn settle(
     mode: Option<&Value>,
     idle: Option<&Value>,
     capable: Option<bool>,
@@ -164,7 +164,7 @@ pub fn settle(
 }
 
 /// Validates `runner.mode` and `runner.idle_s`, and derives the idle default of a session.
-pub struct SessionModeStep {
+pub(crate) struct SessionModeStep {
     name: NameToken,
     session_capable: bool,
 }
@@ -174,7 +174,7 @@ impl SessionModeStep {
     ///
     /// # Errors
     /// [`FormatError`] when the step name is not a name token.
-    pub fn new(session_capable: bool) -> Result<Self, FormatError> {
+    pub(crate) fn new(session_capable: bool) -> Result<Self, FormatError> {
         Ok(Self {
             name: NameToken::from_str(STEP_NAME)?,
             session_capable,
@@ -186,7 +186,7 @@ impl SessionModeStep {
 ///
 /// # Errors
 /// [`PreflightError::Failed`] when the path or the value cannot be built.
-pub fn default_idle() -> Result<(FieldPath, JsonValue), PreflightError> {
+pub(crate) fn default_idle() -> Result<(FieldPath, JsonValue), PreflightError> {
     let path =
         FieldPath::from_str(paths::RUNNER_IDLE_S).map_err(|error| PreflightError::Failed {
             detail: error.to_string(), // BORROW: .to_string() gives owned text

@@ -44,7 +44,7 @@ fn validate_for_bca(blocks: &[UnitBlock]) -> Result<(), StatsError> {
 ///
 /// # Errors
 /// As [`stratified_bca`] for the blocks.
-pub fn jackknife_acceleration(blocks: &[UnitBlock]) -> Result<f64, StatsError> {
+pub(super) fn jackknife_acceleration(blocks: &[UnitBlock]) -> Result<f64, StatsError> {
     validate_for_bca(blocks)?;
     let base = summarise(blocks);
     let mut thetas: Vec<f64> = Vec::new();
@@ -137,7 +137,7 @@ fn quantile(sorted: &[f64], q: f64) -> f64 {
 /// [`StatsError::Unreadable`] if a run is not a finite `(num, den)` with `den > 0`, an arm has
 /// fewer than two runs, `b < 2`, or `level` is not in `(0, 1)`;
 /// [`StatsError::Distribution`] if the acceleration leaves the interval undefined.
-pub fn stratified_bca(
+pub(super) fn stratified_bca(
     blocks: &[UnitBlock],
     b: u32,
     level: f64,
@@ -197,3 +197,6 @@ pub fn stratified_bca(
     let [low, high] = ends;
     Ok((low, high))
 }
+
+#[cfg(test)]
+mod tests;

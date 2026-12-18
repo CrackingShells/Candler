@@ -1,6 +1,6 @@
 //! The egress step: the hostnames and ports a cell lets its agent reach.
 //!
-//! `isolation.egress` is a list of `host:port` strings. [`settle`] is the rule as one pure
+//! `isolation.egress` is a list of `host:port` strings. `settle` is the rule as one pure
 //! function: it refuses a value or returns the canonical list, lowercase, sorted and without
 //! duplicates. An absent value stays absent, so a cell that does not write the setting keeps its
 //! digest, and an empty list is absent too. The step applies the rule to the experiment-wide
@@ -27,13 +27,13 @@ use crate::resolve::preflight::{
 };
 
 /// The name of the step.
-pub const STEP_NAME: &str = "egress_setting@1";
+pub(crate) const STEP_NAME: &str = "egress_setting@1";
 
 /// The check that names an entry the rule refuses.
-pub const CHECK_INVALID: &str = "egress_invalid@1";
+pub(crate) const CHECK_INVALID: &str = "egress_invalid@1";
 
 /// The check that names an allowlist set together with `isolation.network = bridge`.
-pub const CHECK_WITH_BRIDGE: &str = "egress_with_bridge@1";
+pub(crate) const CHECK_WITH_BRIDGE: &str = "egress_with_bridge@1";
 
 /// The `isolation.network` value that reaches the whole internet.
 const BRIDGE: &str = "bridge";
@@ -86,7 +86,7 @@ impl EgressRefusal {
 
     /// The check that names this refusal, as `name@token`.
     #[must_use]
-    pub const fn check(&self) -> &'static str {
+    pub(crate) const fn check(&self) -> &'static str {
         match self {
             Self::Invalid { .. } => CHECK_INVALID,
             Self::WithBridge { .. } => CHECK_WITH_BRIDGE,
@@ -95,7 +95,7 @@ impl EgressRefusal {
 
     /// What is wrong, for the author of the experiment.
     #[must_use]
-    pub fn detail<'a>(&'a self) -> &'a str {
+    pub(crate) fn detail<'a>(&'a self) -> &'a str {
         match self {
             Self::Invalid { detail } | Self::WithBridge { detail } => detail.as_str(),
         }
@@ -103,7 +103,7 @@ impl EgressRefusal {
 
     /// The refusal a failed check of the step stands for, when `check` names one.
     #[must_use]
-    pub fn from_check(check: &str, detail: &str) -> Option<Self> {
+    pub(crate) fn from_check(check: &str, detail: &str) -> Option<Self> {
         let detail = detail.to_owned(); // BORROW: the refusal owns the detail
         match check {
             CHECK_INVALID => Some(Self::Invalid { detail }),
@@ -191,7 +191,7 @@ fn hostname_defect(host: &str) -> Option<&'static str> {
 /// [`EgressRefusal::Invalid`] naming the first entry (in written order) that breaks the rule or a
 /// value that is not a list of strings, and [`EgressRefusal::WithBridge`] when the list holds an
 /// entry and the network is `bridge`.
-pub fn settle(
+pub(crate) fn settle(
     egress: Option<&Value>,
     network: Option<&Value>,
 ) -> Result<Option<Vec<HostPort>>, EgressRefusal> {
@@ -236,7 +236,7 @@ pub fn settle(
 /// # Errors
 /// [`candler_schemas::values::ValuesError`] when the value cannot be hashed; a list of strings
 /// can always be.
-pub fn canonical_value(
+pub(crate) fn canonical_value(
     entries: &[HostPort],
 ) -> Result<JsonValue, candler_schemas::values::ValuesError> {
     JsonValue::new(Value::Array(
@@ -248,7 +248,7 @@ pub fn canonical_value(
 }
 
 /// Validates `isolation.egress` of the experiment-wide values; it derives nothing.
-pub struct EgressStep {
+pub(crate) struct EgressStep {
     name: NameToken,
 }
 
@@ -257,7 +257,7 @@ impl EgressStep {
     ///
     /// # Errors
     /// [`FormatError`] when the step name is not a name token.
-    pub fn new() -> Result<Self, FormatError> {
+    pub(crate) fn new() -> Result<Self, FormatError> {
         Ok(Self {
             name: NameToken::from_str(STEP_NAME)?,
         })
@@ -293,3 +293,6 @@ impl PreflightStep for EgressStep {
         Box::pin(async move { outcome })
     }
 }
+
+#[cfg(test)]
+mod tests;

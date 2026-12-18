@@ -1,39 +1,41 @@
-# Every real-Docker guard of the `it` test binaries, as the Linux engine runs them.
+# Every real-Docker guard, as the Linux engine runs them: the lib `<module>::tests::e2e` modules
+# of candler-core and the `guard_cli_e2e` module of candler's `it` test binary.
 # The line `# filter:` below is where the e2e filter is written: this file, the Gates job of ci.yml
 # and the container-e2e workflow read it from here. `.config/nextest.toml` repeats it as the filter
 # of the serial group, since nextest reads no filter from a file; the Gates job checks that the two
 # are the same text. The filter leaves out the fake-docker tests of `guard_cli_e2e::shim_refusals`:
 # they are not real-Docker guards, and they stay out of the serial group.
-# filter: test(/^guard_container_e2e::/) | (test(/^guard_cli_e2e::/) & !test(/^guard_cli_e2e::shim_refusals::/))
+# filter: test(/::tests::e2e::/) | (test(/^guard_cli_e2e::/) & !test(/^guard_cli_e2e::shim_refusals::/))
 # The other lines are the output of
-#   cargo nextest list -p candler-core -p candler --test it --run-ignored only -E '<filter>' --message-format oneline
+#   cargo nextest list -p candler-core -p candler --lib --test it --run-ignored only -E '<filter>' --message-format oneline
 # Regenerate after a guard is added, renamed or removed:
 #   { grep '^#' .config/e2e-guards.txt; <that command>; } > .config/e2e-guards.new && mv .config/e2e-guards.new .config/e2e-guards.txt
 # On a Mac the listing lacks the Linux-only guard b09_host_uid_sealable: add its line back
-# (candler-core::it guard_container_e2e::container_run_e2e::b09_host_uid_sealable, after b08) so
+# (candler-core isolation::container::tests::e2e::container_run_e2e::b09_host_uid_sealable, after b08) so
 # the file stays the Linux listing the Gates job compares with.
 candler::it guard_cli_e2e::agent_config_e2e::guard_agent_config_e2e
 candler::it guard_cli_e2e::agent_config_e2e::guard_harness_check_refuses
 candler::it guard_cli_e2e::graded_trace_e2e::graded_run_sees_trace
 candler::it guard_cli_e2e::i8_e2e::i8_canary_never_reaches_the_agent
 candler::it guard_cli_e2e::kill_e2e::b40_kill_all_destroys_lost_jobs_containers
-candler-core::it guard_container_e2e::container_run_e2e::b06_kernel_facts
-candler-core::it guard_container_e2e::container_run_e2e::b08_self_expiry
-candler-core::it guard_container_e2e::container_run_e2e::b09_host_uid_sealable
-candler-core::it guard_container_e2e::container_stop_e2e::b13_client_killed_container_gone
-candler-core::it guard_container_e2e::container_stop_e2e::destroy_verifies_by_one_inspect
-candler-core::it guard_container_e2e::control_e2e::control_each_kind_runs_on_the_real_base
-candler-core::it guard_container_e2e::controls_e2e_runs::controls_e2e_pinned_harness_passes
-candler-core::it guard_container_e2e::create_e2e::agent_create_then_attach
-candler-core::it guard_container_e2e::create_e2e::server_that_exits_refuses_the_job_in_docker
-candler-core::it guard_container_e2e::egress_e2e::egress_allowlist_holds_on_a_real_daemon
-candler-core::it guard_container_e2e::env_image_e2e::x1_env_image_prunes_the_named_file_and_reads_the_pin
-candler-core::it guard_container_e2e::env_image_e2e::x1_env_image_without_requirements_has_only_seed_packages
-candler-core::it guard_container_e2e::gateway_e2e::b17_canary_absent
-candler-core::it guard_container_e2e::gateway_e2e::b18_internal_network_no_route
-candler-core::it guard_container_e2e::gateway_e2e::b37_untrusted_upstream_gets_no_credential
-candler-core::it guard_container_e2e::gateway_e2e::trace_context_gateway_records_the_first_request_with_tools_that_holds_a_context
-candler-core::it guard_container_e2e::mcp_tools_e2e::experiment_environment_serves_live_mcp_tools
-candler-core::it guard_container_e2e::opencode_stop_e2e::opencode_real_binary_is_interrupted_by_the_stop_script
-candler-core::it guard_container_e2e::preflight_e2e::workspace_file_reads_and_refuses_a_write_in_docker
-candler-core::it guard_container_e2e::supervision_gates_e2e::b36_supervisor_sigkill_nothing_left
+candler-core isolation::container::tests::e2e::container_run_e2e::b06_kernel_facts
+candler-core isolation::container::tests::e2e::container_run_e2e::b08_self_expiry
+candler-core isolation::container::tests::e2e::container_run_e2e::b09_host_uid_sealable
+candler-core isolation::container::tests::e2e::container_stop_e2e::b13_client_killed_container_gone
+candler-core isolation::container::tests::e2e::container_stop_e2e::destroy_verifies_by_one_inspect
+candler-core isolation::container::tests::e2e::control_e2e::control_each_kind_runs_on_the_real_base
+candler-core isolation::container::tests::e2e::create_e2e::agent_create_then_attach
+candler-core isolation::container::tests::e2e::create_e2e::server_that_exits_refuses_the_job_in_docker
+candler-core isolation::container::tests::e2e::mcp_tools_e2e::experiment_environment_serves_live_mcp_tools
+candler-core isolation::container::tests::e2e::opencode_stop_e2e::opencode_real_binary_is_interrupted_by_the_stop_script
+candler-core isolation::gateway::tests::e2e::egress_e2e::egress_allowlist_holds_on_a_real_daemon
+candler-core isolation::gateway::tests::e2e::gateway_e2e::b17_canary_absent
+candler-core isolation::gateway::tests::e2e::gateway_e2e::b18_internal_network_no_route
+candler-core isolation::gateway::tests::e2e::gateway_e2e::b37_untrusted_upstream_gets_no_credential
+candler-core isolation::gateway::tests::e2e::gateway_e2e::trace_context_gateway_records_the_first_request_with_tools_that_holds_a_context
+candler-core isolation::image::tests::e2e::env_image_e2e::x1_env_image_prunes_the_named_file_and_reads_the_pin
+candler-core isolation::image::tests::e2e::env_image_e2e::x1_env_image_without_requirements_has_only_seed_packages
+candler-core jobs::orchestrate::controls::tests::e2e::trace_context_first_event_is_the_first_request_with_tools_on_both_harnesses
+candler-core jobs::orchestrate::tests::e2e::controls_e2e::controls_e2e_pinned_harness_passes
+candler-core jobs::runtime::tests::e2e::supervision_gates_e2e::b36_supervisor_sigkill_nothing_left
+candler-core runner::exec::tests::e2e::workspace_file_reads_and_refuses_a_write_in_docker

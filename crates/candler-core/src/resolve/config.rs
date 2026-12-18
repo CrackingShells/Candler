@@ -119,7 +119,7 @@ impl ConfigEnv {
     /// The directory that holds the user configuration: `$XDG_CONFIG_HOME`, else
     /// `<home>/.config`.
     #[must_use]
-    pub fn config_home(&self) -> Option<PathBuf> {
+    pub(crate) fn config_home(&self) -> Option<PathBuf> {
         match self.xdg_config_home.as_deref() {
             Some(xdg) if !xdg.as_os_str().is_empty() => Some(xdg.to_path_buf()),
             Some(_) | None => self.home.as_deref().map(|home| home.join(".config")),
@@ -128,7 +128,7 @@ impl ConfigEnv {
 
     /// The directory that holds the user state: `$XDG_STATE_HOME`, else `<home>/.local/state`.
     #[must_use]
-    pub fn state_home(&self) -> Option<PathBuf> {
+    pub(crate) fn state_home(&self) -> Option<PathBuf> {
         match self.xdg_state_home.as_deref() {
             Some(xdg) if !xdg.as_os_str().is_empty() => Some(xdg.to_path_buf()),
             Some(_) | None => self
@@ -161,7 +161,7 @@ impl ProjectConfig {
     /// [`ConfigError::Parse`] if the file cannot be read as TOML, [`ConfigError::UnknownKey`] for
     /// a key no table defines, [`ConfigError::MachineWideKey`] for `slots`, and
     /// [`ConfigError::WrongType`] for a value of the wrong type.
-    pub fn discover(cwd: &Path) -> Result<Option<Self>, ConfigError> {
+    pub(crate) fn discover(cwd: &Path) -> Result<Option<Self>, ConfigError> {
         if !cwd.is_absolute() {
             return Err(ConfigError::RelativeCwd {
                 // BORROW: `.to_owned()` makes the owned path the error carries

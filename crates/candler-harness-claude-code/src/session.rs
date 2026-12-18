@@ -156,7 +156,7 @@ pub(crate) fn loaded(stream: &StreamName, bytes: &[u8]) -> Vec<LoadedFile> {
 ///
 /// # Errors
 /// [`DriverError`] when a value of the cell is missing or cannot be used.
-pub fn spec(cell: &candler_harness::spec::Cell<'_>) -> Result<SessionSpec, DriverError> {
+pub(crate) fn spec(cell: &candler_harness::spec::Cell<'_>) -> Result<SessionSpec, DriverError> {
     let prompt = cell.prompt()?;
     let argv = argv(cell, Launch::Session)?;
     let command = CommandSpec::builder().argv(argv).build()?;
@@ -179,7 +179,7 @@ struct EndedTurn {
 /// Follows a Claude Code session: the turns that have ended, whether the latest has, and what is
 /// pending.
 #[derive(Debug, Default)]
-pub struct Tracker {
+pub(crate) struct Tracker {
     /// The turns that have ended.
     turns: u64,
     /// The turns that have ended that need a `Stop` payload, each with whether one was linked to it. The state is known only when every one is covered.

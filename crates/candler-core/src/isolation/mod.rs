@@ -91,7 +91,7 @@ impl std::fmt::Debug for RunOutputs {
 impl RunOutputs {
     /// The two outputs of a run, with no live view.
     #[must_use]
-    pub const fn new(stdout: OutputSpec, stderr: OutputSpec) -> Self {
+    pub(crate) const fn new(stdout: OutputSpec, stderr: OutputSpec) -> Self {
         Self {
             stdout,
             stderr,
@@ -101,7 +101,7 @@ impl RunOutputs {
 
     /// The same outputs with the view of what the live reader has seen.
     #[must_use]
-    pub fn with_observer(mut self, observer: ObservedView) -> Self {
+    pub(crate) fn with_observer(mut self, observer: ObservedView) -> Self {
         self.observer = Some(observer);
         self
     }
@@ -147,7 +147,7 @@ pub struct IsolatedRequest {
 impl IsolatedRequest {
     /// A request with its end facts.
     #[must_use]
-    pub fn new(request: SpawnRequest, end_facts: Arc<dyn EndFacts>) -> Self {
+    pub(crate) fn new(request: SpawnRequest, end_facts: Arc<dyn EndFacts>) -> Self {
         // TRAIT_OBJECT: the facts come from the hook the request carries
         Self {
             request,
@@ -158,7 +158,7 @@ impl IsolatedRequest {
 
     /// The same request attached to the container `cid`.
     #[must_use]
-    pub fn with_container(mut self, cid: ContainerId) -> Self {
+    pub(crate) fn with_container(mut self, cid: ContainerId) -> Self {
         self.container = Some(cid);
         self
     }
@@ -177,7 +177,9 @@ pub enum StartProbe {
     },
 }
 
-/// How a run's agent is placed in a container and taken out of it.
+/// How a run's agent is placed in a container and taken out of it: what a job host's
+/// `JobHost::isolation` returns, and what the runner calls. Core's own seam, not a consumer's extension
+/// point; a consumer names it and the types of its methods, and reads a plan and its outcome.
 pub trait Isolation: Send + Sync {
     /// Decides the container of one cell.
     ///

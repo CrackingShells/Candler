@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr as _;
 
 use candler_harness::spec::{
-    Cell, CollectSpec, CommandSpec, ObservedEnd, PreparedFile, ProcessEnd, ProcessExit, Workspace,
+    Cell, CollectSpec, CommandSpec, ObservedEnd, ProcessEnd, ProcessExit, Workspace,
 };
 use candler_harness_opencode::driver::OpenCodeDriver;
 use candler_schemas::primitives::{FieldPath, ReasonCode};
@@ -243,29 +243,6 @@ fn cases() -> Res<Vec<Case>> {
         )
         .with_end(exit_of("interrupt_api")?, EndedBy::Unknown),
     );
-    // The shared oracle: a scripted agent writes these files into a real workspace beside a
-    // skill file the harness leaves under `.opencode`, and the core's file collector applied to
-    // the driver's specs must store exactly the agent's files.
-    cases.push(
-        Case::new(
-            "collect_stores_the_files_the_agent_wrote".to_owned(),
-            ReaderSource::Live,
-            stream("stdout")?,
-            Vec::new(),
-        )
-        .detects(false)
-        .with_workspace(
-            vec![
-                PreparedFile::new("notes.md".parse()?, b"kept".to_vec(), false),
-                PreparedFile::new("outputs/answer.txt".parse()?, b"stamp-7f3a".to_vec(), false),
-            ],
-            vec![PreparedFile::new(
-                ".opencode/skills/s/SKILL.md".parse()?,
-                b"skill".to_vec(),
-                false,
-            )],
-        ),
-    );
     // A call to the tool `t` of the declared server `s` is the tool `s_t` in the export.
     let mut document: serde_json::Value =
         serde_json::from_slice(&read("completed_o1", "export.json")?)?;
@@ -329,18 +306,8 @@ fn conformance_opencode_recorded_runs() -> Res<()> {
     let driver = OpenCodeDriver::new();
     run(
         &driver,
-        &Setup::new(&cell, &workspace, &canaries).with_collector(stored_paths),
+        &Setup::new(&cell, &workspace, &canaries),
         &cases()?,
     )?;
     Ok(())
-}
-
-/// The paths a run stores of a tree: the core's collector over the driver's file specs.
-fn stored_paths(root: &Path, specs: &[CollectSpec]) -> std::io::Result<Vec<String>> {
-    Ok(
-        candler_core::runner::exec::gather::collect_files(root, specs)?
-            .into_iter()
-            .map(|output| output.path)
-            .collect(),
-    )
 }

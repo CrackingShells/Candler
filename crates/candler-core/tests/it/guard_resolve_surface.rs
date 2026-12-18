@@ -4,13 +4,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use candler_core::experiment::budget::to_caps;
 use candler_core::resolve::config::{Config, UserConfig};
 use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput};
 use candler_core::resolve::preflight::{
     PreflightError, PreflightStep, ResolveContext, Resolver, StepReport,
 };
-use candler_schemas::execution::{Budget, Comparable};
+use candler_schemas::execution::Comparable;
 use candler_schemas::primitives::{FieldPath, NameToken};
 use candler_schemas::values::JsonValue;
 use futures::future::BoxFuture;
@@ -140,19 +139,4 @@ async fn b20_budget_split_and_expiry() {
             "{path} leaves the digest alone"
         );
     }
-
-    let budget: Budget = serde_json::from_value(json!({
-        "per_run": {"wall_s": 3600, "turns": 7, "max_cost_usd": 0.5},
-        "max_runs": 3,
-        "max_cost_usd": 99.0,
-        "wall_s": 86400,
-    }))
-    .expect("a budget");
-    let caps = to_caps(&budget);
-    assert_eq!(
-        caps.flags(),
-        ["--max-turns", "7", "--max-budget-usd", "0.5"]
-    );
-    // R03 10.4: the supervisor's deadline is wall_s; the container expires 60 s later.
-    assert_eq!(caps.expiry().map(|expiry| expiry.as_secs()), Some(3660));
 }

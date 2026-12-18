@@ -6,6 +6,11 @@ use candler_schemas::primitives::RunKey;
 ///
 /// None of these is an author's to fix: the inputs are counts the store holds, so the enum has no
 /// refusal code.
+///
+/// A consumer meets it as the error of `Report::build`, and matches it to tell a store that cannot
+/// be analysed (a record of a run the caller did not list, an arm with no runs) from a statistic
+/// that cannot be computed; [`ReportError`](super::refusal::ReportError) wraps it for the refusal
+/// path.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 #[non_exhaustive]
 pub enum StatsError {

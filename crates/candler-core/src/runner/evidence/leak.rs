@@ -12,7 +12,7 @@ const EMPTY: &str = "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495
 /// digest of no content at all matches nothing: copying an empty file leaks nothing. It runs on
 /// collected output only.
 #[must_use]
-pub fn input_leak(evidence: &Evidence, inputs: &Inputs) -> Option<InvalidReason> {
+pub(crate) fn input_leak(evidence: &Evidence, inputs: &Inputs) -> Option<InvalidReason> {
     let leaked = evidence.outputs.iter().any(|output| {
         inputs
             .digests

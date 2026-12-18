@@ -4,6 +4,7 @@
 //! real one, run from a directory outside the project with the PATH-fake docker client of
 //! `support/cli_run.rs`.
 #![cfg(test)]
+use candler_test_std::lock::is_held;
 use candler_test_std::wait::{poll, until};
 
 use crate::support::cli_run;
@@ -33,13 +34,13 @@ use std::time::Duration;
 use candler_core::evaluation::engine::RunSelection;
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::events::JobEvents;
-use candler_core::jobs::lock::{JobLock, LockState};
 use candler_core::jobs::model::{EvaluateSpec, JobSpec};
 use candler_core::jobs::runtime::session::SPEC_FILE;
 use candler_core::resolve::layers::Resolution;
 use candler_core::runner::plan::experiment_of;
 use candler_core::store::Store;
 use candler_core::store::layout::StoreLayout;
+use candler_core::supervise::EventSink as _;
 use candler_schemas::execution::{
     EventPayload, ExperimentFile, JobEnd, JobRecord, JobState, SupervisorIdentity,
 };
@@ -793,10 +794,8 @@ fn job_in(store: &Path, id: &str, events: Option<&str>) -> JobDir {
         fs::write(dir.path().join("events.jsonl"), log).unwrap();
     } else {
         let events = JobEvents::open(&dir).unwrap();
-        events.append(None, EventPayload::job_started()).unwrap();
-        events
-            .append(None, EventPayload::job_ended(JobEnd::Completed))
-            .unwrap();
+        events.emit(None, EventPayload::job_started());
+        events.emit(None, EventPayload::job_ended(JobEnd::Completed));
     }
     dir
 }
@@ -969,7 +968,7 @@ fn o3_launched_job_spec_json_holds_no_secret_value() {
     let events = dir.path().join("events.jsonl");
     let ended = poll(Duration::from_secs(90), || {
         fs::read_to_string(&events).is_ok_and(|log| log.contains("job.ended"))
-            && JobLock::probe(&dir).unwrap() == LockState::Free
+            && !is_held(dir.path())
     });
     assert!(
         ended,

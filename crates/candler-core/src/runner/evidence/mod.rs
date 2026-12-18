@@ -12,12 +12,9 @@ pub mod tree;
 use candler_schemas::execution::RunTree;
 use candler_schemas::primitives::Digest;
 
-/// The tree of a run as the manifest records it.
-pub type TreeJson = RunTree;
-
 /// A file the run produced and its digest.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OutputDigest {
+pub(crate) struct OutputDigest {
     /// The path relative to the workspace.
     pub path: String,
     /// The digest of the content.
@@ -37,16 +34,19 @@ pub struct InputDigest {
 
 /// What the run was given.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Inputs {
+pub(crate) struct Inputs {
     /// The digest of every input file.
     pub digests: Vec<InputDigest>,
 }
 
 /// What a run left behind.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Evidence {
+pub(crate) struct Evidence {
     /// The files the run produced.
     pub outputs: Vec<OutputDigest>,
     /// The tree of the run.
     pub tree: RunTree,
 }
+
+#[cfg(test)]
+mod tests;

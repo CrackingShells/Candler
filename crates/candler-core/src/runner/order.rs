@@ -17,7 +17,7 @@ use crate::analysis::splitmix::SplitMix64;
 /// The seed is the first 8 bytes of that digest, read as a little-endian number. Changing this
 /// derivation changes the run order of every replay of every stored experiment.
 #[must_use]
-pub fn seed_of(experiment: &Digest) -> u64 {
+pub(crate) fn seed_of(experiment: &Digest) -> u64 {
     let mut bytes = [0_u8; 8];
     for (slot, pair) in bytes.iter_mut().zip(experiment.hex().as_bytes().chunks(2)) {
         // EXPLICIT: a digest is 64 lowercase hex digits, so every pair parses and the default
@@ -33,10 +33,10 @@ pub fn seed_of(experiment: &Digest) -> u64 {
 /// The `(cell index, replicate)` of every run, in the order the runs start.
 ///
 /// Replicates come in order, from 1 to `replicates`. Within one replicate round every cell index
-/// of `0..cells` appears once, in a Fisher–Yates shuffle drawn from [`SplitMix64`] seeded with
+/// of `0..cells` appears once, in a Fisher–Yates shuffle drawn from `SplitMix64` seeded with
 /// `seed` (see [`seed_of`]). The rounds continue one generator, so a seed fixes the whole order.
 #[must_use]
-pub fn run_order(cells: usize, replicates: u32, seed: u64) -> Vec<(usize, u32)> {
+pub(crate) fn run_order(cells: usize, replicates: u32, seed: u64) -> Vec<(usize, u32)> {
     let mut rng = SplitMix64::new(seed);
     let mut order = Vec::new();
     for replicate in 1..=replicates {
@@ -58,3 +58,6 @@ pub fn run_order(cells: usize, replicates: u32, seed: u64) -> Vec<(usize, u32)> 
     }
     order
 }
+
+#[cfg(test)]
+mod tests;

@@ -8,9 +8,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
 use candler_harness::reader::{FrameIn, ReaderError, TraceReader};
-use candler_harness::spec::{
-    CollectSpec, CommandSpec, EnvValue, FileRoot, Framing, Observed, PreparedFile,
-};
+use candler_harness::spec::{CollectSpec, CommandSpec, EnvValue, FileRoot, Framing, PreparedFile};
 use candler_schemas::outcome::Finite;
 use candler_schemas::raw::{Clock, RawRef, StreamName};
 use candler_schemas::trace::{Event, EventKind, Session, SessionEvent, SessionId, UsageScope};
@@ -33,7 +31,7 @@ use candler_schemas::primitives::Digest;
 /// `raw` of a stored stream; the root session's own events follow it, counted on by one. A trace
 /// with no session is returned as it is.
 #[must_use]
-pub fn with_context_start(
+pub(crate) fn with_context_start(
     sessions: &[Session],
     mut events: Vec<SessionEvent>,
     raw: RawRef,
@@ -58,7 +56,7 @@ pub fn with_context_start(
 /// The tokens and cost a trace reports.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 #[non_exhaustive]
-pub struct Spent {
+pub(crate) struct Spent {
     /// Input tokens, cache reads and writes excluded.
     pub input: u64,
     /// Output tokens.
@@ -70,7 +68,7 @@ pub struct Spent {
 impl Spent {
     /// The usage the job's meter takes: input and output tokens, and the cost.
     #[must_use]
-    pub const fn usage(&self) -> Usage {
+    pub(crate) const fn usage(&self) -> Usage {
         Usage {
             tokens: self.input.saturating_add(self.output),
             cost_usd: self.cost_usd,
@@ -79,7 +77,7 @@ impl Spent {
 
     /// What the reader saw of the run, as the ends table reads it.
     #[must_use]
-    pub const fn facts_tokens(&self) -> u64 {
+    pub(crate) const fn facts_tokens(&self) -> u64 {
         self.output
     }
 }
@@ -94,7 +92,7 @@ struct Counts {
 /// The tokens and cost of `events`. A session counts by its last running total when it reports
 /// one, and by the sum of its per-message usage otherwise; sessions add up.
 #[must_use]
-pub fn spent(events: &[SessionEvent]) -> Spent {
+pub(crate) fn spent(events: &[SessionEvent]) -> Spent {
     let mut sessions: Vec<(&SessionId, Counts)> = Vec::new();
     for entry in events {
         let EventKind::Usage {
@@ -146,7 +144,10 @@ pub fn spent(events: &[SessionEvent]) -> Spent {
 
 /// The trace facts of a reader that finished with `sessions` ended as `ended_by`.
 #[must_use]
-pub const fn read_facts(ended_by: candler_schemas::trace::EndedBy, spent: &Spent) -> TraceFacts {
+pub(crate) const fn read_facts(
+    ended_by: candler_schemas::trace::EndedBy,
+    spent: &Spent,
+) -> TraceFacts {
     TraceFacts::Read {
         ended_by,
         tokens: spent.facts_tokens(),
@@ -156,7 +157,7 @@ pub const fn read_facts(ended_by: candler_schemas::trace::EndedBy, spent: &Spent
 /// What one collect command printed, under the stream name its spec gives.
 #[derive(Debug)]
 #[non_exhaustive]
-pub struct Collected {
+pub(crate) struct Collected {
     /// The stream the output is archived as.
     pub name: StreamName,
     /// The standard output of the command, or why it could not be had.
@@ -166,7 +167,7 @@ pub struct Collected {
 /// Runs each command the driver's collect specs name, inside the run's isolation, in order, and
 /// returns what each printed. A failure is that command's own result, never raised: the others
 /// still run. Specs that name files, or a command for the host, pick nothing here.
-pub async fn collect_commands(
+pub(crate) async fn collect_commands(
     isolation: &dyn Isolation, // TRAIT_OBJECT: the isolation is docker, or a fake in tests
     plan: &ContainerPlan,
     specs: &[CollectSpec],
@@ -224,7 +225,7 @@ pub(super) fn read_home_log(path: &Path, from: u64) -> io::Result<Vec<u8>> {
 /// link, not a regular file, too long) or cannot be read is that spec's own failed result. A spec
 /// whose stream is `archived` is not read: the run already archived that stream.
 #[must_use]
-pub fn collect_home(
+pub(crate) fn collect_home(
     home: &Path,
     specs: &[CollectSpec],
     archived: Option<&StreamName>,
@@ -251,11 +252,9 @@ pub fn collect_home(
 
 /// A stream stored as a raw file and read by a reader.
 #[non_exhaustive]
-pub struct StreamRead {
+pub(crate) struct StreamRead {
     /// The raw file the bytes were stored as.
     pub file: RawFileInfo,
-    /// What the reader saw of the stored frames.
-    pub observed: Observed,
     /// The identity the reader names in a trace header.
     pub reader: candler_schemas::primitives::NameVersion,
     /// The sessions and events the reader made of the stream.
@@ -266,7 +265,7 @@ pub struct StreamRead {
 ///
 /// # Errors
 /// The I/O error of writing the frame file.
-pub fn store_stream(
+pub(crate) fn store_stream(
     dir: &Path,
     name: &StreamName,
     framing: Framing,
@@ -283,7 +282,7 @@ pub fn store_stream(
 /// # Errors
 /// The I/O error of storing or reading back the frame file. A frame the reader cannot read is the
 /// reader's own result in [`StreamRead::trace`].
-pub fn read_stream(
+pub(crate) fn read_stream(
     dir: &Path,
     name: &StreamName,
     bytes: &[u8],
@@ -305,14 +304,12 @@ pub fn read_stream(
             }
         }
     }
-    let observed = reader.observed();
     let trace = match failure {
         Some(error) => Err(error),
         None => reader.finish().map(|sessions| (sessions, events)),
     };
     Ok(StreamRead {
         file,
-        observed,
         reader: identity,
         trace,
     })
@@ -335,7 +332,7 @@ const fn root_label(root: FileRoot) -> &'static str {
 /// text) and the digest of its bytes. It holds no value of a variable and no secret: a secret in
 /// the overlay is a name, and a driver's file refers to secrets by the name of a variable.
 #[must_use]
-pub fn resolved_record(
+pub(crate) fn resolved_record(
     command: &CommandSpec,
     files: &[PreparedFile],
     digests: &BTreeMap<String, Digest>,
@@ -385,7 +382,7 @@ pub fn resolved_record(
 ///
 /// # Errors
 /// The regex error when the pattern cannot be compiled.
-pub fn glob_regex(glob: &str) -> Result<Regex, regex::Error> {
+pub(crate) fn glob_regex(glob: &str) -> Result<Regex, regex::Error> {
     let mut pattern = String::from("^");
     let mut chars = glob.chars().peekable();
     while let Some(c) = chars.next() {
@@ -416,7 +413,7 @@ pub fn glob_regex(glob: &str) -> Result<Regex, regex::Error> {
 /// # Errors
 /// An I/O error when the tree cannot be read, and an invalid-input error for a bad glob or a
 /// path that is not text.
-pub fn collect_files(root: &Path, specs: &[CollectSpec]) -> io::Result<Vec<OutputDigest>> {
+pub(crate) fn collect_files(root: &Path, specs: &[CollectSpec]) -> io::Result<Vec<OutputDigest>> {
     let bad = |error: regex::Error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string());
     let mut keep: Vec<Regex> = Vec::new();
     let mut drop: Vec<Regex> = Vec::new();
@@ -449,7 +446,7 @@ pub fn collect_files(root: &Path, specs: &[CollectSpec]) -> io::Result<Vec<Outpu
 ///
 /// # Errors
 /// The errors of [`collect_files`].
-pub fn collect_outputs(
+pub(crate) fn collect_outputs(
     root: &Path,
     specs: &[CollectSpec],
     inputs: &Inputs,
@@ -522,4 +519,56 @@ mod tests {
         let read = collect_home(home.path(), &specs, None);
         assert!(read[0].output.is_err(), "a directory is refused");
     }
+
+    /// Guards: what a run stores of a tree under the file specs of each real driver is the files
+    /// the agent wrote and no file the harness laid out: the skill tree of the harness, its plug-in
+    /// tree and the workspace instruction file at the root go unstored, while a nested instruction
+    /// file, a file next to the skills and the agent's own files are kept.
+    /// Oracle: the tree written by hand, and the kept paths listed by hand.
+    /// Bite: make `collect_files` ignore the `!` globs; the harness files are then stored.
+    #[test]
+    fn collect_files_keeps_the_agents_files_under_each_real_driver() {
+        use candler_harness::driver::HarnessDriver as _;
+        use candler_harness::spec::{Observed, Workspace};
+        use candler_harness_claude_code::driver::ClaudeCodeDriver;
+        use candler_harness_opencode::driver::OpenCodeDriver;
+
+        let agent = ["notes.md", "outputs/answer.txt", "sub/AGENTS.md", "out.txt"];
+        let cases: [(Vec<CollectSpec>, &[&str]); 2] = [
+            (
+                ClaudeCodeDriver::new()
+                    .collect(&Workspace::new(Path::new("/work")), &Observed::default()),
+                &[".claude/skills/s/SKILL.md", "CLAUDE.md"],
+            ),
+            (
+                OpenCodeDriver::new()
+                    .collect(&Workspace::new(Path::new("/work")), &Observed::default()),
+                &[
+                    ".opencode/skills/s/SKILL.md",
+                    ".opencode/plugins/p.js",
+                    "AGENTS.md",
+                ],
+            ),
+        ];
+        for (specs, harness) in cases {
+            let root = tempfile::tempdir().expect("a workspace");
+            for path in agent.iter().chain(harness) {
+                let at = root.path().join(path);
+                fs::create_dir_all(at.parent().expect("a parent")).expect("a directory");
+                fs::write(at, "x\n").expect("a file");
+            }
+            let mut kept: Vec<String> = collect_files(root.path(), &specs)
+                .expect("collected")
+                .into_iter()
+                .map(|file| file.path)
+                .collect();
+            kept.sort();
+            let mut want: Vec<&str> = agent.to_vec();
+            want.sort_unstable();
+            assert_eq!(kept, want, "under {harness:?}");
+        }
+    }
 }
+
+#[cfg(test)]
+mod outputs;

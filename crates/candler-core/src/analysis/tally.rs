@@ -170,7 +170,7 @@ impl ExpectationTally {
     /// # Errors
     /// The reasons of [`counts`](Self::counts), and [`Omitted::Unavailable`] if the interval
     /// cannot be computed.
-    pub fn wilson(&self) -> Result<Interval, Omitted> {
+    pub(super) fn wilson(&self) -> Result<Interval, Omitted> {
         wilson(self.counts()?).map_err(|_| Omitted::Unavailable)
     }
 
@@ -294,7 +294,7 @@ fn reason_name(reason: InvalidReason) -> Result<String, StatsError> {
 /// # Errors
 /// Returns [`StatsError::RunNotListed`] for an outcome of `evaluator` whose run is not in
 /// `runs`, and [`StatsError::Unreadable`] for a stored value of a shape this version cannot read.
-pub fn tally(
+pub(super) fn tally(
     selection: &Selection,
     evaluator: &NameVersion,
     runs: &[RunFacts],

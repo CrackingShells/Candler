@@ -117,7 +117,7 @@ fn plain_name(name: &str) -> bool {
 /// [`DriverError::InvalidValue`] when a name, given by `name` or by the key, is not made of ASCII
 /// letters, digits and `-` joined by single `_` (so none holds `__`, `@`, white space or a
 /// character a harness rewrites in a tool id), or when two servers render the same name.
-pub fn by_name(
+pub(crate) fn by_name(
     servers: BTreeMap<String, McpServer>,
 ) -> Result<BTreeMap<String, McpServer>, DriverError> {
     let mut rendered: BTreeMap<String, McpServer> = BTreeMap::new();
@@ -157,11 +157,11 @@ pub fn by_key(cell: &Cell<'_>) -> Result<Option<BTreeMap<String, McpServer>>, Dr
         .map(Some)
 }
 
-/// The servers of a cell by rendered name: [`by_key`], then [`by_name`]. `None` when the cell sets
+/// The servers of a cell by rendered name: `by_key`, then `by_name`. `None` when the cell sets
 /// no server.
 ///
 /// # Errors
-/// [`DriverError`] when [`by_key`] refuses the cell, or [`by_name`] refuses a name.
+/// [`DriverError`] when `by_key` refuses the cell, or `by_name` refuses a name.
 pub fn servers(cell: &Cell<'_>) -> Result<Option<BTreeMap<String, McpServer>>, DriverError> {
     by_key(cell)?.map(by_name).transpose()
 }

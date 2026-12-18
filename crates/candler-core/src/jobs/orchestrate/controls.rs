@@ -86,11 +86,11 @@ pub enum Control {
 
 impl Control {
     /// The controls, in the order they run.
-    pub const ALL: [Self; 2] = [Self::C1, Self::C2];
+    pub(crate) const ALL: [Self; 2] = [Self::C1, Self::C2];
 
     /// The control's name, which is also the fake model's script name.
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::C1 => "c1",
             Self::C2 => "c2",
@@ -139,7 +139,7 @@ impl Measures {
     /// The measures of the sealed run whose manifest is `manifest`; `valid` says whether the run
     /// carried no invalid reason.
     #[must_use]
-    pub fn from_manifest(manifest: &Value, valid: bool) -> Self {
+    pub(crate) fn from_manifest(manifest: &Value, valid: bool) -> Self {
         let at = |path: &str| {
             manifest["measured"]
                 .as_array()?
@@ -168,7 +168,7 @@ impl Measures {
 ///
 /// # Errors
 /// The first requirement the measures do not meet, in words.
-pub fn verdict(control: Control, measures: &Measures) -> Result<(), String> {
+pub(crate) fn verdict(control: Control, measures: &Measures) -> Result<(), String> {
     let name = control.name();
     if !measures.valid || !measures.completed {
         return Err(format!(
@@ -219,7 +219,7 @@ pub struct Identity {
 ///
 /// # Errors
 /// [`OrchestrateError::Controls`] when the digest cannot be formed, which a SHA-256 never does.
-pub fn control_digest(fake_files: &str) -> Result<Digest, OrchestrateError> {
+pub(crate) fn control_digest(fake_files: &str) -> Result<Digest, OrchestrateError> {
     let controls: Vec<Value> = Control::ALL
         .iter()
         .map(|control| {
@@ -349,7 +349,7 @@ fn reference(root: &Path, path: &Path, bytes: &[u8]) -> Result<ControlRef, Orche
 
 /// Whether the cell `comparable` is a session.
 #[must_use]
-pub fn is_session(comparable: &Comparable) -> bool {
+pub(crate) fn is_session(comparable: &Comparable) -> bool {
     comparable.values().iter().any(|value| {
         value.path().as_str() == candler_schemas::execution::paths::RUNNER_MODE // BORROW: compares the path
             && value
@@ -366,7 +366,7 @@ pub fn is_session(comparable: &Comparable) -> bool {
 /// # Errors
 /// [`OrchestrateError::Controls`] naming the harness version and the control that did not pass,
 /// or `setup` when the controls could not be run at all.
-pub async fn ensure(
+pub(crate) async fn ensure(
     rt: &Runtime,
     spec: &JobSpec,
     runner: &dyn ControlRunner, // TRAIT_OBJECT: the runner is docker, or a fake in tests
@@ -450,7 +450,7 @@ pub struct ControlContexts {
 
 /// Runs the controls in docker: the fake model in a container of its own, the production gateway
 /// sidecar in front of it, and the harness in the base image behind the production isolation.
-pub struct DockerControlRunner {
+pub(crate) struct DockerControlRunner {
     contexts: ControlContexts,
 }
 
@@ -804,7 +804,7 @@ async fn authority(
 /// is on docker's default network so that the egress network can be joined once the gateway has
 /// made it.
 #[must_use]
-pub fn fake_spec(image: &str, token: &str, job: &JobId) -> ControlSpec {
+pub(crate) fn fake_spec(image: &str, token: &str, job: &JobId) -> ControlSpec {
     let limits = HardLimits {
         pids_limit: 64,
         memory: String::from("256m"),
@@ -833,7 +833,7 @@ pub fn fake_spec(image: &str, token: &str, job: &JobId) -> ControlSpec {
 
 /// What the fake model plays for a run, and how the run is driven.
 #[derive(Debug, Clone)]
-pub struct Scripted<'a> {
+pub(crate) struct Scripted<'a> {
     /// The fake model's script, which is the model id of the cell.
     pub script: &'a str,
     /// The settings the cell holds besides the common ones, such as the session mode.

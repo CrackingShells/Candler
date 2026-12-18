@@ -12,7 +12,7 @@ use super::{RegistryError, needs};
 /// A suite entry that passed the check, with the kind spec it was checked against.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct CheckedEntry {
+pub(crate) struct CheckedEntry {
     /// The entry.
     pub entry: SuiteEntry,
     /// The kind spec of the entry's evaluator that describes its kind.
@@ -22,14 +22,14 @@ pub struct CheckedEntry {
 /// A suite every entry of which passed the check, in the order of the file.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct CheckedSuite {
+pub(crate) struct CheckedSuite {
     entries: Vec<CheckedEntry>,
 }
 
 impl CheckedSuite {
     /// The checked entries, in the order of the suite file.
     #[must_use]
-    pub const fn entries<'a>(&'a self) -> &'a [CheckedEntry] {
+    pub(crate) const fn entries<'a>(&'a self) -> &'a [CheckedEntry] {
         // BORROW: .as_slice() views the owned list
         self.entries.as_slice()
     }
@@ -45,7 +45,7 @@ impl Registry {
     /// Returns the first fault, as a [`RegistryError`] that names the entry and, for params, the
     /// kind and the JSON pointer of the fault. A need the core cannot meet, `snapshots` and
     /// `inputs` among them, is a [`RegistryError::Need`].
-    pub fn check_suite(
+    pub(crate) fn check_suite(
         &self,
         suite: &SuiteFile,
         described: &BTreeMap<Name, DescribeResult>,

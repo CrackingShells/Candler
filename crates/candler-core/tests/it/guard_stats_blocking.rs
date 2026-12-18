@@ -1,80 +1,111 @@
-//! The choice of blocks and of the test each comparison runs.
+#![cfg(test)]
+//! The choice of blocks and of the test each comparison runs, read from the record `analyze`
+//! writes (`Report::build` into `analysis_report`).
 //!
-//! Runs are fabricated manifests; every block count is a hand count. The p-values and intervals
-//! are the ones of the engines that the vector files already pin (`midp`, `cmh`, `exact_strata`,
-//! `permutation`, `bca`), so no expected number comes from `blocking.rs`.
+//! Runs are fabricated manifests; every count is a hand count. The expected p-values and ratios are
+//! the ones of an independent calculation written in the doc comment of each guard, or a row of the
+//! vector files that the second engines wrote, so no expected number comes from `blocking.rs`.
 
-use candler_core::analysis::blocking::{
-    Battery, Design, OutcomeKind, Stratum, choose, holm_groups, holm_rejects, test_blocked,
-};
-use candler_core::analysis::cmh::cmh;
-use candler_core::analysis::exact_strata::exact_conditional;
-use candler_core::analysis::midp::midp_two_sided;
-use candler_schemas::outcome::Role;
-use candler_schemas::primitives::FieldPath;
-use serde_json::{Value, json};
+use candler_core::analysis::record::analysis_report;
+use candler_core::analysis::report::{Report, ReportInput, RunView};
+use candler_core::evaluation::selection::select::Selection;
+use candler_schemas::analysis::{AnalysisReport, Entry, Tested};
+use candler_test_core::fixtures::analysis::Spec;
+use serde_json::json;
 
-const MODEL: &str = "plan.model";
-const SEED: u64 = 7;
+use super::guard_analysis_report::{evaluator, store_of};
 
-fn path(text: &str) -> FieldPath {
-    text.parse().expect("a field path")
+/// The record of the report over a store.
+fn record_of(selection: &Selection, runs: Vec<RunView>) -> AnalysisReport {
+    let report = Report::build(ReportInput {
+        selection: selection.clone(),
+        evaluator: evaluator(),
+        runs,
+        unsealed: Vec::new(),
+    })
+    .expect("the report builds");
+    analysis_report(&report).expect("the record")
 }
 
-fn key(factor: &str, level: &str) -> Vec<(FieldPath, Value)> {
-    vec![(path(factor), json!(level))]
+/// The tested entries of the comparison on `factor`, one per expectation, in the record's order.
+fn tested_on<'a>(record: &'a AnalysisReport, factor: &str) -> Vec<&'a Tested> {
+    let comparison = record
+        .comparisons
+        .iter()
+        .find(|c| c.factor == factor)
+        .unwrap_or_else(|| panic!("a comparison on {factor}"));
+    comparison
+        .entries
+        .iter()
+        .map(|entry| {
+            let Entry::Tested(tested) = entry else {
+                panic!("a tested entry, not {entry:?}");
+            };
+            &**tested
+        })
+        .collect()
 }
 
-fn stratum(at: &str, a: (u64, u64), b: (u64, u64)) -> Stratum {
-    Stratum {
-        key: key(MODEL, at),
-        a,
-        b,
+/// The 2 by 2 store of two blocks `x` and `y`: each block is `(passes, runs)` for `alpha` (arm A)
+/// and for `beta` (arm B), the factors being `plan.model` and `plan.other`.
+fn two_blocks(blocks: [((u64, u64), (u64, u64)); 2]) -> (Selection, Vec<RunView>) {
+    let mut cells = Vec::new();
+    for (other, (alpha, beta)) in ["x", "y"].into_iter().zip(blocks) {
+        for (model, (passes, count)) in [("alpha", alpha), ("beta", beta)] {
+            let mut spec = Spec::new(model, 1);
+            spec.extra = vec![("plan.other", json!(other))];
+            spec.factors = vec!["plan.model", "plan.other"];
+            cells.push((spec, passes, count));
+        }
     }
+    store_of(&cells)
 }
 
 /// Guards: a design with one block gets the mid-p and the difference B minus A, and the choice
 /// reads the design alone.
-/// Oracle: the mid-p engine's own value; the difference is 1/4 − 3/4 by hand.
+/// Oracle: the mid-p of 3/4 against 1/4 by hand, over the hypergeometric pmf (1, 16, 36, 16, 1)/70:
+/// 2/70 for the two less likely tables plus half of 32/70 for the two as likely, 18/70; the
+/// difference is 1/4 − 3/4.
+/// Bite: `choose` gives `Battery::Cmh` for one block.
 #[test]
 fn one_block_uses_midp() {
-    assert_eq!(choose(OutcomeKind::Binary, 1), Battery::MidP);
-    assert_eq!(choose(OutcomeKind::Binary, 2), Battery::Cmh);
-    assert_eq!(choose(OutcomeKind::Binary, 9), Battery::Cmh);
-    assert_eq!(choose(OutcomeKind::Weighted, 1), Battery::Permutation);
-    assert_eq!(choose(OutcomeKind::Weighted, 3), Battery::Permutation);
-    let blocks = vec![stratum("m1", (3, 4), (1, 4))];
-    let tested = test_blocked(&Design::Binary(&blocks), SEED).expect("a test");
-    assert_eq!(tested.battery, Battery::MidP);
+    let (selection, runs) =
+        store_of(&[(Spec::new("alpha", 1), 3, 4), (Spec::new("beta", 1), 1, 4)]);
+    let record = record_of(&selection, runs);
+    let [tested] = tested_on(&record, "plan.model")[..] else {
+        panic!("one tested entry");
+    };
+    assert_eq!(tested.battery.as_deref(), Some("mid_p"));
     assert_eq!(tested.blocks, 1);
     assert!(!tested.fallback);
-    let expected = midp_two_sided(&blocks[0]).expect("a mid-p");
-    assert!(
-        (tested.p - expected).abs() < 1e-12,
-        "{} vs {expected}",
-        tested.p
+    assert_eq!(
+        (tested.a.k, tested.a.n, tested.b.k, tested.b.n),
+        (3, 4, 1, 4)
     );
+    assert!((tested.p - 18.0 / 70.0).abs() < 1e-12, "{}", tested.p);
     assert!((tested.diff.expect("a difference") + 0.5).abs() < 1e-12);
     assert_eq!(tested.per_block.len(), 1);
 }
 
 /// Guards: two blocks or more run the CMH test, not a pooled table.
-/// Oracle: the CMH engine's own p; per-block differences are 10/25 − 20/25 and 8/25 − 18/25.
+/// Oracle: the CMH statistic without continuity correction by hand over the two blocks (20/25
+/// against 10/25 and 18/25 against 8/25): χ² = 16.01307, p = 6.29066e-5, and the Mantel–Haenszel
+/// odds ratio of B over A is (1 + 1.12) / (6 + 6.12) = 0.174917; each block's own difference is
+/// 10/25 − 20/25 and 8/25 − 18/25, both −0.4.
+/// Bite: `binary` runs the mid-p on the first block whatever the number of blocks.
 #[test]
 fn many_blocks_use_cmh() {
-    let blocks = vec![
-        stratum("m1", (20, 25), (10, 25)),
-        stratum("m2", (18, 25), (8, 25)),
-    ];
-    let engine = cmh(&blocks, 0.95).expect("a CMH test");
-    assert!(engine.mantel_fleiss_holds, "the row needs a large design");
-    let tested = test_blocked(&Design::Binary(&blocks), SEED).expect("a test");
-    assert_eq!(tested.battery, Battery::Cmh);
+    let (selection, runs) = two_blocks([((20, 25), (10, 25)), ((18, 25), (8, 25))]);
+    let record = record_of(&selection, runs);
+    let [tested] = tested_on(&record, "plan.model")[..] else {
+        panic!("one tested entry");
+    };
+    assert_eq!(tested.battery.as_deref(), Some("cmh"));
     assert_eq!(tested.blocks, 2);
     assert!(!tested.fallback);
-    let expected = engine.p.expect("a p");
-    assert!((tested.p - expected).abs() < 1e-12);
-    assert_eq!(tested.or_mh, engine.or_mh);
+    assert!((tested.p - 6.290_664_5e-5).abs() < 1e-9, "{}", tested.p);
+    let or_mh = tested.or_mh.expect("an odds ratio");
+    assert!((or_mh - 0.174_917_49).abs() < 1e-7, "{or_mh}");
     assert_eq!(tested.per_block.len(), 2);
     for block in &tested.per_block {
         assert!((block.diff + 0.4).abs() < 1e-12, "{}", block.diff);
@@ -83,24 +114,18 @@ fn many_blocks_use_cmh() {
 
 /// Guards: when the Mantel–Fleiss criterion fails the exact conditional mid-p is reported and the
 /// fallback is recorded; a silent CMH χ² on a thin design is the bug.
-/// Oracle: the exact conditional engine's own p.
+/// Oracle: two blocks of 1/2 against 0/2: A's passes in the two blocks sum to 0, 1 or 2 with
+/// probabilities 1/4, 1/2 and 1/4 (convolution of two hypergeometric pmfs); the observed 2 ties
+/// with 0, so the mid-p is 1/4.
+/// Bite: the Mantel–Fleiss condition removed from the CMH branch of `binary`, so the CMH test runs on the thin design.
 #[test]
 fn cmh_falls_back_to_exact_when_mantel_fleiss_fails() {
-    let blocks = vec![stratum("m1", (1, 2), (0, 2)), stratum("m2", (1, 2), (0, 2))];
-    let engine = cmh(&blocks, 0.95).expect("a CMH test");
-    assert!(!engine.mantel_fleiss_holds, "the row needs a thin design");
-    let tested = test_blocked(&Design::Binary(&blocks), SEED).expect("a test");
-    assert_eq!(tested.battery, Battery::ExactStrata);
+    let (selection, runs) = two_blocks([((1, 2), (0, 2)), ((1, 2), (0, 2))]);
+    let record = record_of(&selection, runs);
+    let [tested] = tested_on(&record, "plan.model")[..] else {
+        panic!("one tested entry");
+    };
+    assert_eq!(tested.battery.as_deref(), Some("exact_strata"));
     assert!(tested.fallback);
-    let expected = exact_conditional(&blocks).expect("an exact p");
-    assert!((tested.p - expected).abs() < 1e-12);
-}
-
-/// Guards: a descriptive entry is never rejected, whatever its raw p.
-/// Oracle: by hand, p 0.01 is below alpha for a gate and is not rejected as descriptive.
-#[test]
-fn descriptive_is_never_rejected() {
-    let keys = [(0, Role::Gate), (0, Role::Descriptive), (0, Role::Quality)];
-    let adjusted = holm_groups(&keys, &[0.01, 0.01, 0.2]).expect("an adjustment");
-    assert_eq!(holm_rejects(&keys, &adjusted), vec![true, false, false]);
+    assert!((tested.p - 0.25).abs() < 1e-12, "{}", tested.p);
 }

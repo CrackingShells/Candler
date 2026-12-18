@@ -72,7 +72,7 @@ fn setup_error(detail: &impl ToString) -> RuntimeError {
 ///
 /// # Errors
 /// [`RuntimeError::Session`] when the system refuses.
-pub fn detach_session() -> Result<(), RuntimeError> {
+pub(crate) fn detach_session() -> Result<(), RuntimeError> {
     setsid().map(|_| ()).map_err(|e| session_error(&e))
 }
 
@@ -149,7 +149,7 @@ pub async fn recover_job_dir(dir: &JobDir) -> Result<RecoverReport, String> {
 ///
 /// # Errors
 /// The reason the recovery could not run, as text.
-pub async fn recover_job_dir_with<F>(dir: &JobDir, guard: F) -> Result<RecoverReport, String>
+pub(crate) async fn recover_job_dir_with<F>(dir: &JobDir, guard: F) -> Result<RecoverReport, String>
 where
     // TRAIT_OBJECT: the guard reads the job through its view
     F: FnOnce(&DockerCli, Arc<dyn JobView>) -> ContainerGuard,
@@ -252,7 +252,7 @@ fn cancelled(control: &JobControl) -> bool {
 }
 
 /// Recovers every job of the store, but `own`, whose supervisor was lost, and only through
-/// [`lost::recover`]. A job that is told to stop recovers no more: the cancel is looked at before
+/// `lost::recover`. A job that is told to stop recovers no more: the cancel is looked at before
 /// each recovery. A directory that cannot be read is skipped and named in the result with
 /// its reason, never read as clean; a recovery that stays incomplete is returned as it is and
 /// not repeated here.

@@ -28,7 +28,7 @@ pub const LEVEL: f64 = 0.95;
 
 /// One block of a comparison between arm A and arm B.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Stratum {
+pub(super) struct Stratum {
     /// The level of each declared factor other than the compared one, which names the block.
     pub key: Vec<(FieldPath, Value)>,
     /// Arm A's passes and runs in this block.
@@ -40,7 +40,7 @@ pub struct Stratum {
 /// Whether an expectation's outcomes are plain passes and fails or carry weights.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum OutcomeKind {
+pub(super) enum OutcomeKind {
     /// Every outcome weighs 1/1 or 0/1.
     Binary,
     /// Some outcome carries another weight.
@@ -64,7 +64,7 @@ pub enum Battery {
 /// What a blocked comparison is tested on.
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
-pub enum Design<'a> {
+pub(super) enum Design<'a> {
     /// The blocks of a binary expectation.
     Binary(&'a [Stratum]),
     /// The blocks of a weighted expectation.
@@ -74,7 +74,7 @@ pub enum Design<'a> {
 impl Design<'_> {
     /// The kind of outcome of the design.
     #[must_use]
-    pub const fn kind(&self) -> OutcomeKind {
+    pub(super) const fn kind(&self) -> OutcomeKind {
         match self {
             Self::Binary(_) => OutcomeKind::Binary,
             Self::Weighted(_) => OutcomeKind::Weighted,
@@ -83,7 +83,7 @@ impl Design<'_> {
 
     /// The number of blocks.
     #[must_use]
-    pub const fn blocks(&self) -> usize {
+    pub(super) const fn blocks(&self) -> usize {
         match self {
             Self::Binary(blocks) => blocks.len(),
             Self::Weighted(blocks) => blocks.len(),
@@ -133,7 +133,7 @@ pub struct Blocked {
 
 /// The test a design gets, a function of the design alone.
 #[must_use]
-pub const fn choose(kind: OutcomeKind, blocks: usize) -> Battery {
+pub(super) const fn choose(kind: OutcomeKind, blocks: usize) -> Battery {
     match kind {
         OutcomeKind::Weighted => Battery::Permutation,
         OutcomeKind::Binary if blocks <= 1 => Battery::MidP,
@@ -257,7 +257,7 @@ fn counts_of(units: &[(u64, u64)]) -> (u64, u64) {
 /// the arms are the runs at level `a` and level `b` of `compared`, and a block with an empty arm
 /// is left out.
 #[must_use]
-pub fn blocks_of(
+pub(super) fn blocks_of(
     runs: &[RunView],
     units: &[(RunKey, u64, u64)],
     compared: &FieldPath,
@@ -277,7 +277,7 @@ pub fn blocks_of(
 
 /// The blocks of a weighted expectation, in the order and with the arms of [`blocks_of`].
 #[must_use]
-pub fn unit_blocks_of(
+pub(super) fn unit_blocks_of(
     runs: &[RunView],
     units: &[(RunKey, u64, u64)],
     compared: &FieldPath,
@@ -299,7 +299,7 @@ pub fn unit_blocks_of(
         .collect()
 }
 
-/// The keys of the blocks of [`unit_blocks_of`], in the same order.
+/// The keys of the blocks of `unit_blocks_of`, in the same order.
 #[must_use]
 pub fn unit_block_keys(
     runs: &[RunView],
@@ -349,7 +349,7 @@ fn rate(k: u64, n: u64) -> f64 {
 /// # Errors
 /// [`StatsError::NoRuns`] if there is no block or a block has an empty arm; otherwise the
 /// [`StatsError`] of the method.
-pub fn test_blocked(design: &Design<'_>, seed: u64) -> Result<Blocked, StatsError> {
+pub(super) fn test_blocked(design: &Design<'_>, seed: u64) -> Result<Blocked, StatsError> {
     let battery = choose(design.kind(), design.blocks());
     match design {
         Design::Binary(blocks) => binary(battery, blocks),
@@ -470,7 +470,7 @@ const fn from_f64(value: f64) -> u64 {
 /// # Errors
 /// [`StatsError::Unreadable`] if `keys` and `p` differ in length; [`StatsError::NotAProbability`]
 /// for a p that is not a probability.
-pub fn holm_groups(keys: &[(usize, Role)], p: &[f64]) -> Result<Vec<f64>, StatsError> {
+pub(super) fn holm_groups(keys: &[(usize, Role)], p: &[f64]) -> Result<Vec<f64>, StatsError> {
     if keys.len() != p.len() {
         return Err(StatsError::Unreadable(
             "each p-value needs one comparison and role".to_owned(),
@@ -502,7 +502,7 @@ pub fn holm_groups(keys: &[(usize, Role)], p: &[f64]) -> Result<Vec<f64>, StatsE
 /// Which adjusted values reject the null: those of a gate or quality test below alpha; a
 /// descriptive entry is never tested.
 #[must_use]
-pub fn holm_rejects(keys: &[(usize, Role)], adjusted: &[f64]) -> Vec<bool> {
+pub(super) fn holm_rejects(keys: &[(usize, Role)], adjusted: &[f64]) -> Vec<bool> {
     keys.iter()
         .zip(rejected(adjusted))
         .map(|((_, role), reject)| reject && !matches!(role, Role::Descriptive))
@@ -513,7 +513,7 @@ pub fn holm_rejects(keys: &[(usize, Role)], adjusted: &[f64]) -> Vec<bool> {
 /// apart, over its quality expectations, setting `p_holm` and `reject`.
 ///
 /// # Errors
-/// The [`StatsError`] of [`holm_groups`].
+/// The [`StatsError`] of `holm_groups`.
 pub fn holm_families(comparisons: &mut [Vec<Tested>]) -> Result<(), StatsError> {
     let mut keys = Vec::new();
     let mut ps = Vec::new();
@@ -531,3 +531,6 @@ pub fn holm_families(comparisons: &mut [Vec<Tested>]) -> Result<(), StatsError> 
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

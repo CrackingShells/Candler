@@ -33,7 +33,8 @@ use candler_schemas::values::ValueSource;
 use futures::future::BoxFuture;
 use tokio::sync::watch;
 
-pub use self::cell::{CellRun, ExecError};
+pub(crate) use self::cell::CellRun;
+pub(crate) use self::cell::ExecError;
 use self::collect::finish_attempt;
 use self::ends::{EndInput, TraceFacts, classify_end};
 use self::gather::{
@@ -86,7 +87,7 @@ use crate::tree::BuildContext;
 /// [`ExecError::Store`] when the run cannot be written, [`ExecError::Manifest`] when its manifest
 /// cannot be built, [`ExecError::Driver`] when the harness
 /// cannot describe the run and [`ExecError::Supervise`] when the child cannot be run.
-pub fn exec_run<'a>(
+pub(crate) fn exec_run<'a>(
     rt: &'a Runtime,
     plan: &'a RunPlan,
     slot: &'a Slot,
@@ -159,7 +160,7 @@ fn manifest_of(
 /// # Errors
 /// [`ExecError`] when the driver refuses the cell, a reference holds a path the driver renders,
 /// a reference cannot be extracted or a file cannot be written.
-pub async fn stage_cell(
+pub(crate) async fn stage_cell(
     rt: &Runtime,
     cell: &CellRun,
     comparable: &candler_schemas::execution::Comparable,
@@ -203,7 +204,7 @@ pub async fn stage_cell(
 ///
 /// # Errors
 /// [`IsolationError`] when the plan, the harness's environment or a mount is refused.
-pub fn compose_container(
+pub(crate) fn compose_container(
     rt: &Runtime,
     isolation: &dyn Isolation, // TRAIT_OBJECT: the runtime's isolation, or a fake in tests
     view: &Cell<'_>,
@@ -222,7 +223,7 @@ pub fn compose_container(
 ///
 /// # Errors
 /// [`IsolationError::Plan`] when a file cannot be stored.
-pub fn mounted_inputs(
+pub(crate) fn mounted_inputs(
     store: &Store,
     declared: &Inputs,
     files: &[PreparedFile],
@@ -255,7 +256,7 @@ pub fn mounted_inputs(
 /// # Errors
 /// [`IsolationError::Plan`] when an input's path leaves the workspace, its mount point cannot be
 /// made, or the mount list is refused.
-pub fn mount_inputs(
+pub(crate) fn mount_inputs(
     store: &Store,
     container: &mut ContainerPlan,
     workspace_dir: &Path,
@@ -1063,3 +1064,6 @@ async fn drive(
         retry: end.retry,
     })
 }
+
+#[cfg(test)]
+mod tests;

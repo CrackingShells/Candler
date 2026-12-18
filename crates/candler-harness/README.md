@@ -7,13 +7,17 @@ HTTP call a driver describes. The traits are specified in
 
 ## Public modules
 
-`lib.rs` declares three modules and re-exports nothing.
+`lib.rs` declares seven modules and re-exports nothing.
 
 | Module | Holds |
 |---|---|
 | `spec` | The data a driver returns: `CommandSpec` (built with `CommandSpecBuilder`), `EnvEntry` and `EnvValue`, `StopSpec` with `Action`, `StopSignal` and `HttpMethod`, `CollectSpec`, `Answer`, `AgentSetting` with `EffortLevel` and `PermissionMode`, `DriverFact`, `ProcessExit` and `ProcessEnd`, `Observed`, `Framing`, `FormatVersion`, `Confidence`, `HarnessId`, `Prepared` and `PreparedFile`, and the read-only views `Cell` and `Workspace`. |
 | `driver` | `HarnessDriver`, the trait that says how to prepare, launch, observe, stop and collect one harness, and `DriverError`. |
 | `reader` | `TraceReader`, the trait that turns the frames of one stream into normalised sessions and events, its input `FrameIn` and its error `ReaderError`. A reader is synchronous and holds no clock; the core supplies each frame with its place and wall time. |
+| `agent_config` | The one reader of a cell's instruction texts and hooks: `instructions`, `hooks`, `inline` and `names_another_harness`. |
+| `layout` | `HarnessLayout`, the rows a driver holds for where it lays out the references of a cell; it feeds both `layout` and `collect()`. |
+| `mcp` | The one reader of the MCP servers of a cell: `servers`, `by_key`, `kind` and the `SERVERS` path. |
+| `refusal` | The refusal codes of the errors of this crate: `catalog` and `coded`. |
 
 ## Dependencies
 

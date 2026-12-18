@@ -19,7 +19,7 @@ use crate::evaluation::registry::{CheckedEntry, CheckedSuite};
 /// before its dependents.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct Batch {
+pub(crate) struct Batch {
     /// The evaluator that grades every entry.
     pub evaluator: Name,
     /// The place of the batch in the run: a batch runs after every batch of a lower stage, because
@@ -32,7 +32,7 @@ pub struct Batch {
 /// What the engine does for one run.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct RunPlan {
+pub(crate) struct RunPlan {
     /// The run.
     pub run: RunKey,
     /// The entries that do not apply to the run, in suite order. They are never sent.
@@ -84,7 +84,7 @@ fn join(ids: &[ExpectationId]) -> String {
 /// manifest records and finds it among the values the condition lists. An entry with no
 /// `applies_to` applies to every run.
 #[must_use]
-pub fn applies(run: &RunManifest, entry: &SuiteEntry) -> bool {
+pub(crate) fn applies(run: &RunManifest, entry: &SuiteEntry) -> bool {
     let Some(conditions) = entry.applies_to() else {
         return true;
     };
@@ -115,7 +115,7 @@ pub fn applies(run: &RunManifest, entry: &SuiteEntry) -> bool {
 /// Returns [`PlanError::UnknownDependency`] for a dependency that names no entry,
 /// [`PlanError::Cycle`] for entries that depend on each other in a loop and
 /// [`PlanError::Interleaved`] when the batches would have to wait for each other.
-pub fn plan(run: &RunManifest, suite: &CheckedSuite) -> Result<RunPlan, PlanError> {
+pub(crate) fn plan(run: &RunManifest, suite: &CheckedSuite) -> Result<RunPlan, PlanError> {
     let entries = suite.entries();
     let by_id: BTreeMap<&ExpectationId, usize> = entries
         .iter()

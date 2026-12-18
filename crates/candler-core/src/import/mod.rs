@@ -2,17 +2,17 @@
 
 pub mod assemble;
 pub mod assets;
-pub mod grading;
+pub(crate) mod grading;
 mod legacy;
-pub mod manifest;
+pub(crate) mod manifest;
 pub mod raw;
-pub mod read;
+pub(crate) mod read;
 pub(crate) mod refusal;
 pub mod report;
 pub mod rules;
 pub mod streams;
 
-pub use read::digest_of;
+pub(crate) use read::digest_of;
 
 use candler_schemas::primitives::FormatError;
 
@@ -160,3 +160,6 @@ pub enum ImportError {
     #[error(transparent)]
     Format(#[from] FormatError),
 }
+
+#[cfg(test)]
+mod tests;

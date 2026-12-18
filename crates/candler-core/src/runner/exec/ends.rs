@@ -18,10 +18,17 @@ const SELF_EXPIRY_CLIENT: i32 = 124;
 /// What the reader made of the run's output.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum TraceFacts {
+pub(crate) enum TraceFacts {
     /// The run wrote nothing a reader could use.
     Silent,
     /// The format of the output is not one a reader knows.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "no reader reports an unknown format yet; the ends table pins the row"
+        )
+    )]
     FormatUnknown,
     /// The reader failed on the output.
     ReaderError,
@@ -40,7 +47,7 @@ pub enum TraceFacts {
     reason = "each bool is one fact of the table"
 )]
 #[derive(Debug, Clone)]
-pub struct EndInput {
+pub(crate) struct EndInput {
     /// The exit status of the docker client.
     client_exit: Option<i32>,
     /// The final inspect of the container, when there is one.
@@ -74,7 +81,7 @@ pub struct EndInput {
 impl EndInput {
     /// A neutral input: attempt 1, started, no stop, no deadline, no inspect, a silent trace.
     #[must_use]
-    pub const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             client_exit: Some(0),
             inspect: None,
@@ -94,70 +101,70 @@ impl EndInput {
 
     /// Sets the exit status of the docker client.
     #[must_use]
-    pub const fn with_client_exit(mut self, exit: Option<i32>) -> Self {
+    pub(crate) const fn with_client_exit(mut self, exit: Option<i32>) -> Self {
         self.client_exit = exit;
         self
     }
 
     /// Sets the final inspect of the container.
     #[must_use]
-    pub fn with_inspect(mut self, inspect: Option<Inspect>) -> Self {
+    pub(crate) fn with_inspect(mut self, inspect: Option<Inspect>) -> Self {
         self.inspect = inspect;
         self
     }
 
     /// Sets whether the container started.
     #[must_use]
-    pub const fn with_container_started(mut self, started: bool) -> Self {
+    pub(crate) const fn with_container_started(mut self, started: bool) -> Self {
         self.container_started = started;
         self
     }
 
     /// Sets the supervisor's own act.
     #[must_use]
-    pub const fn with_stop(mut self, stop: Option<JobCause>) -> Self {
+    pub(crate) const fn with_stop(mut self, stop: Option<JobCause>) -> Self {
         self.stop = stop;
         self
     }
 
     /// Sets whether the supervisor's wall deadline fired.
     #[must_use]
-    pub const fn with_deadline(mut self, deadline: bool) -> Self {
+    pub(crate) const fn with_deadline(mut self, deadline: bool) -> Self {
         self.deadline = deadline;
         self
     }
 
     /// Sets whether the gateway reported a failure for the run.
     #[must_use]
-    pub const fn with_gateway_failed(mut self, failed: bool) -> Self {
+    pub(crate) const fn with_gateway_failed(mut self, failed: bool) -> Self {
         self.gateway_failed = failed;
         self
     }
 
     /// Sets what the reader made of the output.
     #[must_use]
-    pub fn with_trace(mut self, trace: TraceFacts) -> Self {
+    pub(crate) fn with_trace(mut self, trace: TraceFacts) -> Self {
         self.trace = trace;
         self
     }
 
     /// Sets whether the collection of the run's files succeeded.
     #[must_use]
-    pub const fn with_collect_ok(mut self, ok: bool) -> Self {
+    pub(crate) const fn with_collect_ok(mut self, ok: bool) -> Self {
         self.collect_ok = ok;
         self
     }
 
     /// Sets whether a secret or ground truth reached the run.
     #[must_use]
-    pub const fn with_input_leak(mut self, leak: bool) -> Self {
+    pub(crate) const fn with_input_leak(mut self, leak: bool) -> Self {
         self.input_leak = leak;
         self
     }
 
     /// Sets the attempt number, from 1.
     #[must_use]
-    pub const fn with_attempt(mut self, attempt: u32) -> Self {
+    pub(crate) const fn with_attempt(mut self, attempt: u32) -> Self {
         self.attempt = attempt;
         self
     }
@@ -165,21 +172,21 @@ impl EndInput {
     /// Sets whether the session runner stopped the harness itself. That is the arm's own end, not
     /// the experimenter's: the run is judged as one the harness ended.
     #[must_use]
-    pub const fn with_session_stop(mut self, stopped: bool) -> Self {
+    pub(crate) const fn with_session_stop(mut self, stopped: bool) -> Self {
         self.session_stop = stopped;
         self
     }
 
     /// Sets whether the session ended with a turn whose `Stop` hook line was never read.
     #[must_use]
-    pub const fn with_session_hooks_incomplete(mut self, incomplete: bool) -> Self {
+    pub(crate) const fn with_session_hooks_incomplete(mut self, incomplete: bool) -> Self {
         self.session_hooks_incomplete = incomplete;
         self
     }
 
     /// Sets the cap the session runner ended the run at. It implies a stop by the runner.
     #[must_use]
-    pub const fn with_session_cap(mut self, cap: Option<Cap>) -> Self {
+    pub(crate) const fn with_session_cap(mut self, cap: Option<Cap>) -> Self {
         self.session_cap = cap;
         self
     }
@@ -206,7 +213,7 @@ pub enum Retry {
 /// How a run ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct End {
+pub(crate) struct End {
     /// The reason the run is invalid, or `None` when it counts.
     pub invalid: Option<InvalidReason>,
     /// How the session ended.
@@ -292,7 +299,7 @@ fn qualify(input: &EndInput) -> EndedBy {
 ///    cell, or the grace past a closed input) is the arm's own end: it counts as ours for rules
 ///    2 to 4 and ends the run at the cap it names.
 #[must_use]
-pub fn classify_end(input: &EndInput) -> End {
+pub(crate) fn classify_end(input: &EndInput) -> End {
     let ours =
         input.stop.is_some() || input.deadline || input.session_stop || input.session_cap.is_some();
     match input.stop {
@@ -376,3 +383,6 @@ pub fn classify_end(input: &EndInput) -> End {
     };
     End::valid(ended_by, retry)
 }
+
+#[cfg(test)]
+mod tests;

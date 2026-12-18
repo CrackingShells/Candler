@@ -332,7 +332,7 @@ impl Resolver {
     /// Returns [`ResolveError::DerivedTwice`] as soon as a passing step derives a path that an
     /// earlier passing step derived, or that it derives twice itself. Returns
     /// [`ResolveError::Preflight`] listing every failed step once all steps ran, and the errors of
-    /// [`Layered::new`].
+    /// `Layered::new`.
     pub async fn resolve(&self, input: ResolveInput) -> Result<Resolution, ResolveError> {
         // BORROW: `.as_ref()` views the shared config as a `&Config`
         let mut layered = Layered::new(self.config.as_ref(), input)?;

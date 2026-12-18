@@ -33,7 +33,7 @@ pub struct TraceFailure {
 impl TraceFailure {
     /// A trace failure of `run`.
     #[must_use]
-    pub const fn new(run: RunKey, explanation: String) -> Self {
+    pub(crate) const fn new(run: RunKey, explanation: String) -> Self {
         Self { run, explanation }
     }
 }
@@ -57,7 +57,7 @@ pub struct UsageDiff {
 impl UsageDiff {
     /// A usage difference.
     #[must_use]
-    pub const fn new(
+    pub(crate) const fn new(
         run: RunKey,
         counter: String,
         trace: u64,
@@ -112,7 +112,7 @@ fn frame_one(
 /// # Errors
 /// Returns [`ImportError::Io`] if the stream cannot be decompressed or a frame file cannot be
 /// written.
-pub fn frame_streams(run: &LegacyRun, dir: &Path) -> Result<Vec<RawFileInfo>, ImportError> {
+pub(crate) fn frame_streams(run: &LegacyRun, dir: &Path) -> Result<Vec<RawFileInfo>, ImportError> {
     let mut plain = Vec::new();
     // BORROW: explicit .as_slice() instead of Deref coercion
     MultiGzDecoder::new(run.stream.bytes.as_slice())
@@ -159,7 +159,7 @@ fn trace_sums(trace: &TraceFile) -> [u64; 4] {
 /// # Errors
 /// Returns [`ImportError::Layout`] if the timing file holds a counter that is not a non-negative
 /// integer.
-pub fn usage_diffs(
+pub(crate) fn usage_diffs(
     run: &RunKey,
     trace: &TraceFile,
     timing: &JsonFile,

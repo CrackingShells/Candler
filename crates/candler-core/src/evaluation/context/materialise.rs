@@ -32,7 +32,7 @@ const WRITING: u32 = 0o600;
 /// A request's workspace: a directory outside the store with an `outputs/` that this call made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct Workspace {
+pub(crate) struct Workspace {
     root: PathBuf,
 }
 
@@ -72,7 +72,7 @@ impl Workspace {
     /// # Errors
     /// Returns [`ContextError::Workspace`] for a relative, non-UTF-8, in-store or store-containing path and
     /// [`ContextError::Io`] when a directory cannot be made, which includes an existing `outputs/`.
-    pub fn prepare(root: &Path, store_root: &Path) -> Result<Self, ContextError> {
+    pub(crate) fn prepare(root: &Path, store_root: &Path) -> Result<Self, ContextError> {
         let refuse = |detail| ContextError::Workspace {
             path: root.to_path_buf(),
             detail,
@@ -102,13 +102,13 @@ impl Workspace {
 
     /// The workspace directory.
     #[must_use]
-    pub fn root<'a>(&'a self) -> &'a Path {
+    pub(crate) fn root<'a>(&'a self) -> &'a Path {
         self.root.as_path()
     }
 
     /// The directory the artifacts are copied under.
     #[must_use]
-    pub fn outputs_dir(&self) -> PathBuf {
+    pub(crate) fn outputs_dir(&self) -> PathBuf {
         self.root.join("outputs")
     }
 }
@@ -194,7 +194,10 @@ fn text_of(path: &Path) -> Result<String, ContextError> {
 /// Returns [`ContextError::Workspace`] when `workspace` is unfit, [`ContextError::Io`] when a copy
 /// fails, [`ContextError::CorruptBlob`] when a copy does not have the recorded digest, and
 /// [`ContextError::Build`] when the context cannot be built.
-pub fn materialise(assembled: &Assembled, workspace: &Path) -> Result<RunContext, ContextError> {
+pub(crate) fn materialise(
+    assembled: &Assembled,
+    workspace: &Path,
+) -> Result<RunContext, ContextError> {
     let space = Workspace::prepare(workspace, assembled.store_root())?;
     let root = text_of(space.root())?;
     let mut builder = RunContext::builder()

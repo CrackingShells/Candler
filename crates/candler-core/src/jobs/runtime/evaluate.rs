@@ -82,7 +82,7 @@ fn setup_error(detail: &impl ToString) -> RuntimeError {
 /// The task that carries the job's cancel into the engine's cancel watch; dropping it ends the
 /// task.
 #[derive(Debug)]
-pub struct CancelBridge(JoinHandle<()>);
+pub(crate) struct CancelBridge(JoinHandle<()>);
 
 impl Drop for CancelBridge {
     fn drop(&mut self) {
@@ -94,7 +94,7 @@ impl Drop for CancelBridge {
 /// engine reads: the receiver turns `true` once the job is told to stop, and a cause already set
 /// when this is called turns it at once. The bridge ends with the value.
 #[must_use]
-pub fn cancel_bridge(control: &JobControl) -> (watch::Receiver<bool>, CancelBridge) {
+pub(crate) fn cancel_bridge(control: &JobControl) -> (watch::Receiver<bool>, CancelBridge) {
     let (sender, receiver) = watch::channel(false);
     let mut cause = control.cancel.subscribe();
     let task = tokio::spawn(async move {

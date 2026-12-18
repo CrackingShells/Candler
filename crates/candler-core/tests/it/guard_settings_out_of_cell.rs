@@ -5,7 +5,6 @@
 //! are one file layer, resolved by the image step, then `plan_runs`.
 
 use crate::support;
-use candler_test_core::fakes::events::Silent;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -17,12 +16,9 @@ use candler_core::isolation::model::{ImageId, ImageRef};
 use candler_core::jobs::orchestrate::session::record_packages;
 use candler_core::resolve::config::{Config, UserConfig};
 use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput};
-use candler_core::resolve::preflight::{
-    PreflightError, PreflightStep, ResolveContext, Resolver, StepReport,
-};
-use candler_core::resolve::steps::image::ImageIdStep;
+use candler_core::resolve::preflight::{PreflightError, PreflightStep, ResolveContext, StepReport};
+use candler_core::resolve::steps::ground_truth::GroundTruth;
 use candler_core::runner::plan::{Force, PlanError, PlanMode, plan_runs};
-use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::{Comparable, ExperimentFile};
 use candler_schemas::primitives::{FieldPath, NameToken};
 use candler_schemas::values::JsonValue;
@@ -96,15 +92,10 @@ impl PreflightStep for OtherRoots {
         _ctx: Arc<ResolveContext>,
     ) -> BoxFuture<'static, Result<StepReport, PreflightError>> {
         let digest = format!("sha256:{}", "a".repeat(64));
-        let report = StepReport::new(self.name.clone())
-            .derive(
-                fp("harness"),
-                js(json!({"name": "claude-code", "version": "2.0.0"})),
-            )
-            .derive(
-                fp("environments"),
-                js(json!([{"plugin": "p@1.0.0", "lock_digest": digest}])),
-            );
+        let report = StepReport::new(self.name.clone()).derive(
+            fp("environments"),
+            js(json!([{"plugin": "p@1.0.0", "lock_digest": digest}])),
+        );
         Box::pin(async move { Ok(report) })
     }
 }
@@ -142,15 +133,6 @@ async fn try_plan(file: &ExperimentFile, dir: &Path) -> Result<Planned, PlanErro
         UserConfig::default(),
         Some(dir.join("state")),
     ));
-    let sink: Arc<dyn EventSink> = Arc::new(Silent);
-    let image = ImageIdStep::new(
-        // TRAIT_OBJECT: the image service is a recording fake
-        Arc::new(Recording(Arc::clone(&asked))),
-        Arc::new(candler_core::resolve::reference::PinStore::new(Arc::new(
-            Supervisor::new(sink),
-        ))),
-    )
-    .expect("a step");
     let roots = OtherRoots {
         name: "roots@1".parse().expect("a name@token"),
     };
@@ -166,14 +148,20 @@ async fn try_plan(file: &ExperimentFile, dir: &Path) -> Result<Planned, PlanErro
     let layer = FileValues::new(values)
         .relative_to(dir)
         .expect("absolute paths");
-    let resolution = Resolver::new(config)
-        .register(Box::new(roots))
-        .expect("registers")
-        .register(Box::new(image))
-        .expect("registers")
-        .resolve(ResolveInput::new(Vec::new()).file(layer))
-        .await
-        .expect("resolves");
+    // TRAIT_OBJECT: the image service is a recording fake
+    let images = Arc::new(Recording(Arc::clone(&asked)));
+    let resolution = crate::support::pins::production(
+        config,
+        &crate::support::pins::fresh_pins(),
+        images,
+        GroundTruth::default(),
+        false,
+    )
+    .register(Box::new(roots))
+    .expect("registers")
+    .resolve(ResolveInput::new(Vec::new()).file(layer))
+    .await
+    .expect("resolves");
     let (_keep, store, lock) = fresh_store();
     let ctx = plan_ctx(&store, &lock, &Facts::base());
     let outcome = plan_runs(&ctx, file, &resolution, Force::No, PlanMode::Check)?;

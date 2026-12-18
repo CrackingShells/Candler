@@ -101,24 +101,26 @@ pub enum Reach {
     CandlerOnly,
 }
 
-/// The agent settings no configuration path reaches, each with where it comes from. Every
-/// setting has a path since the skills have one, `skills.<name>`.
+/// The agent settings no configuration path reaches, each with where it comes from; the page of
+/// [`CONFIGURATION_PATHS`] lists them under its paths. Every setting has a path since the skills
+/// have one, `skills.<name>`, so it is empty.
 pub const NO_PATH: [(AgentSetting, &str); 0] = [];
 
 /// One row of [`CONFIGURATION_PATHS`].
 #[derive(Debug, Clone, Copy)]
 pub struct PathRow {
-    /// The path text.
+    /// The path text: the first column of the page.
     pub path: &'static str,
-    /// Which paths the row names.
+    /// Which paths the row names: the page's "Names" column.
     pub kind: Kind,
-    /// What the path is.
+    /// What the path is: the page's "Class" column.
     pub class: Class,
-    /// Whether the path reaches the agent, and as which keys.
+    /// Whether the path reaches the agent, and as which keys: the page's agent column.
     pub reach: Reach,
-    /// The configuration file the key belongs to, for a configuration key.
+    /// The configuration file the key belongs to, for a configuration key: the page of that file
+    /// lists the row.
     pub file: ConfigFile,
-    /// The one line the contract page prints.
+    /// The one line the contract page prints: the page's "Meaning" column.
     pub meaning: &'static str,
 }
 
@@ -150,7 +152,10 @@ const fn key(path: &'static str, kind: Kind, file: ConfigFile, meaning: &'static
     }
 }
 
-/// Every path the configuration surface names.
+/// Every path the configuration surface names: the source of the published contract page
+/// `docs/contract/configuration-paths.md`, which is generated from it, and the table the resolver
+/// classifies by. A harness-driver author can check their driver's answers against it: each
+/// [`Reach::Agent`] row says which agent settings a path reaches.
 pub const CONFIGURATION_PATHS: [PathRow; 47] = [
     row(
         MODEL_ID,
@@ -532,7 +537,9 @@ fn covers(kind: Kind, root: &FieldPath, path: &FieldPath) -> bool {
 /// # Errors
 /// [`DriverError::InvalidValue`] when the effort or the permission mode is text no level or mode
 /// names, or the value is not text, and the error of the reader of `mcp.servers`.
-pub fn settings_set_by(cell: &Cell<'_>) -> Result<Vec<(AgentSetting, FieldPath)>, DriverError> {
+pub(crate) fn settings_set_by(
+    cell: &Cell<'_>,
+) -> Result<Vec<(AgentSetting, FieldPath)>, DriverError> {
     let mut set: Vec<(AgentSetting, FieldPath)> = Vec::new();
     for row in &CONFIGURATION_PATHS {
         let Reach::Agent(families) = row.reach else {
@@ -596,7 +603,7 @@ pub fn settings_set_by(cell: &Cell<'_>) -> Result<Vec<(AgentSetting, FieldPath)>
 /// # Errors
 /// [`DriverError::Unsupported`] for the first set setting the driver refuses, and the error of
 /// [`settings_set_by`] when a value of the cell cannot be read.
-pub fn refuse_unanswered(
+pub(crate) fn refuse_unanswered(
     driver: &dyn HarnessDriver, // TRAIT_OBJECT: the check reads any driver
     cell: &Cell<'_>,
 ) -> Result<(), DriverError> {
@@ -614,7 +621,7 @@ pub fn refuse_unanswered(
 
 /// Reports whether the row with the most segments that names `path` is of a setting class.
 #[must_use]
-pub fn names_a_setting(path: &FieldPath) -> bool {
+pub(crate) fn names_a_setting(path: &FieldPath) -> bool {
     let mut best: Option<(usize, bool)> = None;
     for row in &CONFIGURATION_PATHS {
         let Some(root) = field_path(row) else {
@@ -634,7 +641,7 @@ pub fn names_a_setting(path: &FieldPath) -> bool {
 /// Reports whether a row reaches `path`: names it, lies below it, or is an ancestor of a path
 /// it names.
 #[must_use]
-pub fn reaches(path: &FieldPath) -> bool {
+pub(crate) fn reaches(path: &FieldPath) -> bool {
     CONFIGURATION_PATHS.iter().any(|row| {
         let Some(root) = field_path(row) else {
             return false;
@@ -650,7 +657,7 @@ pub fn reaches(path: &FieldPath) -> bool {
 }
 
 /// The tables and keys the rows give to `file`, as `(table, key)` pairs.
-pub fn config_keys(file: ConfigFile) -> impl Iterator<Item = (&'static str, &'static str)> {
+pub(crate) fn config_keys(file: ConfigFile) -> impl Iterator<Item = (&'static str, &'static str)> {
     CONFIGURATION_PATHS
         .iter()
         .filter(move |row| row.file == file)
@@ -658,19 +665,4 @@ pub fn config_keys(file: ConfigFile) -> impl Iterator<Item = (&'static str, &'st
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::resolve::layers::is_known_path;
-
-    /// Guards: a path below the per-run caps that no row names is not a known path, though the
-    /// `budget` family encloses it.
-    /// Oracle: the per-run caps are the three rows `budget.per_run.*`; `budget.per_run.wall` is
-    /// a misspelling of one.
-    #[test]
-    fn a_misspelt_per_run_cap_is_not_known() {
-        let known = |text: &str| is_known_path(&text.parse().expect("a field path"));
-        assert!(known("budget.per_run.wall_s"));
-        assert!(known("budget.per_run"));
-        assert!(known("budget.total.usd"));
-        assert!(!known("budget.per_run.wall"));
-    }
-}
+mod tests;

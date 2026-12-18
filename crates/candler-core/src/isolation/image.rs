@@ -53,7 +53,7 @@ const ENV_REPO: &str = "candler-env";
 const LOCK_LABEL: &str = "candler.lock";
 
 /// The label of the base image that holds the version of the harness it carries.
-pub const HARNESS_VERSION_LABEL: &str = "candler.cc_version";
+pub(crate) const HARNESS_VERSION_LABEL: &str = "candler.cc_version";
 
 /// The repository of the images that carry an experiment's own layer.
 const EXT_REPO: &str = "candler-ext";
@@ -558,13 +558,13 @@ pub type PackageReadings = BTreeMap<String, PackageReading>;
 /// lower-case letters, digits or `_`. The name becomes a field-path segment, so it must be one;
 /// it holds no `-`, which a segment may, because the package index reads `-` and `_` as one name.
 #[must_use]
-pub fn package_name_ok(name: &str) -> bool {
+pub(crate) fn package_name_ok(name: &str) -> bool {
     !name.contains(['.', '-']) && candler_schemas::primitives::is_field_path(name)
 }
 
 /// Reads the distribution and version of named import packages in an image, in one control
 /// container, by running a script over the image's installed distributions.
-pub struct PackageProbe {
+pub(crate) struct PackageProbe {
     sup: Arc<Supervisor>,
     binary: PathBuf,
     env: ClientEnv,
@@ -649,7 +649,7 @@ print(json.dumps({{n: [[d, m.version(d)] for d in owners.get(n) or []] for n in 
 ///
 /// # Errors
 /// [`ImageError::VersionUnreadable`] for anything but a JSON object of lists of string pairs.
-pub fn parse_packages(output: &str) -> Result<PackageReadings, ImageError> {
+pub(crate) fn parse_packages(output: &str) -> Result<PackageReadings, ImageError> {
     let bad = || {
         unreadable("the package probe output is not an object of lists of [distribution, version]")
     };
@@ -759,7 +759,7 @@ struct BaseImage {
 
 /// Whether `env` starts with every layer of `base`: the env image is built on that base.
 #[must_use]
-pub fn rootfs_prefix(base: &[LayerDigest], env: &[LayerDigest]) -> bool {
+pub(crate) fn rootfs_prefix(base: &[LayerDigest], env: &[LayerDigest]) -> bool {
     !base.is_empty() && env.starts_with(base)
 }
 
@@ -843,7 +843,10 @@ async fn off_thread(
 ///
 /// # Errors
 /// [`std::io::Error`] when a file of the context cannot be read.
-pub fn base_tag(dir: &Path, build_args: &[(String, String)]) -> Result<String, std::io::Error> {
+pub(crate) fn base_tag(
+    dir: &Path,
+    build_args: &[(String, String)],
+) -> Result<String, std::io::Error> {
     Ok(base_tag_of(context_digest(dir)?.as_str(), build_args)) // BORROW: explicit .as_str()
 }
 
@@ -878,7 +881,7 @@ fn base_tag_of(sources: &str, build_args: &[(String, String)]) -> String {
 }
 
 /// The hex digest of the build context `dir`, whose Dockerfile is `dir/Dockerfile`: the digest of
-/// its [`BuildContext`].
+/// its `BuildContext`.
 ///
 /// # Errors
 /// [`std::io::Error`] when a file of the context cannot be read.
@@ -913,7 +916,7 @@ fn source_name_ok(name: &str) -> bool {
 /// The compile container: it removes itself, has a writable `/tmp` only, reaches the package
 /// index over the default bridge network, and mounts the sources read-only.
 #[must_use]
-pub fn compile_spec(image: &ImageId, sources: &Path, names: &[String]) -> ControlSpec {
+pub(crate) fn compile_spec(image: &ImageId, sources: &Path, names: &[String]) -> ControlSpec {
     let limits = HardLimits {
         pids_limit: 256,
         memory: String::from("2g"),
@@ -952,7 +955,7 @@ fn unreadable(detail: &str) -> ImageError {
 /// The environment of a probe container: a home the read-only root leaves writable, and the state
 /// variables the harness's driver declares, set by the function a run sets them with.
 #[must_use]
-pub fn probe_env(harness: &dyn HarnessDriver) -> Vec<(String, String)> {
+pub(crate) fn probe_env(harness: &dyn HarnessDriver) -> Vec<(String, String)> {
     let mut env = vec![(String::from("HOME"), String::from(PROBE_HOME))];
     env.extend(layout::state_env(&harness.state_paths(), PROBE_HOME));
     env
@@ -962,7 +965,11 @@ pub fn probe_env(harness: &dyn HarnessDriver) -> Vec<(String, String)> {
 /// read-only root with a tmpfs at `/tmp`, it carries `env`, and its entrypoint is a coreutils
 /// `timeout` over the probe `command`.
 #[must_use]
-pub fn probe_spec(image: &ImageRef, env: &[(String, String)], command: &[String]) -> ControlSpec {
+pub(crate) fn probe_spec(
+    image: &ImageRef,
+    env: &[(String, String)],
+    command: &[String],
+) -> ControlSpec {
     let mut tail: Vec<&str> = vec![PROBE_SECONDS];
     // BORROW: explicit .as_str() lends each word of the probe
     tail.extend(command.iter().map(String::as_str));
@@ -972,7 +979,11 @@ pub fn probe_spec(image: &ImageRef, env: &[(String, String)], command: &[String]
 /// A control container of `image` that runs `tail` under `timeout`, with `env` set and a tmpfs at
 /// `/tmp`.
 #[must_use]
-pub fn timeout_spec(image: &ImageRef, env: &[(String, String)], tail: &[&str]) -> ControlSpec {
+pub(crate) fn timeout_spec(
+    image: &ImageRef,
+    env: &[(String, String)],
+    tail: &[&str],
+) -> ControlSpec {
     let limits = HardLimits {
         pids_limit: 64,
         memory: String::from("256m"),
@@ -1102,3 +1113,6 @@ pub trait ImageService: Send + Sync {
         image: &'a ImageRef,
     ) -> BoxFuture<'a, Result<semver::Version, ImageError>>;
 }
+
+#[cfg(test)]
+mod tests;

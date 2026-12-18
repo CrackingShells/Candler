@@ -1,0 +1,275 @@
+//! Helpers for the guards of the job runtime: builders and fixtures, never expected values.
+use std::fmt::Write as _;
+use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
+use std::process::Child;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use candler_core::jobs::model::{JobCause, JobControl, JobOutcome, JobSpec};
+use candler_core::jobs::runtime::JobServices;
+use candler_core::runner::Runtime;
+use candler_core::runner::evidence::provenance::EvalInfra;
+use candler_core::supervise::Supervisor;
+use candler_core::supervise::spawn::SpawnRequest;
+use candler_harness::spec::{StopSignal, StopSpec};
+use candler_harness_claude_code::driver::ClaudeCodeDriver;
+use candler_schemas::execution::JobEnd;
+use candler_schemas::primitives::Marker;
+use candler_schemas::process::ProcessStart;
+pub use candler_test_std::start::gone;
+use candler_test_std::start::{Start, gone_unless, of};
+use candler_test_std::wait::HANG;
+
+use super::start::is_recorded_start;
+use futures::future::BoxFuture;
+use rustix::process::{Pid, Signal, kill_process};
+
+use super::process::{await_trap, trapping_argv};
+use super::run_plan::{Facts, experiment, resolution};
+
+/// The names of the variables the re-executed supervisor reads its work from.
+pub const ENV_JOB: &str = "CANDLER_TEST_SUPERVISOR_JOB";
+/// The store the supervisor child opens.
+pub const ENV_STORE: &str = "CANDLER_TEST_STORE";
+/// The directory the supervisor child's body writes its files in.
+pub const ENV_WORK: &str = "CANDLER_TEST_WORK";
+
+/// The marker of the children the fake body starts.
+pub const BODY_MARKER: &str = "b32-body";
+
+/// What the harness gives every run, as stubs the guards never call.
+pub fn services() -> JobServices {
+    JobServices {
+        // TRAIT_OBJECT: the driver is the harness's real one, which a guard never calls
+        driver: Arc::new(ClaudeCodeDriver::new()),
+        eval_infra: EvalInfra::default(),
+    }
+}
+
+/// A spec of no runs, from the fixtures of the planner.
+pub fn job_spec() -> JobSpec {
+    let file = experiment(&["m"], 1);
+    JobSpec {
+        budget: file.budget().clone(), // BORROW: the spec owns its budget
+        experiment: file,
+        resolutions: vec![candler_core::runner::references::Resolved {
+            tuple: Vec::new(),
+            resolution: resolution(&Facts::base()),
+        }],
+        plans: Vec::new(),
+        force: false,
+        inputs: Vec::new(),
+        evaluation_inputs: Vec::new(),
+    }
+}
+
+/// Writes an executable `docker` that does nothing into `dir`, so a client that looks for one on
+/// `PATH` finds one, and returns `dir`.
+pub fn stub_docker(dir: &Path) -> PathBuf {
+    fs::create_dir_all(dir).expect("a stub directory");
+    let path = dir.join("docker");
+    fs::write(&path, "#!/bin/sh\nexit 0\n").expect("a stub");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("a mode");
+    dir.to_path_buf()
+}
+
+/// The file the child number `index` of [`killed_body`] logs the signals it catches to.
+#[must_use]
+pub fn child_log(work: &Path, index: usize) -> PathBuf {
+    work.join(format!("child-{index}.log"))
+}
+
+/// Sends SIGTERM to the process `child` is, and to nothing else: the pid is read from the handle
+/// the test holds, and a pid at or below 1 or this test's own is refused.
+pub fn term_child(child: &Child) {
+    let pid = child.id();
+    assert!(pid > 1 && pid != std::process::id(), "refused pid {pid}");
+    let target = i32::try_from(pid)
+        .ok()
+        .and_then(Pid::from_raw)
+        .expect("a process id");
+    // EXPLICIT: single-pid TERM to the supervisor this test spawned and still holds a handle of
+    kill_process(target, Signal::TERM).expect("the supervisor takes a signal");
+}
+
+/// A supervisor process the test spawned and holds. When the test ends with it still running,
+/// even by a failed assertion, the drop ends it with the one signal a `Child` sends itself
+/// (SIGKILL to its own pid) and reaps it, so that no supervisor outlives its test.
+pub struct HeldChild(Child);
+
+impl HeldChild {
+    /// Takes over `child`.
+    #[must_use]
+    pub const fn new(child: Child) -> Self {
+        Self(child)
+    }
+}
+
+impl std::ops::Deref for HeldChild {
+    type Target = Child;
+
+    fn deref(&self) -> &Child {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for HeldChild {
+    fn deref_mut(&mut self) -> &mut Child {
+        &mut self.0
+    }
+}
+
+impl Drop for HeldChild {
+    fn drop(&mut self) {
+        // EXPLICIT: Child::kill signals only the process this handle spawned; one already
+        // reaped is a no-op
+        drop(self.0.kill());
+        drop(self.0.wait());
+    }
+}
+
+/// [`gone`] for a process that a record names: the start the record holds is the one it had.
+pub fn gone_as_recorded(pid: u32, recorded: &ProcessStart) -> bool {
+    gone_unless(pid, |now| is_recorded_start(now, recorded))
+}
+
+/// The path of an absolute `perl`, from `PATH` or the usual places.
+#[cfg(target_os = "linux")]
+pub fn perl() -> PathBuf {
+    let from_path = std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths)
+            .map(|dir| dir.join("perl"))
+            .find(|path| path.is_absolute() && path.is_file())
+    });
+    from_path.unwrap_or_else(|| PathBuf::from("/usr/bin/perl"))
+}
+
+/// M1's `tree.sh`, rewritten so that its detached grandchild is started through
+/// `env -i CANDLER_RUN=<marker> <perl>` and every process of it sleeps 20 s at most. Written to
+/// `dir`; returns the path.
+#[cfg(target_os = "linux")]
+pub fn marked_tree(dir: &Path, marker: &str) -> PathBuf {
+    let original = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("supervise")
+        .join("tree.sh");
+    let text = fs::read_to_string(&original).expect("tree.sh");
+    let started = format!("env -i CANDLER_RUN={marker} {} -MPOSIX", perl().display());
+    let rewritten = text
+        .replace("perl -MPOSIX", &started)
+        .replace("sleep 60", "sleep 20")
+        .replace("q(sleep), q(60)", "q(/bin/sleep), q(20)");
+    assert!(rewritten.contains("env -i CANDLER_RUN="), "tree.sh changed");
+    assert!(rewritten.contains("q(20)"), "tree.sh changed");
+    let path = dir.join("tree.sh");
+    fs::write(&path, rewritten).expect("a wrapper");
+    path
+}
+
+/// Whether every process of `starts` is gone now.
+pub fn all_gone(starts: &[(u32, Start)]) -> bool {
+    starts.iter().all(|(pid, before)| gone(*pid, before))
+}
+
+/// The processes of `tests/fixtures/supervise/tree.sh`, as it wrote them.
+pub struct Tree {
+    pub leader: u32,
+    pub group: u32,
+    pub detached: u32,
+}
+
+impl Tree {
+    /// Every process of the tree with its start time as the system reports it now.
+    pub fn starts(&self) -> Vec<(u32, Start)> {
+        [self.leader, self.group, self.detached]
+            .into_iter()
+            .map(|pid| (pid, of(pid)))
+            .collect()
+    }
+}
+
+/// Waits for the `ready` line of the tree and reads its process ids, for at most `HANG`.
+pub async fn read_tree(pidfile: &Path) -> Tree {
+    let until = Instant::now() + HANG;
+    loop {
+        let text = fs::read_to_string(pidfile).unwrap_or_default();
+        if text.lines().any(|line| line == "ready") {
+            let pid_of = |label: &str| -> u32 {
+                text.lines()
+                    .find_map(|line| line.strip_prefix(label)?.trim().parse().ok())
+                    .unwrap_or_else(|| panic!("no {label} line in {text:?}"))
+            };
+            return Tree {
+                leader: pid_of("leader "),
+                group: pid_of("group "),
+                detached: pid_of("detached "),
+            };
+        }
+        assert!(Instant::now() < until, "the tree never became ready");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// The body of the supervisor child of B32: it starts two children that log each `TERM` they catch
+/// ([`child_log`]), writes their pids once their traps are set, waits for `Killed`, writes
+/// `killed-seen`, stops the children and returns `JobEnd::Completed`: the runtime decides the end.
+pub fn killed_body(
+    rt: Runtime,
+    _spec: JobSpec,
+    control: JobControl,
+) -> BoxFuture<'static, JobOutcome> {
+    Box::pin(async move {
+        let work = PathBuf::from(std::env::var_os(ENV_WORK).expect("a work directory"));
+        let records = work.join("records");
+        fs::create_dir_all(&records).expect("a record directory");
+        let supervisor = Supervisor::new(Arc::clone(&rt.sink));
+        let marker: Marker = BODY_MARKER.parse().expect("a marker");
+        let mut children = Vec::new();
+        let mut lines = String::new();
+        for index in 0..2 {
+            let log = child_log(&work, index);
+            let request = SpawnRequest::builder()
+                .argv(trapping_argv(&log))
+                // BORROW: .to_owned() makes the owned name and value
+                .env(vec![("PATH".to_owned(), "/usr/bin:/bin".to_owned())])
+                .marker(marker.clone()) // BORROW: each request owns its marker
+                .record_dir(records.clone()) // BORROW: each request owns its directory
+                .stop(StopSpec::new(
+                    None,
+                    StopSignal::Term,
+                    Duration::from_millis(500),
+                ))
+                .build()
+                .expect("a request");
+            let child = supervisor.spawn(request).expect("a child");
+            writeln!(lines, "child {}", child.record().pid()).expect("a string");
+            await_trap(&log);
+            children.push(child);
+        }
+        // The test reads the pid file as soon as it exists: it appears whole, by a rename.
+        let part = work.join("children.pids.part");
+        fs::write(&part, lines).expect("the pid file");
+        fs::rename(&part, work.join("children.pids")).expect("the pid file in place");
+        let mut cancel = control.cancel.subscribe();
+        loop {
+            if matches!(*cancel.borrow_and_update(), Some(JobCause::Killed)) {
+                break;
+            }
+            if cancel.changed().await.is_err() {
+                break;
+            }
+        }
+        fs::write(work.join("killed-seen"), "yes").expect("the marker file");
+        for child in children {
+            let _ = child.stop().await;
+        }
+        JobOutcome {
+            end: JobEnd::Completed,
+            runs: Vec::new(),
+            refusal: None,
+        }
+    })
+}

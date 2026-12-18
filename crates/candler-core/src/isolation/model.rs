@@ -23,20 +23,21 @@ impl Labels {
         Self(BTreeMap::new())
     }
 
-    /// Sets the label `key` to `value`, replacing an earlier value.
+    /// Sets the label `key` to `value`, replacing an earlier value: how a consumer labels the image
+    /// a [`BuildRequest`] builds.
     #[must_use]
     pub fn with(mut self, key: &str, value: &str) -> Self {
         self.0.insert(key.to_owned(), value.to_owned());
         self
     }
 
-    /// The value of the label `key`.
+    /// The value of the label `key`: how a consumer reads a label of a container, image or network.
     #[must_use]
     pub fn get<'a>(&'a self, key: &str) -> Option<&'a str> {
         self.0.get(key).map(String::as_str)
     }
 
-    /// The labels in key order.
+    /// The labels in key order: how a consumer lists every label of a container, image or network.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
         self.0
             .iter()
@@ -53,7 +54,7 @@ pub struct NetworkName(String);
 impl NetworkName {
     /// The network of `job`.
     #[must_use]
-    pub fn for_job(job: &JobId) -> Self {
+    pub(crate) fn for_job(job: &JobId) -> Self {
         Self(format!("candler-{}-net", Self::short(job)))
     }
 
@@ -61,7 +62,7 @@ impl NetworkName {
     /// upstream on it, and the agent's container joins it only when its cell asks for
     /// `isolation.network = bridge`.
     #[must_use]
-    pub fn egress_for_job(job: &JobId) -> Self {
+    pub(crate) fn egress_for_job(job: &JobId) -> Self {
         Self(format!("candler-{}-egress", Self::short(job)))
     }
 
@@ -70,7 +71,7 @@ impl NetworkName {
     /// digest>`. It is internal, holds one egress proxy and the agents whose cells carry that
     /// allowlist, and no other. The digest is the sha256 of the canonical entries, one per line.
     #[must_use]
-    pub fn allow_for(job: &JobId, list: &[crate::resolve::steps::egress::HostPort]) -> Self {
+    pub(crate) fn allow_for(job: &JobId, list: &[crate::resolve::steps::egress::HostPort]) -> Self {
         use sha2::{Digest as _, Sha256};
         use std::fmt::Write as _;
 
@@ -89,7 +90,7 @@ impl NetworkName {
 
     /// Whether this is one of the networks of `job`: its internal, egress or an allow network.
     #[must_use]
-    pub fn belongs_to(&self, job: &JobId) -> bool {
+    pub(crate) fn belongs_to(&self, job: &JobId) -> bool {
         let prefix = format!("candler-{}-", Self::short(job));
         self.0.strip_prefix(prefix.as_str()).is_some_and(|rest| {
             rest == "net"
@@ -106,7 +107,7 @@ impl NetworkName {
     /// The network `name` as a listing of docker shows it, when it is one of the networks of
     /// `job`; `None` for any other name.
     #[must_use]
-    pub fn listed(job: &JobId, name: &str) -> Option<Self> {
+    pub(crate) fn listed(job: &JobId, name: &str) -> Option<Self> {
         let found = Self(name.to_owned()); // BORROW: .to_owned() gives the name its own text
         found.belongs_to(job).then_some(found)
     }
@@ -120,7 +121,7 @@ impl NetworkName {
             .collect()
     }
 
-    /// The name as docker takes it.
+    /// The name as docker takes it: how a consumer names the network of a plan to docker.
     #[must_use]
     pub const fn as_str<'a>(&'a self) -> &'a str {
         // BORROW: explicit .as_str() instead of Deref coercion
@@ -150,7 +151,7 @@ pub struct ImageInfo {
 impl ImageInfo {
     /// What docker says about the image `id`.
     #[must_use]
-    pub const fn new(id: ImageId, layers: Vec<LayerDigest>, labels: Labels) -> Self {
+    pub(crate) const fn new(id: ImageId, layers: Vec<LayerDigest>, labels: Labels) -> Self {
         Self { id, layers, labels }
     }
 }
@@ -209,7 +210,7 @@ pub struct ContainerSweep {
     pub unknown: bool,
 }
 
-/// How far a sweep reaches. The wire type of the same name has no payload; [`SweepScope::wire`]
+/// How far a sweep reaches. The wire type of the same name has no payload; `SweepScope::wire`
 /// maps onto it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -225,7 +226,7 @@ pub enum SweepScope {
 impl SweepScope {
     /// The scope as the events name it.
     #[must_use]
-    pub const fn wire(&self) -> WireScope {
+    pub(crate) const fn wire(&self) -> WireScope {
         match self {
             Self::Run(_) => WireScope::Run,
             Self::CurrentJob => WireScope::CurrentJob,
@@ -486,7 +487,7 @@ impl GatewayHandle {
     ///
     /// # Errors
     /// The text of the refusal when `network` is neither `internal` nor `bridge`.
-    pub fn agent_networks(
+    pub(crate) fn agent_networks(
         &self,
         job: &JobId,
         allowlist: Option<&[crate::resolve::steps::egress::HostPort]>,
@@ -510,7 +511,7 @@ impl GatewayHandle {
     /// The tag of one run: the first 32 hex characters of sha256 over the job's secret, a zero
     /// byte and the run key. An agent that does not hold the secret cannot name another run's tag.
     #[must_use]
-    pub fn run_tag(&self, run: &RunKey) -> String {
+    pub(crate) fn run_tag(&self, run: &RunKey) -> String {
         use sha2::{Digest as _, Sha256};
         use std::fmt::Write as _;
 
@@ -528,7 +529,7 @@ impl GatewayHandle {
     /// The base url of one run: `<base_url>/r/<tag>/run/<run key>`. The gateway strips the prefix
     /// before the upstream and logs the tag and the run key, so a log line names its run.
     #[must_use]
-    pub fn run_base_url(&self, run: &RunKey) -> Url {
+    pub(crate) fn run_base_url(&self, run: &RunKey) -> Url {
         let text = format!(
             "{}/r/{}/run/{run}",
             // BORROW: explicit .as_str() instead of Deref coercion

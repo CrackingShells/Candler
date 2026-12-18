@@ -48,13 +48,13 @@ pub struct SecretValue(String);
 impl SecretValue {
     /// Wraps a value.
     #[must_use]
-    pub const fn new(value: String) -> Self {
+    pub(crate) const fn new(value: String) -> Self {
         Self(value)
     }
 
     /// The value, for the one place that needs it.
     #[must_use]
-    pub const fn expose<'a>(&'a self) -> &'a str {
+    pub(crate) const fn expose<'a>(&'a self) -> &'a str {
         // BORROW: explicit .as_str() instead of Deref coercion
         self.0.as_str()
     }
@@ -66,7 +66,8 @@ impl std::fmt::Debug for SecretValue {
     }
 }
 
-/// Where the real token comes from.
+/// Where the real token comes from: the secret store the gateway reads the secret named by
+/// `model.token_secret` through. The process environment is the production one.
 pub trait SecretSource: Send + Sync {
     /// The value of the secret `name`.
     ///
@@ -216,7 +217,9 @@ pub struct EgressProxy {
     pub allowlist: Vec<HostPort>,
 }
 
-/// Starts the gateway of a job.
+/// The service `JobHost::gateway` returns for a job: what starts the job's gateway and its egress
+/// proxies, probes whether it serves, and reads what it saw of a run's calls and tools. A consumer
+/// that hosts a job holds one and passes it on; the production one is the docker sidecar.
 pub trait Gateway: Send + Sync {
     /// Starts the gateway of `request.job`: creates the job's internal and egress networks,
     /// creates the sidecar, records it, then hands it the secret.
@@ -376,7 +379,7 @@ impl Output {
 
 /// Where the gateway forwards to, and how it trusts it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UpstreamConfig {
+pub(crate) struct UpstreamConfig {
     host: String,
     port: u16,
     ca_pem: Option<Vec<u8>>,
@@ -385,14 +388,15 @@ pub struct UpstreamConfig {
 impl UpstreamConfig {
     /// Starts a configuration; `host` must be set before it builds.
     #[must_use]
-    pub fn builder() -> UpstreamConfigBuilder {
+    pub(crate) fn builder() -> UpstreamConfigBuilder {
         UpstreamConfigBuilder::default()
     }
 
     /// The PEM certificate authority the upstream must chain to; `None` means the sidecar image's
     /// system bundle.
+    #[cfg(test)]
     #[must_use]
-    pub fn ca_pem(&self) -> Option<&[u8]> {
+    pub(crate) fn ca_pem(&self) -> Option<&[u8]> {
         self.ca_pem.as_deref()
     }
 
@@ -408,7 +412,7 @@ impl UpstreamConfig {
 
 /// Builds an [`UpstreamConfig`].
 #[derive(Debug, Clone, Default)]
-pub struct UpstreamConfigBuilder {
+pub(crate) struct UpstreamConfigBuilder {
     host: Option<String>,
     port: Option<u16>,
     ca_pem: Option<Vec<u8>>,
@@ -417,7 +421,7 @@ pub struct UpstreamConfigBuilder {
 impl UpstreamConfigBuilder {
     /// Sets the upstream's host name; the certificate must be valid for it.
     #[must_use]
-    pub fn host(mut self, host: &str) -> Self {
+    pub(crate) fn host(mut self, host: &str) -> Self {
         // BORROW: .to_owned() keeps the host
         self.host = Some(host.to_owned());
         self
@@ -425,7 +429,7 @@ impl UpstreamConfigBuilder {
 
     /// Sets the upstream's port; the default is 443.
     #[must_use]
-    pub const fn port(mut self, port: u16) -> Self {
+    pub(crate) const fn port(mut self, port: u16) -> Self {
         self.port = Some(port);
         self
     }
@@ -433,7 +437,7 @@ impl UpstreamConfigBuilder {
     /// Sets the certificate authority, in PEM, that the upstream's certificate must chain to.
     /// Without it the sidecar uses the image's system bundle.
     #[must_use]
-    pub fn ca_pem(mut self, pem: Vec<u8>) -> Self {
+    pub(crate) fn ca_pem(mut self, pem: Vec<u8>) -> Self {
         self.ca_pem = Some(pem);
         self
     }
@@ -443,7 +447,7 @@ impl UpstreamConfigBuilder {
     /// # Errors
     /// [`GatewayError::Config`] when `host` is not set, or holds a character outside letters,
     /// digits, `.`, `_` and `-`.
-    pub fn build(self) -> Result<UpstreamConfig, GatewayError> {
+    pub(crate) fn build(self) -> Result<UpstreamConfig, GatewayError> {
         let host = self.host.ok_or_else(|| GatewayError::Config {
             // BORROW: .to_owned() keeps the message
             detail: String::from("the upstream host is not set"),
@@ -464,7 +468,7 @@ impl UpstreamConfigBuilder {
 
 /// The nginx sidecar gateway: design B, an `--internal` network per job and one sidecar that
 /// holds the real token in a tmpfs file written through `docker exec -i`.
-pub struct DockerGateway {
+pub(crate) struct DockerGateway {
     image: ImageRef,
     upstream: UpstreamConfig,
     max_parallel: u32,
@@ -477,7 +481,7 @@ impl DockerGateway {
     /// `max_parallel` calls at once. Every docker command runs through `cli`, its process carrying
     /// `marker`; `sup` runs every command after `start`.
     #[must_use]
-    pub const fn new(
+    pub(crate) const fn new(
         image: ImageRef,
         upstream: UpstreamConfig,
         max_parallel: u32,
@@ -496,31 +500,13 @@ impl DockerGateway {
 
     /// The reader of the sidecar's logs.
     #[must_use]
-    pub fn logs(&self) -> GatewayLogs {
+    pub(crate) fn logs(&self) -> GatewayLogs {
         GatewayLogs {
             // BORROW: .clone() shares the runner
             runner: self.runner.clone(),
             // BORROW: .clone() shares the supervisor
             sup: Arc::clone(&self.sup),
         }
-    }
-
-    /// Writes the credential into the sidecar's tmpfs again, after `docker restart` emptied it,
-    /// and waits until the sidecar serves.
-    ///
-    /// # Errors
-    /// [`GatewayError::Secret`] when the secret cannot be read, [`GatewayError::Start`] when the
-    /// write fails and [`GatewayError::NotReady`] when the sidecar does not serve afterwards.
-    pub async fn reinject<'a>(
-        &'a self,
-        handle: &'a GatewayHandle,
-        token: &'a dyn SecretSource, // TRAIT_OBJECT: the secret store, or a fixed fake in tests
-        secret: &'a str,
-    ) -> Result<(), GatewayError> {
-        let auth = auth_conf(token, secret, &handle.dummy_token)?;
-        let cid = handle.container.cid.to_string();
-        self.inject(&self.sup, &cid, auth).await?;
-        self.wait_ready(&self.sup, &cid, &handle.dummy_token).await
     }
 
     /// Writes the certificate authority, when there is one, then the credential.
@@ -993,7 +979,7 @@ impl Gateway for DockerGateway {
 /// `Authorization` header or a prompt), the census and context lines of the model requests, and
 /// nginx's error log.
 #[derive(Clone)]
-pub struct GatewayLogs {
+pub(crate) struct GatewayLogs {
     runner: Runner,
     sup: Arc<Supervisor>,
 }
@@ -1005,7 +991,7 @@ impl GatewayLogs {
     /// # Errors
     /// [`GatewayError::Start`] when `docker logs` fails, and [`GatewayError::Unavailable`] when
     /// the output reaches the client's capture limit and so may be cut short.
-    pub fn read_since<'a>(
+    pub(crate) fn read_since<'a>(
         &'a self,
         handle: &'a GatewayHandle,
         since: SystemTime,
@@ -1045,7 +1031,7 @@ impl GatewayLogs {
 /// The upstream names resolve at connect time, and `egress.js` closes a connection whose
 /// upstream resolved to a loopback or link-local address.
 #[must_use]
-pub fn render_egress(allowlist: &[HostPort]) -> String {
+pub(crate) fn render_egress(allowlist: &[HostPort]) -> String {
     use std::fmt::Write as _;
 
     let mut ports: Vec<u16> = allowlist.iter().map(|entry| entry.port).collect();
@@ -1080,7 +1066,7 @@ pub fn render_egress(allowlist: &[HostPort]) -> String {
 /// The arguments of `docker create` for an egress proxy of `image` on `allow`, after `create`.
 /// The proxy has no network alias: the agents reach it by the address they are given.
 #[must_use]
-pub fn egress_create_args(
+pub(crate) fn egress_create_args(
     image: &str,
     job: &JobId,
     experiment: &Digest,
@@ -1233,7 +1219,7 @@ fn signals_of(log: &str, run: &RunKey, tag: &str) -> Vec<GatewaySignal> {
 /// exactly those two strings. Whatever else a line carries is dropped, and a line that is not
 /// exactly one of these shapes is dropped whole.
 #[must_use]
-pub fn census_of(log: &str, run: &RunKey, tag: &str) -> Vec<u8> {
+pub(crate) fn census_of(log: &str, run: &RunKey, tag: &str) -> Vec<u8> {
     let wanted_run = format!("run={run}");
     let wanted_tag = format!("tag={tag}");
     let mut out = Vec::new();
@@ -1290,7 +1276,7 @@ pub fn census_of(log: &str, run: &RunKey, tag: &str) -> Vec<u8> {
 /// `context_start` event kind, with the index of its line in the stream. A run none of whose
 /// requests carried tools has none.
 #[must_use]
-pub fn census_context(stream: &[u8]) -> Option<(u64, EventKind)> {
+pub(crate) fn census_context(stream: &[u8]) -> Option<(u64, EventKind)> {
     let (frame, _, context) = gateway_records(stream)
         .filter_map(|(frame, record)| {
             let GatewayRecord::Context { seq, context } = record else {
@@ -1311,7 +1297,7 @@ pub fn census_context(stream: &[u8]) -> Option<(u64, EventKind)> {
 /// that carries any, labelled as the gateway's. A request with no tools says nothing; a run none
 /// of whose requests carry tools has no inventory, never an empty one.
 #[must_use]
-pub fn census_init(stream: &[u8]) -> Option<InitReport> {
+pub(crate) fn census_init(stream: &[u8]) -> Option<InitReport> {
     let (_, tools) = gateway_records(stream)
         .filter_map(|(_, record)| {
             let GatewayRecord::Tools { seq, tools } = record else {
@@ -1365,3 +1351,6 @@ fn base64(bytes: &[u8]) -> String {
     }
     text
 }
+
+#[cfg(test)]
+mod tests;

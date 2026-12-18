@@ -138,7 +138,7 @@ pub struct JobDir {
 impl JobDir {
     /// The directory `path` of the job `job`.
     #[must_use]
-    pub const fn new(job: JobId, path: PathBuf) -> Self {
+    pub(crate) const fn new(job: JobId, path: PathBuf) -> Self {
         Self { job, path }
     }
 
@@ -202,13 +202,13 @@ impl JobDir {
     /// The directory of the process and container records, which a supervisor takes as its
     /// `record_dir`.
     #[must_use]
-    pub fn children_dir(&self) -> PathBuf {
+    pub(crate) fn children_dir(&self) -> PathBuf {
         self.path.join(CHILDREN_DIR)
     }
 
     /// The directory of the records of control calls; the children reader never reads it.
     #[must_use]
-    pub fn control_dir(&self) -> PathBuf {
+    pub(crate) fn control_dir(&self) -> PathBuf {
         self.path.join(CONTROL_DIR)
     }
 
@@ -229,7 +229,7 @@ impl JobDir {
     ///
     /// # Errors
     /// [`JobError::Io`] or [`JobError::Parse`] when the record cannot be read or written.
-    pub fn set_state(&self, state: JobState) -> Result<(), JobError> {
+    pub(crate) fn set_state(&self, state: JobState) -> Result<(), JobError> {
         let old = self.record()?;
         let new = JobRecord::builder()
             .id(old.id().clone()) // BORROW: the new record owns its id
@@ -277,7 +277,7 @@ impl JobDir {
     ///
     /// # Errors
     /// [`JobError::Io`] when the write fails.
-    pub fn write_child(&self, rec: &ContainerRecord) -> Result<(), JobError> {
+    pub(crate) fn write_child(&self, rec: &ContainerRecord) -> Result<(), JobError> {
         let path = self.container_path(rec.cid());
         let mut bytes = serde_json::to_vec(rec).map_err(|e| JobError::Parse {
             path: path.clone(), // BORROW: the error owns the path

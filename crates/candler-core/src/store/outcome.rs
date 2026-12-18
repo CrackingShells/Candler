@@ -26,7 +26,7 @@ pub struct OutcomeFileRef {
 impl OutcomeFileRef {
     /// Names the outcome file of `request` for `evaluator` on `run`.
     #[must_use]
-    pub const fn new(run: RunKey, evaluator: NameVersion, request: RequestId) -> Self {
+    pub(crate) const fn new(run: RunKey, evaluator: NameVersion, request: RequestId) -> Self {
         Self {
             run,
             evaluator,

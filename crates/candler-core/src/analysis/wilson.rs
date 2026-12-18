@@ -24,7 +24,7 @@ impl Counts {
     /// Returns [`StatsError::CountAboveRuns`] if `k` exceeds `n`, and
     /// [`StatsError::CountTooLarge`] if `n` exceeds 2^53, where a count stops being exact as a
     /// float.
-    pub const fn new(k: u64, n: u64) -> Result<Self, StatsError> {
+    pub(super) const fn new(k: u64, n: u64) -> Result<Self, StatsError> {
         if n > EXACT_LIMIT {
             return Err(StatsError::CountTooLarge { n });
         }
@@ -101,7 +101,7 @@ impl Interval {
 /// # Errors
 /// Returns [`StatsError::NoRuns`] if `n` is 0, and [`StatsError::Distribution`] if the normal
 /// quantile cannot be computed.
-pub fn wilson(counts: Counts) -> Result<Interval, StatsError> {
+pub(super) fn wilson(counts: Counts) -> Result<Interval, StatsError> {
     let n = counts.runs()?;
     let p = counts.proportion()?;
     let z = z_two_sided()?;
@@ -114,3 +114,6 @@ pub fn wilson(counts: Counts) -> Result<Interval, StatsError> {
         hi: (centre + half).clamp(0.0, 1.0),
     })
 }
+
+#[cfg(test)]
+mod tests;

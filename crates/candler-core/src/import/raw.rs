@@ -190,7 +190,7 @@ pub type OfflineReaders = dyn Fn(&str) -> Vec<(StreamName, Box<dyn TraceReader>)
 /// A stream found under the ingested path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct Found {
+pub(crate) struct Found {
     /// The path of the stream relative to the ingested directory, or its file name for a file.
     pub rel: RelPath,
     /// Where the stream is on this machine; never stored.
@@ -238,7 +238,7 @@ pub struct Skipped {
 /// The streams found under a path, and the files left out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct Streams {
+pub(crate) struct Streams {
     /// The recognised streams, in the order of their relative paths.
     pub found: Vec<Found>,
     /// The `.jsonl` files and links left out, in the order of their relative paths.
@@ -374,7 +374,7 @@ fn is_results_folder(dir: &Path) -> bool {
 /// # Errors
 /// Returns [`RawIngestError::Unreadable`] when `path` cannot be read and
 /// [`RawIngestError::NoStream`] when it holds no stream.
-pub fn find_streams(path: &Path, recognise: &Recogniser) -> Result<Streams, RawIngestError> {
+pub(crate) fn find_streams(path: &Path, recognise: &Recogniser) -> Result<Streams, RawIngestError> {
     let meta = fs::metadata(path).map_err(|e| unreadable(path, &e))?;
     let mut files: Vec<(PathBuf, String)> = Vec::new();
     let mut skipped: Vec<Skipped> = Vec::new();
@@ -860,24 +860,11 @@ fn ingest_found(ctx: &Context<'_>, found: &[Found]) -> Result<(u64, u64), RawIng
 /// manifest holds no wall-clock time, so two ingests of one input are byte-equal.
 ///
 /// # Errors
-/// Returns [`RawIngestError::RulesRequired`] for a legacy results folder, the errors of [`find_streams`], [`RawIngestError::Store`] when the store refuses a
+/// Returns [`RawIngestError::RulesRequired`] for a legacy results folder, the errors of finding the streams, [`RawIngestError::Store`] when the store refuses a
 /// step, [`RawIngestError::Frames`] when a stream cannot be framed or changed while it was read,
 /// and [`RawIngestError::Conflict`] when a sealed run disagrees with the cell its stream gives.
-pub fn ingest_raw(
-    store: &Store,
-    path: &Path,
-    recognise: &Recogniser,
-    readers: &ReaderFactory,
-) -> Result<RawReport, RawIngestError> {
-    ingest_raw_with(store, path, recognise, readers, &|_| Vec::new())
-}
-
-/// [`ingest_raw`] for a harness that collects streams after a run: each stream the harness
-/// declares that lies beside a recognised stream (`export.json` beside `stdout.jsonl`) is read
-/// offline by its reader, and the trace is the one a run of the harness makes.
 ///
-/// # Errors
-/// The errors of [`ingest_raw`].
+/// A harness that collects streams after a run passes `offline`: each stream the harness declares that lies beside a recognised stream (`export.json` beside `stdout.jsonl`) is read offline by its reader, and the trace is the one a run of the harness makes. A harness with none passes `&|_| Vec::new()`.
 pub fn ingest_raw_with(
     store: &Store,
     path: &Path,

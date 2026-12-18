@@ -79,7 +79,7 @@ pub struct RawFileInfo {
 }
 
 impl RawFileInfo {
-    /// A file description.
+    /// A file description: how a consumer builds the `RawFileInfo` that [`crate::trace::normalise`] takes.
     #[must_use]
     pub const fn new(path: PathBuf, digest: Digest, frames: u64) -> Self {
         Self {
@@ -257,15 +257,9 @@ impl FrameWriter {
         Ok(Some(item))
     }
 
-    /// The number of frames written so far, which excludes the header.
-    #[must_use]
-    pub const fn frames(&self) -> u64 {
-        self.frames
-    }
-
     /// Removes the plain file of a stream that will never be finished, such as one whose child
     /// could not be started. A failure to remove it is ignored: nothing reads the file.
-    pub fn discard(self) {
+    pub(crate) fn discard(self) {
         let _ = fs::remove_file(&self.tmp_path);
     }
 
@@ -392,7 +386,7 @@ impl FrameReader {
 
     /// The header of the file.
     #[must_use]
-    pub const fn header<'a>(&'a self) -> &'a RawHeader {
+    pub(crate) const fn header<'a>(&'a self) -> &'a RawHeader {
         &self.header
     }
 }

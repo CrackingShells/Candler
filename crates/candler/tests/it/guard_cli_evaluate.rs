@@ -3,11 +3,12 @@
 //! one of `candler run` (a PATH-fake docker client), with the `pool` plug-in of the engine guards.
 #![cfg(test)]
 #![cfg(unix)]
+use candler_test_std::lock::is_held;
+use candler_test_std::start::{Start, of};
 use candler_test_std::wait::{poll, until};
 
 use crate::support::cli_run;
 use crate::support::seam;
-use candler_test_core::fakes::events::Silent;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -15,20 +16,14 @@ use std::os::unix::fs::symlink;
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::events::{JobEvents, TailPos};
-use candler_core::jobs::lock::{JobLock, LockState};
 use candler_core::jobs::runtime::TEARDOWN_BOUND;
 use candler_core::store::layout::StoreLayout;
-use candler_core::supervise::platform::process_start;
-use candler_core::supervise::{EventSink, Supervisor};
-use candler_harness::spec::{StopSignal, StopSpec};
 use candler_schemas::execution::{EventPayload, JobEnd};
-use candler_schemas::primitives::{JobId, Marker, RunKey, Timestamp};
-use candler_schemas::process::ChildRecord;
+use candler_schemas::primitives::{JobId, RunKey};
 use serde_json::{Value, json};
 
 use cli_run::{World, ps_with_environment, run_keys, world};
@@ -384,9 +379,9 @@ fn e1_evaluate_prints_the_job_id_on_stderr_and_the_report_on_stdout() {
 /// Whether the evaluator `pid`, whose start time was `start`, is gone: the pid is another
 /// process's, or nothing, or the process is a zombie. A zombie is dead but not yet reaped, which
 /// is what the killed evaluator is when the container's PID 1 does not reap its orphans, and
-/// `process_start` still reads its start time.
-fn evaluator_gone(pid: u32, start: &candler_schemas::process::ProcessStart) -> bool {
-    if &process_start(pid) != start {
+/// the start time is still read.
+fn evaluator_gone(pid: u32, start: &Start) -> bool {
+    if &of(pid) != start {
         return true;
     }
     fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
@@ -396,36 +391,21 @@ fn evaluator_gone(pid: u32, start: &candler_schemas::process::ProcessStart) -> b
     })
 }
 
-/// Sends SIGINT to `pid`, a process the test spawned as the leader of its own group, through the
-/// guarded stop (`Supervisor::reap`, which checks the identity against the operating system
-/// before it signals). The stop waits for the process to exit, so it runs on a thread of its own.
-fn interrupt(pid: u32, job: &JobId) -> std::thread::JoinHandle<()> {
-    let record = ChildRecord::builder()
-        .pid(pid)
-        .pgid(pid)
-        .start(process_start(pid))
-        .marker(job.as_str().parse::<Marker>().unwrap())
-        .spawned_at("1970-01-01T00:00:00Z".parse::<Timestamp>().unwrap())
-        .build()
+/// Sends SIGINT to `pid`, a process the test spawned and has not waited for, so that its id still
+/// names it: the command-line `kill` does what a Ctrl-C on the terminal does.
+fn interrupt(pid: u32) {
+    let sent = Command::new("kill")
+        .args(["-INT", &pid.to_string()])
+        .status()
         .unwrap();
-    std::thread::spawn(move || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        let stop = StopSpec::new(None, StopSignal::Int, TEARDOWN_BOUND);
-        // TRAIT_OBJECT: the supervisor takes its sink as a trait object
-        let sink: Arc<dyn EventSink> = Arc::new(Silent);
-        let reaped = runtime.block_on(Supervisor::new(sink).reap(None, &record, &stop));
-        assert!(reaped.is_ok(), "the guarded stop ran: {reaped:?}");
-    })
+    assert!(sent.success(), "SIGINT was sent to {pid}");
 }
 
 /// Guards: E1 (the binary half) — Ctrl-C on the waiting `evaluate` stops the job through the
 /// guarded `kill` path and leaves it `killed`, with no process of it alive. The `interval` kind
 /// of the `pool` plug-in sleeps 60 seconds, so a request is in flight; the test starts
 /// `evaluate` as a child it owns, waits for the plug-in's `start` line, and sends SIGINT to the
-/// child through the guarded stop.
+/// child as a terminal does.
 ///
 /// Oracle: the command's exit status (2) within `TEARDOWN_BOUND`, its message (`cancelled`), the
 /// job's one `job.ended` (`killed`), the job's lock (free), and the evaluator's pid
@@ -472,16 +452,12 @@ fn e1_ctrl_c_ends_the_evaluate_job_killed() {
         .unwrap()
         .parse()
         .unwrap();
-    let evaluator_start = process_start(evaluator);
+    let evaluator_start = of(evaluator);
     let job: JobId = err.lines().next().unwrap().parse().unwrap();
     let dir = JobDir::open(&StoreLayout::new(&world.store()), &job).unwrap();
-    assert_eq!(
-        JobLock::probe(&dir).unwrap(),
-        LockState::Held,
-        "the job is running"
-    );
+    assert!(is_held(dir.path()), "the job is running");
 
-    let stopper = interrupt(child.id(), &job);
+    interrupt(child.id());
     let limit = Instant::now() + TEARDOWN_BOUND + Duration::from_secs(30);
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
@@ -493,7 +469,6 @@ fn e1_ctrl_c_ends_the_evaluate_job_killed() {
         );
         std::thread::sleep(Duration::from_millis(50));
     };
-    stopper.join().unwrap();
     let err = fs::read_to_string(&err_path).unwrap();
     assert_eq!(status.code(), Some(2), "{status:?}\n{err}");
     assert!(err.contains("cancelled"), "{err}");
@@ -510,11 +485,7 @@ fn e1_ctrl_c_ends_the_evaluate_job_killed() {
         })
         .collect();
     assert_eq!(ends, [JobEnd::Killed], "one job.ended, and it says killed");
-    assert_eq!(
-        JobLock::probe(&dir).unwrap(),
-        LockState::Free,
-        "the lock is free"
-    );
+    assert!(!is_held(dir.path()), "the lock is free");
     until(
         "the evaluator to be gone, or its pid to be another process's",
         Duration::from_secs(30),
@@ -940,7 +911,7 @@ fn e1_a_lost_evaluate_job_is_recovered_with_no_docker_on_the_path() {
         .unwrap()
         .parse()
         .unwrap();
-    let evaluator_start = process_start(evaluator);
+    let evaluator_start = of(evaluator);
     let job: JobId = err.lines().next().unwrap().parse().unwrap();
     let dir = JobDir::open(&StoreLayout::new(&world.store()), &job).unwrap();
     let supervisor = dir.record().unwrap().supervisor().pid();
@@ -956,10 +927,10 @@ fn e1_a_lost_evaluate_job_is_recovered_with_no_docker_on_the_path() {
     until(
         "the lock of the lost job to be free",
         Duration::from_secs(30),
-        || JobLock::probe(&dir).unwrap() == LockState::Free,
+        || !is_held(dir.path()),
     );
     assert_eq!(
-        process_start(evaluator),
+        of(evaluator),
         evaluator_start,
         "the evaluator is still alive before the recovery"
     );
@@ -1004,11 +975,7 @@ fn e1_a_lost_evaluate_job_is_recovered_with_no_docker_on_the_path() {
         )),
         "the job ended failed"
     );
-    assert_eq!(
-        JobLock::probe(&dir).unwrap(),
-        LockState::Free,
-        "the lock is free"
-    );
+    assert!(!is_held(dir.path()), "the lock is free");
     let ps = candler(&world, &project)
         .env("PATH", &no_docker)
         .arg("ps")
@@ -1180,7 +1147,7 @@ fn e1_evaluate_says_when_its_job_was_lost() {
         .unwrap()
         .parse()
         .unwrap();
-    let evaluator_start = process_start(evaluator);
+    let evaluator_start = of(evaluator);
     let job: JobId = err.lines().next().unwrap().parse().unwrap();
     let dir = JobDir::open(&StoreLayout::new(&world.store()), &job).unwrap();
     let supervisor = dir.record().unwrap().supervisor().pid();

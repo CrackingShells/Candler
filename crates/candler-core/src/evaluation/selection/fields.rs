@@ -36,7 +36,7 @@ const fn default_weight(status: Status) -> Option<Weight> {
 impl FourFields {
     /// The four fields of `record`, with the weight normalised.
     #[must_use]
-    pub fn of(record: &OutcomeRecord) -> Self {
+    pub(crate) fn of(record: &OutcomeRecord) -> Self {
         Self {
             status: record.status(),
             // BORROW: the fields own copies of the record's value and cause
@@ -49,7 +49,7 @@ impl FourFields {
 
     /// The same fields with a weight equal to the default of the status removed.
     #[must_use]
-    pub fn normalised(mut self) -> Self {
+    pub(crate) fn normalised(mut self) -> Self {
         if self.weight == default_weight(self.status) {
             self.weight = None;
         }
@@ -58,14 +58,14 @@ impl FourFields {
 
     /// Reports whether the two values are the same: equal, of the same kind, and for numbers equal in bits.
     #[must_use]
-    pub fn value_equals(&self, other: &Self) -> bool {
+    pub(crate) fn value_equals(&self, other: &Self) -> bool {
         same_value(self.value.as_ref(), other.value.as_ref())
     }
 
     /// Reports whether the status is an error outcome: `not_measured` with the cause
     /// `instrument_error` or `deadline`.
     #[must_use]
-    pub fn is_error(&self) -> bool {
+    pub(crate) fn is_error(&self) -> bool {
         self.status == Status::NotMeasured
             && matches!(
                 &self.cause,

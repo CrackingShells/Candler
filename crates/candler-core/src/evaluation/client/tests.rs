@@ -1,0 +1,273 @@
+//! Guards for the evaluator protocol client: the failure paths against scripted stubs.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::evaluation::client::{Client, ClientError, EvaluatorCommand, ItemOutcome};
+use crate::supervise::Supervisor;
+use crate::test_support::events::Silent;
+use candler_schemas::evaluation::EvaluateParams;
+use serde_json::json;
+use tokio::sync::watch;
+
+use crate::test_support::process::{Bystander, KillGroups};
+
+/// What an item must come to, as a hand literal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Expect {
+    Reported,
+    NotMeasured(&'static str),
+}
+
+/// The three items every stub knows, `A1`, `A2` and `A3`.
+fn params() -> EvaluateParams {
+    let item = |id: &str| json!({"expectation_id": id, "kind": "file_exists", "params": {"path": "plan.md"}, "deadline_ms": 5000});
+    serde_json::from_value(json!({
+        "context": {
+            "run": {"cell": format!("sha256:{}", "ab".repeat(32)), "replicate": 1, "attempt": 1},
+            "root": "/runs/r1", "raw": [], "artifacts": [], "snapshots": [], "inputs": [], "metadata": {}
+        },
+        "items": [item("A1"), item("A2"), item("A3")],
+        "prior": [],
+        "scratch": "/scratch/r1"
+    }))
+    .expect("evaluate params")
+}
+
+/// The command that runs the stub `name` with `sh`, in the directory `cwd`.
+fn stub(name: &str, records: &Path, cwd: &Path) -> EvaluatorCommand {
+    let script: PathBuf = [
+        env!("CARGO_MANIFEST_DIR"),
+        "tests",
+        "fixtures",
+        "client",
+        name,
+    ]
+    .iter()
+    .collect();
+    EvaluatorCommand::new(
+        vec!["/bin/sh".to_owned(), script.display().to_string()],
+        "m2a-client-guard".parse().expect("a marker"),
+        records.to_path_buf(),
+    )
+    .env(vec![("PATH".to_owned(), "/usr/bin:/bin".to_owned())])
+    .cwd(cwd.to_path_buf())
+}
+
+/// The (item, outcome) pairs of a finished request.
+fn outcomes(items: &[ItemOutcome]) -> Vec<(&str, Expect)> {
+    items
+        .iter()
+        .map(|item| match item {
+            ItemOutcome::Reported(record) => (record.expectation_id().as_str(), Expect::Reported),
+            ItemOutcome::Unreported(missing) => (
+                missing.expectation_id.as_str(),
+                Expect::NotMeasured(missing.reason.code()),
+            ),
+        })
+        .collect()
+}
+
+/// One row of the failure table.
+struct Row {
+    stub: &'static str,
+    /// The request deadline in ms.
+    deadline_ms: u64,
+    /// The wait in ms between the `cancel` line and the stop. A stub that answers only after the
+    /// deadline needs a wait no load can use up.
+    cancel_grace_ms: u64,
+    /// Flip the caller's cancel after this many ms, and expect `ClientError::Cancelled`.
+    cancel_after_ms: Option<u64>,
+    /// The outcome of A1, A2 and A3 (ignored when the caller cancels).
+    expected: [Expect; 3],
+    /// Whether the supervisor must be asked to stop the process.
+    stops: bool,
+    /// Whether the stub must have been sent a `cancel` line (`hang.sh` keeps what it read).
+    cancel_line_seen: bool,
+}
+
+/// Runs one row and checks it.
+async fn check(row: Row) {
+    let name = row.stub;
+    let supervisor = Supervisor::new(Arc::new(Silent));
+    let client = Client::new(&supervisor).with_graces(
+        Duration::from_millis(row.cancel_grace_ms),
+        Duration::from_millis(100),
+    );
+    let records = tempfile::tempdir().expect("a temp dir");
+    let _cleanup = KillGroups::in_dir(records.path());
+    let cwd = tempfile::tempdir().expect("a temp dir");
+    // A group the client did not spawn: a stop that names any other group would reach it.
+    let work = tempfile::tempdir().expect("a temp dir");
+    let mut bystander = Bystander::spawn(&work.path().join("bystander"), true);
+    let (flip, cancel) = watch::channel(false);
+    let command = stub(name, records.path(), cwd.path());
+    // Keeps the sender alive when it is not used, so that the watch is not "dropped".
+    let _keep = if let Some(after) = row.cancel_after_ms {
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(after)).await;
+            let _ = flip.send(true);
+        });
+        None
+    } else {
+        Some(flip)
+    };
+    let run = client.evaluate(
+        &command,
+        params(),
+        Duration::from_millis(row.deadline_ms),
+        cancel,
+    );
+    let done = tokio::time::timeout(Duration::from_secs(60), run)
+        .await
+        .unwrap_or_else(|_| panic!("{name}: the request did not end"));
+    if row.cancel_after_ms.is_some() {
+        assert!(
+            matches!(done, Err(ClientError::Cancelled)),
+            "{name}: a cancel of the caller must end in Cancelled, got {:?}",
+            done.map(|ok| ok.notes)
+        );
+    } else {
+        let done = done.unwrap_or_else(|error| panic!("{name}: {error}"));
+        let got = outcomes(&done.items);
+        let want: Vec<(&str, Expect)> = ["A1", "A2", "A3"].into_iter().zip(row.expected).collect();
+        assert_eq!(got, want, "{name}: {:?}", done.notes);
+        match name {
+            "partial_frame.sh" => assert!(
+                done.notes.iter().any(|note| note.contains("partial frame")),
+                "{name}: {:?}",
+                done.notes
+            ),
+            "flood.sh" => assert!(
+                !done.stderr.is_empty() && done.stderr.len() <= 16 * 1024,
+                "{name}: kept {} bytes of stderr",
+                done.stderr.len()
+            ),
+            _ => {}
+        }
+    }
+    assert!(
+        bystander.alive(),
+        "{name}: the group of the client's neighbour was ended"
+    );
+    let heard = bystander.caught();
+    assert!(heard.is_empty(), "{name}: the neighbour caught {heard:?}");
+    // A stub that catches a `TERM` logs it; a stop that was asked for ends the stub with one.
+    let signals = std::fs::read_to_string(cwd.path().join("signals")).unwrap_or_default();
+    assert_eq!(
+        !signals.is_empty(),
+        row.stops,
+        "{name}: a stop was {} but the stub caught {signals:?}",
+        if row.stops {
+            "expected"
+        } else {
+            "not expected"
+        }
+    );
+    if row.cancel_line_seen {
+        let seen = std::fs::read_to_string(cwd.path().join("seen")).unwrap_or_default();
+        assert!(
+            seen.contains("\"method\":\"cancel\""),
+            "{name}: the stub was sent {seen:?} instead of a cancel line"
+        );
+    }
+}
+
+/// Guards: R6 — a request ends within its deadline with exactly one outcome per item, and every failure path of an evaluator is told apart: an item it never reports is `not_measured {instrument_error}`, an item the request deadline cuts off is `not_measured {deadline}`, a cancel answered with `-32800` needs no stop, a result that arrives after the deadline but inside the cancel grace is discarded, a partial frame is `instrument_error`, 4 MB of stderr does not block the child, and a caller's cancel ends the request in `Cancelled` with a `cancel` line sent, a stub is stopped (it catches a `TERM`) exactly on the paths that need a stop, and a trapping group the client did not spawn hears nothing. Oracle: hand-written expected statuses per stub, and the `TERM`s each stub logs in its own directory; JSON-RPC 2.0 §5.1 for the `-32800` answer and R01's deadline text.
+/// Bite: request a stop on a path that needs none (the `-32800` answer, an exit by itself), or drop the stop of a hung stub.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn every_failure_path_of_an_evaluator_is_accounted_for() {
+    use Expect::{NotMeasured as Not, Reported as Rep};
+    let row = |stub, deadline_ms, expected, stops, cancel_line_seen| Row {
+        stub,
+        deadline_ms,
+        cancel_grace_ms: 1500,
+        cancel_after_ms: None,
+        expected,
+        stops,
+        cancel_line_seen,
+    };
+    let rows = vec![
+        row(
+            "unreported.sh",
+            20_000,
+            [Rep, Not("instrument_error"), Not("instrument_error")],
+            false,
+            false,
+        ),
+        row(
+            "hang.sh",
+            2000,
+            [Rep, Not("deadline"), Not("deadline")],
+            true,
+            true,
+        ),
+        row(
+            "cancel.sh",
+            2000,
+            [Rep, Not("deadline"), Not("deadline")],
+            false,
+            false,
+        ),
+        // `late.sh` answers 0.9 s after it starts, and the deadline starts before the process
+        // does, so the answer is always late. The grace is far above any delay a loaded machine
+        // adds, so it always arrives inside the grace.
+        Row {
+            cancel_grace_ms: 60_000,
+            ..row(
+                "late.sh",
+                400,
+                [Not("deadline"), Not("deadline"), Not("deadline")],
+                false,
+                false,
+            )
+        },
+        row(
+            "partial_frame.sh",
+            20_000,
+            [Rep, Not("instrument_error"), Not("instrument_error")],
+            false,
+            false,
+        ),
+        row("flood.sh", 20_000, [Rep, Rep, Rep], false, false),
+        Row {
+            cancel_after_ms: Some(300),
+            ..row("hang.sh", 20_000, [Rep; 3], true, true)
+        },
+    ];
+    futures::future::join_all(rows.into_iter().map(check)).await;
+}
+
+/// Guards: R6 — when the request deadline has passed and the evaluator's whole answer is already waiting in the pipe, the deadline wins and every item is `not_measured {deadline}`: the runtime is blocked past the deadline while the stub answers, so that both are ready at the next poll. Oracle: R01's deadline text, as a hand literal; the stub logs each `TERM` it catches, and the file is absent. Bite: stop the stub when the deadline passes with its answer waiting.
+#[tokio::test(flavor = "current_thread")]
+async fn a_deadline_beats_an_answer_that_is_already_waiting() {
+    use Expect::NotMeasured as Not;
+    let supervisor = Supervisor::new(Arc::new(Silent));
+    let client = Client::new(&supervisor)
+        .with_graces(Duration::from_millis(1500), Duration::from_millis(100));
+    let records = tempfile::tempdir().expect("a temp dir");
+    let _cleanup = KillGroups::in_dir(records.path());
+    let cwd = tempfile::tempdir().expect("a temp dir");
+    let (_keep, cancel) = watch::channel(false);
+    let command = stub("ready.sh", records.path(), cwd.path());
+    // Blocks the only thread from 0.1 s to 1.3 s: the stub answers at 0.3 s, the deadline is 0.4 s.
+    tokio::spawn(async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        std::thread::sleep(Duration::from_millis(1200));
+    });
+    let done = client
+        .evaluate(&command, params(), Duration::from_millis(400), cancel)
+        .await
+        .expect("a finished request");
+    let want = vec![
+        ("A1", Not("deadline")),
+        ("A2", Not("deadline")),
+        ("A3", Not("deadline")),
+    ];
+    assert_eq!(outcomes(&done.items), want, "{:?}", done.notes);
+    assert!(
+        !cwd.path().join("signals").exists(),
+        "the stub was signalled"
+    );
+}

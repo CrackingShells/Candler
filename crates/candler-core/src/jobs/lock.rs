@@ -7,12 +7,10 @@ use std::fs::{File, OpenOptions};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use candler_schemas::primitives::JobId;
 use rustix::fs::{FlockOperation, flock};
 use rustix::io::Errno;
 
 use super::dir::{JobDir, JobError, io_error};
-use super::view::JobView;
 
 /// The file the lock is taken on.
 const LOCK_FILE: &str = "lock";
@@ -24,7 +22,7 @@ const RETRY_EVERY: Duration = Duration::from_millis(10);
 /// Whether some process holds the lock of a job.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum LockState {
+pub(crate) enum LockState {
     /// A process holds the lock.
     Held,
     /// Nobody holds the lock.
@@ -70,7 +68,7 @@ impl JobLock {
     /// # Errors
     /// [`JobError::Held`] when another process still holds it, [`JobError::Io`] when the lock
     /// cannot be tried.
-    pub fn acquire(dir: &JobDir) -> Result<Self, JobError> {
+    pub(crate) fn acquire(dir: &JobDir) -> Result<Self, JobError> {
         let (file, path) = open_lock(dir)?;
         let started = Instant::now();
         loop {
@@ -87,12 +85,6 @@ impl JobLock {
         }
     }
 
-    /// The job whose lock this is.
-    #[must_use]
-    pub fn job<'a>(&'a self) -> &'a JobId {
-        self.dir.job()
-    }
-
     /// The directory of the job whose lock this is.
     #[must_use]
     pub(crate) fn dir<'a>(&'a self) -> &'a JobDir {
@@ -104,7 +96,7 @@ impl JobLock {
     ///
     /// # Errors
     /// [`JobError::Io`] when the lock cannot be tried.
-    pub fn probe(dir: &JobDir) -> Result<LockState, JobError> {
+    pub(crate) fn probe(dir: &JobDir) -> Result<LockState, JobError> {
         let (file, path) = open_lock(dir)?;
         if try_lock(&file, &path)? {
             Ok(LockState::Free)

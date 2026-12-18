@@ -54,7 +54,7 @@ pub struct Plugin {
 impl Plugin {
     /// A plug-in from its directory and manifest.
     #[must_use]
-    pub const fn new(dir: PathBuf, manifest: PluginManifest) -> Self {
+    pub(crate) const fn new(dir: PathBuf, manifest: PluginManifest) -> Self {
         Self { dir, manifest }
     }
 }
@@ -116,7 +116,7 @@ impl Registry {
 
     /// The plug-in named `name`.
     #[must_use]
-    pub fn plugin<'a>(&'a self, name: &Name) -> Option<&'a Plugin> {
+    pub(crate) fn plugin<'a>(&'a self, name: &Name) -> Option<&'a Plugin> {
         self.plugins.get(name)
     }
 }

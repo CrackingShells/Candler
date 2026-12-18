@@ -9,7 +9,7 @@ use futures::future::BoxFuture;
 use tokio::time::Instant;
 
 /// A source of the current instant and of sleeps that end at an instant.
-pub trait Clock: Send + Sync {
+pub(crate) trait Clock: Send + Sync {
     /// The current instant.
     fn now(&self) -> Instant;
 
@@ -19,7 +19,7 @@ pub trait Clock: Send + Sync {
 
 /// The clock of production: Tokio's timer.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct SystemClock;
+pub(crate) struct SystemClock;
 
 impl Clock for SystemClock {
     fn now(&self) -> Instant {

@@ -5,6 +5,7 @@
 //! a copy of the binary runs outside its source tree, and `show` and `diff` take a bare version.
 //! The binary is the real one; the verbs and options are read from its `--help`, so a verb or an
 //! option added later is found without editing the guards.
+use candler_test_std::lock::is_held;
 use candler_test_std::wait::{poll, until};
 
 use crate::support::cli_run;
@@ -25,7 +26,6 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use candler_core::jobs::dir::JobDir;
-use candler_core::jobs::lock::{JobLock, LockState};
 use candler_core::store::Store;
 use candler_core::store::layout::StoreLayout;
 use candler_core::store::outcome::OutcomeWriter;
@@ -239,7 +239,7 @@ impl Env {
         let events = dir.path().join("events.jsonl");
         let ended = poll(JOB_LIMIT, || {
             fs::read_to_string(&events).is_ok_and(|text| text.contains("job.ended"))
-                && JobLock::probe(&dir).is_ok_and(|state| state == LockState::Free)
+                && !is_held(dir.path())
         });
         assert!(ended, "the job ends\ncalls:\n{}", self.world.calls());
         id
@@ -839,7 +839,7 @@ fn row_evaluate(env: &Env) {
     );
     let dir = JobDir::open(&StoreLayout::new(&env.store()), &id).expect("the job");
     until("the job's supervisor to be gone", JOB_LIMIT, || {
-        JobLock::probe(&dir).is_ok_and(|state| state == LockState::Free)
+        !is_held(dir.path())
     });
 }
 

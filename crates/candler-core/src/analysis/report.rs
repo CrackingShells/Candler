@@ -2,9 +2,9 @@
 //! arms that differ in exactly one declared factor, the tests of the pair.
 //!
 //! Nothing here reads the store or the clock: the caller hands over the selection, the facts of
-//! every run and the manifests. Counts come from [`tally`], methods from the
+//! every run and the manifests. Counts come from `tally`, methods from the
 //! sibling modules, and whether two arms may be compared is answered by
-//! [`class_verdict`] alone.
+//! `class_verdict` alone.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -366,17 +366,6 @@ pub enum Reading {
     Inconclusive,
 }
 
-impl Reading {
-    /// The reading as it is reported: `effect` or `inconclusive`.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Effect => "effect",
-            Self::Inconclusive => "inconclusive",
-        }
-    }
-}
-
 /// Why an expectation of a pair is not tested.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -638,7 +627,7 @@ fn verdict_of(a: &[&RunView], b: &[&RunView]) -> PairVerdict {
 
 /// The seed of the permutation and bootstrap replicates of a weighted comparison: a fixed
 /// constant, so that one store always gives one report.
-pub const PERMUTATION_SEED: u64 = 0xC6C7_5EED;
+pub(super) const PERMUTATION_SEED: u64 = 0xC6C7_5EED;
 
 /// What a comparison of one factor reads: the runs of its comparability class, the factors that block it, and
 /// the two levels of the compared one.
@@ -1052,7 +1041,7 @@ fn level_order(a: &Value, b: &Value) -> Ordering {
 /// The levels of a factor are taken in their natural order, so arm A is the lower level.
 /// A comparison is made where at least one block holds cells at both levels. Its arms are the
 /// cells at each level, and `a` and `b` name the first cell of each in key order. The verdict of
-/// [`class_verdict`] over every valid run of both levels says whether it is comparable; a
+/// `class_verdict` over every valid run of both levels says whether it is comparable; a
 /// refused comparison keeps its cause and has no test. Holm's adjustment runs once per
 /// comparison and role. Pairs of cells that differ in no declared factor or in several are
 /// counted in [`Pairs::not_one_factor`] and are not a comparison of their own.

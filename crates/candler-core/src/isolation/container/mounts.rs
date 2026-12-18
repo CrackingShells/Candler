@@ -14,7 +14,8 @@ const RUN_DIRS: [&str; 3] = ["/var/run", "/private/var/run", "/run"];
 /// The name of the docker socket, which no mount may name.
 const DOCKER_SOCK: &str = "docker.sock";
 
-/// Whether a mount may be written.
+/// Whether a bind mount may be written. A consumer that reads a [`ContainerPlan`] reads it in
+/// [`MountSpec::mode`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum MountMode {
@@ -24,7 +25,8 @@ pub enum MountMode {
     ReadWrite,
 }
 
-/// One bind mount.
+/// One bind mount of a container: what a consumer reads from [`ContainerPlan::mounts`] to see which
+/// host paths the isolated job can reach, and whether it may write them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MountSpec {
     /// The host path.
@@ -104,7 +106,7 @@ impl MountSpec {
     /// # Errors
     /// [`MountError::BadPath`] when the source or the target holds a comma or a newline, or the
     /// source is not UTF-8.
-    pub fn to_arg(&self) -> Result<String, MountError> {
+    pub(crate) fn to_arg(&self) -> Result<String, MountError> {
         let source = self
             .source
             .to_str()

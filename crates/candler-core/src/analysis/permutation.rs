@@ -17,7 +17,7 @@ use super::splitmix::SplitMix64;
 
 /// The runs of one block, each as `(num, den)`, per arm.
 #[derive(Debug, Clone, PartialEq)]
-pub struct UnitBlock {
+pub(super) struct UnitBlock {
     /// Arm A's runs.
     pub a: Vec<(f64, f64)>,
     /// Arm B's runs.
@@ -26,7 +26,7 @@ pub struct UnitBlock {
 
 /// The result of a stratified permutation test.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PermResult {
+pub(super) struct PermResult {
     /// The observed `T`.
     pub statistic: f64,
     /// The two-sided p-value, `(extreme + 1) / (B + 1)`.
@@ -71,7 +71,7 @@ pub(crate) fn statistic_of(summaries: &[Summary]) -> f64 {
 }
 
 /// The summaries of the blocks as observed.
-pub(crate) fn summarise(blocks: &[UnitBlock]) -> Vec<Summary> {
+pub(super) fn summarise(blocks: &[UnitBlock]) -> Vec<Summary> {
     blocks
         .iter()
         .map(|block| Summary {
@@ -84,7 +84,7 @@ pub(crate) fn summarise(blocks: &[UnitBlock]) -> Vec<Summary> {
 
 /// Refuses blocks that have no runs, an empty arm, or a run that is not a finite `(num, den)`
 /// with `den > 0`.
-pub(crate) fn validate(blocks: &[UnitBlock]) -> Result<(), StatsError> {
+pub(super) fn validate(blocks: &[UnitBlock]) -> Result<(), StatsError> {
     if blocks.is_empty() {
         return Err(StatsError::NoRuns);
     }
@@ -111,7 +111,7 @@ pub(crate) fn validate(blocks: &[UnitBlock]) -> Result<(), StatsError> {
 /// # Errors
 /// [`StatsError::NoRuns`] if there is no block or a block has an empty arm;
 /// [`StatsError::Unreadable`] if a run is not a finite `(num, den)` with `den > 0`, or if `b` is 0.
-pub fn stratified_permutation(
+pub(super) fn stratified_permutation(
     blocks: &[UnitBlock],
     b: u32,
     seed: u64,
@@ -159,3 +159,6 @@ pub fn stratified_permutation(
         extreme,
     })
 }
+
+#[cfg(test)]
+mod tests;

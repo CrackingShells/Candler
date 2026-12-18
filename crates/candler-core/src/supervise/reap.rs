@@ -40,7 +40,7 @@ pub enum ReapRefusal {
 impl ReapRefusal {
     /// A refusal by the signal guard, with the rule that refused.
     #[must_use]
-    pub const fn guard(detail: String) -> Self {
+    pub(crate) const fn guard(detail: String) -> Self {
         Self::Guard { detail }
     }
 }
@@ -79,7 +79,7 @@ pub struct ReapReport {
 impl ReapReport {
     /// A report.
     #[must_use]
-    pub const fn new(
+    pub(crate) const fn new(
         was_alive: bool,
         steps: Vec<StepRecord>,
         strays: Vec<StrayProcess>,

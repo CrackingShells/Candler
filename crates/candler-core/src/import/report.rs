@@ -4,9 +4,8 @@ use candler_schemas::execution::InvalidReason;
 use candler_schemas::primitives::{RelPath, RunKey};
 use serde::Serialize;
 
-use super::ImportError;
 use super::assets::TreeDiff;
-use super::read::SkipReason;
+pub use super::read::SkipReason;
 use super::streams::{TraceFailure, UsageDiff};
 
 /// A run that does not count, with the reason and what the importer did about it.
@@ -24,7 +23,7 @@ pub struct InvalidRun {
 impl InvalidRun {
     /// An invalid run.
     #[must_use]
-    pub const fn new(run: RunKey, reason: InvalidReason, explanation: String) -> Self {
+    pub(crate) const fn new(run: RunKey, reason: InvalidReason, explanation: String) -> Self {
         Self {
             run,
             reason,
@@ -48,7 +47,7 @@ pub struct SkippedEntry {
 impl SkippedEntry {
     /// A skipped entry.
     #[must_use]
-    pub const fn new(path: RelPath, reason: SkipReason, explanation: String) -> Self {
+    pub(crate) const fn new(path: RelPath, reason: SkipReason, explanation: String) -> Self {
         Self {
             path,
             reason,
@@ -83,7 +82,7 @@ pub struct ImportReport {
 impl ImportReport {
     /// An empty report.
     #[must_use]
-    pub const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             runs: 0,
             outcomes: 0,
@@ -102,19 +101,6 @@ impl ImportReport {
         self.usage_diffs.sort();
         self.tree_diffs.sort();
         self.skipped.sort();
-    }
-
-    /// The report as pretty-printed JSON with a trailing line feed.
-    ///
-    /// # Errors
-    /// Returns [`ImportError::Json`] if the report cannot be serialised, which no report's content causes.
-    pub fn to_json(&self) -> Result<String, ImportError> {
-        let mut text = serde_json::to_string_pretty(self).map_err(|e| ImportError::Json {
-            file: "import report".into(),
-            detail: e.to_string(),
-        })?;
-        text.push('\n');
-        Ok(text)
     }
 }
 

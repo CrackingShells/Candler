@@ -45,7 +45,7 @@ use crate::store::Store;
 use candler_schemas::execution::paths::{self, HARNESS, HARNESS_VERSION, ISOLATION_IMAGE, SECRETS};
 
 /// The digest of a cell.
-pub type CellId = Digest;
+pub(crate) type CellId = Digest;
 
 /// What planning reads.
 #[derive(Clone)]
@@ -1303,7 +1303,7 @@ fn check_pins(stored: &Comparable, fresh: &Comparable) -> Vec<Deviation> {
 /// the harness version, the pin of each reference and the digest of each input and
 /// environment, in path order. A deviation holds names and digests, never a secret.
 #[must_use]
-pub fn check_facts(
+pub(crate) fn check_facts(
     stored: &Comparable,
     fresh: &Comparable,
     resolution: &Resolution,
@@ -1344,7 +1344,7 @@ pub fn check_facts(
 /// The deviation of the secrets: one entry at `secrets` that lists, by name, the secrets the
 /// stored attempts saw present and the ones that are still present, when some are gone.
 #[must_use]
-pub fn check_secrets(
+pub(crate) fn check_secrets(
     stored: &[SecretPresence],
     present: &BTreeSet<SecretName>,
 ) -> Option<Deviation> {
@@ -1416,7 +1416,7 @@ fn seal_open(
 /// facts (image ID, harness version, secrets present, tag-to-commit) must still hold. Under
 /// [`PlanMode::Hold`] every unfinished attempt of the experiment is sealed first; a replicate
 /// with a valid sealed attempt is skipped and any other gets the next attempt number. The runs
-/// are in the order [`run_order`] gives, seeded from the experiment digest.
+/// are in the order `run_order` gives, seeded from the experiment digest.
 ///
 /// # Errors
 /// [`PlanError::ExperimentLocked`] when another supervisor holds the experiment,
@@ -1586,3 +1586,6 @@ pub fn plan_runs<'a>(
         idle_derived,
     })
 }
+
+#[cfg(test)]
+mod tests;

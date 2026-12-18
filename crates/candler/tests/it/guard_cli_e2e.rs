@@ -3,33 +3,24 @@
 //! The test makes its own jobs, each with its own `candler.job` label, and its own containers
 //! from the testagent image. The binary reaches docker through a forwarding shim that allows a
 //! destroy only of an id the test created and refuses everything else, and the test destroys what
-//! it leaves behind only through the container guard over an allowlist of the ids it captured.
-//! No call removes a container by name, label or prefix.
+//! it leaves behind only by the exact full id it captured. No call removes a container by name,
+//! label or prefix.
 #![cfg(unix)]
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::Arc;
 
-use candler_core::isolation::container::guard::{ContainerGuard, LostProof};
-use candler_core::isolation::docker::{ClientEnv, DockerCli};
-use candler_core::isolation::driver::{DestroyDriver, DockerDriver};
-use candler_core::isolation::model::{LabelSel, NetworkName};
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::events::JobEvents;
-use candler_core::jobs::lock::JobLock;
 use candler_core::jobs::lost::{JobLiveness, classify};
 use candler_core::store::Store;
 use candler_core::store::layout::StoreLayout;
-use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::supervise::EventSink as _;
 use candler_schemas::execution::{EventPayload, JobEnd, JobRecord, JobState, SupervisorIdentity};
 use candler_schemas::primitives::{Digest, JobId};
 use candler_schemas::process::ProcessStart;
-use candler_test_core::fakes::docker::{AllowlistDriver, CleanupDestroyer, FakeJobView};
-use candler_test_core::fakes::events::Silent;
 
 use crate::support::test_image::{TESTAGENT_CONTEXT, TestImage};
 
@@ -247,106 +238,66 @@ fn unique_job() -> JobId {
     .unwrap()
 }
 
-/// Something the test made in docker, captured at creation.
-enum Made {
-    Container { job: JobId, cid: String },
-    Network { job: JobId, name: NetworkName },
+/// What the test made in docker, by the full id docker printed at creation, and the client that
+/// removes it.
+struct Cleanup {
+    real: PathBuf,
+    containers: Vec<String>,
+    networks: Vec<String>,
 }
 
-/// Destroys what the test made and left, by exact id, through the guard, when it is dropped.
-#[derive(Default)]
-struct Cleanup(Vec<Made>);
+impl Cleanup {
+    fn new(real: &Path) -> Self {
+        Self {
+            real: real.to_path_buf(),
+            containers: Vec::new(),
+            networks: Vec::new(),
+        }
+    }
+}
 
+/// Removes what the test made and left, each by the exact full id captured at creation (never by
+/// name, label or prefix), containers before the networks they sit on, when it is dropped.
 impl Drop for Cleanup {
     fn drop(&mut self) {
-        if self.0.is_empty() {
-            return;
+        for cid in &self.containers {
+            let removed = docker(&self.real, &["rm", "--force", cid]);
+            if !removed.status.success() {
+                eprintln!(
+                    "cleanup: {cid} was not removed: {}",
+                    String::from_utf8_lossy(&removed.stderr)
+                );
+            }
         }
-        let made = &self.0;
-        std::thread::scope(|scope| {
-            let _ = scope
-                .spawn(|| {
-                    let runtime = tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()
-                        .expect("a runtime");
-                    runtime.block_on(destroy_made(made));
-                })
-                .join();
-        });
+        for id in &self.networks {
+            let removed = docker(&self.real, &["network", "rm", id]);
+            if !removed.status.success() {
+                eprintln!(
+                    "cleanup: network {id} was not removed: {}",
+                    String::from_utf8_lossy(&removed.stderr)
+                );
+            }
+        }
     }
 }
 
-/// Destroys each of `made` that docker still has, through a guard whose driver refuses any id
-/// the test did not create. A job is proven lost by a lock on a directory of its own.
-async fn destroy_made(made: &[Made]) {
-    let scratch = tempfile::tempdir().expect("a scratch directory");
-    let control = scratch.path().join("control");
-    fs::create_dir_all(&control).expect("a control directory");
-    // TRAIT_OBJECT: the supervisor takes its sink as a trait object
-    let sink: Arc<dyn EventSink> = Arc::new(Silent);
-    let cli = DockerCli::new(
-        Arc::new(Supervisor::new(sink)),
-        ClientEnv::from_process(),
-        control,
-    )
-    .expect("a docker client");
-    let destroyer = Arc::new(AllowlistDriver::new(CleanupDestroyer));
-    let mut jobs: BTreeMap<String, JobId> = BTreeMap::new();
-    for item in made {
-        match item {
-            Made::Container { job, cid } => {
-                destroyer.allow_container(cid);
-                jobs.insert(job.to_string(), job.clone()); // BORROW: .clone() gives the map its own job
-            }
-            Made::Network { job, name } => {
-                destroyer.allow_network(name.as_str()); // BORROW: .as_str() names the network
-                jobs.insert(job.to_string(), job.clone()); // BORROW: .clone() gives the map its own job
-            }
-        }
-    }
-    // TRAIT_OBJECT: the guard holds its drivers as trait objects
-    let destroy: Arc<dyn DestroyDriver> = destroyer.clone(); // BORROW: .clone() shares the allowlist
-    // TRAIT_OBJECT: the guard holds its drivers as trait objects
-    let reads: Arc<dyn DockerDriver> = Arc::new(cli);
-    let guard = ContainerGuard::new(
-        destroy,
-        Arc::clone(&reads),
-        FakeJobView::new(unique_job()).shared(),
-    );
-    for job in jobs.values() {
-        let path = scratch.path().join("jobs").join(job.to_string());
-        fs::create_dir_all(&path).expect("a job directory");
-        let dir = JobDir::new(job.clone(), path); // BORROW: .clone() gives the directory its own job
-        let Ok(lock) = JobLock::acquire(&dir) else {
-            eprintln!("cleanup: the lock of {job} is not ours");
-            continue;
-        };
-        let proof = LostProof::held(&lock);
-        let sel = LabelSel {
-            key: String::from("candler.job"),
-            value: job.to_string(),
-        };
-        for container in reads.ps_by_label(&sel).await.unwrap_or_default() {
-            let ours = made.iter().any(|item| {
-                matches!(item, Made::Container { cid, .. } if cid.as_str() == container.cid.as_str()) // BORROW: .as_str() compares ids as text
-            });
-            if !ours {
-                continue;
-            }
-            if let Err(error) = guard.destroy_lost(&container, &proof).await {
-                eprintln!("cleanup: {} was not destroyed: {error}", container.cid);
-            }
-        }
-        for item in made {
-            if let Made::Network { job: owner, name } = item
-                && owner == job
-                && let Err(error) = guard.destroy_network_lost(name, &proof).await
-            {
-                eprintln!("cleanup: {} was not destroyed: {error}", name.as_str()); // BORROW: .as_str() names the network
-            }
-        }
-    }
+/// The first 12 hex digits of the job id, which the names of its networks carry.
+fn short(job: &JobId) -> String {
+    job.as_str()
+        .chars()
+        .filter(char::is_ascii_hexdigit)
+        .take(12)
+        .collect()
+}
+
+/// The name of the network of `job`, as the design writes it: `candler-<short>-net`.
+fn network_name(job: &JobId) -> String {
+    format!("candler-{}-net", short(job))
+}
+
+/// The name of the egress network of `job`: `candler-<short>-egress`.
+fn egress_name(job: &JobId) -> String {
+    format!("candler-{}-egress", short(job))
 }
 
 /// Starts a detached testagent container of `job`, on `network` when given, and returns its full
@@ -356,7 +307,7 @@ fn start(
     image: &str,
     cleanup: &mut Cleanup,
     job: &JobId,
-    network: Option<&NetworkName>,
+    network: Option<&str>,
 ) -> String {
     let mut command = Command::new(real);
     command
@@ -369,7 +320,7 @@ fn start(
             "candler.test=kill_e2e",
         ]);
     if let Some(name) = network {
-        command.args(["--network", name.as_str()]); // BORROW: .as_str() names the network
+        command.args(["--network", name]);
     }
     let output = command.args([image, "sleep-forever"]).output().unwrap();
     assert!(
@@ -379,21 +330,18 @@ fn start(
     );
     let cid = String::from_utf8_lossy(&output.stdout).trim().to_owned(); // BORROW: .to_owned() gives the id its own text
     assert_eq!(cid.len(), 64, "docker run printed a full id: {cid:?}");
-    cleanup.0.push(Made::Container {
-        job: job.clone(), // BORROW: .clone() gives the record its own job
-        cid: cid.clone(), // BORROW: .clone() gives the record its own id
-    });
+    cleanup.containers.push(cid.clone()); // BORROW: .clone() gives the cleanup its own id
     cid
 }
 
 /// Creates the network of `job` and returns its name and full id.
-fn network(real: &Path, cleanup: &mut Cleanup, job: &JobId) -> (NetworkName, String) {
-    let name = NetworkName::for_job(job);
+fn network(real: &Path, cleanup: &mut Cleanup, job: &JobId) -> (String, String) {
+    let name = network_name(job);
     let output = Command::new(real)
         .args(["network", "create", "--internal", "--label"])
         .arg(format!("candler.job={job}"))
         .args(["--label", "candler.test=kill_e2e"])
-        .arg(name.as_str()) // BORROW: .as_str() names the network
+        .arg(&name)
         .output()
         .unwrap();
     assert!(
@@ -403,10 +351,7 @@ fn network(real: &Path, cleanup: &mut Cleanup, job: &JobId) -> (NetworkName, Str
     );
     let id = String::from_utf8_lossy(&output.stdout).trim().to_owned(); // BORROW: .to_owned() gives the id its own text
     assert_eq!(id.len(), 64, "docker network create printed a full id");
-    cleanup.0.push(Made::Network {
-        job: job.clone(), // BORROW: .clone() gives the record its own job
-        name: NetworkName::for_job(job),
-    });
+    cleanup.networks.push(id.clone()); // BORROW: .clone() gives the cleanup its own id
     (name, id)
 }
 
@@ -430,9 +375,9 @@ fn make_job(layout: &StoreLayout, id: &JobId, end: Option<JobEnd>) {
         .unwrap();
     let dir = JobDir::create(layout, id.clone(), &record).unwrap(); // BORROW: .clone() gives the directory its own id
     let events = JobEvents::open(&dir).unwrap();
-    events.append(None, EventPayload::job_started()).unwrap();
+    events.emit(None, EventPayload::job_started());
     if let Some(end) = end {
-        events.append(None, EventPayload::job_ended(end)).unwrap();
+        events.emit(None, EventPayload::job_ended(end));
     }
 }
 
@@ -457,7 +402,7 @@ mod kill_e2e {
         let scratch = tempfile::tempdir().unwrap();
         // Declared before the cleanup, so the image goes after the containers.
         let agent = TestImage::new(TESTAGENT_CONTEXT);
-        let mut cleanup = Cleanup::default();
+        let mut cleanup = Cleanup::new(&real);
         let (first_lost, second_lost) = (unique_job(), unique_job());
         let (ended, bystander) = (unique_job(), unique_job());
 
@@ -501,14 +446,14 @@ mod kill_e2e {
             agent.id(),
             &mut cleanup,
             &first_lost,
-            Some(&first_net),
+            Some(first_net.as_str()),
         );
         let second_cid = start(
             &real,
             agent.id(),
             &mut cleanup,
             &second_lost,
-            Some(&second_net),
+            Some(second_net.as_str()),
         );
         let cid_ended = start(&real, agent.id(), &mut cleanup, &ended, None);
         let cid_bystander = start(&real, agent.id(), &mut cleanup, &bystander, None);
@@ -516,16 +461,14 @@ mod kill_e2e {
         // The ids of the two lost jobs' containers and networks, with the names docker is asked
         // for a network by, and the egress names of the same jobs.
         let allowed = vec![
-            first_cid.clone(),              // BORROW: .clone() gives the list its own id
-            second_cid.clone(),             // BORROW: .clone() gives the list its own id
-            first_net_id.clone(),           // BORROW: .clone() gives the list its own id
-            second_net_id.clone(),          // BORROW: .clone() gives the list its own id
-            first_net.as_str().to_owned(),  // BORROW: .to_owned() gives the list its own name
-            second_net.as_str().to_owned(), // BORROW: .to_owned() gives the list its own name
-            NetworkName::egress_for_job(&first_lost).as_str().to_owned(), // BORROW: .to_owned() gives the list its own name
-            NetworkName::egress_for_job(&second_lost)
-                .as_str()
-                .to_owned(), // BORROW: .to_owned() gives the list its own name
+            first_cid.clone(),     // BORROW: .clone() gives the list its own id
+            second_cid.clone(),    // BORROW: .clone() gives the list its own id
+            first_net_id.clone(),  // BORROW: .clone() gives the list its own id
+            second_net_id.clone(), // BORROW: .clone() gives the list its own id
+            first_net.clone(),     // BORROW: .clone() gives the list its own name
+            second_net.clone(),    // BORROW: .clone() gives the list its own name
+            egress_name(&first_lost),
+            egress_name(&second_lost),
         ];
         shim.allow(&allowed);
         let out = candler(&["kill", "--all", "-y"], &shim);

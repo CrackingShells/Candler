@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
+use crate::support::pins::{fp, js};
 use candler_core::isolation::image::{
     BuildSetting, ImageError, ImageService, LockDigest, LockRequest,
 };
@@ -16,9 +17,8 @@ use candler_core::resolve::preflight::{
     PreflightError, PreflightStep, ResolveContext, ResolveError, Resolver, StepReport,
 };
 use candler_core::resolve::reference::PinStore;
-use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep, TruthFile};
-use candler_core::resolve::steps::image::ImageIdStep;
-use candler_core::resolve::steps::reference_pin::{ReferencePinStep, ReferenceRefusal};
+use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep};
+use candler_core::resolve::steps::reference_pin::ReferenceRefusal;
 use candler_core::resolve::steps::{M2bServices, register_m2b_steps};
 use candler_core::runner::references::{Resolved, resolve_each};
 use candler_core::supervise::{EventSink, Supervisor};
@@ -54,9 +54,15 @@ async fn resolve(
     cwd: &Path,
 ) -> Result<Resolution, ResolveError> {
     let pins = Arc::new(PinStore::new(supervisor()));
-    let file = FileValues::new(values.into_iter().map(|(p, v)| (fp(p), js(v))).collect())
-        .relative_to(cwd)
-        .expect("paths");
+    let file = FileValues::new(
+        values
+            .into_iter()
+            .map(|(p, v)| (fp(p), js(v)))
+            .chain([crate::support::pins::claude_code()])
+            .collect(),
+    )
+    .relative_to(cwd)
+    .expect("paths");
     let mut input = ResolveInput::new(Vec::new()).file(file);
     // `--set` values are read against the working directory, as `request_settings` does
     for (path, value) in explicit {
@@ -67,15 +73,19 @@ async fn resolve(
             input = input.explicit(path, value);
         }
     }
-    Resolver::new(config(cwd))
-        .register(Box::new(ReferencePinStep::new(pins).expect("a step")))
-        .expect("registers")
-        .register(Box::new(OtherRoots {
-            name: "roots@1".parse().expect("a name@token"),
-        }))
-        .expect("registers")
-        .resolve(input)
-        .await
+    crate::support::pins::production(
+        config(cwd),
+        &pins,
+        Arc::new(crate::support::pins::StubImages),
+        GroundTruth::default(),
+        false,
+    )
+    .register(Box::new(OtherRoots {
+        name: "roots@1".parse().expect("a name@token"),
+    }))
+    .expect("registers")
+    .resolve(input)
+    .await
 }
 
 fn value_at<'a>(resolution: &'a Resolution, path: &str) -> &'a Value {
@@ -181,11 +191,7 @@ async fn production(values: Vec<(&str, Value)>, cwd: &Path) -> Result<Resolution
         harness_supported: semver::VersionReq::STAR,
         session_capable: false,
     };
-    let truth = GroundTruth::new(vec![TruthFile {
-        kind: "truth".to_owned(),
-        path: "gt.txt".to_owned(),
-        digest: Digest::of_bytes(b"secret\n"),
-    }]);
+    let truth = crate::support::pins::ground_truth(Digest::of_bytes(b"secret\n"));
     let gate = GroundTruthStep::new(truth, pins).expect("a step");
     let file = FileValues::new(values.into_iter().map(|(p, v)| (fp(p), js(v))).collect())
         .relative_to(cwd)
@@ -301,27 +307,27 @@ async fn ground_truth_in_a_referenced_file_is_refused() {
     let dir = root.path().join("cfg");
     std::fs::create_dir_all(&dir).expect("a directory");
     std::fs::write(dir.join("AGENTS.md"), "secret\n").expect("a file");
-    let truth = GroundTruth::new(vec![TruthFile {
-        kind: "truth".to_owned(),
-        path: "gt.txt".to_owned(),
-        digest: Digest::of_bytes(b"secret\n"),
-    }]);
+    let truth = crate::support::pins::ground_truth(Digest::of_bytes(b"secret\n"));
     let pins = Arc::new(PinStore::new(supervisor()));
-    let step = GroundTruthStep::new(truth, Arc::clone(&pins)).expect("a step");
-    let file = FileValues::new(vec![(
-        fp("instructions.workspace"),
-        js(json!({"source": "cfg", "path": "AGENTS.md"})),
-    )])
+    let file = FileValues::new(vec![
+        (
+            fp("instructions.workspace"),
+            js(json!({"source": "cfg", "path": "AGENTS.md"})),
+        ),
+        crate::support::pins::claude_code(),
+    ])
     .relative_to(root.path())
     .expect("paths");
-    let refused = Resolver::new(config(root.path()))
-        .register(Box::new(ReferencePinStep::new(pins).expect("a step")))
-        .expect("registers")
-        .register(Box::new(step))
-        .expect("registers")
-        .resolve(ResolveInput::new(Vec::new()).file(file))
-        .await
-        .expect_err("the referenced file holds the ground truth");
+    let refused = crate::support::pins::production(
+        config(root.path()),
+        &pins,
+        Arc::new(crate::support::pins::StubImages),
+        truth,
+        false,
+    )
+    .resolve(ResolveInput::new(Vec::new()).file(file))
+    .await
+    .expect_err("the referenced file holds the ground truth");
     assert!(
         matches!(refused, ResolveError::GroundTruth(_)),
         "{refused:?}"
@@ -378,22 +384,21 @@ async fn requirements(
 ) -> (Result<Resolution, ResolveError>, Asked) {
     let pins = Arc::new(PinStore::new(supervisor()));
     let asked = Arc::new(Mutex::new(Vec::new()));
-    let image = ImageIdStep::new(
-        // TRAIT_OBJECT: the image service is a recording fake
-        Arc::new(Recorder(Arc::clone(&asked))),
-        Arc::clone(&pins),
+    let file = FileValues::new(
+        values
+            .into_iter()
+            .map(|(p, v)| (fp(p), js(v)))
+            .chain([crate::support::pins::claude_code()])
+            .collect(),
     )
-    .expect("a step");
-    let file = FileValues::new(values.into_iter().map(|(p, v)| (fp(p), js(v))).collect())
-        .relative_to(cwd)
-        .expect("paths");
-    let outcome = Resolver::new(config(cwd))
-        .register(Box::new(ReferencePinStep::new(pins).expect("a step")))
-        .expect("registers")
-        .register(Box::new(image))
-        .expect("registers")
-        .resolve(ResolveInput::new(Vec::new()).file(file))
-        .await;
+    .relative_to(cwd)
+    .expect("paths");
+    // TRAIT_OBJECT: the image service is a recording fake
+    let images = Arc::new(Recorder(Arc::clone(&asked)));
+    let outcome =
+        crate::support::pins::production(config(cwd), &pins, images, GroundTruth::default(), false)
+            .resolve(ResolveInput::new(Vec::new()).file(file))
+            .await;
     let found = asked.lock().expect("the record").clone(); // BORROW: the caller owns the sources
     (outcome, found)
 }
@@ -493,24 +498,23 @@ async fn the_set_route_and_the_file_route_give_one_pin() {
 async fn ground_truth_reads_the_pin_the_pin_step_made() {
     let (root, one, _two) = two_checkouts();
     let pins = Arc::new(PinStore::new(supervisor()));
-    let truth = GroundTruth::new(vec![TruthFile {
-        kind: "truth".to_owned(),
-        path: "gt.txt".to_owned(),
-        digest: Digest::of_bytes(b"# skill\n"),
-    }]);
-    let file = FileValues::new(vec![(fp("skills.demo"), js(skill(&one)))])
-        .relative_to(root.path())
-        .expect("paths");
-    let refused = Resolver::new(config(root.path()))
-        .register(Box::new(
-            ReferencePinStep::new(Arc::clone(&pins)).expect("a step"),
-        ))
-        .expect("registers")
-        .register(Box::new(GroundTruthStep::new(truth, pins).expect("a step")))
-        .expect("registers")
-        .resolve(ResolveInput::new(Vec::new()).file(file))
-        .await
-        .expect_err("the skill holds the ground truth");
+    let truth = crate::support::pins::ground_truth(Digest::of_bytes(b"# skill\n"));
+    let file = FileValues::new(vec![
+        (fp("skills.demo"), js(skill(&one))),
+        crate::support::pins::claude_code(),
+    ])
+    .relative_to(root.path())
+    .expect("paths");
+    let refused = crate::support::pins::production(
+        config(root.path()),
+        &pins,
+        Arc::new(crate::support::pins::StubImages),
+        truth,
+        false,
+    )
+    .resolve(ResolveInput::new(Vec::new()).file(file))
+    .await
+    .expect_err("the skill holds the ground truth");
     assert!(
         matches!(refused, ResolveError::GroundTruth(_)),
         "{refused:?}"
@@ -521,14 +525,6 @@ async fn ground_truth_reads_the_pin_the_pin_step_made() {
         ),
         "{refused}"
     );
-}
-
-pub(crate) fn fp(text: &str) -> FieldPath {
-    text.parse().expect("a field path")
-}
-
-pub(crate) fn js(value: Value) -> JsonValue {
-    JsonValue::new(value).expect("a JSON value")
 }
 
 /// Derives the typed roots that no step of the test derives.
@@ -547,10 +543,6 @@ impl PreflightStep for OtherRoots {
     ) -> BoxFuture<'static, Result<StepReport, PreflightError>> {
         let digest = format!("sha256:{}", "a".repeat(64));
         let report = StepReport::new(self.name.clone())
-            .derive(
-                fp("harness"),
-                js(json!({"name": "claude-code", "version": "2.0.0"})),
-            )
             .derive(
                 fp("inputs"),
                 js(json!([{"kind": "build_inputs", "digest": digest}])),
@@ -651,21 +643,20 @@ async fn two_levels_with_a_ref_entry() -> (tempfile::TempDir, Vec<Resolved>, [St
     .expect("an experiment file");
     let pins = Arc::new(PinStore::new(supervisor()));
     let asked = Arc::new(Mutex::new(Vec::new()));
-    let image = ImageIdStep::new(
-        // TRAIT_OBJECT: the image service is a recording fake
-        Arc::new(Recorder(Arc::clone(&asked))),
-        Arc::clone(&pins),
-    )
-    .expect("a step");
-    let resolver = Resolver::new(config(&dir))
-        .register(Box::new(ReferencePinStep::new(pins).expect("a step")))
-        .expect("registers")
-        .register(Box::new(image))
-        .expect("registers");
+    // TRAIT_OBJECT: the image service is a recording fake
+    let images = Arc::new(Recorder(Arc::clone(&asked)));
+    let resolver = crate::support::pins::production(
+        config(&dir),
+        &pins,
+        images,
+        GroundTruth::default(),
+        false,
+    );
     let fixed = FileValues::new(
         file.fixed()
             .iter()
             .map(|(path, value)| (path.clone(), value.clone())) // BORROW: the input owns its paths and values
+            .chain([crate::support::pins::claude_code()])
             .collect(),
     )
     .relative_to(&dir)

@@ -19,7 +19,7 @@ const STEP: &str = crate::resolve::steps::session::STEP_NAME;
 /// How a session ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum SessionEnd {
+pub(crate) enum SessionEnd {
     /// The runner closed the input after the agent had yielded, and the harness exited.
     Closed,
     /// A cap of the cell ended the run: the turn limit across the session, or the wall.
@@ -36,7 +36,7 @@ pub enum SessionEnd {
 impl SessionEnd {
     /// The text recorded at `session.end`.
     #[must_use]
-    pub const fn as_text(self) -> &'static str {
+    pub(crate) const fn as_text(self) -> &'static str {
         match self {
             Self::Closed => "closed",
             Self::Cap => "cap",
@@ -61,7 +61,7 @@ pub enum Idle {
 /// What the runner observed of a session, as the measures read it.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct SessionMeasures {
+pub(crate) struct SessionMeasures {
     /// The effective `runner.idle_s`.
     pub idle: Idle,
     /// The turns that ended (`result` events of the harness's stream).
@@ -81,7 +81,7 @@ pub struct SessionMeasures {
 impl SessionMeasures {
     /// The measures of a session.
     #[must_use]
-    pub const fn new(
+    pub(crate) const fn new(
         idle: Idle,
         turns: u64,
         yielded_at_ms: Option<u64>,
@@ -115,7 +115,7 @@ const fn kind_text(kind: PendingKind) -> &'static str {
 /// The record of the session controls a session run relied on: where it is below the store root,
 /// and the digest of its bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ControlRef {
+pub(crate) struct ControlRef {
     /// The record's path relative to the store root, `/`-separated.
     pub path: String,
     /// The digest of the record's bytes.
@@ -124,7 +124,7 @@ pub struct ControlRef {
 
 /// The `session.control` value of a run that relied on `control`: `{path, digest}`.
 #[must_use]
-pub fn control_values(control: &ControlRef) -> Vec<MeasuredValue> {
+pub(crate) fn control_values(control: &ControlRef) -> Vec<MeasuredValue> {
     let mut entry = Map::new();
     entry.insert("path".to_owned(), Value::String(control.path.clone())); // BORROW: the entry owns its text
     entry.insert(
@@ -139,7 +139,7 @@ pub fn control_values(control: &ControlRef) -> Vec<MeasuredValue> {
 /// The `session.*` values of a run: `session.idle_s`, `session.turns`, `session.yielded_at_ms`,
 /// `session.pending_at_end` (a list of `{kind, id}`), `session.end` and `session.close_forced`.
 #[must_use]
-pub fn session_values(facts: &SessionMeasures) -> Vec<MeasuredValue> {
+pub(crate) fn session_values(facts: &SessionMeasures) -> Vec<MeasuredValue> {
     let pending = facts.pending_at_end.as_ref().map(|items| {
         Value::Array(
             items

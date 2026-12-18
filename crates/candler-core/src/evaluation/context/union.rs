@@ -5,7 +5,7 @@ use candler_schemas::evaluation::Needs;
 /// The needs of one request that serves every kind of `kinds`: a flag is set when any kind sets
 /// it, and each list holds the members of the kinds once, in the order they are first named.
 #[must_use]
-pub fn union_needs<'a, I>(kinds: I) -> Needs
+pub(crate) fn union_needs<'a, I>(kinds: I) -> Needs
 where
     I: IntoIterator<Item = &'a Needs>,
 {

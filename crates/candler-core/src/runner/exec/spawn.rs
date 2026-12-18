@@ -69,7 +69,7 @@ pub fn live_observer(
 /// each frame, and the handle that finishes it.
 #[must_use]
 // TRAIT_OBJECT: the reader is the harness driver's
-pub fn live_observer_with(
+pub(crate) fn live_observer_with(
     reader: Box<dyn TraceReader>,
     stream: StreamName,
     session: Option<Arc<SessionWatch>>,
@@ -124,7 +124,7 @@ impl LiveHandle {
     /// the ids the reader observed. The view stays valid after the handle finishes and then shows
     /// nothing.
     #[must_use]
-    pub fn view(&self) -> crate::isolation::ObservedView {
+    pub(crate) fn view(&self) -> crate::isolation::ObservedView {
         let shared = Arc::clone(&self.shared); // BORROW: the view shares the reader's state
         Arc::new(move || {
             let live = shared.lock().unwrap_or_else(PoisonError::into_inner);
@@ -156,7 +156,7 @@ impl LiveHandle {
 
 /// A run's child and the facts its end will leave behind.
 #[non_exhaustive]
-pub struct Started {
+pub(crate) struct Started {
     /// The supervised child.
     pub child: Child,
     // TRAIT_OBJECT: the facts come from the hook the request carries
@@ -169,7 +169,7 @@ pub struct Started {
 /// code. The client is ended by the supervisor's ladder only when the daemon could not be asked or
 /// the client outlives the container by `relay`.
 #[derive(Clone)]
-pub struct RunStopper {
+pub(crate) struct RunStopper {
     handle: StopHandle,
     // TRAIT_OBJECT: the facts come from the hook the request carries
     facts: Arc<dyn EndFacts>,
@@ -200,7 +200,7 @@ impl RunStopper {
 
     /// Stops the agent container through the daemon, then lets the client leave by itself for
     /// `relay`; the ladder ends the client when the daemon failed or the client is still there.
-    pub async fn stop(&self) {
+    pub(crate) async fn stop(&self) {
         if self.facts.stop_agent(&self.key).await.is_ok() {
             sleep(self.relay).await;
         }
@@ -214,7 +214,7 @@ impl RunStopper {
 /// Returns [`IsolationError::Unavailable`] when the runtime has none: a run never falls back to
 /// the host.
 // TRAIT_OBJECT: the runtime holds its isolation as a trait object
-pub fn require_isolation(rt: &Runtime) -> Result<&Arc<dyn Isolation>, IsolationError> {
+pub(crate) fn require_isolation(rt: &Runtime) -> Result<&Arc<dyn Isolation>, IsolationError> {
     rt.isolation
         .as_ref() // BORROW: lend the isolation without taking it out of the runtime
         .ok_or_else(|| IsolationError::Unavailable {
@@ -226,7 +226,10 @@ pub fn require_isolation(rt: &Runtime) -> Result<&Arc<dyn Isolation>, IsolationE
 ///
 /// # Errors
 /// Returns the supervisor's error when the program cannot start.
-pub fn start_attempt(rt: &Runtime, isolated: IsolatedRequest) -> Result<Started, SuperviseError> {
+pub(crate) fn start_attempt(
+    rt: &Runtime,
+    isolated: IsolatedRequest,
+) -> Result<Started, SuperviseError> {
     let IsolatedRequest {
         request, end_facts, ..
     } = isolated;

@@ -22,7 +22,7 @@ use crate::store::layout::{MANIFEST_FILE, RAW_DIR, TRACE_FILE, raw_file_name};
 /// What a stored file is in the context it is served in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Served {
+pub(crate) enum Served {
     /// An artifact, named by its path relative to `outputs/`.
     Artifact(RelPath),
     /// A file of an input; the kind is the directory it lies in.
@@ -39,7 +39,7 @@ pub enum Served {
 /// the workspace, the digest its copy must have and what it is served as.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct AssembledFile {
+pub(crate) struct AssembledFile {
     /// The stored file. It is only read, never exposed to a plug-in.
     pub source: PathBuf,
     /// The path of the copy relative to the workspace, with `/` separators.
@@ -60,7 +60,7 @@ const RESERVED_INPUT_KIND: &str = "build_inputs";
 /// [`Assembled::files`], served as [`Served::Input`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct AssembledInput {
+pub(crate) struct AssembledInput {
     /// The kind the need named.
     pub kind: Name,
     /// The digest of the input, the key of its list blob.
@@ -70,7 +70,7 @@ pub struct AssembledInput {
 /// The files and the metadata the needs chose for one run, before anything is copied.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct Assembled {
+pub(crate) struct Assembled {
     run: RunKey,
     store_root: PathBuf,
     files: Vec<AssembledFile>,
@@ -81,13 +81,13 @@ pub struct Assembled {
 impl Assembled {
     /// The key of the run.
     #[must_use]
-    pub const fn run<'a>(&'a self) -> &'a RunKey {
+    pub(crate) const fn run<'a>(&'a self) -> &'a RunKey {
         &self.run
     }
 
     /// The root directory of the store the run was read from.
     #[must_use]
-    pub fn store_root<'a>(&'a self) -> &'a Path {
+    pub(crate) fn store_root<'a>(&'a self) -> &'a Path {
         self.store_root.as_path()
     }
 
@@ -95,21 +95,21 @@ impl Assembled {
     /// by path, the files of each input in the order of the needs, then the trace, the raw
     /// streams sorted by name and the manifest.
     #[must_use]
-    pub const fn files<'a>(&'a self) -> &'a [AssembledFile] {
+    pub(crate) const fn files<'a>(&'a self) -> &'a [AssembledFile] {
         // BORROW: .as_slice() views the owned list
         self.files.as_slice()
     }
 
     /// The inputs, one per input need, in the order of the needs.
     #[must_use]
-    pub const fn inputs<'a>(&'a self) -> &'a [AssembledInput] {
+    pub(crate) const fn inputs<'a>(&'a self) -> &'a [AssembledInput] {
         // BORROW: .as_slice() views the owned list
         self.inputs.as_slice()
     }
 
     /// The metadata, one entry per metadata need.
     #[must_use]
-    pub const fn metadata<'a>(&'a self) -> &'a BTreeMap<FieldPath, JsonValue> {
+    pub(crate) const fn metadata<'a>(&'a self) -> &'a BTreeMap<FieldPath, JsonValue> {
         &self.metadata
     }
 }
@@ -144,7 +144,11 @@ impl Assembled {
 /// entry that is not a raw stream file,
 /// [`ContextError::Io`] when a stored file cannot be read, and
 /// [`ContextError::MissingMetadata`] when a metadata path has no value in the manifest.
-pub fn assemble(store: &Store, run: &RunKey, needs: &Needs) -> Result<Assembled, ContextError> {
+pub(crate) fn assemble(
+    store: &Store,
+    run: &RunKey,
+    needs: &Needs,
+) -> Result<Assembled, ContextError> {
     if !needs.snapshots.is_empty() {
         return Err(ContextError::Unsupported {
             need: "snapshots".into(),

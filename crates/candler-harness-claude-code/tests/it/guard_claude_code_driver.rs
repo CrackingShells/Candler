@@ -9,7 +9,7 @@ use std::str::FromStr as _;
 
 use candler_harness::driver::HarnessDriver;
 use candler_harness::spec::{
-    Cell, CollectSpec, EnvValue, FileRoot, Observed, StopSignal, Workspace,
+    AgentSetting, Answer, Cell, CollectSpec, EnvValue, FileRoot, Observed, StopSignal, Workspace,
 };
 use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_schemas::primitives::FieldPath;
@@ -402,37 +402,25 @@ fn the_mcp_file_holds_the_keys_claude_code_documents() -> Res<()> {
     Ok(())
 }
 
-/// Guards: Claude Code has no code mode, so a cell that sets `codemode = true` on a server is
-/// refused with the driver's reason, and a cell that leaves `codemode` out or sets it to `false`
-/// is not.
+/// Guards: Claude Code has no code mode, so the driver refuses `codemode = true` of an MCP server
+/// with its reason, and does not refuse `codemode = false`. Which cells reach this answer is the
+/// core's own guard of `refuse_unanswered`.
 /// Oracle: the reason written by hand, from the leaf's gate.
 /// Bite: `Answer::Mapped` for `Codemode(true)` in the driver's `answer`.
 #[test]
 fn claude_code_refuses_codemode_true() -> Res<()> {
-    let refusal_of = |codemode: Option<serde_json::Value>| -> Res<Option<String>> {
-        let mut cell = values("default")?;
-        let mut entries = vec![("mcp.servers.a.command", json!("uvx"))];
-        entries.extend(codemode.map(|value| ("mcp.servers.a.codemode", value)));
-        for (path, value) in entries {
-            cell.push(ResolvedValue::recorded(
-                FieldPath::from_str(path)?,
-                JsonValue::new(value)?,
-            ));
-        }
-        Ok(candler_core::resolve::paths::refuse_unanswered(
-            &ClaudeCodeDriver::new(),
-            &Cell::new(&cell),
-        )
-        .err()
-        .map(|error| error.to_string()))
+    let driver = ClaudeCodeDriver::new();
+    let Answer::Refused { reason } = driver.answer(AgentSetting::Codemode(true)) else {
+        return Err("codemode = true ran".into());
     };
-    let refused = refusal_of(Some(json!(true)))?.ok_or("codemode = true ran")?;
     assert!(
-        refused.contains("Claude Code offers MCP tools directly; it has no code mode"),
-        "{refused}"
+        reason.contains("Claude Code offers MCP tools directly; it has no code mode"),
+        "{reason}"
     );
-    assert_eq!(refusal_of(None)?, None);
-    assert_eq!(refusal_of(Some(json!(false)))?, None);
+    assert!(!matches!(
+        driver.answer(AgentSetting::Codemode(false)),
+        Answer::Refused { .. }
+    ));
     Ok(())
 }
 
@@ -590,10 +578,9 @@ fn a_payload_cannot_reach_beyond_hooks_and_the_hooks_directory() -> Res<()> {
 /// `Stop` line not at all; a run with none records nothing.
 /// Oracle: the fixture, written from the payloads the probe recorded, and the expected value by
 /// hand.
-/// Bite: list the `Stop` line, keep the absolute workspace path, or record an empty list.
+/// Bite: list the `Stop` line, keep the absolute workspace path, or label the global file `project`.
 #[test]
 fn the_census_names_the_instruction_files_the_hook_log_shows() -> Res<()> {
-    use candler_core::runner::evidence::census::census_instructions;
     let driver = ClaudeCodeDriver::new();
     let bytes = fs::read(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/instructions/hooks.jsonl"),
@@ -610,10 +597,8 @@ fn the_census_names_the_instruction_files_the_hook_log_shows() -> Res<()> {
         })
         .ok_or("the driver collects no hook log")?;
     let loaded = driver.loaded_instructions(&stream, &bytes);
-    let value = census_instructions(&loaded)?.ok_or("nothing recorded")?;
-    assert_eq!(value.path().to_string(), "census.instructions");
     assert_eq!(
-        serde_json::to_value(value.value())?,
+        serde_json::to_value(&loaded)?,
         json!([
             {"path": "/home/agent/.claude/CLAUDE.md", "scope": "user"},
             {"path": "CLAUDE.md", "scope": "project"},
@@ -621,7 +606,6 @@ fn the_census_names_the_instruction_files_the_hook_log_shows() -> Res<()> {
     );
     let other: candler_schemas::raw::StreamName = "stdout".parse()?;
     assert_eq!(driver.loaded_instructions(&other, &bytes), []);
-    assert!(census_instructions(&[])?.is_none());
     Ok(())
 }
 

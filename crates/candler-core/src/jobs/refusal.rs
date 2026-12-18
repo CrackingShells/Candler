@@ -452,3 +452,6 @@ pub(crate) fn coded<'e>(error: &'e (dyn Error + 'static)) -> Option<&'e dyn Refu
         .or_else(|| error.downcast_ref::<ServerCheckError>().map(as_refusal))
         .or_else(|| error.downcast_ref::<ConfigCheckError>().map(config_answer))
 }
+
+#[cfg(test)]
+mod tests;

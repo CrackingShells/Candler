@@ -31,14 +31,14 @@ const POLL: Duration = Duration::from_millis(50);
 /// its own, apart from the agent pool at `<state>/candler/slots`, so that a held agent slot never
 /// delays an evaluator and the reverse.
 #[must_use]
-pub fn evaluator_slots_dir(state: &Path) -> PathBuf {
+pub(crate) fn evaluator_slots_dir(state: &Path) -> PathBuf {
     state.join("candler").join("evaluator-slots")
 }
 
 /// The size of the evaluator pool when `slots.evaluators` is not set: half of `cpus`, rounded down,
 /// and at least 1. Evaluators are short and CPU-bound, while the agents mostly wait on the model.
 #[must_use]
-pub fn default_evaluator_slots(cpus: usize) -> u32 {
+pub(crate) fn default_evaluator_slots(cpus: usize) -> u32 {
     u32::try_from(cpus / 2).unwrap_or(u32::MAX).max(1)
 }
 
@@ -74,7 +74,7 @@ fn io_error<'a>(op: &'static str, path: &'a Path) -> impl FnOnce(io::Error) -> S
 
 /// Who holds a slot.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Holder {
+pub(crate) struct Holder {
     /// The job that holds it.
     pub job: String,
     /// The run that holds it, when a run does.
@@ -123,9 +123,7 @@ impl<'de> Deserialize<'de> for HolderFile {
 
 /// A held slot; dropping it releases the slot.
 #[derive(Debug)]
-pub struct Slot {
-    /// The slot's number.
-    pub index: u32,
+pub(crate) struct Slot {
     json: PathBuf,
     // The descriptor holds the lock; dropping it releases it.
     _lock: File,
@@ -142,8 +140,9 @@ impl Drop for Slot {
 }
 
 /// What a slot looks like from outside.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SlotInfo {
+pub(crate) struct SlotInfo {
     /// The slot's number.
     pub index: u32,
     /// Who holds it, if anyone.
@@ -154,7 +153,7 @@ pub struct SlotInfo {
 
 /// The slots of a store.
 #[derive(Debug, Clone)]
-pub struct Slots {
+pub(crate) struct Slots {
     dir: PathBuf,
     count: u32,
     // One permit per slot, shared by every clone in this process.
@@ -180,7 +179,7 @@ impl Slots {
     ///
     /// # Errors
     /// [`SlotError`] when the slot files cannot be opened.
-    pub fn open(dir: &Path, count: u32) -> Result<Self, SlotError> {
+    pub(crate) fn open(dir: &Path, count: u32) -> Result<Self, SlotError> {
         fs::create_dir_all(dir).map_err(io_error("create the slots directory", dir))?;
         for n in 0..count {
             let path = lock_path(dir, n);
@@ -196,19 +195,16 @@ impl Slots {
         })
     }
 
-    /// How many slots there are.
-    #[must_use]
-    pub const fn count(&self) -> u32 {
-        self.count
-    }
-
     /// Waits for a free slot and takes it. Waiters of this process queue in order for a permit;
     /// a permit holder then tries the files, every 50 ms while other processes hold every slot,
     /// on a blocking thread.
     ///
     /// # Errors
     /// [`SlotError`] when the slots cannot be read.
-    pub fn acquire<'a>(&'a self, holder: &'a Holder) -> BoxFuture<'a, Result<Slot, SlotError>> {
+    pub(crate) fn acquire<'a>(
+        &'a self,
+        holder: &'a Holder,
+    ) -> BoxFuture<'a, Result<Slot, SlotError>> {
         Box::pin(async move {
             let mut permit = Arc::clone(&self.permits)
                 .acquire_owned()
@@ -232,7 +228,8 @@ impl Slots {
     ///
     /// # Errors
     /// [`SlotError`] when the slots cannot be read.
-    pub fn try_acquire(&self, holder: &Holder) -> Result<Option<Slot>, SlotError> {
+    #[cfg(test)]
+    pub(crate) fn try_acquire(&self, holder: &Holder) -> Result<Option<Slot>, SlotError> {
         let Ok(permit) = Arc::clone(&self.permits).try_acquire_owned() else {
             return Ok(None);
         };
@@ -253,7 +250,6 @@ impl Slots {
                 continue;
             }
             return Ok(Ok(Slot {
-                index: n,
                 json: self.write_holder(n, holder)?,
                 _lock: file,
                 _permit: permit,
@@ -298,7 +294,8 @@ impl Slots {
     ///
     /// # Errors
     /// [`SlotError`] when a slot cannot be read.
-    pub fn held(&self) -> Result<Vec<SlotInfo>, SlotError> {
+    #[cfg(test)]
+    pub(crate) fn held(&self) -> Result<Vec<SlotInfo>, SlotError> {
         let mut infos = Vec::new();
         for n in 0..self.count {
             let path = lock_path(&self.dir, n);
@@ -335,6 +332,7 @@ fn open_lock(path: &Path) -> Result<File, SlotError> {
 }
 
 /// The holder a `<n>.json` names, if it is there and readable.
+#[cfg(test)]
 fn read_holder(path: &Path) -> Option<Holder> {
     let bytes = fs::read(path).ok()?;
     let file: HolderFile = serde_json::from_slice(&bytes).ok()?;
@@ -343,3 +341,6 @@ fn read_holder(path: &Path) -> Option<Holder> {
         run: file.run,
     })
 }
+
+#[cfg(test)]
+mod tests;

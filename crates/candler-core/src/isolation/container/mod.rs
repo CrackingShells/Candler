@@ -8,6 +8,8 @@ pub mod mounts;
 pub mod run;
 pub mod stop;
 pub mod sweeper;
+#[cfg(test)]
+mod tests;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -83,7 +85,7 @@ const AGENT_LANG: &str = "C.UTF-8";
 /// The host directories a plan is made against, which no cell holds because a cell holds no
 /// absolute path.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DockerDirs {
+pub(crate) struct DockerDirs {
     /// The job's `children/` directory, where the docker client's record is written.
     pub children: PathBuf,
     /// The project root a mount source may sit under.
@@ -93,7 +95,8 @@ pub struct DockerDirs {
 }
 
 /// Isolation through docker containers. It is built once per job, after the gateway starts, and
-/// holds no plan and no hook: both belong to one run.
+/// holds no plan and no hook: both belong to one run. A consumer that hosts a job holds it as the
+/// [`Isolation`] it hands the runs ([`JobHost::isolation`](crate::jobs::orchestrate::session::JobHost)).
 pub struct DockerIsolation {
     gateway: GatewayHandle,
     // TRAIT_OBJECT: the driver is docker, or a recording fake in tests
@@ -130,14 +133,14 @@ impl EndFacts for HookFacts {
 /// `run_dir`. The harness's state directories are made here too, so the mounted directory and
 /// the state paths are one place.
 #[must_use]
-pub fn agent_home(run_dir: &Path) -> PathBuf {
+pub(crate) fn agent_home(run_dir: &Path) -> PathBuf {
     run_dir.join("home")
 }
 
 impl DockerIsolation {
     /// An isolation that reaches the provider through `gateway`.
     #[must_use]
-    pub fn new(
+    pub(crate) fn new(
         gateway: GatewayHandle,
         docker: Arc<dyn DockerDriver>,
         guard: Arc<ContainerGuard>,
@@ -157,7 +160,7 @@ impl DockerIsolation {
 
     /// The same isolation whose stop hooks sweep through `sweeper`.
     #[must_use]
-    pub fn with_sweeper(mut self, sweeper: Arc<dyn ContainerSweeper>) -> Self {
+    pub(crate) fn with_sweeper(mut self, sweeper: Arc<dyn ContainerSweeper>) -> Self {
         // TRAIT_OBJECT: the sweeper is chosen by the job runtime and by tests
         self.sweeper = Some(sweeper);
         self
@@ -165,7 +168,7 @@ impl DockerIsolation {
 
     /// The same isolation whose agent containers are recorded through `recorder`.
     #[must_use]
-    pub fn with_recorder(mut self, recorder: Arc<dyn ChildRecorder>) -> Self {
+    pub(crate) fn with_recorder(mut self, recorder: Arc<dyn ChildRecorder>) -> Self {
         // TRAIT_OBJECT: the recorder is chosen by the job runtime and by tests
         self.recorder = Some(recorder);
         self
@@ -183,7 +186,7 @@ impl DockerIsolation {
 
     /// The same isolation planning against `dirs`.
     #[must_use]
-    pub fn with_dirs(mut self, dirs: DockerDirs) -> Self {
+    pub(crate) fn with_dirs(mut self, dirs: DockerDirs) -> Self {
         self.dirs = Some(dirs);
         self
     }
@@ -202,7 +205,7 @@ impl DockerIsolation {
 
     /// The guard that destroys the run's containers.
     #[must_use]
-    pub fn guard(&self) -> Arc<ContainerGuard> {
+    pub(crate) fn guard(&self) -> Arc<ContainerGuard> {
         Arc::clone(&self.guard)
     }
 }
