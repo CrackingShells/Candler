@@ -45,7 +45,7 @@ use crate::store::Store;
 use candler_schemas::execution::paths::{self, HARNESS, HARNESS_VERSION, ISOLATION_IMAGE, SECRETS};
 
 /// The digest of a cell.
-pub type CellId = Digest;
+pub(crate) type CellId = Digest;
 
 /// What planning reads.
 #[derive(Clone)]
@@ -1586,3 +1586,6 @@ pub fn plan_runs<'a>(
         idle_derived,
     })
 }
+
+#[cfg(test)]
+mod tests;

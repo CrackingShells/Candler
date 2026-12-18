@@ -66,7 +66,7 @@ pub struct ExecOutput {
 impl ExecOutput {
     /// A call that exited `0` and printed `stdout`.
     #[must_use]
-    pub const fn printed(stdout: Vec<u8>) -> Self {
+    pub(crate) const fn printed(stdout: Vec<u8>) -> Self {
         Self {
             stdout,
             stderr: Vec::new(),
@@ -77,7 +77,8 @@ impl ExecOutput {
 
     /// A call that exited with `code` and printed `stderr`.
     #[must_use]
-    pub const fn exited(code: i32, stderr: Vec<u8>) -> Self {
+    #[cfg(test)]
+    pub(crate) const fn exited(code: i32, stderr: Vec<u8>) -> Self {
         Self {
             stdout: Vec::new(),
             stderr,
@@ -478,7 +479,7 @@ impl DockerCli {
 
     /// A client that runs the docker binary at `binary`.
     #[must_use]
-    pub const fn with_binary(
+    pub(crate) const fn with_binary(
         supervisor: Arc<Supervisor>,
         binary: PathBuf,
         env: ClientEnv,
@@ -497,7 +498,7 @@ impl DockerCli {
 
     /// The docker binary the client runs.
     #[must_use]
-    pub fn binary<'a>(&'a self) -> &'a Path {
+    pub(crate) fn binary<'a>(&'a self) -> &'a Path {
         // BORROW: explicit .as_path() instead of Deref coercion
         self.runner.binary.as_path()
     }

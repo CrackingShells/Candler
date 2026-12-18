@@ -6,3 +6,5 @@ mod guard_declared_inputs;
 mod guard_reference_plan;
 mod guard_run_evidence;
 mod guard_session;
+
+mod guard_harness_facts;

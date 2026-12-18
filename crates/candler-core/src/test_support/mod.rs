@@ -30,6 +30,7 @@ pub(crate) mod events;
     reason = "each include site uses only part of the file"
 )]
 pub(crate) mod gateway;
+pub(crate) mod harness_facts;
 pub(crate) mod hostports;
 #[expect(
     unused_imports,
@@ -52,12 +53,10 @@ pub(crate) mod legacy;
 )]
 pub(crate) mod manifest;
 pub(crate) mod mini_store;
-#[expect(dead_code, reason = "each include site uses only part of the file")]
 pub(crate) mod pins;
 #[cfg(unix)]
 #[expect(dead_code, reason = "each include site uses only part of the file")]
 pub(crate) mod process;
-#[expect(dead_code, reason = "each include site uses only part of the file")]
 pub(crate) mod run_plan;
 pub(crate) mod run_spec;
 pub(crate) mod sealed_run;

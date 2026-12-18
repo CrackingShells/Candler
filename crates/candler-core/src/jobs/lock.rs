@@ -68,7 +68,7 @@ impl JobLock {
     /// # Errors
     /// [`JobError::Held`] when another process still holds it, [`JobError::Io`] when the lock
     /// cannot be tried.
-    pub fn acquire(dir: &JobDir) -> Result<Self, JobError> {
+    pub(crate) fn acquire(dir: &JobDir) -> Result<Self, JobError> {
         let (file, path) = open_lock(dir)?;
         let started = Instant::now();
         loop {

@@ -147,7 +147,7 @@ pub struct IsolatedRequest {
 impl IsolatedRequest {
     /// A request with its end facts.
     #[must_use]
-    pub fn new(request: SpawnRequest, end_facts: Arc<dyn EndFacts>) -> Self {
+    pub(crate) fn new(request: SpawnRequest, end_facts: Arc<dyn EndFacts>) -> Self {
         // TRAIT_OBJECT: the facts come from the hook the request carries
         Self {
             request,

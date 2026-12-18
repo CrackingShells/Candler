@@ -17,7 +17,7 @@ use crate::supervise::SuperviseError;
 /// Everything about a cell that the manifest of its runs repeats, resolved once for the job.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
-pub struct CellRun {
+pub(crate) struct CellRun {
     /// The cell's comparable fields.
     pub comparable: Comparable,
     /// The digest of the experiment the cell belongs to.

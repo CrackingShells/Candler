@@ -85,7 +85,7 @@ const AGENT_LANG: &str = "C.UTF-8";
 /// The host directories a plan is made against, which no cell holds because a cell holds no
 /// absolute path.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DockerDirs {
+pub(crate) struct DockerDirs {
     /// The job's `children/` directory, where the docker client's record is written.
     pub children: PathBuf,
     /// The project root a mount source may sit under.
@@ -160,7 +160,7 @@ impl DockerIsolation {
 
     /// The same isolation whose stop hooks sweep through `sweeper`.
     #[must_use]
-    pub fn with_sweeper(mut self, sweeper: Arc<dyn ContainerSweeper>) -> Self {
+    pub(crate) fn with_sweeper(mut self, sweeper: Arc<dyn ContainerSweeper>) -> Self {
         // TRAIT_OBJECT: the sweeper is chosen by the job runtime and by tests
         self.sweeper = Some(sweeper);
         self

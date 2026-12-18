@@ -33,7 +33,7 @@ use candler_schemas::values::ValueSource;
 use futures::future::BoxFuture;
 use tokio::sync::watch;
 
-pub use self::cell::CellRun;
+pub(crate) use self::cell::CellRun;
 pub(crate) use self::cell::ExecError;
 use self::collect::finish_attempt;
 use self::ends::{EndInput, TraceFacts, classify_end};

@@ -564,7 +564,7 @@ pub(crate) fn package_name_ok(name: &str) -> bool {
 
 /// Reads the distribution and version of named import packages in an image, in one control
 /// container, by running a script over the image's installed distributions.
-pub struct PackageProbe {
+pub(crate) struct PackageProbe {
     sup: Arc<Supervisor>,
     binary: PathBuf,
     env: ClientEnv,

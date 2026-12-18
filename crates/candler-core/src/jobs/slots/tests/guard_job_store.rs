@@ -1,20 +1,19 @@
 //! Guards for the job store: that a job's state is read from the OS lock and the event log, never
 //! from a field, and that machine-wide slots are never over-granted. B01 re-executes this test
 //! binary as two worker processes; each worker exits by itself after a fixed number of holds.
-#![cfg(test)]
 
-use crate::support;
+use crate::test_support as support;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::Write as _;
 use std::process::Command;
 use std::time::Duration;
 
-use candler_core::jobs::dir::JobDir;
-use candler_core::jobs::lost::{JobLiveness, classify};
-use candler_core::jobs::slots::{Holder, Slots};
+use crate::jobs::dir::JobDir;
+use crate::jobs::lost::{JobLiveness, classify};
+use crate::jobs::slots::{Holder, Slots};
+use crate::test_support::ids::job as job_id;
 use candler_schemas::execution::{JobEnd, JobState};
-use candler_test_core::fixtures::ids::job as job_id;
 use rustix::fs::{FlockOperation, flock};
 use support::job_store::job_record;
 use tempfile::TempDir;
@@ -22,7 +21,7 @@ use tempfile::TempDir;
 /// A fresh job directory whose `job.json` says `running`, whatever the lock and the log say.
 fn fresh_job(n: u32) -> (TempDir, JobDir, String) {
     let root = TempDir::new().expect("a store root");
-    let layout = candler_core::store::layout::StoreLayout::new(root.path());
+    let layout = crate::store::layout::StoreLayout::new(root.path());
     let id = job_id(n);
     // BORROW: the directory owns a copy of the id
     let dir = JobDir::create(&layout, id.clone(), &job_record(&id, JobState::Running))
@@ -201,7 +200,7 @@ fn slots_are_never_over_granted() {
     let exe = std::env::current_exe().expect("this test binary");
     let spawn = |worker: &str| {
         Command::new(&exe)
-            .args(["--ignored", "--exact", "guard_job_store::slot_worker"])
+            .args(["--ignored", "--exact", "jobs::slots::tests::guard_job_store::slot_worker"])
             .env(SLOTS_DIR_VAR, &slots_dir)
             .env(LOG_VAR, &log)
             .env(WORKER_VAR, worker)

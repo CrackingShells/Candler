@@ -1,19 +1,18 @@
-#![cfg(test)]
 //! Guards for run planning: that a resume deletes nothing, replays the stored cell and records
 //! every forced deviation. Every check of stored files reads them with `std::fs` and
 //! `serde_json`, never through the planner.
 
-use crate::support;
+use crate::test_support as support;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 
-use candler_core::jobs::dir::JobDir;
-use candler_core::jobs::lock::JobLock;
-use candler_core::runner::plan::{Force, PlanError, PlanMode, plan_runs};
+use crate::jobs::dir::JobDir;
+use crate::jobs::lock::JobLock;
+use crate::runner::plan::{Force, PlanError, PlanMode, plan_runs};
+use crate::test_support::ids::digest_text;
 use candler_schemas::primitives::JobId;
-use candler_test_core::fixtures::ids::digest_text;
 use serde_json::{Value, json};
 use support::run_plan::{
     Facts, Run, attempts_on_disk, experiment, fresh_store, manifest, plan_ctx, resolution,
@@ -382,7 +381,7 @@ fn changes() -> Vec<Change> {
 }
 
 /// A store of two cells whose replicate 1 is sealed valid and whose replicate 2 is to start.
-fn two_cells() -> (tempfile::TempDir, candler_core::store::Store, PathBuf) {
+fn two_cells() -> (tempfile::TempDir, crate::store::Store, PathBuf) {
     let (dir, store, lock) = fresh_store();
     let facts = Facts::base();
     for model in ["m1", "m2"] {
@@ -806,9 +805,9 @@ fn t3_a_file_plans_the_bodies_it_always_planned() {
 /// Bite: read the file's `replicates` again in the plan.
 #[test]
 fn set_replicates_is_honoured() {
-    use crate::support::pins::layers;
-    use candler_core::resolve::config::{Config, UserConfig};
-    use candler_core::resolve::layers::{FileValues, ResolveInput};
+    use crate::resolve::config::{Config, UserConfig};
+    use crate::resolve::layers::{FileValues, ResolveInput};
+    use crate::test_support::pins::layers;
 
     let root = tempfile::tempdir().expect("a temp dir");
     let config = Config::new(
@@ -830,7 +829,7 @@ fn set_replicates_is_honoured() {
     let facts = Facts::base();
     let mut json = serde_json::to_value(resolution(&facts)).expect("JSON");
     json["settings"] = serde_json::to_value(&layers.settings).expect("JSON");
-    let resolved: candler_core::resolve::layers::Resolution =
+    let resolved: crate::resolve::layers::Resolution =
         serde_json::from_value(json).expect("a resolution");
 
     let (_dir, store, lock) = fresh_store();

@@ -13,23 +13,25 @@ use std::str::FromStr as _;
 use std::sync::Arc;
 use std::time::Duration;
 
-use candler_core::isolation::IsolationError;
-use candler_core::isolation::container::mounts::{MountMode, MountSpec};
-use candler_core::isolation::container::run::{RunArgvError, agent_argv as agent_argv_of};
-use candler_core::isolation::docker::{ClientEnv, DockerCli};
-use candler_core::isolation::image::{DockerImageService, ImageAssets, ImageError, ImageService};
-use candler_core::isolation::model::{
+use crate::isolation::IsolationError;
+use crate::isolation::container::mounts::{MountMode, MountSpec};
+use crate::isolation::container::run::{RunArgvError, agent_argv as agent_argv_of};
+use crate::isolation::docker::{ClientEnv, DockerCli};
+use crate::isolation::image::{DockerImageService, ImageAssets, ImageError, ImageService};
+use crate::isolation::model::{
     ContainerPlan, ImageId, ImageRef, Labels, Limits, NetworkName, UserSpec,
 };
-use candler_core::resolve::config::{Config, UserConfig};
-use candler_core::resolve::layers::{FileValues, ResolveInput};
-use candler_core::resolve::preflight::{PreflightError, PreflightStep, ResolveContext, StepReport};
-use candler_core::resolve::steps::ground_truth::GroundTruth;
-use candler_core::runner::evidence::census::census;
-use candler_core::runner::evidence::run::{RunFacts, run_values};
-use candler_core::runner::exec::apply_harness_env;
-use candler_core::runner::plan::{Force, PlanMode, plan_runs};
-use candler_core::supervise::{EventSink, Supervisor};
+use crate::resolve::config::{Config, UserConfig};
+use crate::resolve::layers::{FileValues, ResolveInput};
+use crate::resolve::preflight::{PreflightError, PreflightStep, ResolveContext, StepReport};
+use crate::resolve::steps::ground_truth::GroundTruth;
+use crate::runner::evidence::census::census;
+use crate::runner::evidence::run::{RunFacts, run_values};
+use crate::runner::exec::apply_harness_env;
+use crate::runner::plan::{Force, PlanMode, plan_runs};
+use crate::supervise::{EventSink, Supervisor};
+use crate::test_support::events::Silent;
+use crate::test_support::ids::digest_of;
 use candler_harness::driver::HarnessDriver;
 use candler_harness::reader::{FrameIn, TraceReader};
 use candler_harness::spec::{Cell, CommandSpec, Workspace};
@@ -40,14 +42,12 @@ use candler_schemas::primitives::{FieldPath, JobId, RunKey};
 use candler_schemas::raw::{FrameData, RawFrame, RawRef};
 use candler_schemas::trace::EndedBy;
 use candler_schemas::values::{JsonValue, ResolvedValue};
-use candler_test_core::fakes::events::Silent;
-use candler_test_core::fixtures::ids::digest_of;
 use flate2::read::MultiGzDecoder;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::support;
+use crate::test_support as support;
 
 /// The text the token variable carries in the reference argv.
 pub const DUMMY_TOKEN: &str = "dummy-token-0001";

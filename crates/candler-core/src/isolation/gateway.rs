@@ -1219,7 +1219,7 @@ fn signals_of(log: &str, run: &RunKey, tag: &str) -> Vec<GatewaySignal> {
 /// exactly those two strings. Whatever else a line carries is dropped, and a line that is not
 /// exactly one of these shapes is dropped whole.
 #[must_use]
-pub fn census_of(log: &str, run: &RunKey, tag: &str) -> Vec<u8> {
+pub(crate) fn census_of(log: &str, run: &RunKey, tag: &str) -> Vec<u8> {
     let wanted_run = format!("run={run}");
     let wanted_tag = format!("tag={tag}");
     let mut out = Vec::new();
@@ -1276,7 +1276,7 @@ pub fn census_of(log: &str, run: &RunKey, tag: &str) -> Vec<u8> {
 /// `context_start` event kind, with the index of its line in the stream. A run none of whose
 /// requests carried tools has none.
 #[must_use]
-pub fn census_context(stream: &[u8]) -> Option<(u64, EventKind)> {
+pub(crate) fn census_context(stream: &[u8]) -> Option<(u64, EventKind)> {
     let (frame, _, context) = gateway_records(stream)
         .filter_map(|(frame, record)| {
             let GatewayRecord::Context { seq, context } = record else {

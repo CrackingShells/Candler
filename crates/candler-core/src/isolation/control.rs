@@ -135,7 +135,7 @@ impl ControlSpec {
 
     /// The arguments of `docker`, from `run` to the end of the command.
     #[must_use]
-    pub fn args(&self) -> Vec<String> {
+    pub(crate) fn args(&self) -> Vec<String> {
         let mut args = vec![String::from("run"), String::from("--rm")];
         if self.detach {
             args.push(String::from("-d"));
@@ -186,7 +186,7 @@ impl ControlSpec {
 /// # Errors
 /// [`DockerError::Failed`] when the command's own `timeout` ended it (exit 124), for another exit,
 /// a signal, or an end the container did not make on its own.
-pub fn outcome(captured: Captured) -> Result<Vec<u8>, DockerError> {
+pub(crate) fn outcome(captured: Captured) -> Result<Vec<u8>, DockerError> {
     if !matches!(captured.exit.ended, Ended::Exited) {
         return Err(DockerError::Failed {
             detail: String::from("the control container did not end on its own"),

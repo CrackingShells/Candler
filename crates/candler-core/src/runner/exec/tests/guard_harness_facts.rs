@@ -1,4 +1,3 @@
-#![cfg(test)]
 //! Guards for the harness facts the core takes from the driver: the version of the harness, the
 //! gateway and state variables of the container, the census, and the `comparable` of the repo's
 //! experiment files.
@@ -11,13 +10,13 @@ use std::path::PathBuf;
 use std::str::FromStr as _;
 use std::sync::Arc;
 
-use candler_core::isolation::IsolationError;
-use candler_core::isolation::container::mounts::{MountError, MountMode, MountSpec};
-use candler_core::isolation::container::run::RunArgvError;
-use candler_core::isolation::image::ImageError;
-use candler_core::runner::evidence::census::{CensusError, census};
-use candler_core::runner::exec::spawn::live_observer;
-use candler_core::supervise::spawn::FrameObserver as _;
+use crate::isolation::IsolationError;
+use crate::isolation::container::mounts::{MountError, MountMode, MountSpec};
+use crate::isolation::container::run::RunArgvError;
+use crate::isolation::image::ImageError;
+use crate::runner::evidence::census::{CensusError, census};
+use crate::runner::exec::spawn::live_observer;
+use crate::supervise::spawn::FrameObserver as _;
 use candler_harness::driver::{DriverError, HarnessDriver, Plan};
 use candler_harness::reader::TraceReader;
 use candler_harness::spec::{
@@ -32,7 +31,7 @@ use candler_schemas::raw::{FrameData, RawFrame, StreamName};
 use candler_schemas::trace::{EndedBy, Session};
 use serde_json::{Value, json};
 
-use crate::support::harness_facts as facts;
+use crate::test_support::harness_facts as facts;
 
 /// What cf3de30 recorded, as one JSON value.
 fn recorded(relative: &str) -> Value {
@@ -444,7 +443,7 @@ fn harness_env_start_argv_equals_baseline() {
     for (interactive, key) in [(false, "headless_start"), (true, "interactive_start")] {
         let mut plan = scene.plan.clone();
         plan.interactive = interactive;
-        let argv: Vec<String> = candler_core::isolation::container::run::start_argv(&plan, &cid)
+        let argv: Vec<String> = crate::isolation::container::run::start_argv(&plan, &cid)
             .into_iter()
             .map(|word| {
                 if word == id {

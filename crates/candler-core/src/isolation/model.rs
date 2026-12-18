@@ -54,7 +54,7 @@ pub struct NetworkName(String);
 impl NetworkName {
     /// The network of `job`.
     #[must_use]
-    pub fn for_job(job: &JobId) -> Self {
+    pub(crate) fn for_job(job: &JobId) -> Self {
         Self(format!("candler-{}-net", Self::short(job)))
     }
 
@@ -62,7 +62,7 @@ impl NetworkName {
     /// upstream on it, and the agent's container joins it only when its cell asks for
     /// `isolation.network = bridge`.
     #[must_use]
-    pub fn egress_for_job(job: &JobId) -> Self {
+    pub(crate) fn egress_for_job(job: &JobId) -> Self {
         Self(format!("candler-{}-egress", Self::short(job)))
     }
 
@@ -71,7 +71,7 @@ impl NetworkName {
     /// digest>`. It is internal, holds one egress proxy and the agents whose cells carry that
     /// allowlist, and no other. The digest is the sha256 of the canonical entries, one per line.
     #[must_use]
-    pub fn allow_for(job: &JobId, list: &[crate::resolve::steps::egress::HostPort]) -> Self {
+    pub(crate) fn allow_for(job: &JobId, list: &[crate::resolve::steps::egress::HostPort]) -> Self {
         use sha2::{Digest as _, Sha256};
         use std::fmt::Write as _;
 
@@ -90,7 +90,7 @@ impl NetworkName {
 
     /// Whether this is one of the networks of `job`: its internal, egress or an allow network.
     #[must_use]
-    pub fn belongs_to(&self, job: &JobId) -> bool {
+    pub(crate) fn belongs_to(&self, job: &JobId) -> bool {
         let prefix = format!("candler-{}-", Self::short(job));
         self.0.strip_prefix(prefix.as_str()).is_some_and(|rest| {
             rest == "net"
@@ -511,7 +511,7 @@ impl GatewayHandle {
     /// The tag of one run: the first 32 hex characters of sha256 over the job's secret, a zero
     /// byte and the run key. An agent that does not hold the secret cannot name another run's tag.
     #[must_use]
-    pub fn run_tag(&self, run: &RunKey) -> String {
+    pub(crate) fn run_tag(&self, run: &RunKey) -> String {
         use sha2::{Digest as _, Sha256};
         use std::fmt::Write as _;
 

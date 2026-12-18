@@ -138,7 +138,7 @@ pub struct JobDir {
 impl JobDir {
     /// The directory `path` of the job `job`.
     #[must_use]
-    pub const fn new(job: JobId, path: PathBuf) -> Self {
+    pub(crate) const fn new(job: JobId, path: PathBuf) -> Self {
         Self { job, path }
     }
 
