@@ -5,6 +5,7 @@
 //! docker of `support/cli_run.rs`: what the registry chose is read from what the fake was asked
 //! and from what the run left in the store.
 #![cfg(test)]
+use candler_test_std::lock::is_held;
 use candler_test_std::wait::poll;
 
 use crate::support::cli_run;
@@ -15,7 +16,6 @@ use std::process::{Command, Output};
 use std::time::Duration;
 
 use candler_core::jobs::dir::JobDir;
-use candler_core::jobs::lock::{JobLock, LockState};
 use candler_core::store::layout::StoreLayout;
 use candler_schemas::primitives::JobId;
 use cli_run::{World, world};
@@ -156,7 +156,7 @@ fn registry_selects_the_driver_skills_and_base_context_by_name() {
     let events = dir.path().join("events.jsonl");
     let ended = poll(Duration::from_secs(90), || {
         fs::read_to_string(&events).is_ok_and(|text| text.contains("job.ended"))
-            && JobLock::probe(&dir).expect("a probe") == LockState::Free
+            && !is_held(dir.path())
     });
     assert!(ended, "the job ends\ncalls:\n{}", world.calls());
     let calls = world.calls();

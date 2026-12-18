@@ -1,5 +1,6 @@
 //! The pieces of the input-seam guard: the two input trees, the fixture plug-in set up beside a
 //! [`World`], an environment for the plug-in, an independent sha256, and the scans for a canary.
+use candler_test_std::lock::is_held;
 use candler_test_std::wait::poll;
 
 use std::collections::BTreeMap;
@@ -11,7 +12,6 @@ use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
 use candler_core::jobs::dir::JobDir;
-use candler_core::jobs::lock::{JobLock, LockState};
 use candler_core::store::layout::StoreLayout;
 use candler_schemas::primitives::JobId;
 use candler_test_core::fixtures::env::evaluator_env;
@@ -212,7 +212,7 @@ pub fn finish(world: &World, out: &Output) -> JobId {
     let events = dir.path().join("events.jsonl");
     let ended = poll(Duration::from_secs(90), || {
         fs::read_to_string(&events).is_ok_and(|text| text.contains("job.ended"))
-            && JobLock::probe(&dir).unwrap() == LockState::Free
+            && !is_held(dir.path())
     });
     assert!(ended, "the job ends\ncalls:\n{}", world.calls());
     id

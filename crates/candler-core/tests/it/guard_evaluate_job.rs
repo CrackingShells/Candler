@@ -15,11 +15,11 @@ use std::fs;
 use std::time::Duration;
 
 use candler_core::evaluation::engine::RunSelection;
-use candler_core::jobs::lock::{JobLock, LockState};
 use candler_core::jobs::lost::{JobLiveness, classify};
 use candler_core::jobs::model::{EvaluateSpec, JobSpecFile};
 use candler_core::store::Store;
 use candler_schemas::execution::{EventPayload, JobEnd};
+use candler_test_std::lock::is_held;
 use job_evaluate::{EvalRig, end_of, events_of, wait_exit};
 use serde_json::Value;
 use support::job_runtime::job_spec;
@@ -213,7 +213,7 @@ async fn e1_the_evaluate_job_ends_with_one_outcome_event_per_committed_record() 
         .map(|path| path.as_str().expect("a path").to_owned())
         .collect();
     assert_eq!(named, files.into_iter().collect::<BTreeSet<_>>());
-    assert_eq!(JobLock::probe(&dir).expect("a probe"), LockState::Free);
+    assert!(!is_held(dir.path()));
     assert_eq!(
         classify(&dir).expect("a class"),
         JobLiveness::Ended(JobEnd::Completed)
@@ -283,7 +283,7 @@ fn assert_failed_before_any_process(rig: &EvalRig, dir: &candler_core::jobs::dir
         .unwrap_or_default();
     assert!(records.is_empty(), "a process record: {records:?}");
     assert_eq!(pool_outcomes(&rig.store).0, Vec::<String>::new(), "no file");
-    assert_eq!(JobLock::probe(dir).expect("a probe"), LockState::Free);
+    assert!(!is_held(dir.path()));
     assert!(
         rig.returned()["error"].is_string(),
         "the supervisor returned an error: {}",
@@ -425,7 +425,7 @@ async fn e3_a_lost_evaluate_job_is_recovered_and_its_evaluator_is_reaped() {
         !gone(python, &tracked[0].1),
         "the evaluator outlives its supervisor"
     );
-    assert_eq!(JobLock::probe(&dir).expect("a probe"), LockState::Free);
+    assert!(!is_held(dir.path()));
     assert_eq!(end_of(&events_of(&dir)), None, "no `job.ended`");
     assert_eq!(classify(&dir).expect("a class"), JobLiveness::Lost);
 

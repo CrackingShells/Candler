@@ -3,6 +3,7 @@
 //! one of `candler run` (a PATH-fake docker client), with the `pool` plug-in of the engine guards.
 #![cfg(test)]
 #![cfg(unix)]
+use candler_test_std::lock::is_held;
 use candler_test_std::start::{Start, of};
 use candler_test_std::wait::{poll, until};
 
@@ -19,7 +20,6 @@ use std::time::{Duration, Instant};
 
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::events::{JobEvents, TailPos};
-use candler_core::jobs::lock::{JobLock, LockState};
 use candler_core::jobs::runtime::TEARDOWN_BOUND;
 use candler_core::store::layout::StoreLayout;
 use candler_schemas::execution::{EventPayload, JobEnd};
@@ -455,11 +455,7 @@ fn e1_ctrl_c_ends_the_evaluate_job_killed() {
     let evaluator_start = of(evaluator);
     let job: JobId = err.lines().next().unwrap().parse().unwrap();
     let dir = JobDir::open(&StoreLayout::new(&world.store()), &job).unwrap();
-    assert_eq!(
-        JobLock::probe(&dir).unwrap(),
-        LockState::Held,
-        "the job is running"
-    );
+    assert!(is_held(dir.path()), "the job is running");
 
     interrupt(child.id());
     let limit = Instant::now() + TEARDOWN_BOUND + Duration::from_secs(30);
@@ -489,11 +485,7 @@ fn e1_ctrl_c_ends_the_evaluate_job_killed() {
         })
         .collect();
     assert_eq!(ends, [JobEnd::Killed], "one job.ended, and it says killed");
-    assert_eq!(
-        JobLock::probe(&dir).unwrap(),
-        LockState::Free,
-        "the lock is free"
-    );
+    assert!(!is_held(dir.path()), "the lock is free");
     until(
         "the evaluator to be gone, or its pid to be another process's",
         Duration::from_secs(30),
@@ -935,7 +927,7 @@ fn e1_a_lost_evaluate_job_is_recovered_with_no_docker_on_the_path() {
     until(
         "the lock of the lost job to be free",
         Duration::from_secs(30),
-        || JobLock::probe(&dir).unwrap() == LockState::Free,
+        || !is_held(dir.path()),
     );
     assert_eq!(
         of(evaluator),
@@ -983,11 +975,7 @@ fn e1_a_lost_evaluate_job_is_recovered_with_no_docker_on_the_path() {
         )),
         "the job ended failed"
     );
-    assert_eq!(
-        JobLock::probe(&dir).unwrap(),
-        LockState::Free,
-        "the lock is free"
-    );
+    assert!(!is_held(dir.path()), "the lock is free");
     let ps = candler(&world, &project)
         .env("PATH", &no_docker)
         .arg("ps")

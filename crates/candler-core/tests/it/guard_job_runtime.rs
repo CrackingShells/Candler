@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 use candler_core::isolation::docker::{ClientEnv, DockerCli};
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::events::{JobEvents, TailPos};
-use candler_core::jobs::lock::{JobLock, LockState};
 use candler_core::jobs::lost::{JobLiveness, classify};
 use candler_core::jobs::model::{JobCause, JobControl};
 use candler_core::jobs::runtime::session::reap_lost_jobs;
@@ -24,6 +23,7 @@ use candler_core::runner::evidence::provenance::EvalInfra;
 use candler_core::store::Store;
 use candler_core::supervise::Supervisor;
 use candler_schemas::execution::{EventPayload, JobEnd, JobState};
+use candler_test_std::lock::is_held;
 use candler_test_std::start::{Start, of};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -161,7 +161,7 @@ fn b32_sigterm_seals_killed() {
     let mut own_group = Bystander::spawn(&work.path().join("bystander-own"), true);
 
     // The control: while the job runs, its lock is held and its log has no `job.ended`.
-    assert_eq!(JobLock::probe(&dir).expect("a probe"), LockState::Held);
+    assert!(is_held(dir.path()));
     assert_eq!(classify(&dir).expect("a class"), JobLiveness::Running);
     assert_eq!(kinds_of(&dir).1, None);
     assert!(!work.path().join("killed-seen").exists());
@@ -196,7 +196,7 @@ fn b32_sigterm_seals_killed() {
     assert_eq!(kinds.first().map(String::as_str), Some("job.started"));
     assert_eq!(kinds.last().map(String::as_str), Some("job.ended"));
     assert_eq!(end, Some(JobEnd::Killed));
-    assert_eq!(JobLock::probe(&dir).expect("a probe"), LockState::Free);
+    assert!(!is_held(dir.path()));
     assert_eq!(
         classify(&dir).expect("a class"),
         JobLiveness::Ended(JobEnd::Killed)
