@@ -115,7 +115,7 @@ const fn kind_text(kind: PendingKind) -> &'static str {
 /// The record of the session controls a session run relied on: where it is below the store root,
 /// and the digest of its bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ControlRef {
+pub(crate) struct ControlRef {
     /// The record's path relative to the store root, `/`-separated.
     pub path: String,
     /// The digest of the record's bytes.

@@ -37,7 +37,7 @@ pub(crate) enum ControlNetwork {
 
 /// A control container: its image, limits, network and command.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ControlSpec {
+pub(crate) struct ControlSpec {
     image: String,
     limits: HardLimits,
     network: ControlNetwork,

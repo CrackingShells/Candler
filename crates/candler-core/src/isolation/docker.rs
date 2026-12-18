@@ -522,7 +522,7 @@ impl DockerCli {
     ///
     /// # Errors
     /// [`DockerError::Failed`] when the client cannot be built or run.
-    pub async fn control(
+    pub(crate) async fn control(
         &self,
         spec: &ControlSpec,
         deadline: Duration,

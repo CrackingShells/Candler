@@ -86,7 +86,7 @@ impl Runtime {
 }
 
 /// The job's gateway: the service that talks to it and the handle of the running container.
-pub struct JobGateway {
+pub(crate) struct JobGateway {
     // TRAIT_OBJECT: the service is the gateway container, or a fake in tests
     /// The service.
     pub service: Arc<dyn Gateway>,

@@ -205,7 +205,7 @@ impl DockerIsolation {
 
     /// The guard that destroys the run's containers.
     #[must_use]
-    pub fn guard(&self) -> Arc<ContainerGuard> {
+    pub(crate) fn guard(&self) -> Arc<ContainerGuard> {
         Arc::clone(&self.guard)
     }
 }

@@ -38,9 +38,10 @@ use crate::test_support::scan::assert_clean;
 
 use super::gates::{
     ENV_AGENT, ENV_JOB, ENV_SIDECAR, ENV_STORE, ENV_TOKEN, ENV_WORK, TEST_LABEL, daemon_up,
-    gates_body, job_spec, label_of, labelled, make_certs, marked, network_exists,
-    require_python_image, run_fake, run_key, running, services,
+    gates_body, label_of, labelled, make_certs, marked, network_exists, require_python_image,
+    run_fake, run_key, running,
 };
+use crate::test_support::job_runtime::{job_spec, services};
 use crate::test_support::test_image::{SIDECAR_CONTEXT, TESTAGENT_CONTEXT, TestImage};
 
 /// How long the supervisor child may take to start the gateway and the agent.

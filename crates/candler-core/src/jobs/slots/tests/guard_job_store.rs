@@ -200,7 +200,11 @@ fn slots_are_never_over_granted() {
     let exe = std::env::current_exe().expect("this test binary");
     let spawn = |worker: &str| {
         Command::new(&exe)
-            .args(["--ignored", "--exact", "jobs::slots::tests::guard_job_store::slot_worker"])
+            .args([
+                "--ignored",
+                "--exact",
+                "jobs::slots::tests::guard_job_store::slot_worker",
+            ])
             .env(SLOTS_DIR_VAR, &slots_dir)
             .env(LOG_VAR, &log)
             .env(WORKER_VAR, worker)

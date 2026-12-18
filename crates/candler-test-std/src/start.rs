@@ -38,6 +38,32 @@ pub fn of(pid: u32) -> Start {
     read(pid).unwrap_or(Start::Unavailable)
 }
 
+/// Whether the process `pid` is gone: the system reports no start for it, or the start it reports
+/// is not the one `same` accepts (the number was taken by another process), or it is a zombie, a
+/// process that has exited and waits for a parent to reap it. A zombie keeps its start time, and
+/// under a PID 1 that does not reap (a container started without `--init`) it stays one.
+#[must_use]
+pub fn gone_unless(pid: u32, same: impl Fn(&Start) -> bool) -> bool {
+    let now = of(pid);
+    now == Start::Unavailable || !same(&now) || is_zombie(pid)
+}
+
+/// [`gone_unless`] for the process that started at `before`.
+#[must_use]
+pub fn gone(pid: u32, before: &Start) -> bool {
+    gone_unless(pid, |now| now == before)
+}
+
+/// Whether `/proc/<pid>/stat` gives the state `Z`. The state is the first field after the last
+/// `)`, since the command name may hold one. No `/proc` (macOS) reads as not a zombie.
+fn is_zombie(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+        stat.rsplit_once(')')
+            .and_then(|(_, rest)| rest.split_whitespace().next())
+            .is_some_and(|state| state == "Z")
+    })
+}
+
 #[cfg(target_os = "linux")]
 fn read(pid: u32) -> Option<Start> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;

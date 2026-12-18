@@ -18,13 +18,13 @@ use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_schemas::execution::JobEnd;
 use candler_schemas::primitives::Marker;
 use candler_schemas::process::ProcessStart;
-use candler_test_std::start::{Start, of};
+pub use candler_test_std::start::gone;
+use candler_test_std::start::{Start, gone_unless, of};
 use candler_test_std::wait::HANG;
 
 use super::start::is_recorded_start;
 use futures::future::BoxFuture;
-use rustix::io::Errno;
-use rustix::process::{Pid, Signal, kill_process, test_kill_process};
+use rustix::process::{Pid, Signal, kill_process};
 
 use super::process::{await_trap, trapping_argv};
 use super::run_plan::{Facts, experiment, resolution};
@@ -130,39 +130,9 @@ impl Drop for HeldChild {
     }
 }
 
-/// Whether the process `pid` is gone, as the system answers a signal-0 probe, or is another
-/// process than the one that started at `before`, or is a zombie: a process that has exited and
-/// waits for a parent to reap it. A zombie answers the probe and keeps its start time, and under a
-/// PID 1 that does not reap (a container started without `--init`) it stays one.
-pub fn gone(pid: u32, before: &Start) -> bool {
-    gone_unless(pid, || of(pid) == *before)
-}
-
 /// [`gone`] for a process that a record names: the start the record holds is the one it had.
 pub fn gone_as_recorded(pid: u32, recorded: &ProcessStart) -> bool {
-    gone_unless(pid, || is_recorded_start(&of(pid), recorded))
-}
-
-/// Whether `pid` is gone by the signal-0 probe, or is not the process `same` says it is, or is a
-/// zombie.
-fn gone_unless(pid: u32, same: impl Fn() -> bool) -> bool {
-    let Some(target) = i32::try_from(pid).ok().and_then(Pid::from_raw) else {
-        return true;
-    };
-    match test_kill_process(target) {
-        Ok(()) => !same() || is_zombie(pid),
-        Err(error) => error == Errno::SRCH,
-    }
-}
-
-/// Whether `/proc/<pid>/stat` gives the state `Z`. The state is the first field after the last
-/// `)`, since the command name may hold one. No `/proc` (macOS) reads as not a zombie.
-fn is_zombie(pid: u32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
-        stat.rsplit_once(')')
-            .and_then(|(_, rest)| rest.split_whitespace().next())
-            .is_some_and(|state| state == "Z")
-    })
+    gone_unless(pid, |now| is_recorded_start(now, recorded))
 }
 
 /// The path of an absolute `perl`, from `PATH` or the usual places.

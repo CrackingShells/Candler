@@ -34,7 +34,7 @@ pub struct InputDigest {
 
 /// What the run was given.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Inputs {
+pub(crate) struct Inputs {
     /// The digest of every input file.
     pub digests: Vec<InputDigest>,
 }

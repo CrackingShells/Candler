@@ -184,7 +184,7 @@ impl ContainerGuard {
     /// A guard that reads and destroys through the docker client `cli`. This is how the runtime
     /// builds one: the destroy half of `cli` is given to no other holder.
     #[must_use]
-    pub fn over_docker(cli: &DockerCli, view: Arc<dyn JobView>) -> Self {
+    pub(crate) fn over_docker(cli: &DockerCli, view: Arc<dyn JobView>) -> Self {
         Self::new(
             Arc::new(cli.destroyer()),
             Arc::new(cli.clone()), // BORROW: .clone() gives the guard its own client
@@ -281,7 +281,8 @@ impl ContainerGuard {
     /// Destroys `container` of the lost job `proof` is for, by the same rule as
     /// [`ContainerGuard::destroy`] within [`SweepScope::Lost`]. The job must have no
     /// `job.ended` at each check.
-    pub fn destroy_lost<'a>(
+    #[cfg(test)]
+    pub(crate) fn destroy_lost<'a>(
         &'a self,
         container: &'a ContainerRef,
         proof: &'a LostProof,
