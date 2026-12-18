@@ -28,7 +28,7 @@ from `candler-schemas`. Layering is [R01 §Workspace](../../__design__/architect
 | `isolation::docker` | What a consumer that hosts a job meets of the docker client: `DockerCli` (what `JobHost::docker_cli` returns, built by `new`) with `ClientEnv` (`from_process`), the error `DockerError`, `ExecOutput` (the result of a container command) and `AttachedRun`, the request of a supervised client. Calls and destroy steps are internal. |
 | `isolation::driver` | The two seams to docker: `DockerDriver` (reads and runs; `Gateway::start` and `ContainerGuard::new` take one) and `DestroyDriver` (removes; held by the container guard). |
 | `jobs` | What a consumer that starts, supervises, lists and stops a job meets: `model` (`JobSpec`, `JobSpecFile`, `EvaluateSpec`, `JobBody`, `JobControl`, `JobOutcome`, `JobCause`), `dir` (`JobDir`, `JobError`), `events` (`JobEvents`, `TailPos`), `lost` (`JobLiveness`, `classify`, `RecoverOutcome`, `RecoverReport`), `orchestrate` (`orchestrate_with` runs a job's runs and its two controls, with `OrchestrateError`, `ControlRunner`, `Control`, `Identity`, `Measures`, `Clock`, `DockerHost`, `EnvSecrets` and the `JobHost` closure of its signature), `runtime` (`supervise_entry`, `JobEntry`, `JobServices`, `supervise_evaluate`, `detach`, `reap_one`, `recover_job_dir`, `TEARDOWN_BOUND`, `RuntimeError`, and `launch`: `mint_job_id`, `own_identity`, `spec_digest`) and `slots` (`SlotError`). |
-| `runner` | What a consumer that plans, runs and reads a run meets: `plan` (`plan_runs` with `PlanCtx`, `Force`, `PlanMode`, `Levels` and `PlanOutcome`, `RunPlan`, `ExperimentLock`, `CellId`, the error `PlanError`, and `experiment_of`, `check_cells`), `references` (`resolve_each` and `Resolved`), and the run record of a job: `RunOutcome` with `RunStatus`, `Retry` and `Usage`. `Runtime` is what a job body receives (`JobBody`); its fields, `CellRun` and what it names (`Inputs`, `ControlRef`, `InputDigest`, `EvalInfra`, `JobGateway`) are named by it and stay `pub` until the job rigs of the tests are rewritten. The steps of a run (`exec`: staging, ending, sealing, collecting; `evidence`: input leak, run tree, census) are internal and pinned by tests beside them. |
+| `runner` | What a consumer that plans, runs and reads a run meets: `plan` (`plan_runs` with `PlanCtx`, `Force`, `PlanMode`, `Levels` and `PlanOutcome`, `RunPlan`, `ExperimentLock`, the error `PlanError`, and `experiment_of`, `check_cells`), `references` (`resolve_each` and `Resolved`), and the run record of a job: `RunOutcome` with `RunStatus`, `Retry` and `Usage`. `Runtime` is what a job body receives (`JobBody`); it is opaque, and its `store()` accessor is all a body reads. The steps of a run (`exec`: staging, ending, sealing, collecting; `evidence`: input leak, run tree, census) and the run seal are internal and pinned by tests beside them. |
 
 ## Dev-dependencies
 
@@ -37,24 +37,39 @@ reach the tests only.
 
 ## Guard files
 
-Each file under `tests/` pins one module or seam.
+Each file under `tests/it/` pins one module or seam. They are modules of the one `it` binary.
 
 | File | Pins |
 |---|---|
 | `guard_resolve.rs` | configuration loading, layering and preflight |
+| `guard_resolve_surface.rs` | the split of the budget |
+| `guard_secrets_step.rs` | one check per declared secret, never a value |
+| `guard_settings_out_of_cell.rs` | a setting an experiment file writes reaches the resolver and never the cell |
+| `guard_upstream_ca.rs` | the `gateway.upstream_ca` machine setting |
+| `guard_agent_config.rs` | instruction texts and hooks of a cell: they vary the digest, misuses are refused |
+| `guard_ref_context.rs`, `guard_reference_pin.rs` | the `ref:` build context and the `reference_pin@1` step |
+| `guard_silent_acceptance.rs` | input once accepted and ignored is refused with a code and a pointer |
 | `guard_signal.rs` | the source scan for shared control markers; it never spawns a process (the signal guard is `src/supervise/signal/tests.rs`, the `/proc` reader is `src/supervise/platform/tests.rs`) |
-| `guard_supervise.rs` | records, liveness, events, stops and reaping; it spawns |
+| `guard_detach.rs` | the launcher's wait for a detached supervisor |
+| `guard_spec_file.rs` | the spec file the evaluate supervisor keeps in the job directory; it re-runs the test binary as a child |
 | `guard_frames.rs` | the framing property and the literal frame cases |
 | `guard_store.rs` | what a stopped writer leaves, append-only files, the frozen layout |
+| `guard_transcript.rs` | the rendered transcript of a stored trace |
 | `guard_seams.rs` | one run from spawn to its stored outcomes through a fake harness; it spawns |
-| `guard_legacy_mapping.rs` | legacy runs to run manifests and outcome records, over the mini-corpus |
 | `guard_import_mini.rs` | the import into a store, over the mini-corpus |
 | `guard_golden.rs` | the import of the 240-run golden corpus; both tests are `#[ignore]` |
-| `guard_oracle_mini.rs`, `guard_oracle_aggregates.rs` | the independent oracle over the mini-corpus and over the golden corpus (the second is ignored) |
-| `guard_layering_i1.rs` | the instrument's domain stays out of the core, the harness crate and the schemas |
+| `guard_analysis_report.rs`, `guard_analysis_summary.rs` | the `analyze` report, and the decision summary and spend derived from it |
+| `guard_stats.rs`, `guard_stats_blocking.rs` | the rate algebra of the tally, and the choice of blocks and tests |
+| `guard_test_templates.rs` | the test-support templates kept on disk |
 | `guard_assert_clean.rs` | the scan helper the scan guards share |
 
-`tests/support/` holds the shared helpers, `tests/oracle/` the oracle and its vectors, and
+The guards of the process supervisor, the legacy mapping, the job runtime and orchestration, the
+run steps (plan, exec, session, evidence) and the docker isolation are lib unit tests beside the
+code: `supervise::tests::guard_supervise`, `import::tests::mapping`, `jobs::runtime::tests`,
+`jobs::orchestrate::tests`, `runner::{plan,exec}::tests`, `isolation::{container,image,gateway}::tests`
+and `manifest::compare::tests`. The oracle of the legacy import is `src/test_support/legacy/`.
+
+`tests/it/support/` holds the shared helpers, `tests/oracle/` the oracle scripts and its vectors, and
 `tests/fixtures/` the data ([fixtures/README.md](tests/fixtures/README.md)).
 
 ## Running the guards
@@ -71,5 +86,6 @@ CANDLER_GOLDEN_CORPUS=<corpus> CANDLER_GOLDEN_REPORT=<file> \
   cargo nextest run -p candler-core --run-ignored only -E 'test(/^guard_golden::/)'
 ```
 
-`guard_supervise` and `guard_seams` spawn processes. Run the `supervise::signal` tests of the lib binary first and only spawn when they
+`guard_seams` and `guard_spec_file` of the `it` binary spawn processes, as does
+`supervise::tests::guard_supervise` of the lib. Run the `supervise::signal` tests of the lib binary first and only spawn when they
 pass against unmodified `src/`.
