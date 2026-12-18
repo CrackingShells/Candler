@@ -48,7 +48,9 @@ pub fn gone_unless(pid: u32, same: impl Fn(&Start) -> bool) -> bool {
     now == Start::Unavailable || !same(&now) || is_zombie(pid)
 }
 
-/// [`gone_unless`] for the process that started at `before`.
+/// [`gone_unless`] for the process that started at `before`. A `before` of
+/// [`Start::Unavailable`] reads every pid as gone: read `before` while the process is known to
+/// live, or after the fact only where a live process would have given a start and failed the probe.
 #[must_use]
 pub fn gone(pid: u32, before: &Start) -> bool {
     gone_unless(pid, |now| now == before)
