@@ -20,7 +20,7 @@ graph TD
     evaluation_harness[Evaluation and the harness crates]:::done
     supervise[Supervise]:::done
     jobs[Jobs]:::done
-    third[Third level]:::inprogress
+    third[Third level]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -34,7 +34,7 @@ graph TD
 | `evaluation_harness.md` | 📄 Leaf Task | ✅ Done |
 | `supervise.md` | 📄 Leaf Task | ✅ Done |
 | `jobs.md` | 📄 Leaf Task | ✅ Done |
-| `third/` | 📁 Directory | 🔄 In Progress |
+| `third/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

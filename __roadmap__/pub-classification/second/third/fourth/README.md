@@ -15,7 +15,7 @@ No item stays `pub` only because a test rig builds it by hand.
 ## Status
 ```mermaid
 graph TD
-    close[Close]:::inprogress
+    close[Close]:::done
     rigs[Rigs: the tests/it job rigs and the items held for them]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -27,7 +27,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `close/` | 📁 Directory | 🔄 In Progress |
+| `close/` | 📁 Directory | ✅ Done |
 | `rigs.md` | 📄 Leaf Task | ✅ Done |
 
 ## Amendment Log

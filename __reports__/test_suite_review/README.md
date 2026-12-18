@@ -17,6 +17,25 @@ the suite.
 
 Leaf reports are in [leaves/](leaves/), seam and leaf reviews in [reviews/](reviews/).
 
+### The pub classification campaign (`__roadmap__/pub-classification/`)
+
+| Leaf report | What it classifies |
+|---|---|
+| [pub_class_inputs_v0.md](leaves/pub_class_inputs_v0.md) | `resolve`, `experiment`, `manifest` |
+| [pub_class_data_v0.md](leaves/pub_class_data_v0.md) | `store`, `import`, `frames`, `tree`, `trace` |
+| [pub_class_isolation_container_v0.md](leaves/pub_class_isolation_container_v0.md) | `isolation::container`, the pilot that sized the isolation leaves |
+| [pub_class_evaluation_harness_v0.md](leaves/pub_class_evaluation_harness_v0.md) | `evaluation`, candler-harness and the two drivers |
+| [pub_class_supervise_v0.md](leaves/pub_class_supervise_v0.md) | `supervise` |
+| [pub_class_jobs_v0.md](leaves/pub_class_jobs_v0.md) | `jobs` |
+| [pub_class_runner_v0.md](leaves/pub_class_runner_v0.md) | `runner` |
+| [pub_class_isolation_gateway_v0.md](leaves/pub_class_isolation_gateway_v0.md) | `isolation::{gateway, docker, control}` |
+| [pub_class_isolation_model_image_v0.md](leaves/pub_class_isolation_model_image_v0.md) | `isolation::{model, image}` and the top-level items |
+| [pub_class_amendment_a1_v0.md](leaves/pub_class_amendment_a1_v0.md) | A1: the rigs leaf, the D2 ruling that let e2e guards move into the lib |
+| [pub_class_rigs_v0.md](leaves/pub_class_rigs_v0.md) | the `tests/it` job rigs and the items held for them: the map, agent A and the final passes |
+| [pub_class_rigs_b_v0.md](leaves/pub_class_rigs_b_v0.md) | rigs agent B: the real-Docker guards into the lib |
+| [pub_class_rigs_c_v0.md](leaves/pub_class_rigs_c_v0.md) | rigs agent C: the start-time reader and the harness crates' edge to core |
+| [pub_class_campaign_close_v0.md](leaves/pub_class_campaign_close_v0.md) | the close: spend against the plan, cost per row, the CI edit, surfaced decisions, the PR body |
+
 ## Status
 
 - Review done, read-only, at origin/main `c69fff62`.
@@ -25,4 +44,5 @@ Leaf reports are in [leaves/](leaves/), seam and leaf reviews in [reviews/](revi
 - The interlude designed in 04 (roadmap `__roadmap__/test-suite-interlude/`) landed on branch `claude/test-suite-interlude-clean`, not yet pushed: test support lives in `candler-test-std`, `candler-test-driver` and `candler-test-core`; candler-core's `test-support` feature, its dev-dependency on itself and the items gated on them are gone; the schema drift tooling is compiled only for tests; the signal guard decides over read facts; the test-only supervisor seams are deleted. The close report is `leaves/interlude_close_v0.md`.
 - The interlude landed on main by #95 (`6e3e8cc4`).
 - Open from the interlude: the `pub` items whose only users outside their crate are tests (`leaves/pub_inventory_v0.md`) are design input, not defects. The second interlude designed in 05 (roadmap `__roadmap__/test-suite-interlude-2/`) landed on branch `test/pub-classification`, not yet pushed. The criterion is in architecture.md "What a crate exposes". candler-core has a `cfg(test)` `test_support` module whose files are one source for the crate, its integration tests and candler-test-core. `analysis` is classified: 27 items private, 2 dead items deleted, 15 `Report` field types ruled internal and deferred (D1). Execution cost ≈ $8.9 against $29 estimated. The close report `leaves/pub_class_close_v0.md` measures the cost per row and shapes the later campaign (462 core rows, 16 harness rows, an `isolation` pilot, the `Report` opacity leaf with M7b).
-- Next: the later classification campaign shaped in `leaves/pub_class_close_v0.md`, and campaign 2 as proposed in 03.
+- The later classification campaign (roadmap `__roadmap__/pub-classification/`) is done on branch `test/pub-classification`, not yet pushed: every test-only `pub` row of candler-core and the harness crates has a verdict; about 500 declarations are private and 23 dead items deleted; candler-core's real-Docker guards live in lib `tests::e2e` modules and the CI files list and run them; the harness crates no longer dev-depend on candler-core. Spend and the PR body: `leaves/pub_class_campaign_close_v0.md`.
+- Next: campaign 2 as proposed in 03.

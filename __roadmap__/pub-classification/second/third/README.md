@@ -20,7 +20,7 @@ graph TD
     runner[Runner]:::done
     isolation_gateway[Isolation: gateway, docker, control]:::done
     isolation_model_image[Isolation: model, image]:::done
-    fourth[Fourth level: the job rigs]:::inprogress
+    fourth[Fourth level: the job rigs]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -34,7 +34,7 @@ graph TD
 | `runner.md` | 📄 Leaf Task | ✅ Done |
 | `isolation_gateway.md` | 📄 Leaf Task | ✅ Done |
 | `isolation_model_image.md` | 📄 Leaf Task | ✅ Done |
-| `fourth/` | 📁 Directory | 🔄 In Progress |
+| `fourth/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

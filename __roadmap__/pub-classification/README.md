@@ -78,7 +78,7 @@ graph TD
     inputs[Inputs: resolve, experiment, manifest]:::done
     data[Data: store, import, frames, tree, trace]:::done
     isolation_container[Isolation pilot: container]:::done
-    second[Second level]:::inprogress
+    second[Second level]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -92,7 +92,7 @@ graph TD
 | `inputs.md` | 📄 Leaf Task | ✅ Done |
 | `data.md` | 📄 Leaf Task | ✅ Done |
 | `isolation_container.md` | 📄 Leaf Task | ✅ Done |
-| `second/` | 📁 Directory | 🔄 In Progress |
+| `second/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

@@ -7,16 +7,16 @@
 - [ ] `[cmd]` `for b in inputs data isolation_container evaluation_harness supervise jobs runner isolation_gateway isolation_model_image rigs; do git log --merges --format=%s test/pub-classification | grep -Fqx "merge(test-suite): keep only the API of $b public" || echo missing $b; done` prints nothing (A1)
 - [ ] Every verifier's findings are fixed or ruled out
 **Success Gates**:
-- ⬜ `[cmd]` `git fetch` done; if `origin/main` moved, it is merged in by a merge commit and every leaf filter re-ran
-- ⬜ `[run]` `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` and `cargo check --target x86_64-unknown-linux-gnu --workspace --all-targets` pass on the tip
-- ⬜ `[run]` One full `cargo nextest run --workspace` passes on the tip; the report gives passed and skipped counts against the base `ef50f66e` (836 passed, 31 skipped) and names the difference by leaf
-- ⬜ `[run]` Under the Docker lock, one `--run-ignored only` run passes of the `# filter:` of the edited `.config/e2e-guards.txt` over the lib and `it` binaries (A3)
-- ⬜ `[cmd]` The coordinator's CI edit (A3): `.config/e2e-guards.txt` lists every real-Docker guard, lib and `it`, under one `# filter:` that the serial override of `.config/nextest.toml` repeats; `ci.yml` and `container-e2e.yml` list and run `--lib --test it`; the Gates job's listing step, run locally, prints no difference (b09 aside on a Mac)
-- ⬜ `__reports__/test_suite_review/leaves/pub_class_campaign_close_v0.md` gives each leaf's spend measured from its transcripts with `__reports__/agent-token-costs/scripts/spend.py` against its estimate, the cost per row by route and for the Docker groups, the rows per verdict across the campaign, and what the campaign surfaced for its owners
-- ⬜ `__reports__/test_suite_review/README.md` has a row for each leaf report and a status line for the campaign
-- ⬜ `dirtree-rdm validate` passes on every README and leaf of this campaign
-- ⬜ No leaf worktree, leaf `target/`, Docker lock, campaign image or leaf branch is left
-- ⬜ The PR body covers the whole branch (interlude 2 and this campaign), speaks from outside (why, changes, hard parts, not covered, observations), has a title of at most 66 characters, and sits in the close report; it names the CI edit the branch makes (the e2e-guards lines, the nextest serial group, both workflows running the lib binary, which also brings the trace-context guard back under CI); nothing is pushed until Eliott says so
+- ✅ `[cmd]` `git fetch` done; if `origin/main` moved, it is merged in by a merge commit and every leaf filter re-ran
+- ✅ `[run]` `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` and `cargo check --target x86_64-unknown-linux-gnu --workspace --all-targets` pass on the tip
+- ✅ `[run]` One full `cargo nextest run --workspace` passes on the tip; the report gives passed and skipped counts against the base `ef50f66e` (836 passed, 31 skipped) and names the difference by leaf
+- ✅ `[run]` Under the Docker lock, one `--run-ignored only` run passes of the `# filter:` of the edited `.config/e2e-guards.txt` over the lib and `it` binaries (A3)
+- ✅ `[cmd]` The coordinator's CI edit (A3): `.config/e2e-guards.txt` lists every real-Docker guard, lib and `it`, under one `# filter:` that the serial override of `.config/nextest.toml` repeats; `ci.yml` and `container-e2e.yml` list and run `--lib --test it`; the Gates job's listing step, run locally, prints no difference (b09 aside on a Mac)
+- ✅ `__reports__/test_suite_review/leaves/pub_class_campaign_close_v0.md` gives each leaf's spend measured from its transcripts with `__reports__/agent-token-costs/scripts/spend.py` against its estimate, the cost per row by route and for the Docker groups, the rows per verdict across the campaign, and what the campaign surfaced for its owners
+- ✅ `__reports__/test_suite_review/README.md` has a row for each leaf report and a status line for the campaign
+- ✅ `dirtree-rdm validate` passes on every README and leaf of this campaign
+- ✅ No leaf worktree, leaf `target/`, Docker lock, campaign image or leaf branch is left
+- ✅ The PR body covers the whole branch (interlude 2 and this campaign), speaks from outside (why, changes, hard parts, not covered, observations), has a title of at most 66 characters, and sits in the close report; it names the CI edit the branch makes (the e2e-guards lines, the nextest serial group, both workflows running the lib binary, which also brings the trace-context guard back under CI); nothing is pushed until Eliott says so
 **References**: [pub_class_close_v0](../../../../../../__reports__/test_suite_review/leaves/pub_class_close_v0.md) — the interlude's measure and the projection this campaign is judged against; the leaf reports `__reports__/test_suite_review/leaves/pub_class_*_v0.md`; `__reports__/agent-token-costs/scripts/spend.py`
 **Reuses**: the leaf reports and transcripts
 **Removes**: the leaf worktrees, their `target/` dirs and branches
