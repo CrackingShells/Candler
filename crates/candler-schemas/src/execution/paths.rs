@@ -56,7 +56,8 @@ pub const PROMPT_TEMPLATE: &str = "prompt.template";
 /// A cell value: the values the template is filled with.
 pub const PROMPT_VALUES: &str = "prompt.values";
 
-/// A cell value, derived: the local image id.
+/// A cell value: the local image id the image step derives, or the image the experiment file or
+/// an argument sets in its place.
 pub const ISOLATION_IMAGE: &str = "isolation.image";
 
 /// A cell value: `bridge` or the internal default.
