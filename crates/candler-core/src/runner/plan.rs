@@ -271,9 +271,10 @@ pub enum PlanError {
     },
     /// One stored cell answers several cells of the experiment that no stored cell holds by its
     /// own pins: those levels share its references' paths and tags and resolve to other commits
-    /// or content. `--force` accepts a moved pin but does not choose among the cells.
+    /// or content, which a stored cell compares as facts, not as identity. `--force` accepts a
+    /// moved pin but does not choose among the cells.
     #[error(
-        "the stored cell {cell} answers several cells of the experiment: {}; give each level its own path or tag, or run this experiment in a store of its own",
+        "the stored cell {cell} answers several cells of the experiment: {}; their references share a path and tag and now pin other commits or content than the stored cell, so it cannot tell which of them it was: give each level its own path or tag, or run this experiment in a store of its own",
         answered.join(", ")
     )]
     StoredCellAnswersMany {
@@ -1053,31 +1054,23 @@ fn pins_of(cell: &Comparable) -> BTreeMap<FieldPath, Value> {
 fn answers(stored: &Comparable, cell: &FreshCell<'_>) -> bool {
     let fresh = cell.comparable.values();
     let counterpart = |path: &FieldPath| fresh.iter().find(|value| value.path() == path);
-    let is_fact = |path: &FieldPath| path.as_str() == ISOLATION_IMAGE; // BORROW: explicit .as_str()
     // a pin is compared by its identity (see `masked`); the rest of it is a re-checked fact
     let same = |one: &ResolvedValue, other: &ResolvedValue| masked(one) == masked(other);
     if stored.harness().name != cell.comparable.harness().name {
         return false;
     }
-    for value in stored
-        .values()
-        .iter()
-        .filter(|value| !is_fact(value.path()))
-    {
+    for value in stored.values() {
         match counterpart(value.path()) {
             None => return false,
             Some(own) if cell.declared.contains(value.path()) && !same(own, value) => return false,
             Some(_) => {}
         }
     }
-    cell.declared
-        .iter()
-        .filter(|path| !is_fact(path))
-        .all(|path| {
-            stored.values().iter().any(|value| {
-                value.path() == path && counterpart(path).is_some_and(|own| same(own, value))
-            })
+    cell.declared.iter().all(|path| {
+        stored.values().iter().any(|value| {
+            value.path() == path && counterpart(path).is_some_and(|own| same(own, value))
         })
+    })
 }
 
 /// The stored cell that answers each cell of the experiment, taken from the one past experiment
@@ -1299,22 +1292,26 @@ fn check_pins(stored: &Comparable, fresh: &Comparable) -> Vec<Deviation> {
         .collect()
 }
 
-/// The facts of a stored cell that the fresh cell and resolution no longer hold: the image ID,
-/// the harness version, the pin of each reference and the digest of each input and
+/// The facts of a stored cell that the fresh cell and resolution no longer hold: the image the
+/// cell runs in, the harness version, the pin of each reference and the digest of each input and
 /// environment, in path order. A deviation holds names and digests, never a secret.
+///
+/// The image is read from the fresh cell, which holds the image ID the image step derives unless
+/// the file or an argument sets the image; a set image is part of the cell's identity, so it never
+/// differs here from a stored cell that answers.
 #[must_use]
 pub(crate) fn check_facts(
     stored: &Comparable,
     fresh: &Comparable,
     resolution: &Resolution,
 ) -> Vec<Deviation> {
-    let stored_image = stored
-        .values()
-        .iter()
-        // BORROW: explicit .as_str() instead of Deref coercion
-        .find(|value| value.path().as_str() == ISOLATION_IMAGE)
-        .and_then(ResolvedValue::value)
-        .map(|json| json.as_value().clone()); // BORROW: the deviation owns the stored value
+    let image_of = |cell: &Comparable| {
+        cell.values()
+            .iter()
+            .find(|value| value.path().as_str() == ISOLATION_IMAGE) // BORROW: explicit .as_str() instead of Deref coercion
+            .and_then(ResolvedValue::value)
+            .map(|json| json.as_value().clone()) // BORROW: the deviation owns each value
+    };
     let observed_version = resolved_json(resolution, HARNESS)
         .and_then(|harness| harness.get("version"))
         .cloned(); // BORROW: the deviation owns the observed value
@@ -1324,12 +1321,7 @@ pub(crate) fn check_facts(
             Some(Value::String(stored.harness().version.to_string())),
             observed_version,
         ),
-        differ(
-            ISOLATION_IMAGE,
-            stored_image,
-            // BORROW: the deviation owns the observed value
-            resolved_json(resolution, ISOLATION_IMAGE).cloned(),
-        ),
+        differ(ISOLATION_IMAGE, image_of(stored), image_of(fresh)),
     ]
     .into_iter()
     .flatten()

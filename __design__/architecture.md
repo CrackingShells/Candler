@@ -353,7 +353,9 @@ field path is dotted: `^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$`, so a skill or h
     pruned the key is the lock's digest, otherwise the sha256 of the lock's hex digest followed by
     a NUL byte and each distinct name, sorted. The env image's tag joins that key and the base
     image's content tag (`<key>-src-<12 hex>`), so each base has its own env image for one lock.
-    The image's own id enters the cell as `isolation.image`.
+    The image's own id enters the cell as `isolation.image`, unless the experiment file or an
+    argument sets `isolation.image`: the cell then holds the image it names, and the run starts in
+    that image.
   - `isolation.build.context` is a path relative to the experiment file, or a `ref:` path
     (§Configuration by reference): a tree of the extraction of a reference the cell holds. The image
     step writes it to a scratch directory and gives that directory to the
@@ -476,7 +478,9 @@ names.
   harness name and the same value on every path the experiment file or an argument sets, each pin
   compared by its identity: its path and tag, plus its commit when no tag names one. The digest,
   and the commit a tag names, are re-checked facts, so a moved tag, or edited content in a source
-  that is no git checkout, is a changed fact and not another cell. A stored cell that answers a
+  that is no git checkout, is a changed fact and not another cell. An `isolation.image` the file
+  or an argument sets is compared like any such path; the image ID the image step derives is a
+  re-checked fact only when nothing sets the image. A stored cell that answers a
   fresh cell holding its own pins is the stored cell of that cell alone, and no other stored cell
   answers it. A past experiment none of whose cells answers is ignored. One with a cell that
   answers nothing is refused (`runner.stored_cell_unknown`), and so is a stored cell left
@@ -677,7 +681,7 @@ the gateway, the reader, the trace's gateway signals, collection, input leak, th
   | `model.id`, `model.endpoint`, `model.effort` | cell value |
   | `tools.allowed`, `tools.disallowed`, `mcp.*`, `permission_mode` | cell value |
   | `prompt.template`, `prompt.values` | cell value |
-  | `isolation.image` (the derived local image ID), `isolation.network`, `isolation.env_lock`, `isolation.limits.*` | cell value |
+  | `isolation.image` (the derived local image ID, or the image the file or an argument sets in its place), `isolation.network`, `isolation.env_lock`, `isolation.limits.*` | cell value |
   | `isolation.egress` (a list of `host:port` strings; parsed and canonicalised as a sorted set, `[]` meaning absent; enforced by the egress proxy, see below) | cell value |
   | `budget.per_run.{wall_s, turns, max_cost_usd}` | cell value |
   | `runner.mode` (`headless` or `session`; no core default, so an absent value is headless and every existing cell keeps its digest), `runner.idle_s` (whole seconds or `none`; session mode only) | cell value |

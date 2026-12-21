@@ -85,7 +85,7 @@ wrapper_table! {
     StoredCellAnswersMany { .. } => row(
         "runner.stored_cell_answers_many",
         Side::Experiment,
-        "One stored cell answers several cells of this experiment and none of them holds its pins; give each level its own path or tag, or run this experiment in a store of its own.",
+        "One stored cell answers several cells of this experiment: their references share a path and tag and now pin other commits or content than the stored cell, and none of them holds its pins; give each level its own path or tag, or run this experiment in a store of its own.",
         "-",
     ),
     StoredCellAmbiguous { .. } => row(
