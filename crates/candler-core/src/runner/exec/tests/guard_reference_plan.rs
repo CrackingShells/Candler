@@ -1,7 +1,8 @@
 //! Guards for planning with references: a reference at a path no harness lays out is refused, and
-//! another harness's instruction text stays unused.
+//! another harness's instruction text stays unused; and for resuming: a resume finds each stored
+//! cell by its own level.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -110,11 +111,17 @@ fn references_dir() -> tempfile::TempDir {
     dir
 }
 
-/// An experiment file whose `[fixed]` holds `fixed` and whose factors are `factors`, over the
-/// claude-code harness and the retired `[treatment]` table the file still requires.
+/// An experiment file of one replicate whose `[fixed]` holds `fixed` and whose factors are
+/// `factors`, over the claude-code harness.
 fn file_of(fixed: &str, factors: &str) -> ExperimentFile {
+    file_with(fixed, factors, 1)
+}
+
+/// An experiment file of `replicates` runs per cell whose `[fixed]` holds `fixed` and whose factors
+/// are `factors`, over the claude-code harness.
+fn file_with(fixed: &str, factors: &str, replicates: u32) -> ExperimentFile {
     let text = format!(
-        "schema = \"experiment/1\"\nreplicates = 1\n{factors}\n[fixed]\n{fixed}\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n"
+        "schema = \"experiment/1\"\nreplicates = {replicates}\n{factors}\n[fixed]\n{fixed}\n[budget.per_run]\nwall_s = 3600\n\n[harness]\nname = \"claude-code\"\n"
     );
     ExperimentFile::from_toml_str(&text).expect("an experiment file")
 }
@@ -529,39 +536,58 @@ fn replayed(out: &PlanOutcome) -> (usize, BTreeSet<String>) {
     )
 }
 
-/// Guards: a resume of an experiment whose cells differ only by a reference replays each stored
-/// cell, which answers the cell of its own reference only. The resolved texts `a.md` and `b.md`
-/// are the htn-creator-eval report's reproduction.
-/// Oracle: the cells of the first plan, sealed again with nothing left to run.
-/// Bite: replace the whole pin by one placeholder in `masked`, and the resume is refused as
-/// `candler.internal`, naming one stored cell twice.
-#[tokio::test]
-async fn a_resume_of_reference_levels_replays_each_cell() {
-    let dir = references_dir();
-    let file = file_of("", TEXTS);
-    let held = resolve_references(
-        &file,
-        dir.path(),
-        &pin_store(),
-        &resolution(&Facts::base()),
-        None,
-    )
-    .await
-    .expect("the references resolve");
+/// Guards: a resume after a stop runs the remaining replicates, each under the stored cell of its
+/// own level, when the levels are image tags the file sets and the resolution derives another
+/// image ID at that path: the set image is compared by value,
+/// and only a derived image ID is a re-checked fact. A resume of reference levels is the resume
+/// row of `a_stored_cell_answers_the_level_of_its_own_reference`.
+/// Oracle: the cells of the first plan, whose replicate 1 is sealed: the resume plans replicate 2
+/// of each, under that cell as stored.
+/// Bite: leave `isolation.image` out of the comparison in `answers`
+/// (`runner.stored_cell_answers_many`); compare the stored image with the resolution's in
+/// `check_facts` (`runner.fact_changed`, a tag against the derived ID).
+#[test]
+fn a_resume_runs_each_image_level_under_its_own_stored_cell() {
+    let file = file_with(
+        "",
+        "[[factors]]\npath = \"isolation.image\"\nlevels = [\"arms:b\", \"arms:c\"]\n",
+        2,
+    );
     let (_root, state, lock) = fresh_store();
     let ctx = reference_ctx(&state, &lock);
-    let first = plan_held(&ctx, &file, &held, Force::No).expect("a first plan");
+    let derived = resolution(&Facts::base());
+    let plan = || {
+        plan_runs(
+            &ctx,
+            &file,
+            Levels::from(&derived),
+            Force::No,
+            PlanMode::Check,
+        )
+    };
+    let first = plan().expect("a first plan");
     store_all(&state, &first);
-    let again = plan_held(&ctx, &file, &held, Force::No)
-        .map_err(|error| error.to_string())
-        .expect("the resume plans");
+    let again =
+        plan().unwrap_or_else(|error| panic!("the resume is refused: {} {error}", error.code()));
+    let planned: BTreeMap<String, (u32, Option<Comparable>)> = again
+        .plans
+        .iter()
+        .map(|plan| {
+            (
+                plan.cell.to_string(),
+                (plan.key.replicate(), plan.stored.clone()), // BORROW: the map owns a copy of each stored cell
+            )
+        })
+        .collect();
+    let expected: BTreeMap<String, (u32, Option<Comparable>)> = first
+        .fresh
+        .iter()
+        .map(|(digest, cell)| (digest.to_string(), (2, Some(cell.clone())))) // BORROW: the map owns a copy of each first-plan cell
+        .collect();
     assert_eq!(
-        (replayed(&again), again.experiment),
-        (
-            (0, first.fresh.keys().map(ToString::to_string).collect()),
-            first.experiment
-        ),
-        "each stored cell is replayed by the level of its own reference"
+        (planned, again.experiment),
+        (expected, first.experiment),
+        "each image level runs replicate 2 under its own stored cell"
     );
 }
 

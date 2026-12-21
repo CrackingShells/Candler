@@ -1,9 +1,10 @@
 //! The image step: the env lock and the local image the agent runs in.
 //!
 //! `isolation.build.*` are settings: where the requirement sources, a ready lock and an optional
-//! Dockerfile with its context are, and which files the env build prunes. A cell holds the lock's
-//! digest (`isolation.env_lock`) and the image built from it (`isolation.image`, an image id,
-//! never a tag). The `inputs` entry for the build inputs exists only when the experiment adds its
+//! Dockerfile with its context are, and which files the env build prunes. The step derives the
+//! lock's digest (`isolation.env_lock`) and the image built from it (`isolation.image`, an image
+//! id, never a tag); a cell whose experiment file or argument sets `isolation.image` holds that
+//! image instead. The `inputs` entry for the build inputs exists only when the experiment adds its
 //! own layer. Changing the build request moves the cell only through those values. The prune list
 //! keys the env image with the lock.
 
