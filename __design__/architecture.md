@@ -143,13 +143,19 @@ crates.io has one flat namespace without organisation scopes, so crates carry th
 organisation owns them through a crates.io team backed by the CrackingShells GitHub organisation.
 All names below were free on 2026-10-28.
 
-| Crate | Holds | Release line |
-|---|---|---|
-| `candler-schemas` | Every wire type as a serde struct; generated JSON Schema files committed beside them | `schemas@x.y.z` |
-| `candler-core` | API, resolution, job and process supervisors, orchestrator, store, evaluation engine, outcome algebra, analysis (`statrs`) | core `vx.y.z` |
-| `candler-harness` | The public `HarnessDriver` (with its reference layout), `TraceReader` and `SessionTracker` traits, the settings table types, and the shared driver fixture suite (feature `conformance`) | core |
-| `candler-harness-claude-code`, `candler-harness-opencode` | Shipped drivers, readers and reference layouts, one crate per harness | core |
-| `candler` | The binary: CLI, and later the MCP server as a subcommand | core |
+| Crate | Holds | Who names it | Release line |
+|---|---|---|---|
+| `candler-schemas` | Every wire type as a serde struct; generated JSON Schema files committed beside them | A Rust program that reads Candler's records | `schemas@x.y.z` |
+| `candler-core` | API, resolution, job and process supervisors, orchestrator, store, evaluation engine, outcome algebra, analysis (`statrs`) | A Rust program that uses Candler as a library | core `vx.y.z` |
+| `candler-harness` | The public `HarnessDriver` (with its reference layout), `TraceReader` and `SessionTracker` traits and the settings table types | The author of a driver for another agent | core |
+| `candler-harness-claude-code`, `candler-harness-opencode` | Shipped drivers, readers and reference layouts, one crate per harness | A library user who runs agents | core |
+| `candler` | The binary: CLI, and later the MCP server as a subcommand | Anyone running experiments | core |
+
+`cargo install candler` is the install; the five supporting crates are published because cargo
+requires every dependency of a published crate to be published. The test-only crates are not
+published. CI builds each published crate from its own tarball
+(`cargo publish --workspace --dry-run`), so a crate that reads a file outside its package fails the
+pull request.
 
 **Python helper for plug-in authors** (`python/candler-evaluator` in this repo, outside the cargo
 workspace, published to PyPI as `candler-evaluator` on its own tag line; the protocol does not
@@ -859,8 +865,8 @@ too much) is refused as `jobs.config_check_failed`, an environment fault; a reje
 container mounts the cell's declared inputs as the run does, so the verdict
 (`provenance.harness_config_check`) covers every file the harness reads at start.
 
-**The shared fixture suite.** `candler-harness`, under the feature `conformance`, holds one suite
-that every driver crate runs over its recorded streams. It checks that gateway names, state paths,
+**The shared fixture suite.** The test-only crate `candler-test-driver`, which is not published,
+holds one suite that every driver crate of the workspace runs over its recorded streams. It checks that gateway names, state paths,
 actions and written files are well formed (no secret in argv, every `{env:NAME}` a written file
 refers to is declared, no `pgrep -f`), that a declared capability has what it needs (a session has
 a spec, a census has a source), and that an export, where there is one, decides the end.
