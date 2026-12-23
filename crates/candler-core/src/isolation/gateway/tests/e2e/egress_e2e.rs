@@ -712,7 +712,7 @@ async fn egress_allowlist_holds_on_a_real_daemon() {
     let bite_dir = dir.join("bite");
     std::fs::create_dir_all(&bite_dir).expect("a bite directory");
     std::fs::set_permissions(&bite_dir, std::fs::Permissions::from_mode(0o755)).expect("m");
-    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/docker/gateway");
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/docker/gateway");
     let tpl0 = std::fs::read_to_string(assets.join("egress.conf.template")).expect("tpl");
     let js0 = std::fs::read_to_string(assets.join("egress.js")).expect("egress.js");
     let (mut tpl, mut js) = (tpl0.clone(), js0.clone());

@@ -243,7 +243,7 @@ async fn experiment_environment_serves_live_mcp_tools() {
     }
 
     // The image chain, through the core.
-    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/docker");
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/docker");
     let sink: Arc<dyn EventSink> = Arc::new(Silent);
     let sup = Arc::new(Supervisor::new(Arc::clone(&sink))); // BORROW: the client shares the sink
     let env = ClientEnv::from_process();

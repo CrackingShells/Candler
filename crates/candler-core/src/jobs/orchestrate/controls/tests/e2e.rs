@@ -38,7 +38,7 @@ use crate::test_support::docker::{docker, image_id, random_job};
 use crate::test_support::events::Silent;
 
 /// The build context of the gateway sidecar.
-const SIDECAR_CONTEXT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/docker/gateway");
+const SIDECAR_CONTEXT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/docker/gateway");
 
 /// The production controls' world for one harness: the agent base image, the fake model's image,
 /// the production gateway sidecar's image, and a runtime over them. Dropping it removes, by exact
@@ -61,11 +61,8 @@ impl World {
         driver: Arc<dyn HarnessDriver>, // TRAIT_OBJECT: the driver is chosen at run time
         base_dir: &str,
     ) -> Self {
-        let base_context = format!(
-            "{}/../../assets/docker/{base_dir}",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        let fake_context = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/docker/fakemodel");
+        let base_context = format!("{}/assets/docker/{base_dir}", env!("CARGO_MANIFEST_DIR"));
+        let fake_context = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/docker/fakemodel");
         let dir = tempfile::tempdir().expect("a scratch directory");
         let records = dir.path().join("records");
         let slots = dir.path().join("slots");

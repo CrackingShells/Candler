@@ -94,11 +94,8 @@ impl ControlWorld {
         driver: Arc<dyn HarnessDriver>, // TRAIT_OBJECT: the driver is chosen at run time
         base_dir: &str,
     ) -> Self {
-        let base_context = format!(
-            "{}/../../assets/docker/{base_dir}",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        let fake_context = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/docker/fakemodel");
+        let base_context = format!("{}/assets/docker/{base_dir}", env!("CARGO_MANIFEST_DIR"));
+        let fake_context = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/docker/fakemodel");
         // The production gateway reads the sidecar under the tag of its build context.
         let sidecar_tag = sidecar_tag(std::path::Path::new(SIDECAR_CONTEXT)).expect("a tag");
         let sidecar = TestImage::tagged(SIDECAR_CONTEXT, &sidecar_tag);

@@ -1562,6 +1562,10 @@ reason = "an intermediate that every call site maps into its own coded error, ne
 enum = "FramesError"
 reason = "raw frame files are written by Candler, so one it cannot read back is Candler's fault"
 
+[internal."candler_core::isolation::assets::AssetsError"]
+enum = "AssetsError"
+reason = "the context name is a harness driver's and the files are Candler's own, so neither a name it does not hold nor a failed write is an input of the author"
+
 [internal."candler_harness::reader::ReaderError"]
 enum = "ReaderError"
 reason = "frames and traces are written by Candler's own capture, so a failure to read them is Candler's fault"

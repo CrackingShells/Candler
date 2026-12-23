@@ -4,6 +4,7 @@
 //! The traits here are held as trait objects by the runner and the job modules; a test supplies
 //! its own.
 
+pub mod assets;
 pub mod container;
 pub mod control;
 pub mod docker;

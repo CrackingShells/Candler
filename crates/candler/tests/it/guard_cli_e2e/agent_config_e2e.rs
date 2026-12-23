@@ -2,7 +2,7 @@
 //!
 //! The runs are the product's own: real Claude Code and real OpenCode, each in its agent base
 //! image, behind the production gateway sidecar, against the scripted fake model
-//! (`assets/docker/fakemodel`, model `h1`, which calls the shell tool once). One experiment file
+//! (`candler-core/assets/docker/fakemodel`, model `h1`, which calls the shell tool once). One experiment file
 //! is written once, with a global text per harness, two arms (workspace text A or B), one
 //! session-start hook and one blocking hook per harness; the line `[harness]` names is the only
 //! thing that differs between the two jobs. What is read is `candler inspect`'s record, the stored

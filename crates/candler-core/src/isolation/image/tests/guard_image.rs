@@ -63,10 +63,10 @@ const BASE_SUFFIX: &str = "src-83c18228eddb";
 /// sha256 of each file's name, a NUL, its bytes and a NUL, in name order, computed with `shasum`.
 const ENV_SUFFIX: &str = "env-e7ca5eaba54a";
 
-/// The directory `assets/docker/<name>` of the repository.
+/// The directory `assets/docker/<name>` of the crate.
 fn assets(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../assets/docker")
+        .join("assets/docker")
         .join(name)
 }
 
