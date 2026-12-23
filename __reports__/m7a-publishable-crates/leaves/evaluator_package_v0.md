@@ -7,6 +7,8 @@
 | `check_wheel.py` | wheel without `isolate.py` | `ModuleNotFoundError: No module named 'candler_evaluator.isolate'` (importing the modules) |
 | `check_wheel.py` | wheel without `__main__.py` | `No module named candler_evaluator.__main__; 'candler_evaluator' is a package and cannot be directly executed` (serving the echo plug-in) |
 | Version check of `publish-evaluator.yml`, its `run` text executed locally | `TAG=candler-evaluator@0.2.1` | `::error::the tag is candler-evaluator@0.2.1, and pyproject.toml is at version 0.2.0` (exit 1; `@v0.2.0` likewise; `@0.2.0` exit 0) |
+| `tests/test_guard_readme.py` | `KINDS` renamed `KIND` in the README's block | `PluginError: my_plugin defines no KINDS`; `assert [] == [('my-plugin', ['ok'])]` |
+| `check_wheel.py` | wheel without `__init__.py`, or without `_models/__init__.py` | `candler_evaluator is in the wheel without its __init__.py`, and the same for `candler_evaluator._models` |
 
 Green: the wheel passes under Python 3.10, 3.12 and 3.14 on macOS; `twine check --strict` passes
 both archives; the README's example plug-in answers `describe` from the built wheel. Neither

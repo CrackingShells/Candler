@@ -32,6 +32,8 @@ IMPORT = """
 import importlib, sys
 for name in sys.argv[2:]:
     module = importlib.import_module(name)
+    if module.__file__ is None:
+        sys.exit(f"{name} is in the wheel without its __init__.py")
     if not module.__file__.startswith(sys.argv[1]):
         sys.exit(f"{name} was imported from {module.__file__}, not from the wheel")
 """
