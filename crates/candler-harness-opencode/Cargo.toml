@@ -1,12 +1,14 @@
 [package]
 name = "candler-harness-opencode"
-description = "Candler harness for OpenCode"
+description = "OpenCode driver and trace readers for Candler"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
+keywords = ["candler", "llm", "agent", "harness", "opencode"]
+categories = ["development-tools::testing"]
+exclude = ["/tests"]
 
 [dependencies]
 candler-harness.workspace = true
