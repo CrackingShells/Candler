@@ -15,9 +15,9 @@ The installed binary runs a job with no checkout, and the way CI will publish ha
 ## Status
 ```mermaid
 graph TD
-    installed_binary_job[Installed binary job]:::inprogress
+    installed_binary_job[Installed binary job]:::done
     release_rehearsal[Release rehearsal]:::done
-    landing[Landing]:::planned
+    landing[Landing]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -28,9 +28,9 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `installed_binary_job.md` | 📄 Leaf Task | 🔄 In Progress |
+| `installed_binary_job.md` | 📄 Leaf Task | ✅ Done |
 | `release_rehearsal.md` | 📄 Leaf Task | ✅ Done |
-| `landing/` | 📁 Directory | ⬜ Planned |
+| `landing/` | 📁 Directory | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

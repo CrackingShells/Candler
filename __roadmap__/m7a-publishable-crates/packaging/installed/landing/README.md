@@ -15,7 +15,7 @@ Level 4 and below, all led by the coordinator. Everything up to here is local.
 ## Status
 ```mermaid
 graph TD
-    land_publishable[Land publishable crates]:::planned
+    land_publishable[Land publishable crates]:::inprogress
     publish[Publish]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -27,7 +27,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `land_publishable.md` | 📄 Leaf Task | ⬜ Planned |
+| `land_publishable.md` | 📄 Leaf Task | 🔄 In Progress |
 | `publish/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
