@@ -14,7 +14,7 @@
 
 **Goal**: The campaign `__roadmap__/m7e-docs-server/` exists and Eliott has approved it.
 **Implementation Logic**:
-In plan mode, with `managing-roadmaps`, author the campaign. Scope: the packaged pages and guide, their drift test, and the read-only server. It follows the `<cluster>-docs` pattern of `rikenlbc/lbc-llm-agents`, in the shape M7d sets. The gates above are where the plan starts; it may refine them with Eliott's approval. The execution model is in the Gotchas of `__roadmap__/candler-v1/…/integrity/mcp/README.md`.
+In plan mode, with `managing-roadmaps`, author the campaign. Scope: the packaged pages and guide, their drift test, and the read-only server. It follows the `<cluster>-docs` pattern of `rikenlbc/lbc-llm-agents`, in the shape M7d sets. The plan also decides whether the server is an optional cargo feature of `candler`: M7a left every part of the binary built in, because none brought a dependency of its own (decision E5 of `__reports__/m7-mcp-server/04-findings_m7a_boundaries_v0.md`), and the server may. The gates above are where the plan starts; it may refine them with Eliott's approval. The execution model is in the Gotchas of `__roadmap__/candler-v1/…/integrity/mcp/README.md`.
 **Deliverables**: `__roadmap__/m7e-docs-server/README.md` and its leaves
 **Consistency Checks**: `bash ~/.claude/plugins/cache/cracking-shells/managing-roadmaps/1.3.0/skills/managing-roadmaps/scripts/dirtree-rdm.sh validate __roadmap__/m7e-docs-server/` (expected: PASS)
 **Commit**: `rdm(mcp): plan the m7e-docs-server milestone`

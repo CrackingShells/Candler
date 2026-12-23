@@ -9,7 +9,7 @@
 - ⬜ `resolve`, `run`, `kill`, `ingest` and `evaluate` each return a record
 - ⬜ A guard fails when `crates/candler/src/` builds a record or reaches the store except through the API, and is seen red under a bite on a scratch branch
 - ⬜ Each op is documented as a library call
-- ⬜ M7a's out-of-package guard stays green (seam review at this milestone's close)
+- ⬜ M7a's packaged build stays green, and `run` uses the Docker build contexts where M7a put them, in `candler-core` (seam review at this milestone's close)
 **References**: [R01 §Operation API, §Contracts & Invariants](../../../../../../../../../../../../../__design__/architecture.md) — the ops, records and invariants every consumer relies on; [the M7 re-plan](../../../../../../../../../../../../../__reports__/m7-mcp-server/03-findings_m7_replan_v0.md) — evidence, decisions and order
 
 ## Step 1: Plan the milestone
