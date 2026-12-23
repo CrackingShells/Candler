@@ -140,8 +140,8 @@ One named exception to (1): an example a test imports may repeat a signature (th
 
 crates.io has one flat namespace without organisation scopes, so crates carry the project prefix
 (`candler-*`, hyphenated; Rust code sees `candler_core`), not the organisation's name. The
-organisation owns them through a crates.io team backed by the CrackingShells GitHub organisation.
-All names below were free on 2026-10-28.
+maintainer who published them is their one owner on crates.io, by choice: no team is a co-owner. CI
+publishes new versions through each crate's trusted publisher (`CONTRIBUTING.md` §Enforcement).
 
 | Crate | Holds | Who names it | Release line |
 |---|---|---|---|
