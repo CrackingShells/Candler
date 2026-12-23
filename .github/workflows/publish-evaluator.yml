@@ -47,8 +47,9 @@ jobs:
           fi
       - name: Build the package
         run: uv build --out-dir "$RUNNER_TEMP/dist"
-      - name: Test the built wheel
-        run: python3 scripts/check_wheel.py "$RUNNER_TEMP"/dist/*.whl
+      # Before the wheel is tested: the test installs dependencies from the index and runs
+      # them, and what is uploaded by then they cannot change. Publishing still waits for
+      # this whole job to pass.
       - name: Keep the files for the publish job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -57,6 +58,8 @@ jobs:
             ${{ runner.temp }}/dist/*.whl
             ${{ runner.temp }}/dist/*.tar.gz
           if-no-files-found: error
+      - name: Test the built wheel
+        run: python3 scripts/check_wheel.py "$RUNNER_TEMP"/dist/*.whl
 
   # The only job that can publish. It checks nothing out and builds nothing.
   publish:

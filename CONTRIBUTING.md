@@ -106,7 +106,7 @@ A change that makes any record valid before invalid is never a plain `fix(schema
 A release is made in two steps, and Eliott decides it:
 
 1. A pull request to `main` sets the version in `pyproject.toml`, runs `uv lock` there, gives the version's section of the package's `CHANGELOG.md` its number and date, and rewrites the contract pages that quote it (`python3 scripts/contract_versions.py`).
-2. On Eliott's go, the tag `candler-evaluator@<version>` is cut on the merged commit and pushed. `.github/workflows/publish-evaluator.yml` refuses a tag that differs from `pyproject.toml`, builds the package, tests the wheel and publishes both archives through PyPI's [trusted publishing](https://docs.pypi.org/trusted-publishers/), from the `pypi` environment, with no stored token.
+2. On Eliott's go, the tag `candler-evaluator@<version>` is cut on the merged commit and pushed. `.github/workflows/publish-evaluator.yml` refuses a tag that differs from `pyproject.toml`, builds the package, tests the wheel and publishes both archives through PyPI's [trusted publishing](https://docs.pypi.org/trusted-publishers/), from the `pypi` environment, with no stored token. The environment's required reviewer approves the run: the workflow itself checks neither who pushed the tag nor that its commit is on `main`.
 
 ## Branches and integration
 
