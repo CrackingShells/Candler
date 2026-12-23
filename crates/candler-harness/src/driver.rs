@@ -282,9 +282,9 @@ pub trait HarnessDriver: Send + Sync {
 
     /// Where this harness lays out the reference the cell holds at `path`, or `None` when it lays
     /// nothing out there: hooks, MCP server trees and agent plug-ins take no reference, and
-    /// `instructions.global.<another harness>` is another driver's. The runner calls this when it
-    /// stages a cell (the planner, depth 4 of the treatment-record campaign), places the
-    /// resolver's extraction at the answer, and `collect()` leaves it out of the run's output.
+    /// `instructions.global.<another harness>` is another driver's. The core calls this when it
+    /// plans a run (`candler_core::runner::plan`) and when its runner stages one, which places the
+    /// resolver's extraction at the answer; `collect()` leaves that target out of the run's output.
     fn layout(&self, path: &FieldPath) -> Option<Target>;
 
     /// The build context of the harness's base image and the build arguments that pin its

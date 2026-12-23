@@ -19,7 +19,7 @@ use candler_core::resolve::preflight::{
 use candler_core::resolve::reference::PinStore;
 use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep};
 use candler_core::resolve::steps::reference_pin::ReferenceRefusal;
-use candler_core::resolve::steps::{M2bServices, register_m2b_steps};
+use candler_core::resolve::steps::{ExecutionServices, register_execution_steps};
 use candler_core::runner::references::{Resolved, resolve_each};
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::{Comparable, ExperimentFile};
@@ -179,12 +179,12 @@ async fn a_directory_as_it_stands_and_a_set_value_are_pinned() {
     );
 }
 
-/// Resolves `values` through the steps `candler run` registers (`register_m2b_steps`), over one
-/// store and a ground truth that holds a file, so a raw reference left in the cell would be
+/// Resolves `values` through the steps `candler run` registers (`register_execution_steps`), over
+/// one store and a ground truth that holds a file, so a raw reference left in the cell would be
 /// refused by the ground truth too.
 async fn production(values: Vec<(&str, Value)>, cwd: &Path) -> Result<Resolution, ResolveError> {
     let pins = Arc::new(PinStore::new(supervisor()));
-    let services = M2bServices {
+    let services = ExecutionServices {
         supervisor: supervisor(),
         pins: Arc::clone(&pins),
         images: Arc::new(Recorder(Arc::default())),
@@ -196,7 +196,7 @@ async fn production(values: Vec<(&str, Value)>, cwd: &Path) -> Result<Resolution
     let file = FileValues::new(values.into_iter().map(|(p, v)| (fp(p), js(v))).collect())
         .relative_to(cwd)
         .expect("paths");
-    register_m2b_steps(Resolver::new(config(cwd)), &services, gate)
+    register_execution_steps(Resolver::new(config(cwd)), &services, gate)
         .expect("registers")
         .resolve(ResolveInput::new(Vec::new()).file(file))
         .await
