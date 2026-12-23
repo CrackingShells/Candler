@@ -21,6 +21,7 @@ Each file under `it/` pins one module or seam. They are modules of the one `it` 
 | `guard_silent_acceptance.rs` | input once accepted and ignored is refused with a code and a pointer |
 | `guard_signal.rs` | the source scan for shared control markers; it never spawns a process (the signal guard is `src/supervise/signal/tests.rs`, the `/proc` reader is `src/supervise/platform/tests.rs`) |
 | `guard_detach.rs` | the launcher's wait for a detached supervisor |
+| `guard_build_contexts.rs` | the build contexts handed out below a store root: every file the crate holds under `assets/docker`, and the refusal of a name it does not embed |
 | `guard_spec_file.rs` | the spec file the evaluate supervisor keeps in the job directory; it re-runs the test binary as a child |
 | `guard_frames.rs` | the framing property and the literal frame cases |
 | `guard_store.rs` | what a stopped writer leaves, append-only files, the frozen layout |

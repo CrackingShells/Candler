@@ -115,6 +115,11 @@ cargo nextest run --workspace
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 ```
 
+CI also builds each published crate from its tarball and runs a job with the binary installed from
+them: `cargo publish --workspace --dry-run`, `python3 scripts/install_packaged.py --root DIR`, then,
+with Docker, `python3 scripts/smoke_installed.py --candler DIR/bin/candler --fakemodel
+DIR/packages/candler-core-*/assets/docker/fakemodel`.
+
 The JSON Schema files under `crates/candler-schemas/schema/` are generated from the wire structs
 and committed. A struct or doc-comment edit that changes them fails the drift test until the
 files are regenerated with `CANDLER_BLESS_SCHEMAS=1 cargo nextest run -p candler-schemas drift`.
