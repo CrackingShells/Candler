@@ -18,6 +18,16 @@ verified) and `contract_versions.py --check`. A second `update` on the tagged tr
 The versions the maintainer publishes by hand are those of the tagged `chore(release)` commit, not
 of the merge commit, which still says 0.25.1 and 0.18.0.
 
+## The release job runs two versions
+
+The job pins 0.4.3 for `update`, then `release-plz/action@v0.5` installs its own release-plz over
+it: its `version` input defaults to `0.5.0`
+(<https://raw.githubusercontent.com/release-plz/action/v0.5/action.yml>, read 2026-12-23). So the
+tags, the releases and, after the switch, the publishing are done by 0.5.0. `release --dry-run`
+with 0.5.0 on the first merge's tree names the same two tags, and its trusted publishing condition
+is the one of 0.4.3 (`release_plz_core` 0.44.0). `version: "0.4.3"` on that step would make the job
+run one version; neither branch changes it here.
+
 ## One commit after a release
 
 Core line versions are written `core`, schema line `schemas`.
