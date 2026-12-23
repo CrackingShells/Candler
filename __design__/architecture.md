@@ -164,9 +164,9 @@ expectation with its deadline; instrument digests and dirty flags; models genera
 Schema.
 
 Tooling: Rust 2024 edition, Grit `rust-conventions`, `release-plz` (per-crate versions and
-changelogs from Conventional Commits; git-only, releasing from `main` on every push with a
-tag and a GitHub release per new version, and with publishing to crates.io off until it is
-enabled), `cocogitto` (`cog verify` in a
+changelogs from Conventional Commits; CI releases from `main` on every push, publishing each
+new crate version to crates.io by trusted publishing, with a tag and a GitHub release per
+line), `cocogitto` (`cog verify` in a
 `commit-msg` hook and in CI). `serde_json` with `float_roundtrip`.
 
 #### What a crate exposes
