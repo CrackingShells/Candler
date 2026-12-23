@@ -7,14 +7,13 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::str::FromStr as _;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use candler_schemas::primitives::Marker;
 use candler_schemas::process::ExitStatus;
 
 use super::Supervisor;
+use super::signal::unshared_marker;
 use super::spawn::{SpawnRequest, StdinSpec};
 use super::stop::{Captured, Ended};
 
@@ -102,8 +101,9 @@ pub(crate) struct Probe {
     pub(crate) argv: Vec<String>,
     /// The child's whole environment.
     pub(crate) env: Vec<(String, String)>,
-    /// The marker of the child's record.
-    pub(crate) marker: Marker,
+    /// What the child is for: the start of its marker, which [`run_probe`] shares with no other
+    /// child.
+    pub(crate) role: String,
     /// Bytes written to the child's standard input; none leaves it closed.
     pub(crate) stdin: Option<Vec<u8>>,
     /// The time the child gets; none leaves it unbounded.
@@ -122,10 +122,13 @@ pub(crate) async fn run_probe(
     probe: Probe,
     record: &RecordDir,
 ) -> Result<Captured, ProbeError> {
+    // BORROW: explicit .as_str() instead of Deref coercion
+    let marker =
+        unshared_marker(probe.role.as_str()).map_err(|e| ProbeError::Request(e.to_string()))?;
     let mut builder = SpawnRequest::builder()
         .argv(probe.argv)
         .env(probe.env)
-        .marker(probe.marker)
+        .marker(marker)
         .record_dir(record.path().to_path_buf()); // BORROW: the request owns its path
     if let Some(bytes) = probe.stdin {
         builder = builder.stdin(StdinSpec::Bytes(bytes));
@@ -191,16 +194,15 @@ fn git_env() -> Vec<(String, String)> {
 async fn git_argv(
     supervisor: &Supervisor,
     argv: Vec<String>,
-    marker: &str,
+    role: &str,
     limit: usize,
     deadline: Duration,
     record: &RecordDir,
 ) -> Result<GitOutput, GitError> {
-    let marker = Marker::from_str(marker).map_err(|e| GitError::Request(e.to_string()))?;
     let probe = Probe {
         argv,
         env: git_env(),
-        marker,
+        role: role.to_owned(), // BORROW: the probe owns its role
         stdin: None,
         deadline: Some(deadline),
         limit,
@@ -233,7 +235,7 @@ pub(crate) async fn run_git(
     supervisor: &Supervisor,
     source: &Path,
     args: &[&str],
-    marker: &str,
+    role: &str,
     limit: usize,
     deadline: Duration,
 ) -> Result<GitOutput, GitError> {
@@ -244,7 +246,7 @@ pub(crate) async fn run_git(
         source.to_string_lossy().into_owned(),
     ];
     command.extend(args.iter().map(|arg| (*arg).to_owned())); // BORROW: owned arguments
-    git_argv(supervisor, command, marker, limit, deadline, &record).await
+    git_argv(supervisor, command, role, limit, deadline, &record).await
 }
 
 /// The argv of `git -C source archive --format=tar commit -- subtree`.
@@ -275,16 +277,16 @@ pub(crate) fn archive_argv(source: &Path, commit: &str, subtree: &str) -> Vec<St
 pub(crate) async fn tree_at_commit(
     supervisor: &Supervisor,
     argv: Vec<String>,
-    marker: &str,
+    role: &str,
     record: Option<&RecordDir>,
 ) -> Result<Vec<u8>, GitError> {
-    capped_archive(supervisor, argv, marker, record, ARCHIVE_LIMIT).await
+    capped_archive(supervisor, argv, role, record, ARCHIVE_LIMIT).await
 }
 
 async fn capped_archive(
     supervisor: &Supervisor,
     argv: Vec<String>,
-    marker: &str,
+    role: &str,
     record: Option<&RecordDir>,
     limit: usize,
 ) -> Result<Vec<u8>, GitError> {
@@ -295,7 +297,7 @@ async fn capped_archive(
         own = RecordDir::temp("archive").map_err(|e| GitError::Record(e.to_string()))?;
         &own
     };
-    let out = git_argv(supervisor, argv, marker, limit, ARCHIVE_DEADLINE, record).await?;
+    let out = git_argv(supervisor, argv, role, limit, ARCHIVE_DEADLINE, record).await?;
     if out.code != 0 {
         return Err(GitError::Failed(out.code));
     }
@@ -320,7 +322,11 @@ mod tests {
     use std::process::Command;
     use std::sync::Arc;
 
+    use candler_schemas::execution::EventPayload;
+    use candler_schemas::primitives::RunKey;
+
     use super::*;
+    use crate::supervise::EventSink;
     use crate::test_support::events::Silent;
 
     fn supervisor() -> Supervisor {
@@ -386,6 +392,43 @@ mod tests {
         .await
         .expect("git runs");
         assert_ne!(bad.code, 0);
+    }
+
+    /// The markers of the children a supervisor spawned, in order.
+    #[derive(Default)]
+    struct Markers(std::sync::Mutex<Vec<String>>);
+
+    impl EventSink for Markers {
+        fn emit(&self, _run: Option<&RunKey>, payload: EventPayload) {
+            if let EventPayload::ProcessSpawned { record, .. } = payload {
+                let marker = record.marker().to_string();
+                self.0.lock().expect("a lock").push(marker);
+            }
+        }
+    }
+
+    /// Guards: I22 — two probes of one role carry two markers, so the sweep after one cannot end
+    /// the other. Oracle: the marker of the child record each `process.spawned` carries. Bite: the
+    /// role alone as the marker.
+    #[tokio::test]
+    async fn i22_two_calls_of_one_role_share_no_marker() {
+        let (dir, _) = repo(4);
+        let seen = Arc::new(Markers::default());
+        // TRAIT_OBJECT: the supervisor takes its sink as a trait object
+        // BORROW: .clone() shares the markers between the supervisor and the test
+        let sink: Arc<dyn EventSink> = seen.clone();
+        let sup = Supervisor::new(sink);
+        for _ in 0..2 {
+            let args = ["rev-parse", "HEAD"];
+            run_git(&sup, dir.path(), &args, "role", 4096, READ_DEADLINE)
+                .await
+                .expect("git runs");
+        }
+        let markers = seen.0.lock().expect("a lock").clone(); // BORROW: the checks read a copy
+        assert_eq!(markers.len(), 2, "{markers:?}");
+        // INDEX: the length is asserted to be 2 just above
+        assert_ne!(markers[0], markers[1], "two calls share a marker");
+        assert!(markers.iter().all(|marker| marker.starts_with("role-")));
     }
 
     /// Guards: C1 — a git call that overruns its deadline is `GitError::Deadline`. Oracle: an

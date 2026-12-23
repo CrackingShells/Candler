@@ -74,8 +74,8 @@ fn b35_run_returns_supervisor_outlives() {
     // container of the supervisor, or a run key the fake saw.
     let calls = world.calls();
     let mut markers = vec![
-        "CANDLER_RUN=gateway ".to_owned(),
-        "CANDLER_RUN=reference-pin ".to_owned(),
+        format!("CANDLER_RUN=gateway-{}-", supervisor.pid()),
+        format!("CANDLER_RUN=reference-pin-{}-", supervisor.pid()),
         format!("CANDLER_RUN=control-{}-", supervisor.pid()),
     ];
     for key in cli_run::run_keys(&calls) {

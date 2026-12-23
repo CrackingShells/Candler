@@ -34,8 +34,8 @@ const GIT_OUTPUT_LIMIT: usize = 4096;
 /// The most bytes a file read from a commit may hold.
 const SHOW_LIMIT: usize = 1024 * 1024;
 
-/// The marker of the git children of this module.
-const MARKER: &str = "reference-pin";
+/// What the git children of this module are for: the start of their markers.
+const ROLE: &str = "reference-pin";
 
 fn failed(detail: String) -> PreflightError {
     PreflightError::Failed { detail }
@@ -121,7 +121,7 @@ pub(crate) async fn local_source(
         supervisor,
         &dir,
         &["rev-parse", "--show-prefix"],
-        MARKER,
+        ROLE,
         GIT_OUTPUT_LIMIT,
         READ_DEADLINE,
     )
@@ -358,7 +358,7 @@ async fn resolve_commit(
         supervisor,
         source,
         &args,
-        MARKER,
+        ROLE,
         GIT_OUTPUT_LIMIT,
         READ_DEADLINE,
     )
@@ -388,7 +388,7 @@ async fn kind_at(
         supervisor,
         source,
         &["cat-file", "-t", &object],
-        MARKER,
+        ROLE,
         GIT_OUTPUT_LIMIT,
         READ_DEADLINE,
     )
@@ -497,7 +497,7 @@ async fn show_file(
         supervisor,
         source,
         &["show", &object],
-        MARKER,
+        ROLE,
         SHOW_LIMIT + 1,
         READ_DEADLINE,
     )
@@ -551,7 +551,7 @@ async fn tree_at(
     let tar = tree_at_commit(
         supervisor,
         archive_argv(source, &revision, shown),
-        MARKER,
+        ROLE,
         None,
     )
     .await

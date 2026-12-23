@@ -11,7 +11,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use candler_schemas::primitives::{FormatError, Marker, NameToken};
+use candler_schemas::primitives::{FormatError, NameToken};
 use candler_schemas::process::ExitStatus;
 use futures::future::BoxFuture;
 
@@ -124,7 +124,6 @@ async fn read_models(
     .iter()
     .map(|word| (*word).to_owned()) // BORROW: the request owns its words
     .collect();
-    let marker = Marker::from_str("gateway-token").map_err(|e| failed(&e))?;
     let record = RecordDir::temp("gateway")
         .map_err(|e| failed(&format!("cannot make the probe directory: {e}")))?;
     let config = format!("header = \"Authorization: Bearer {token}\"\n");
@@ -134,7 +133,7 @@ async fn read_models(
             "PATH".to_owned(), // BORROW: the request owns its names
             std::env::var("PATH").unwrap_or_default(),
         )],
-        marker,
+        role: "gateway-token".to_owned(), // BORROW: the request owns its role
         stdin: Some(config.into_bytes()),
         deadline: Some(TIMEOUT),
         limit: OUTPUT_LIMIT,

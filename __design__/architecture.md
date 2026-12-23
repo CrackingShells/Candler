@@ -562,7 +562,11 @@ the gateway, the reader, the trace's gateway signals, collection, input leak, th
   shell and its hooks detached), so a group kill misses them. Inside a container they die with the
   container. On the host, on Linux, the job supervisor is a child subreaper and scans `/proc` for
   the marker; orphans it adopts are signalled one pid at a time after their parent (itself) and
-  start time are re-verified, and reaped with `waitpid(pid)`, never `waitpid(-1)`. macOS has no
+  start time are re-verified, and reaped with `waitpid(pid)`, never `waitpid(-1)`. The scan sees
+  every process of the user, other jobs' children among them, so a marker is shared with no other
+  job: it ends in its caller's pid and a counter, or in an id minted for the call. A run's is the
+  exception and a known gap: it is the run key, which two jobs share when they run one experiment
+  over two stores at once, and each may then kill the other's docker client. macOS has no
   host scan and no subreaper: a descendant that leaves its group (an evaluator's `setsid` child)
   survives a `kill` and the end of the job, and the gap is recorded. The docker client and
   first-party commands are the only host children the design vouches for there, and an evaluator

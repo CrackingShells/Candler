@@ -41,6 +41,7 @@ use crate::runner::evidence::Inputs;
 use crate::runner::exec::CellRun;
 use crate::runner::plan::{CellId, PlanError, PlanOutcome};
 use crate::runner::{JobGateway, Runtime};
+use crate::supervise::signal::unshared_marker;
 use crate::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::paths::{
     ENVIRONMENTS, HARNESS, INPUTS, ISOLATION_EGRESS, ISOLATION_IMAGE, ISOLATION_RECORD_PACKAGES,
@@ -50,8 +51,8 @@ use candler_schemas::execution::paths::{
 /// The roots of a cell that hold typed records; their sources are not value paths.
 const TYPED_ROOTS: [&str; 3] = [HARNESS, INPUTS, ENVIRONMENTS];
 
-/// The marker the gateway's docker commands carry.
-const GATEWAY_MARKER: &str = "gateway";
+/// What the gateway's docker commands are for: the start of the marker they carry.
+const GATEWAY_ROLE: &str = "gateway";
 /// How long a sweep of the job's containers may take.
 pub(crate) const SWEEP_LIMIT: Duration = Duration::from_secs(60);
 
@@ -421,8 +422,7 @@ impl JobHost for DockerHost {
             // BORROW: .as_str() hands the endpoint to the parser
             let upstream = upstream_of(endpoint.as_str(), self.upstream_ca.as_deref())
                 .map_err(|e| failed(e.to_string()))?;
-            let marker: Marker = GATEWAY_MARKER
-                .parse()
+            let marker = unshared_marker(GATEWAY_ROLE)
                 // BORROW: .to_owned() gives the error its own text
                 .map_err(|_| failed("marker_invalid".to_owned()))?;
             let tag = self
