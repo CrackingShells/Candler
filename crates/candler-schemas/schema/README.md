@@ -9,10 +9,12 @@ changes the file, and the drift test fails until the files are regenerated:
 CANDLER_BLESS_SCHEMAS=1 cargo nextest run -p candler-schemas drift
 ```
 
-`tests/schema_drift.rs` compares every generated root with its file and refuses a `*.schema.json`
-file that no struct generates. This README and any other file that does not end in `.schema.json`
-are not roots. The roots are the ones on the `schemas@` line of
-[R01 §The `schemas@` line holds](../../../__design__/architecture.md); sections below are in R01.
+The test in `src/generate/drift.rs` compares every generated root with its file and refuses a
+`*.schema.json` file that no struct generates. This README and any other file that does not end in
+`.schema.json` are not roots. The roots are the ones on the `schemas@` line of Candler's
+architecture,
+[§The `schemas@` line holds](https://github.com/CrackingShells/Candler/blob/main/__design__/architecture.md#the-schemas-line-holds);
+the sections named below are in that document.
 
 ## Roots
 
@@ -20,7 +22,7 @@ The wire tag is the value of the `schema` property of the document, or of its he
 the file holds a stream. A root without a tag is a record that travels inside a versioned message
 or file, or a message of the evaluator protocol.
 
-| File | Root type | Wire tag | R01 section |
+| File | Root type | Wire tag | Architecture section |
 |---|---|---|---|
 | `analysis-report.schema.json` | `AnalysisReport` | `analysis-report/1` | Analysis statistics |
 | `child-record.schema.json` | `ChildRecord` | `child-record/1` | Process supervision |

@@ -1,5 +1,6 @@
-# The gates of AGENTS.md and the commit check of CONTRIBUTING, on every pull
-# request and push to main; on a push to main that passes both, the release.
+# The gates of AGENTS.md, the commit check of CONTRIBUTING and the packaged build,
+# on every pull request and push to main; on a push to main that passes all of
+# them, the release.
 name: ci
 
 on:
@@ -134,6 +135,59 @@ jobs:
       - name: Keep the test scratch out of the cache
         run: rm -rf target/tmp
 
+  # Packs each published crate and builds it from its own tarball, in dependency
+  # order, so a crate that reads a file outside its package fails here. Nothing
+  # is uploaded; for a version already on crates.io, cargo only warns.
+  # cargo unpacks sibling crates into CARGO_HOME and does not unpack a version
+  # twice: a fresh runner has none, but a developer repeating this locally builds
+  # against the first run's siblings until ~/.cargo/registry/src/-*/candler-* goes.
+  package:
+    name: Packaged build
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install the toolchain pinned in rust-toolchain.toml
+        run: rustup toolchain install
+      # The gates job saves this cache; its compiled dependencies serve here too.
+      - name: Restore the cargo registry and build outputs
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: workspace
+          save-if: false
+      - name: Build every published crate from its tarball
+        run: cargo publish --workspace --dry-run
+      # cargo packs a crate whose page or licence is gone without a word.
+      - name: Check that every package holds its page and the licence
+        run: |
+          set -eu
+          meta=$(cargo metadata --no-deps --format-version 1)
+          built=$(jq -r .target_directory <<<"$meta")/package/tmp-crate
+          want=$(jq '[.packages[] | select(.publish != [])] | length' <<<"$meta")
+          set -- "$built"/*.crate
+          [ "$#" -eq "$want" ] || {
+            echo "::error::$# packages in $built for $want publishable crates"
+            exit 1
+          }
+          failed=0
+          for crate in "$@"; do
+            name=$(basename "$crate" .crate)
+            tar -tzf "$crate" "$name/README.md" >/dev/null 2>&1 || {
+              echo "::error::$name holds no README.md"
+              failed=1
+            }
+            tar -xzOf "$crate" "$name/LICENSE" 2>/dev/null | cmp -s - LICENSE || {
+              echo "::error::$name holds no copy of the root LICENSE"
+              failed=1
+            }
+          done
+          exit "$failed"
+
   helper:
     name: Python helper
     runs-on: ubuntu-latest
@@ -253,7 +307,7 @@ jobs:
 
   release:
     name: Release
-    needs: [gates, commits]
+    needs: [gates, commits, package]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10

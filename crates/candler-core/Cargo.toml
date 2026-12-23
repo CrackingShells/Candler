@@ -1,12 +1,14 @@
 [package]
 name = "candler-core"
-description = "Candler core"
+description = "Core library of Candler: resolve, run, store, grade and compare experiments on LLM agents"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
+keywords = ["candler", "llm", "agent", "evaluation", "experiment"]
+categories = ["development-tools::testing", "science"]
+exclude = ["/tests"]
 
 [dependencies]
 candler-harness.workspace = true

@@ -1,40 +1,26 @@
 # candler-harness
 
-The interface between the core and an agent harness. The crate holds data types and two traits and
-no behaviour: a driver never spawns, signals or opens a socket. The core runs every command and
-HTTP call a driver describes. The traits are specified in
-[R01 §Harness drivers](../../__design__/architecture.md).
+The interface between [Candler](https://crates.io/crates/candler) and an agent harness. It is for
+the author of a driver for an agent that Candler does not drive yet. To run experiments, install
+[`candler`](https://crates.io/crates/candler) instead.
 
-## Public modules
+A driver implements `driver::HarnessDriver`: it says how to prepare, launch, observe, stop and
+collect its harness. A `reader::TraceReader` turns the harness's raw output into normalised
+sessions and events, and a harness that runs as a session also has a `spec::SessionTracker`, which
+follows its turns and pending work. All of them work on data: a driver never spawns, signals or
+opens a socket, and Candler runs every command and HTTP call a driver describes.
 
-`lib.rs` declares seven modules and re-exports nothing.
+The crate also holds the data types the traits exchange, the readers of a cell's instruction texts,
+hooks and MCP servers, and the refusal codes of its errors.
 
-| Module | Holds |
-|---|---|
-| `spec` | The data a driver returns: `CommandSpec` (built with `CommandSpecBuilder`), `EnvEntry` and `EnvValue`, `StopSpec` with `Action`, `StopSignal` and `HttpMethod`, `CollectSpec`, `Answer`, `AgentSetting` with `EffortLevel` and `PermissionMode`, `DriverFact`, `ProcessExit` and `ProcessEnd`, `Observed`, `Framing`, `FormatVersion`, `Confidence`, `HarnessId`, `Prepared` and `PreparedFile`, and the read-only views `Cell` and `Workspace`. |
-| `driver` | `HarnessDriver`, the trait that says how to prepare, launch, observe, stop and collect one harness, and `DriverError`. |
-| `reader` | `TraceReader`, the trait that turns the frames of one stream into normalised sessions and events, its input `FrameIn` and its error `ReaderError`. A reader is synchronous and holds no clock; the core supplies each frame with its place and wall time. |
-| `agent_config` | The one reader of a cell's instruction texts and hooks: `instructions`, `hooks`, `inline` and `names_another_harness`. |
-| `layout` | `HarnessLayout`, the rows a driver holds for where it lays out the references of a cell; it feeds both `layout` and `collect()`. |
-| `mcp` | The one reader of the MCP servers of a cell: `servers`, `by_key`, `kind` and the `SERVERS` path. |
-| `refusal` | The refusal codes of the errors of this crate: `catalog` and `coded`. |
+The `candler` binary runs only the drivers it is built with,
+[Claude Code](https://crates.io/crates/candler-harness-claude-code) and
+[OpenCode](https://crates.io/crates/candler-harness-opencode). To run another, a Rust program uses
+[`candler-core`](https://crates.io/crates/candler-core) and passes its driver, as an
+`Arc<dyn HarnessDriver>`, to `isolation::image::DockerImageService`, `runner::plan::PlanCtx` and
+`jobs::runtime::JobServices`, composing the rest of the job as the binary does; there is no shorter
+entry point. The keys under a cell's `hooks` and `instructions.global` accept only the two shipped
+harness names.
 
-## Dependencies
-
-`candler-schemas` for the wire types a reader returns, `semver`, `serde`, `serde_json` and
-`thiserror`. The crate does not depend on `candler-core`; the core depends on it.
-
-## Guard files
-
-| File | Pins |
-|---|---|
-| `tests/guard_two_shapes.rs` | two fake harnesses of opposite shapes (a Claude Code-shaped line stream with a live reader, an OpenCode-shaped exported document without one) drive both traits |
-
-```sh
-cargo nextest run -p candler-harness
-```
-
-## Implementations
-
-`candler-harness-claude-code` implements `TraceReader` for Claude Code stream-json output. No
-driver implementation is in the workspace.
+The reference is the [API documentation](https://docs.rs/candler-harness). The design of the traits
+is in [§Harness drivers](https://github.com/CrackingShells/Candler/blob/main/__design__/architecture.md#harness-drivers).
