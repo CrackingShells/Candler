@@ -38,6 +38,10 @@ The re-evaluation A14 called for, after M6c Integrity's dogfooding pass (P7), wi
 
 - `03-findings_m7_replan_v0.md` (latest): the evidence on `main` (Candler cannot be published; consumers bypass the API; offline facts; four P7 frictions), Eliott's decisions, the nine milestones M7a to M7i, the rules every tool obeys, and the attack list for the spending ceiling. Source of amendment A15. It supersedes the unpushed packaging amendment `9a639da8`.
 
+## Round 04: M7a boundaries (2026-12-23)
+
+- `04-findings_m7a_boundaries_v0.md` (latest): what the M7a plan session found against its spec, and the decisions on where the Docker files live, the order of the first publish, PyPI, and which crate users install. Source of amendment A16.
+
 ## Status
 
 M6b "Surface consolidation" is inserted before M7 by amendment A11 (`__roadmap__/candler-v1/…/m5b/stats/surface/m6b_surface_consolidation.md`). M6c follows it by amendment A12, renamed "Integrity" by amendment A13 (`__roadmap__/candler-v1/…/m5b/stats/surface/integrity/m6c_integrity.md`). Next: the M6c build (`__roadmap__/integrity/`).
