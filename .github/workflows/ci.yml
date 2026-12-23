@@ -208,7 +208,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # What someone who ran `cargo install candler` has: the binary and Docker, and no checkout,
+  # What someone who ran `cargo install --locked candler` has: the binary and Docker, and no checkout,
   # so this job checks out nothing. It runs one job against the fake model, so it takes no
   # token; the images are built from nothing, which needs the network.
   installed:

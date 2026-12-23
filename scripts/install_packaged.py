@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install `candler` from its packed crates, as `cargo install candler` would from the registry.
+"""Install `candler` from its packed crates, as `cargo install --locked candler` would from the registry.
 
     cargo publish --workspace --dry-run
     python3 scripts/install_packaged.py --root DIR
