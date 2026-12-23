@@ -19,7 +19,9 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-candler-harness-claude-code.workspace = true
+# By path, with no version: cargo then leaves it out of the published crate. With one, the
+# crate could be published only after it, an order release-plz does not follow.
+candler-harness-claude-code = { path = "../candler-harness-claude-code" }
 candler-test-driver.workspace = true
 
 [lints]

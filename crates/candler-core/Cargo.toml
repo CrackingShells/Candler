@@ -39,8 +39,10 @@ libproc.workspace = true
 [dev-dependencies]
 candler-test-core.workspace = true
 candler-test-std.workspace = true
-candler-harness-claude-code.workspace = true
-candler-harness-opencode.workspace = true
+# By path, with no version: cargo then leaves them out of the published crate. With one, the
+# crate could be published only after them, an order release-plz does not follow.
+candler-harness-claude-code = { path = "../candler-harness-claude-code" }
+candler-harness-opencode = { path = "../candler-harness-opencode" }
 proptest.workspace = true
 tempfile.workspace = true
 

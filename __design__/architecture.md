@@ -155,7 +155,9 @@ publishes new versions through each crate's trusted publisher (`CONTRIBUTING.md`
 cargo requires every dependency of a published crate to be published. The test-only crates are not
 published. CI builds each published crate from its own tarball
 (`cargo publish --workspace --dry-run`), so a crate that reads a file outside its package fails the
-pull request.
+pull request. A crate that its tests alone need is a dev-dependency by path, with no version: cargo
+drops it from the published crate, and `release-plz`, which ignores dev-dependencies when it orders
+the crates, can publish them in its order.
 
 **Python helper for plug-in authors** (`python/candler-evaluator` in this repo, outside the cargo
 workspace, published to PyPI as `candler-evaluator` on its own tag line; the protocol does not
