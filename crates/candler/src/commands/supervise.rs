@@ -9,6 +9,7 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
+use candler_core::isolation::assets::build_contexts;
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::model::{JobBody, JobControl, JobOutcome, JobSpec, JobSpecFile};
 use candler_core::jobs::orchestrate::controls::ControlContexts;
@@ -24,7 +25,6 @@ use candler_core::runner::evidence::provenance::EvalInfra;
 use candler_core::store::Store;
 use candler_schemas::primitives::JobId;
 
-use super::preflight::asset_paths;
 use super::run::STORE_ENV;
 use super::{CliError, Exit, common};
 use crate::drivers::Registry;
@@ -143,8 +143,8 @@ fn control_contexts(rt: &Runtime, spec: &JobSpec) -> Result<ControlContexts, Str
         .driver(&name)
         .map_err(|e| e.to_string())?;
     let base = driver.base_image();
-    let assets =
-        asset_paths(rt.store().layout().root(), base.context).map_err(|e| e.to_string())?;
+    let assets = build_contexts(rt.store().layout().root(), base.context)
+        .map_err(|e| CliError::failed("run", e).to_string())?;
     Ok(ControlContexts {
         base: assets.images.base_context,
         base_build_args: base.build_args,

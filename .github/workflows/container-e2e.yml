@@ -11,7 +11,6 @@ on:
       - crates/**
       - Cargo.toml
       - Cargo.lock
-      - assets/docker/**
       - .config/nextest.toml
       - .config/e2e-guards.txt
       - .github/workflows/container-e2e.yml

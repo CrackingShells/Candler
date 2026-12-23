@@ -7,12 +7,13 @@
 #[path = "../../build_infra.rs"]
 mod build_infra;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use build_infra::{EXPORTED_VARS, Identity, Origin, Recorded, read_recorded, resolve};
+use build_infra::{EXPORTED_VARS, Identity, Origin, Recorded, WATCHED, read_recorded, resolve};
+use serde_json::Value;
 use tempfile::TempDir;
 
 const VERSION: &str = "7.8.9";
@@ -50,6 +51,7 @@ fn checkout() -> (TempDir, std::path::PathBuf) {
         ("crates/candler/src/main.rs", "fn main() {}\n"),
         ("crates/candler/Cargo.toml", "[package]\n"),
         ("crates/candler-core/src/lib.rs", "\n"),
+        ("crates/candler-core/assets/docker/env/Dockerfile", "\n"),
         ("NOTES.md", "notes\n"),
     ] {
         let file = root.join(path);
@@ -109,13 +111,17 @@ fn git_checkout_clean_records_the_full_commit() {
 }
 
 /// Guards: R01 §Run manifest, `eval_infra` — a git checkout with a change in a watched crate is
-/// recorded `dirty = true`, whether the sibling or the binary's own source changed.
+/// recorded `dirty = true`, whether the sibling, a Docker file the binary embeds through it, or
+/// the binary's own source changed.
 /// Oracle: the test edits the file itself, and `git rev-parse HEAD`.
+/// Bite: a watch list that does not name `../candler-core/assets`, so the edited Docker file is
+/// recorded clean.
 #[test]
 fn git_checkout_dirty_records_dirty() {
     for watched in [
         "crates/candler/src/main.rs",
         "crates/candler-core/src/lib.rs",
+        "crates/candler-core/assets/docker/env/Dockerfile",
     ] {
         let (repo, dir) = checkout();
         fs::write(repo.path().join(watched), "changed\n").unwrap();
@@ -128,6 +134,77 @@ fn git_checkout_dirty_records_dirty() {
             "{watched}"
         );
     }
+}
+
+/// The workspace crates the `candler` binary links, itself included: each crate's directory below
+/// `crates/`, as `cargo metadata` reports the normal and build dependencies from `candler` on.
+fn linked_crates() -> BTreeSet<String> {
+    let out = Command::new(env!("CARGO"))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--no-deps",
+            "--offline",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "cargo metadata: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let metadata: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let members: BTreeMap<&str, &Value> = metadata["packages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|package| (package["name"].as_str().unwrap(), package))
+        .collect();
+    let mut linked = BTreeSet::new();
+    let mut waiting = vec![env!("CARGO_PKG_NAME")];
+    while let Some(name) = waiting.pop() {
+        let package = members[name];
+        let manifest = Path::new(package["manifest_path"].as_str().unwrap());
+        let dir = manifest.parent().unwrap().file_name().unwrap();
+        if linked.insert(dir.to_string_lossy().into_owned()) {
+            waiting.extend(
+                package["dependencies"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|dependency| dependency["kind"].as_str() != Some("dev"))
+                    .filter_map(|dependency| dependency["name"].as_str())
+                    .filter(|dependency| members.contains_key(dependency)),
+            );
+        }
+    }
+    linked
+}
+
+/// Guards: R01 §Run manifest, `eval_infra` — the sources and the manifest of every workspace
+/// crate the binary links are watched, so an edit to any of them is recorded dirty.
+/// Oracle: the dependencies `cargo metadata` reports.
+/// Bite: a linked crate left out of the watch list, such as `candler-harness-opencode`.
+#[test]
+fn every_linked_workspace_crate_is_watched() {
+    let linked = linked_crates();
+    assert!(linked.len() > 1, "the binary links workspace crates");
+    let own = env!("CARGO_PKG_NAME");
+    let missing: Vec<String> = linked
+        .iter()
+        .flat_map(|name| {
+            let prefix = if name == own {
+                String::new()
+            } else {
+                format!("../{name}/")
+            };
+            [format!("{prefix}src"), format!("{prefix}Cargo.toml")]
+        })
+        .filter(|path| !WATCHED.contains(&path.as_str())) // BORROW: explicit .as_str()
+        .collect();
+    assert!(missing.is_empty(), "linked but not watched: {missing:?}");
 }
 
 /// Guards: R01 §Run manifest, `eval_infra` — when `git` cannot say whether the sources changed

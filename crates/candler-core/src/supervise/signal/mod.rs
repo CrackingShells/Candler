@@ -22,7 +22,7 @@ use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use candler_schemas::primitives::Marker;
+use candler_schemas::primitives::{FormatError, Marker};
 use candler_schemas::process::ProcessStart;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal, kill_process, kill_process_group};
@@ -114,17 +114,26 @@ pub struct ProcFacts {
     pub state: char,
 }
 
-/// The marker of one control call, such as one `docker` client run: `control-<pid>-<n>`, with
-/// the process id of the caller and a number that no other call of the process shares. A marker
-/// shared by two live calls would let the sweep after one of them end the other.
+/// A marker no other call on this machine shares: `<role>-<pid>-<n>`, with the process id of the
+/// caller and a number that no other call of the process gets. The sweep after a child kills every
+/// process of the user that carries the child's marker and that its supervisor does not hold, so a
+/// marker shared with another job would let one job end the other's children.
+///
+/// # Errors
+/// [`FormatError`] when `role` does not fit the grammar of a marker.
+pub(crate) fn unshared_marker(role: &str) -> Result<Marker, FormatError> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+    format!("{role}-{}-{seq}", std::process::id()).parse()
+}
+
+/// The marker of one control call, such as one `docker` client run: `control-<pid>-<n>`, shared
+/// with no other call.
 #[must_use]
 pub fn control_marker() -> Marker {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
     loop {
-        let seq = NEXT.fetch_add(1, Ordering::Relaxed);
-        let text = format!("control-{}-{seq}", std::process::id());
-        // EXPLICIT: the text always fits the grammar of a marker; the loop ends on its first pass
-        if let Ok(marker) = text.parse::<Marker>() {
+        // EXPLICIT: the role always fits the grammar of a marker; the loop ends on its first pass
+        if let Ok(marker) = unshared_marker("control") {
             return marker;
         }
     }

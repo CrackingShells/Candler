@@ -10,7 +10,7 @@ use std::process::Command;
 /// What the binary is built from, relative to the crate directory: the sources and assets of
 /// every crate it links, the manifests and the build script. Cargo reruns the build when any of
 /// it changes, and a checkout is dirty when any of it differs from the commit.
-pub const WATCHED: [&str; 15] = [
+pub const WATCHED: [&str; 17] = [
     "src",
     "build.rs",
     "build_infra.rs",
@@ -21,9 +21,11 @@ pub const WATCHED: [&str; 15] = [
     "../candler-harness/Cargo.toml",
     "../candler-harness-claude-code/src",
     "../candler-harness-claude-code/Cargo.toml",
+    "../candler-harness-opencode/src",
+    "../candler-harness-opencode/Cargo.toml",
     "../candler-schemas/src",
     "../candler-schemas/Cargo.toml",
-    "../../assets",
+    "../candler-core/assets",
     "../../Cargo.toml",
     "../../Cargo.lock",
 ];

@@ -1468,7 +1468,7 @@ impl Prepared {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BaseImage {
-    /// The directory under `assets/docker` that holds the build context.
+    /// The directory under `candler-core/assets/docker` that holds the build context.
     pub context: &'static str,
     /// The build arguments, each `(name, value)`: the harness version the image installs. The
     /// Dockerfile gives them no default, so a build without them fails.
@@ -1476,7 +1476,7 @@ pub struct BaseImage {
 }
 
 impl BaseImage {
-    /// A base image built from `assets/docker/<context>` with `build_args`.
+    /// A base image built from `candler-core/assets/docker/<context>` with `build_args`.
     #[must_use]
     pub const fn new(context: &'static str, build_args: Vec<(String, String)>) -> Self {
         Self {

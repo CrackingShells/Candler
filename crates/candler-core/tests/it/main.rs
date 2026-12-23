@@ -11,6 +11,7 @@ mod guard_agent_config;
 mod guard_analysis_report;
 mod guard_analysis_summary;
 mod guard_assert_clean;
+mod guard_build_contexts;
 mod guard_detach;
 mod guard_frames;
 mod guard_golden;

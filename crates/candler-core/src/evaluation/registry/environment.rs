@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use candler_schemas::evaluation::PluginEnvironment;
-use candler_schemas::primitives::{Digest, Marker, NameToken};
+use candler_schemas::primitives::{Digest, NameToken};
 use candler_schemas::process::ExitStatus;
 use futures::future::BoxFuture;
 use sha2::{Digest as _, Sha256};
@@ -217,7 +217,7 @@ impl Job {
             )));
         }
         let records = RecordDir::at(dir.join("records")).map_err(failed)?;
-        let probe = self.probe(&key, &dir)?;
+        let probe = self.probe(&key, &dir);
         let captured = run_probe(&self.supervisor, probe, &records)
             .await
             .map_err(failed)?;
@@ -248,17 +248,14 @@ impl Job {
     }
 
     /// The `uv sync` probe for the environment `key` in `dir`.
-    fn probe(&self, key: &EnvironmentKey, dir: &Path) -> Result<Probe, PreflightError> {
+    fn probe(&self, key: &EnvironmentKey, dir: &Path) -> Probe {
         // BORROW: .clone() builds the request's own environment
         let mut env = self.forwarded.clone();
         env.push((
             "UV_PROJECT_ENVIRONMENT".to_owned(),
             dir.join(".venv").display().to_string(),
         ));
-        let marker: Marker = format!("environment-{}", key.digest())
-            .parse()
-            .map_err(failed)?;
-        Ok(Probe {
+        Probe {
             argv: vec![
                 "uv".to_owned(),
                 "sync".to_owned(),
@@ -267,11 +264,11 @@ impl Job {
                 self.project_dir.display().to_string(),
             ],
             env,
-            marker,
+            role: format!("environment-{}", key.digest()),
             stdin: None,
             deadline: Some(SYNC_DEADLINE),
             limit: OUTPUT_LIMIT,
-        })
+        }
     }
 }
 

@@ -136,7 +136,7 @@ fn registry_unknown_harness_is_refused_naming_it() {
 /// base image, and whose skill layout the detached supervisor uses: the job, started from an
 /// unrelated working directory, seals a run.
 /// Oracle: the fake docker's log (the probe is `claude --version` under `timeout`, 10 seconds;
-/// the base tag is `candler-base:src-<hash of assets/docker/base>`) and the sealed run directory of the store.
+/// the base tag is `candler-base:src-<hash of candler-core/assets/docker/base>`) and the sealed run directory of the store.
 /// Bite: a registry that returns another driver, base context or skill layout for the name.
 #[test]
 fn registry_selects_the_driver_skills_and_base_context_by_name() {

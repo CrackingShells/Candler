@@ -178,7 +178,7 @@ impl World {
         let tmp = tempfile::tempdir().expect("a scratch directory");
         let root = tmp.path().canonicalize().expect("a canonical path");
         let store_root = root.join("store");
-        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/docker");
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/docker");
         // The service builds the env image from a copy of the Dockerfile; the repository's own is
         // never edited.
         let env_context = root.join("env-context");

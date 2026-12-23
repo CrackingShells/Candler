@@ -136,7 +136,9 @@ fn second_job(world: &World) -> JobId {
     )
     .unwrap();
     let launched = world.launch();
-    finish(world, &launched)
+    let job = finish(world, &launched);
+    world.assert_sealed(3);
+    job
 }
 
 /// The text of a command's standard error.
@@ -177,6 +179,48 @@ fn events_of(world: &World, id: &JobId) -> Vec<EventPayload> {
         .iter()
         .map(|envelope| envelope.event().clone())
         .collect()
+}
+
+/// The markers of the children the job `id` spawned, from its `process.spawned` events.
+fn markers_of(world: &World, id: &JobId) -> BTreeSet<String> {
+    events_of(world, id)
+        .into_iter()
+        .filter_map(|event| {
+            if let EventPayload::ProcessSpawned { record, .. } = event {
+                Some(record.marker().to_string())
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// Guards: I22 — no two jobs of a machine mark a child alike. On Linux the sweep after a child
+/// kills every process of the user that carries the child's marker and is not held by its own
+/// supervisor, so a marker two live jobs share lets each kill the other's docker calls.
+///
+/// Oracle: the marker of each child record, from the two jobs' own event logs.
+///
+/// Bite: the gateway's docker calls marked with the constant `gateway`.
+#[test]
+fn i22_two_jobs_share_no_marker() {
+    let (world, first) = sealed_world();
+    let second = second_job(&world);
+    let (first, second) = (markers_of(&world, &first), markers_of(&world, &second));
+    assert!(
+        first.iter().any(|marker| {
+            marker.starts_with("gateway-") && !marker.starts_with("gateway-token-")
+        }),
+        "the gateway's calls are among the children read: {first:?}"
+    );
+    assert!(!second.is_empty(), "the second job spawned children");
+    let shared: Vec<&String> = first.intersection(&second).collect();
+    assert_eq!(
+        shared,
+        Vec::<&String>::new(),
+        "both jobs used these markers"
+    );
+    world.remove();
 }
 
 /// The run keys the store holds an outcome directory for, from the directory names.

@@ -249,9 +249,9 @@ impl Env {
 /// The assets of the workspace this test was built in.
 fn tree() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../assets/docker")
+        .join("../candler-core/assets/docker")
         .canonicalize()
-        .expect("the tree has assets/docker")
+        .expect("the tree has the docker assets")
 }
 
 /// A copy of the binary in a directory outside the source tree.
@@ -892,9 +892,8 @@ fn row_analyze(env: &Env) {
 }
 
 /// Directories a verb must not create beside the source tree or the binary: the names of what a
-/// store holds. The source tree has an `assets` directory of its own, so that name is only looked
-/// for beside the binary.
-const STORE_PARTS: [&str; 4] = [".candler", "runs", "jobs", "images"];
+/// store holds.
+const STORE_PARTS: [&str; 5] = [".candler", "runs", "jobs", "images", "assets"];
 
 /// Panics when a store, or what one holds, appeared in the source tree or beside the binary.
 fn assert_no_stray(env: &Env) {
@@ -910,12 +909,10 @@ fn assert_no_stray(env: &Env) {
             );
         }
     }
-    for part in ["assets", "store"] {
-        assert!(
-            !beside.join(part).exists(),
-            "{part} appeared beside the binary"
-        );
-    }
+    assert!(
+        !beside.join("store").exists(),
+        "a store appeared beside the binary"
+    );
 }
 
 /// Guards: U1 — each verb runs from a fresh directory unrelated to the project and to the

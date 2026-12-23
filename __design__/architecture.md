@@ -143,13 +143,19 @@ crates.io has one flat namespace without organisation scopes, so crates carry th
 organisation owns them through a crates.io team backed by the CrackingShells GitHub organisation.
 All names below were free on 2026-10-28.
 
-| Crate | Holds | Release line |
-|---|---|---|
-| `candler-schemas` | Every wire type as a serde struct; generated JSON Schema files committed beside them | `schemas@x.y.z` |
-| `candler-core` | API, resolution, job and process supervisors, orchestrator, store, evaluation engine, outcome algebra, analysis (`statrs`) | core `vx.y.z` |
-| `candler-harness` | The public `HarnessDriver` (with its reference layout), `TraceReader` and `SessionTracker` traits, the settings table types, and the shared driver fixture suite (feature `conformance`) | core |
-| `candler-harness-claude-code`, `candler-harness-opencode` | Shipped drivers, readers and reference layouts, one crate per harness | core |
-| `candler` | The binary: CLI, and later the MCP server as a subcommand | core |
+| Crate | Holds | Who names it | Release line |
+|---|---|---|---|
+| `candler-schemas` | Every wire type as a serde struct; generated JSON Schema files committed beside them | A Rust program that reads Candler's records | `schemas@x.y.z` |
+| `candler-core` | API, resolution, job and process supervisors, orchestrator, store, evaluation engine, outcome algebra, analysis (`statrs`) | A Rust program that uses Candler as a library | core `vx.y.z` |
+| `candler-harness` | The public `HarnessDriver` (with its reference layout), `TraceReader` and `SessionTracker` traits and the settings table types | The author of a driver for another agent | core |
+| `candler-harness-claude-code`, `candler-harness-opencode` | Shipped drivers, readers and reference layouts, one crate per harness | A library user who runs agents | core |
+| `candler` | The binary: CLI, and later the MCP server as a subcommand | Anyone running experiments | core |
+
+`cargo install --locked candler` is the install; the five supporting crates are published because
+cargo requires every dependency of a published crate to be published. The test-only crates are not
+published. CI builds each published crate from its own tarball
+(`cargo publish --workspace --dry-run`), so a crate that reads a file outside its package fails the
+pull request.
 
 **Python helper for plug-in authors** (`python/candler-evaluator` in this repo, outside the cargo
 workspace, published to PyPI as `candler-evaluator` on its own tag line; the protocol does not
@@ -412,8 +418,9 @@ that finds none refuses, naming the three ways to give one.
 
 **Terminals.** `watch` prints event records by default, and `--live` draws progress.
 Colour is on only when stdout is a terminal and `NO_COLOR` is unset; there is no `--no-color`. The
-binary embeds the container assets with `include_bytes!` and writes them to a cache keyed by their
-digest, so it runs from any directory.
+`candler-core` embeds the Docker build contexts (`crates/candler-core/assets/docker`) with
+`include_bytes!` and `isolation::assets::build_contexts` writes them below the store root, in a
+directory keyed by their digest, so the binary and a library user run from any directory.
 
 Every data verb prints its record as JSON on stdout, and a refusal prints one `refusal/1` record
 per line on stderr. The option `--format text` asks for the text rendering of both. It is neither
@@ -555,7 +562,11 @@ the gateway, the reader, the trace's gateway signals, collection, input leak, th
   shell and its hooks detached), so a group kill misses them. Inside a container they die with the
   container. On the host, on Linux, the job supervisor is a child subreaper and scans `/proc` for
   the marker; orphans it adopts are signalled one pid at a time after their parent (itself) and
-  start time are re-verified, and reaped with `waitpid(pid)`, never `waitpid(-1)`. macOS has no
+  start time are re-verified, and reaped with `waitpid(pid)`, never `waitpid(-1)`. The scan sees
+  every process of the user, other jobs' children among them, so a marker is shared with no other
+  job: it ends in its caller's pid and a counter, or in an id minted for the call. A run's is the
+  exception and a known gap: it is the run key, which two jobs share when they run one experiment
+  over two stores at once, and each may then kill the other's docker client. macOS has no
   host scan and no subreaper: a descendant that leaves its group (an evaluator's `setsid` child)
   survives a `kill` and the end of the job, and the gap is recorded. The docker client and
   first-party commands are the only host children the design vouches for there, and an evaluator
@@ -839,7 +850,7 @@ process.
 
 **The registry.** The binary holds the drivers in one table (`crates/candler/src/drivers.rs`),
 keyed by the name a driver gives. Each entry holds the driver, the directory
-under `assets/docker` that builds its base image, the streams it collects for offline reading, its
+under `candler-core/assets/docker` that builds its base image, the streams it collects for offline reading, its
 reader and the recogniser of its raw streams. `request.harness` selects the entry before any
 image or resolver is built, and an unknown name is refused (`experiment.unknown_harness`), never
 run as another harness. `comparable.harness.driver` is `None` for live cells. The label
@@ -858,8 +869,8 @@ too much) is refused as `jobs.config_check_failed`, an environment fault; a reje
 container mounts the cell's declared inputs as the run does, so the verdict
 (`provenance.harness_config_check`) covers every file the harness reads at start.
 
-**The shared fixture suite.** `candler-harness`, under the feature `conformance`, holds one suite
-that every driver crate runs over its recorded streams. It checks that gateway names, state paths,
+**The shared fixture suite.** The test-only crate `candler-test-driver`, which is not published,
+holds one suite that every driver crate of the workspace runs over its recorded streams. It checks that gateway names, state paths,
 actions and written files are well formed (no secret in argv, every `{env:NAME}` a written file
 refers to is declared, no `pgrep -f`), that a declared capability has what it needs (a session has
 a spec, a census has a source), and that an export, where there is one, decides the end.
@@ -885,7 +896,7 @@ driver's command line.
 
 The driver is written against OpenCode 2.2.7 and accepts exactly that version: `opencode
 --version` prints `opencode v2.2.7`, and `parse_version` refuses any other. The binary is one file,
-`opencode`, installed only inside a Candler image (`assets/docker/base-opencode`), pinned by
+`opencode`, installed only inside a Candler image (`candler-core/assets/docker/base-opencode`), pinned by
 version and by the sha256 of the release archive of each architecture.
 
 - **Command.** `opencode run --standalone --format json --auto -m candler/<model>[#<effort>] -- <prompt>`.
@@ -1006,7 +1017,7 @@ through stdin and stdin stays open, so a notification starts a further turn.
   job and must be woken by its notification: the session must wait) and control C2 (the agent
   must stop: the session must close) run the real harness in the cell's base image, through the
   production gateway sidecar, against a scripted fake model that speaks TLS and spends no tokens.
-  The fake model is embedded in the binary as an asset and built as `candler-fakemodel:src-<digest>`.
+  The fake model is embedded in `candler-core` with the other build contexts and built as `candler-fakemodel:src-<digest>`.
   The check runs when a job opens, once and before any run, if any fresh cell is a session cell;
   each cell's mode is known only after planning, because `runner.mode` can be a factor level, and a
   job with no session cell never runs a control. Control runs go to a scratch store and never

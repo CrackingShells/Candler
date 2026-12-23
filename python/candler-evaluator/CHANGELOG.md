@@ -1,10 +1,9 @@
 # Changelog
 
-Releases of this package are tagged `candler-evaluator@X.Y.Z` and are never published to
-PyPI without Eliott's go. The version is bumped by hand in `pyproject.toml` from the
-`evaluator-helper` commits since the last tag; see `CONTRIBUTING.md`.
+Releases of this package are tagged `candler-evaluator@X.Y.Z`. The version is bumped by hand in
+`pyproject.toml` from the `evaluator-helper` commits since the last tag; see `CONTRIBUTING.md`.
 
-## Unreleased
+## 0.2.0
 
 - `RunContext` carries `trace` and `manifest` as `ServedFile`s (`path`, `abs`, `sha256`) and each
   `raw` stream with its `sha256`; `trace` was a bare path and is now a `ServedFile`.

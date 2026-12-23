@@ -1,5 +1,6 @@
-# The gates of AGENTS.md and the commit check of CONTRIBUTING, on every pull
-# request and push to main; on a push to main that passes both, the release.
+# The gates of AGENTS.md, the commit check of CONTRIBUTING, the packaged build and
+# a job run by the binary installed from it, on every pull request and push to
+# main; on a push to main that passes all of them, the release.
 name: ci
 
 on:
@@ -23,8 +24,8 @@ env:
 
 jobs:
   # Decides whether the Rust gates run. A pull request that only touches
-  # documents skips them; a push to main always runs them. A skipped required
-  # check reports success.
+  # documents skips them, unless one of them is the page a crate publishes; a
+  # push to main always runs them. A skipped required check reports success.
   changes:
     name: Changed paths
     runs-on: ubuntu-latest
@@ -33,7 +34,9 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      code: ${{ github.event_name == 'push' || steps.filter.outputs.code }}
+      code: >-
+        ${{ github.event_name == 'push' || steps.filter.outputs.code == 'true'
+        || steps.filter.outputs.pages == 'true' }}
     steps:
       - name: List what the pull request changes, through the API
         id: filter
@@ -42,6 +45,8 @@ jobs:
         with:
           # A file is code when it matches every pattern, so the `!`
           # patterns exclude; with the default `some`, `**` matches all.
+          # `pages` is apart because no later pattern can take back what an
+          # earlier one excluded: cargo packs each crate's README.md.
           predicate-quantifier: every
           filters: |
             code:
@@ -50,6 +55,8 @@ jobs:
               - '!__reports__/**'
               - '!__roadmap__/**'
               - '!__design__/**'
+            pages:
+              - 'crates/*/README.md'
 
   format:
     name: Format
@@ -134,6 +141,100 @@ jobs:
       - name: Keep the test scratch out of the cache
         run: rm -rf target/tmp
 
+  # Packs each published crate and builds it from its own tarball, in dependency
+  # order, so a crate that reads a file outside its package fails here, then
+  # installs candler from those tarballs for the job `installed`. Nothing goes
+  # to crates.io; for a version already on crates.io, cargo only warns.
+  # cargo unpacks sibling crates into CARGO_HOME and does not unpack a version
+  # twice: a fresh runner has none, but a developer repeating this locally builds
+  # against the first run's siblings until ~/.cargo/registry/src/-*/candler-* goes.
+  package:
+    name: Packaged build
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install the toolchain pinned in rust-toolchain.toml
+        run: rustup toolchain install
+      # The gates job saves this cache; its compiled dependencies serve here too.
+      - name: Restore the cargo registry and build outputs
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: workspace
+          save-if: false
+      - name: Build every published crate from its tarball
+        run: cargo publish --workspace --dry-run
+      # cargo packs a crate whose page or licence is gone without a word.
+      - name: Check that every package holds its page and the licence
+        run: |
+          set -eu
+          meta=$(cargo metadata --no-deps --format-version 1)
+          built=$(jq -r .target_directory <<<"$meta")/package/tmp-crate
+          want=$(jq '[.packages[] | select(.publish != [])] | length' <<<"$meta")
+          set -- "$built"/*.crate
+          [ "$#" -eq "$want" ] || {
+            echo "::error::$# packages in $built for $want publishable crates"
+            exit 1
+          }
+          failed=0
+          for crate in "$@"; do
+            name=$(basename "$crate" .crate)
+            tar -tzf "$crate" "$name/README.md" >/dev/null 2>&1 || {
+              echo "::error::$name holds no README.md"
+              failed=1
+            }
+            tar -xzOf "$crate" "$name/LICENSE" 2>/dev/null | cmp -s - LICENSE || {
+              echo "::error::$name holds no copy of the root LICENSE"
+              failed=1
+            }
+          done
+          exit "$failed"
+      - name: Install candler from the tarballs
+        run: python3 scripts/install_packaged.py --root "$RUNNER_TEMP/installed"
+      # A tar keeps the binary executable, which the artifact alone does not.
+      - name: Gather what running a job takes
+        run: |
+          set -eu
+          from=$RUNNER_TEMP/installed
+          take=$RUNNER_TEMP/take
+          mkdir "$take"
+          cp "$from/bin/candler" scripts/smoke_installed.py "$take"
+          cp -R "$from"/packages/candler-core-*/assets/docker/fakemodel "$take"
+          tar -cf "$RUNNER_TEMP/installed.tar" -C "$take" .
+      - name: Keep it for the job `installed`
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installed-candler
+          path: ${{ runner.temp }}/installed.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  # What someone who ran `cargo install --locked candler` has: the binary and Docker, and no checkout,
+  # so this job checks out nothing. It runs one job against the fake model, so it takes no
+  # token; the images are built from nothing, which needs the network.
+  installed:
+    name: Installed binary
+    needs: [changes, package]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Fetch the installed binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installed-candler
+      - name: Run one job with it
+        run: |
+          set -eu
+          tar -xf installed.tar
+          rm installed.tar
+          python3 smoke_installed.py --candler ./candler --fakemodel ./fakemodel --commit "$GITHUB_SHA"
+
   helper:
     name: Python helper
     runs-on: ubuntu-latest
@@ -165,6 +266,12 @@ jobs:
             git status --porcelain -- src/candler_evaluator/_models
             exit 1
           }
+      # The tests above import the source tree, so they pass with a module left out of the
+      # wheel; this installs the built wheel elsewhere and uses it.
+      - name: Build the package
+        run: uv build --out-dir "$RUNNER_TEMP/dist"
+      - name: Test the built wheel
+        run: python3 scripts/check_wheel.py "$RUNNER_TEMP"/dist/*.whl
 
   commits:
     name: Commit messages
@@ -247,7 +354,7 @@ jobs:
 
   release:
     name: Release
-    needs: [gates, commits]
+    needs: [gates, commits, package, installed]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -301,5 +408,7 @@ jobs:
         uses: release-plz/action@v0.5
         with:
           command: release
+          # The same version as the update above; the action's default is newer.
+          version: "0.4.3"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -89,8 +89,8 @@ pub(crate) struct ReferencePinStep {
 }
 
 impl ReferencePinStep {
-    /// A step pinning through `pins`. `register_m2b_steps` registers it with the store the plan's
-    /// other readers share.
+    /// A step pinning through `pins`. `register_execution_steps` registers it with the store the
+    /// plan's other readers share.
     ///
     /// # Errors
     /// [`FormatError`] when the step name is not a name token.

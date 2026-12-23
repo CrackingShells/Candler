@@ -1,6 +1,6 @@
-//! What every command shares: the one store root (`--store`, else the configuration), the `Resolver`
-//! with each milestone's preflight steps registered one per line, and the event sink the
-//! supervisor reports to.
+//! What every command shares: the one store root (`--store`, else the configuration), the resolvers
+//! without and with the evaluation's preflight steps, and the event sink the supervisor reports
+//! to.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -45,7 +45,8 @@ pub fn plain_resolver(config: &Arc<Config>) -> Resolver {
     Resolver::new(Arc::clone(config))
 }
 
-/// The resolver `evaluate` runs: each milestone's `register_*_steps` call sits on its own line.
+/// The resolver `evaluate` runs: the environment step of each plug-in of `registry` that declares
+/// one.
 ///
 /// # Errors
 /// Returns [`CliError::Failed`] when a step cannot be registered.

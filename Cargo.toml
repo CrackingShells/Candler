@@ -10,11 +10,11 @@ license = "AGPL-3.0-or-later"
 repository = "https://github.com/CrackingShells/Candler"
 
 [workspace.dependencies]
-candler-core = { path = "crates/candler-core" }
-candler-harness = { path = "crates/candler-harness" }
-candler-harness-claude-code = { path = "crates/candler-harness-claude-code" }
-candler-harness-opencode = { path = "crates/candler-harness-opencode" }
-candler-schemas = { path = "crates/candler-schemas" }
+candler-core = { path = "crates/candler-core", version = "0.25.1" }
+candler-harness = { path = "crates/candler-harness", version = "0.25.1" }
+candler-harness-claude-code = { path = "crates/candler-harness-claude-code", version = "0.25.1" }
+candler-harness-opencode = { path = "crates/candler-harness-opencode", version = "0.25.1" }
+candler-schemas = { path = "crates/candler-schemas", version = "0.18.0" }
 candler-test-core = { path = "crates/candler-test-core" }
 candler-test-driver = { path = "crates/candler-test-driver" }
 candler-test-std = { path = "crates/candler-test-std" }
@@ -43,9 +43,9 @@ toml = "1"
 url = "2"
 uuid = { version = "1", features = ["v7"] }
 
-# Pinned exactly, with the default `resolve-http` and `resolve-file` features off, so validation
-# never fetches a `$ref` over the network or from the filesystem outside the bundled schemas.
-jsonschema = { version = "=0.60.2", default-features = false }
+# The default `resolve-http` and `resolve-file` features are off, so validation never fetches a
+# `$ref` over the network or from the filesystem outside the bundled schemas.
+jsonschema = { version = "0.60.2", default-features = false }
 proptest = "1"
 tempfile = "3"
 

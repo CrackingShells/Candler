@@ -64,9 +64,13 @@ Three release lines, each with its own tags:
 |---|---|---|
 | Core | `v<major>.<minor>.<patch>` | Everything except the wire schemas and the evaluator helper |
 | Wire schemas | `schemas@<major>.<minor>.<patch>` | The crate `crates/candler-schemas`: every schema file under its `schema/`, the roots that [R01 §The `schemas@` line holds](__design__/architecture.md) lists, and the Rust types that read and write them |
-| Evaluator helper | `candler-evaluator@<major>.<minor>.<patch>` | The Python package `python/candler-evaluator`; its version lives only in its `pyproject.toml`, and it is never published to PyPI without Eliott's go |
+| Evaluator helper | `candler-evaluator@<major>.<minor>.<patch>` | The Python package `python/candler-evaluator`; its version lives only in its `pyproject.toml`, and it is published to PyPI from its tag, only on Eliott's go |
 
 Plug-ins pin a schema version, so a core release never forces a schema bump. `release-plz` gives a commit's bump to every crate whose files the commit touches, so a release-triggering commit that touches `crates/candler-schemas/` uses scope `schemas` and touches no other crate; its changes elsewhere go in a commit of their own.
+
+A schema release does carry the core with it: the core crates depend on `candler-schemas`, so each schema release also releases the core line, as a patch unless the core's own commits ask for more, and with no changelog entry for it. This holds for a breaking schema change too.
+
+A `README.md` releases a line only from inside one of its crates: the root `README.md` belongs to no package, so a `docs(readme)` commit that touches it alone releases nothing.
 
 ### Core line
 
@@ -101,7 +105,12 @@ A change that makes any record valid before invalid is never a plain `fix(schema
 
 ### Evaluator helper line
 
-`release-plz` does not cover the Python helper. Its version is bumped by hand in `python/candler-evaluator/pyproject.toml` with the same rules as the core line, read from the `evaluator-helper` commits since its last tag, and the tag `candler-evaluator@<version>` is cut only on Eliott's go.
+`release-plz` does not cover the Python helper. Its version is bumped by hand in `python/candler-evaluator/pyproject.toml` with the same rules as the core line, read from the `evaluator-helper` commits since its last tag.
+
+A release is made in two steps, and Eliott decides it:
+
+1. A pull request to `main` sets the version in `pyproject.toml`, runs `uv lock` there, gives the version's section of the package's `CHANGELOG.md` its number and date, and rewrites the contract pages that quote it (`python3 scripts/contract_versions.py`).
+2. On Eliott's go, the tag `candler-evaluator@<version>` is cut on the merged commit and pushed. `.github/workflows/publish-evaluator.yml` refuses a tag that differs from `pyproject.toml`, builds the package, tests the wheel and publishes both archives through PyPI's [trusted publishing](https://docs.pypi.org/trusted-publishers/), from the `pypi` environment, with no stored token. The environment's required reviewer approves the run: the workflow itself checks neither who pushed the tag nor that its commit is on `main`.
 
 ## Branches and integration
 
@@ -138,7 +147,7 @@ Git does not copy hooks on clone, and the installed hook is a copy of the script
 | `cog check <base>..<head>` | In CI (`.github/workflows/ci.yml`), on the range each pull request or push to `main` adds (run it by hand as `cog check main..HEAD`) | The same for every commit in the range, except the subject length, which only the hook checks |
 | Schemas release check | In CI, on the same range as `cog check`, merge commits aside | A release-triggering commit that touches `crates/candler-schemas/` without scope `schemas`, or that also touches another crate under `crates/` |
 | Pull request title | In CI (`pr-title.yml`), when a pull request is opened, reopened or retitled, as the subject of the merge commit it becomes | A title that is not `merge(<scope>): …` with a scope from the tables above, or that does not fit in 72 characters with GitHub's ` (#<number>)` |
-| `release-plz` | In CI (`.github/workflows/ci.yml`), on a push to `main` once the gates and the commit check pass: `release-plz update` commits the new versions and changelogs as `chore(release): … [skip ci]`, then `release-plz release` tags each new version and creates its GitHub release | Nothing; a push with no release-triggering commit releases nothing, and nothing goes to crates.io |
+| `release-plz` | In CI (`.github/workflows/ci.yml`), on a push to `main` once the gates, the commit check, the packaged build and the job run by the installed binary pass: `release-plz update` commits the new versions and changelogs as `chore(release): … [skip ci]`, then `release-plz release` tags each new version and creates its GitHub release | Nothing; a push with no release-triggering commit releases nothing, and nothing goes to crates.io |
 
 The types and scopes live in `cog.toml` and equal the tables in this file; change both together. `cog` itself does not require a scope, which is why the hook checks the prefix first. A checkout without `cog.toml` passes the hook, so a branch cut before the file landed can still commit.
 

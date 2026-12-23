@@ -2,7 +2,7 @@
 //! `candler run`.
 //!
 //! The run is the product's own: real Claude Code in the agent base image, behind the production
-//! gateway sidecar, against the scripted fake model (`assets/docker/fakemodel`, model `c3`, which
+//! gateway sidecar, against the scripted fake model (`candler-core/assets/docker/fakemodel`, model `c3`, which
 //! holds its answer until the test releases it, so that the run stays live). The fake model is
 //! reached through the machine setting `[gateway] upstream_ca`, as a user would reach a private
 //! upstream. The experiment
@@ -132,7 +132,7 @@ fn assert_absent(what: &str, text: &str) {
 fn seek(real: &Path, agent: &str, phase: &str, pattern: &str) -> String {
     let script = fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../assets/docker/testagent/testagent.sh"
+        "/../candler-core/tests/assets/testagent/testagent.sh"
     ))
     .expect("the testagent script");
     let mut child = Command::new(real)
@@ -266,7 +266,10 @@ fn i8_canary_never_reaches_the_agent() {
     made.real.clone_from(&real); // BORROW: the cleanup owns its client path
 
     // the fake model, on a port of the host's loopback, under its own authority
-    let context = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/docker/fakemodel");
+    let context = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../candler-core/assets/docker/fakemodel"
+    );
     let tag = format!("candler-fakemodel:i8-{}", std::process::id());
     must(
         &real,

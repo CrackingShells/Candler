@@ -1,12 +1,14 @@
 [package]
 name = "candler-harness"
-description = "Candler harness interface"
+description = "Interface between Candler and an agent harness: the driver and trace reader traits"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
+keywords = ["candler", "llm", "agent", "harness", "trace"]
+categories = ["development-tools::testing"]
+exclude = ["/tests"]
 
 [dependencies]
 candler-schemas.workspace = true

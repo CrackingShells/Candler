@@ -57,7 +57,7 @@ impl Drop for BuiltImage {
 /// pins, and panics unless the build printed an image id.
 pub(super) fn build_base_image(driver: &dyn HarnessDriver, dir: &str, tag: &str) -> BuiltImage {
     let context = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../assets/docker")
+        .join("assets/docker")
         .join(dir);
     let context = context.to_str().expect("a UTF-8 path");
     let existed = image_id(tag).is_some();
@@ -157,7 +157,7 @@ async fn assert_probe_reads_the_real_version(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "needs a Docker daemon and the network to build the agent base image"]
 async fn control_each_kind_runs_on_the_real_base() {
-    let base_context = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/docker/base");
+    let base_context = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/docker/base");
     let driver = ClaudeCodeDriver::new();
     let base_tag = base_tag(
         std::path::Path::new(base_context),
