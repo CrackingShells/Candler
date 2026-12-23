@@ -1,6 +1,9 @@
 # The gates of AGENTS.md, the commit check of CONTRIBUTING, the packaged build and
 # a job run by the binary installed from it, on every pull request and push to
 # main; on a push to main that passes all of them, the release.
+#
+# Do not rename this file: the trusted publisher of each crate on crates.io is bound to the
+# file name `ci.yml` and to the `crates-io` environment.
 name: ci
 
 on:
@@ -357,13 +360,20 @@ jobs:
     needs: [gates, commits, package, installed]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Admits only `main`, so no other branch can publish by editing this file. Its wait timer
+    # holds every run of this job, one that releases nothing included.
+    environment: crates-io
+    # Publishing builds each crate from its tarball before the upload.
+    timeout-minutes: 30
     permissions:
       contents: write
       pull-requests: read
+      # crates.io trusted publishing: with no registry token set, `release-plz
+      # release` exchanges this job's OIDC token for a short-lived one itself.
+      id-token: write
     steps:
       - name: Check out the full history and tags
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           # The version commit is pushed with the git CLI.
@@ -373,7 +383,7 @@ jobs:
       # 0.4.3 at least: the musl builds of 0.4.2 fail every changelog with
       # "stack limit reached" (release-plz#3299, fixed by pest 2.9.5).
       - name: Install release-plz
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: release-plz@0.4.3
       - name: Commit the new versions and changelogs
@@ -404,8 +414,8 @@ jobs:
           git add -A
           git commit -F "$RUNNER_TEMP/message"
           git push origin HEAD:main
-      - name: Tag each new version and create its GitHub release
-        uses: release-plz/action@v0.5
+      - name: Publish, tag and create a GitHub release for each new version
+        uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
         with:
           command: release
           # The same version as the update above; the action's default is newer.

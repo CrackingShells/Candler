@@ -140,8 +140,8 @@ One named exception to (1): an example a test imports may repeat a signature (th
 
 crates.io has one flat namespace without organisation scopes, so crates carry the project prefix
 (`candler-*`, hyphenated; Rust code sees `candler_core`), not the organisation's name. The
-organisation owns them through a crates.io team backed by the CrackingShells GitHub organisation.
-All names below were free on 2026-10-28.
+maintainer who published them is their one owner on crates.io, by choice: no team is a co-owner. CI
+publishes new versions through each crate's trusted publisher (`CONTRIBUTING.md` §Enforcement).
 
 | Crate | Holds | Who names it | Release line |
 |---|---|---|---|
@@ -164,9 +164,9 @@ expectation with its deadline; instrument digests and dirty flags; models genera
 Schema.
 
 Tooling: Rust 2024 edition, Grit `rust-conventions`, `release-plz` (per-crate versions and
-changelogs from Conventional Commits; git-only, releasing from `main` on every push with a
-tag and a GitHub release per new version, and with publishing to crates.io off until it is
-enabled), `cocogitto` (`cog verify` in a
+changelogs from Conventional Commits; CI releases from `main` on every push, publishing each
+new crate version to crates.io by trusted publishing, with a tag and a GitHub release per
+line), `cocogitto` (`cog verify` in a
 `commit-msg` hook and in CI). `serde_json` with `float_roundtrip`.
 
 #### What a crate exposes

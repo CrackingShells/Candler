@@ -1,12 +1,11 @@
-# Versions, changelogs, tags and GitHub releases, made by the release job of
-# .github/workflows/ci.yml on every push to main. Nothing is published to
-# crates.io; enabling it is a separate decision.
+# Versions, changelogs, tags, GitHub releases and crates.io publishing, done by
+# the release job of .github/workflows/ci.yml on every push to main.
 #
-# git_only reads each package's current version from its git tag, so no
-# registry is consulted and no crate has to exist on crates.io.
+# Each published package's current version is the one on crates.io, so a new
+# crate's first version is published by hand before release-plz can update it.
+# The test-only crates say `publish = false` in their manifests.
 [workspace]
-git_only = true
-publish = false
+publish = true
 git_release_enable = false
 git_tag_enable = false
 features_always_increment_minor = true

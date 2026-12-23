@@ -22,6 +22,9 @@ At run time, running agents needs [Docker](https://docs.docker.com/get-started/g
 endpoint that serves the models the experiment names. `candler resolve <experiment>` prints every
 value an experiment comes to and checks that it can run.
 
+To write your own evaluator in Python, install its helper,
+[`candler-evaluator`](https://pypi.org/project/candler-evaluator/): `pip install candler-evaluator`.
+
 ## Learn more
 
 - [The repository](https://github.com/CrackingShells/Candler): sources and issues.

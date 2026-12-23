@@ -45,18 +45,22 @@ evaluator plug-ins, suites and fixtures.
 
 ## Quick start
 
-Candler is not published yet. Build it from source with a recent Rust toolchain:
+Install it from crates.io with Rust 1.99 or later, on Linux, macOS or WSL2:
+
+```sh
+cargo install --locked candler
+candler --help
+```
+
+On macOS the build also needs Apple's Command Line Tools (`xcode-select --install`).
+
+Or build it from source, and list the experiment files of a fixture directory, which starts
+nothing and spends nothing:
 
 ```sh
 git clone https://github.com/CrackingShells/Candler.git
 cd Candler
 cargo build -p candler
-./target/debug/candler --help
-```
-
-List the experiment files of a fixture directory, which starts nothing and spends nothing:
-
-```sh
 ./target/debug/candler ls --format text crates/candler/tests/fixtures/observe/ls/experiments
 ```
 
