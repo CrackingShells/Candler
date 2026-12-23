@@ -3,7 +3,7 @@
 Releases of this package are tagged `candler-evaluator@X.Y.Z`. The version is bumped by hand in
 `pyproject.toml` from the `evaluator-helper` commits since the last tag; see `CONTRIBUTING.md`.
 
-## 0.2.0
+## 0.2.0 - 2026-12-24
 
 - `RunContext` carries `trace` and `manifest` as `ServedFile`s (`path`, `abs`, `sha256`) and each
   `raw` stream with its `sha256`; `trace` was a bare path and is now a `ServedFile`.
