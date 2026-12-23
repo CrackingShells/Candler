@@ -38,9 +38,10 @@ pins that job's actions by commit.
 ## Tests on the integrated branch (macOS, arm64)
 
 - The 25 real-Docker guards pass.
-- The whole suite: 852 of 853 on the final code. `wiring_stop_execs_in_the_container_with_the_observed_id`
-  reported `exec timed out` with a load average above 35, and passes when its group runs alone. Its
-  code is unchanged by this branch.
+- The whole suite: 852 of 853 on the final code, never fully green in one run here. The
+  `guard_wiring::wiring_stop_*` rows report `exec timed out` now and then on this loaded machine,
+  run alone too: they give a fake `docker exec` 2 s. The code they exercise is unchanged by this
+  branch, and nine later runs each of the branch and of `main` all passed.
 - `cargo publish --workspace --dry-run` keeps working once a version is on crates.io: a throwaway
   workspace that reused the newest version of a published crate was built against its local copy,
   with a warning. With an older version cargo picks the newer published one, so a branch behind
@@ -53,3 +54,4 @@ pins that job's actions by commit.
 - Some real-Docker tests remove a container without its anonymous volume; a run left ten.
 - An interrupted `candler run` leaves its `docker build` running (`supervise/spawn.rs`).
 - Docker children receive no `PATH` (`isolation/docker.rs`), so a credential helper may not be found.
+- The 2 s that `wiring_stop_*` gives a fake `docker exec` is short for a loaded machine.
