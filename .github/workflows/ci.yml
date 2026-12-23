@@ -136,8 +136,9 @@ jobs:
         run: rm -rf target/tmp
 
   # Packs each published crate and builds it from its own tarball, in dependency
-  # order, so a crate that reads a file outside its package fails here. Nothing
-  # is uploaded; for a version already on crates.io, cargo only warns.
+  # order, so a crate that reads a file outside its package fails here, then
+  # installs candler from those tarballs for the job `installed`. Nothing goes
+  # to crates.io; for a version already on crates.io, cargo only warns.
   # cargo unpacks sibling crates into CARGO_HOME and does not unpack a version
   # twice: a fresh runner has none, but a developer repeating this locally builds
   # against the first run's siblings until ~/.cargo/registry/src/-*/candler-* goes.
@@ -146,7 +147,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
@@ -187,6 +188,46 @@ jobs:
             }
           done
           exit "$failed"
+      - name: Install candler from the tarballs
+        run: python3 scripts/install_packaged.py --root "$RUNNER_TEMP/installed"
+      # A tar keeps the binary executable, which the artifact alone does not.
+      - name: Gather what running a job takes
+        run: |
+          set -eu
+          from=$RUNNER_TEMP/installed
+          take=$RUNNER_TEMP/take
+          mkdir "$take"
+          cp "$from/bin/candler" scripts/smoke_installed.py "$take"
+          cp -R "$from"/packages/candler-core-*/assets/docker/fakemodel "$take"
+          tar -cf "$RUNNER_TEMP/installed.tar" -C "$take" .
+      - name: Keep it for the job `installed`
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installed-candler
+          path: ${{ runner.temp }}/installed.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  # What someone who ran `cargo install candler` has: the binary and Docker, and no checkout,
+  # so this job checks out nothing. It runs one job against the fake model, so it takes no
+  # token; the images are built from nothing, which needs the network.
+  installed:
+    name: Installed binary
+    needs: [changes, package]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Fetch the installed binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installed-candler
+      - name: Run one job with it
+        run: |
+          set -eu
+          tar -xf installed.tar
+          rm installed.tar
+          python3 smoke_installed.py --candler ./candler --fakemodel ./fakemodel --commit "$GITHUB_SHA"
 
   helper:
     name: Python helper
@@ -307,7 +348,7 @@ jobs:
 
   release:
     name: Release
-    needs: [gates, commits, package]
+    needs: [gates, commits, package, installed]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
