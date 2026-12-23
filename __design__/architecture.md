@@ -151,8 +151,8 @@ All names below were free on 2026-10-28.
 | `candler-harness-claude-code`, `candler-harness-opencode` | Shipped drivers, readers and reference layouts, one crate per harness | A library user who runs agents | core |
 | `candler` | The binary: CLI, and later the MCP server as a subcommand | Anyone running experiments | core |
 
-`cargo install candler` is the install; the five supporting crates are published because cargo
-requires every dependency of a published crate to be published. The test-only crates are not
+`cargo install --locked candler` is the install; the five supporting crates are published because
+cargo requires every dependency of a published crate to be published. The test-only crates are not
 published. CI builds each published crate from its own tarball
 (`cargo publish --workspace --dry-run`), so a crate that reads a file outside its package fails the
 pull request.

@@ -43,9 +43,9 @@ toml = "1"
 url = "2"
 uuid = { version = "1", features = ["v7"] }
 
-# Pinned exactly, with the default `resolve-http` and `resolve-file` features off, so validation
-# never fetches a `$ref` over the network or from the filesystem outside the bundled schemas.
-jsonschema = { version = "=0.60.2", default-features = false }
+# The default `resolve-http` and `resolve-file` features are off, so validation never fetches a
+# `$ref` over the network or from the filesystem outside the bundled schemas.
+jsonschema = { version = "0.60.2", default-features = false }
 proptest = "1"
 tempfile = "3"
 

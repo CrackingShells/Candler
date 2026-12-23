@@ -9,11 +9,14 @@ rates, intervals and comparisons. It drives Claude Code and OpenCode.
 ## Install
 
 ```sh
-cargo install candler
+cargo install --locked candler
 candler --help
 ```
 
-Candler builds on Linux and macOS with Rust 1.99 or later; on Windows, run it inside WSL2.
+`--locked` builds the dependency versions Candler is tested with, not the newest ones.
+
+Candler builds on Linux and macOS with Rust 1.99 or later; on Windows, run it inside WSL2. On macOS
+the build also needs Apple's Command Line Tools (`xcode-select --install`).
 
 At run time, running agents needs [Docker](https://docs.docker.com/get-started/get-docker/) and an
 endpoint that serves the models the experiment names. `candler resolve <experiment>` prints every

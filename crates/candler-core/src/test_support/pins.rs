@@ -16,7 +16,7 @@ use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput};
 use candler_core::resolve::preflight::{ResolveError, Resolver};
 use candler_core::resolve::reference::PinStore;
 use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep};
-use candler_core::resolve::steps::{M2bServices, register_m2b_steps};
+use candler_core::resolve::steps::{ExecutionServices, register_execution_steps};
 use candler_core::runner::references::{Resolved, resolve_each};
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::InputEntry;
@@ -146,7 +146,7 @@ impl ImageService for StubImages {
     }
 }
 
-/// The steps `candler run` registers (`register_m2b_steps`) on a resolver over `config`, with
+/// The steps `candler run` registers (`register_execution_steps`) on a resolver over `config`, with
 /// `images` as the image service, a ground truth that is `truth`, and a harness driver that does,
 /// or does not, run sessions. A guard of one step reads only that step's report from the
 /// resolution; the other steps run over the same cell and are expected to pass it.
@@ -161,7 +161,7 @@ pub fn production(
     truth: GroundTruth,
     session_capable: bool,
 ) -> Resolver {
-    let services = M2bServices {
+    let services = ExecutionServices {
         supervisor: Arc::new(Supervisor::new(Arc::new(Silent))),
         pins: Arc::clone(pins),
         images,
@@ -169,7 +169,7 @@ pub fn production(
         session_capable,
     };
     let gate = GroundTruthStep::new(truth, Arc::clone(pins)).expect("a step");
-    register_m2b_steps(Resolver::new(config), &services, gate).expect("registers")
+    register_execution_steps(Resolver::new(config), &services, gate).expect("registers")
 }
 
 /// The value of `request.harness` for a cell that runs Claude Code: the other steps of the

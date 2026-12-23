@@ -23,11 +23,11 @@ use crate::isolation::image::ImageService;
 use crate::supervise::Supervisor;
 
 /// What the image and harness steps need from the outside.
-pub struct M2bServices {
+pub struct ExecutionServices {
     /// The supervisor that runs the version probes.
     pub supervisor: Arc<Supervisor>,
     /// The plan's pins: one store, shared by every step that pins or reads a reference. The
-    /// ground-truth step handed to [`register_m2b_steps`] is made over the same store.
+    /// ground-truth step handed to [`register_execution_steps`] is made over the same store.
     pub pins: Arc<PinStore>,
     // TRAIT_OBJECT: the service is docker, or a fake in tests
     /// Provides the image.
@@ -54,22 +54,24 @@ pub(crate) fn register_reference_steps(
         .register(Box::new(ground_truth)) // TRAIT_OBJECT: steps of different types are registered side by side
 }
 
-/// Registers the preflight steps on `resolver`, in the order their values depend on one another:
-/// the reference pins, then the ground truth (a gate: an image that would hold evaluator-only bytes is never
-/// built), then the image, then the harness (it reads the image), then the session mode, then the
-/// egress allowlist.
+/// Registers the preflight steps of an experiment's execution on `resolver`, in the order their
+/// values depend on one another: the reference pins, then the ground truth (a gate: an image that
+/// would hold evaluator-only bytes is never built), then the image, then the harness (it reads the
+/// image), then the session mode, then the egress allowlist. The secret and gateway steps have
+/// their own registrars, [`secrets::register_secret_step`] and [`gateway::register_gateway_step`].
 ///
 /// The steps that pin or read a reference share `services.pins`, so a reference is pinned and
-/// extracted once for every cell this resolver resolves; the planner (depth 4) resolves a plan's
-/// cells through one resolver, or one `services`.
+/// extracted once for every cell this resolver resolves:
+/// [`crate::runner::references::resolve_each`] resolves every cell of an experiment through one
+/// resolver.
 ///
 /// Each step clones the services it holds, so `services` stays with the caller.
 ///
 /// # Errors
 /// [`ResolveError`] when a step name is already registered, or a step name is malformed.
-pub fn register_m2b_steps(
+pub fn register_execution_steps(
     resolver: Resolver,
-    services: &M2bServices,
+    services: &ExecutionServices,
     ground_truth: ground_truth::GroundTruthStep,
 ) -> Result<Resolver, ResolveError> {
     let image = ImageIdStep::new(Arc::clone(&services.images), Arc::clone(&services.pins))?;

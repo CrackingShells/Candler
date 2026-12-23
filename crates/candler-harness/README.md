@@ -21,6 +21,9 @@ The `candler` binary runs only the drivers it is built with,
 `jobs::runtime::JobServices`, composing the rest of the job as the binary does; there is no shorter
 entry point. The keys under a cell's `hooks` and `instructions.global` accept only the two shipped
 harness names.
+`isolation::assets::build_contexts` writes only the images Candler ships, so for a driver with its
+own base image, set that image's directory as `base_context` of the `ImageAssets` in the `images`
+field of what it returns for `"base"`, and give that to `DockerImageService`.
 
 The reference is the [API documentation](https://docs.rs/candler-harness). The design of the traits
 is in [§Harness drivers](https://github.com/CrackingShells/Candler/blob/main/__design__/architecture.md#harness-drivers).

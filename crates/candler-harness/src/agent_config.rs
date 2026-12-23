@@ -68,10 +68,10 @@ pub fn instructions(cell: &Cell<'_>, harness: &str) -> Result<Option<Instruction
 }
 
 /// Whether `path` is `instructions.global.<key>` for a registered harness `key` other than
-/// `harness`: a path the cell may legitimately hold but the harness it runs never reads, since
-/// each driver reads only its own global text. `HarnessDriver::layout` answers `None` there, as it
-/// does for a path that cannot be laid out at all, and the planner (`planner_cli`, depth 4) tells
-/// the two apart with this: it accepts the first and refuses the second as
+/// `harness`: a path the cell may legitimately hold but the harness it runs never reads, since each
+/// driver reads only its own global text. `HarnessDriver::layout` answers `None` there, as it does
+/// for a path that cannot be laid out at all, and the core's planner (`candler_core::runner::plan`)
+/// tells the two apart with this: it accepts the first and refuses the second as
 /// `config.reference_not_laid_out`.
 #[must_use]
 pub fn names_another_harness(path: &FieldPath, harness: &str) -> bool {

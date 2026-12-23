@@ -17,7 +17,7 @@ use candler_core::resolve::preflight::{ResolveError, Resolver};
 use candler_core::resolve::reference::PinStore;
 use candler_core::resolve::steps::env::EnvRefusal;
 use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep};
-use candler_core::resolve::steps::{M2bServices, register_m2b_steps};
+use candler_core::resolve::steps::{ExecutionServices, register_execution_steps};
 use candler_core::runner::plan::{PlanError, experiment_of};
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::paths;
@@ -65,11 +65,11 @@ pub(crate) fn refused(reason: impl Into<String>) -> CliError {
 /// [`ResolveError`] when a step name is registered twice or malformed.
 pub fn compose_resolver(
     config: Arc<Config>,
-    services: &M2bServices,
+    services: &ExecutionServices,
     truth: GroundTruth,
 ) -> Result<Resolver, ResolveError> {
     let step = GroundTruthStep::new(truth, Arc::clone(&services.pins))?;
-    register_m2b_steps(Resolver::new(config), services, step)
+    register_execution_steps(Resolver::new(config), services, step)
 }
 
 /// The value `text` stands for: JSON when it parses as JSON, else the text itself.
@@ -365,7 +365,7 @@ pub(crate) fn foreground(
         assets.images,
         Arc::clone(&driver),
     );
-    let services = M2bServices {
+    let services = ExecutionServices {
         pins: Arc::new(PinStore::new(Arc::clone(&supervisor))),
         supervisor,
         images: Arc::new(images),

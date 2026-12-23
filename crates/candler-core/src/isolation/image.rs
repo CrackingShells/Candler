@@ -88,6 +88,7 @@ static CONTROL_CALLS: AtomicU64 = AtomicU64::new(0);
 
 /// Where the image sources are and where the store keeps the image locks and control records.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ImageAssets {
     /// The build context of `candler-base`: `candler-core/assets/docker/base`.
     pub base_context: PathBuf,
