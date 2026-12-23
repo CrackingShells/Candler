@@ -64,7 +64,7 @@ Three release lines, each with its own tags:
 |---|---|---|
 | Core | `v<major>.<minor>.<patch>` | Everything except the wire schemas and the evaluator helper |
 | Wire schemas | `schemas@<major>.<minor>.<patch>` | The crate `crates/candler-schemas`: every schema file under its `schema/`, the roots that [R01 §The `schemas@` line holds](__design__/architecture.md) lists, and the Rust types that read and write them |
-| Evaluator helper | `candler-evaluator@<major>.<minor>.<patch>` | The Python package `python/candler-evaluator`; its version lives only in its `pyproject.toml`, and it is never published to PyPI without Eliott's go |
+| Evaluator helper | `candler-evaluator@<major>.<minor>.<patch>` | The Python package `python/candler-evaluator`; its version lives only in its `pyproject.toml`, and it is published to PyPI from its tag, only on Eliott's go |
 
 Plug-ins pin a schema version, so a core release never forces a schema bump. `release-plz` gives a commit's bump to every crate whose files the commit touches, so a release-triggering commit that touches `crates/candler-schemas/` uses scope `schemas` and touches no other crate; its changes elsewhere go in a commit of their own.
 
@@ -101,7 +101,12 @@ A change that makes any record valid before invalid is never a plain `fix(schema
 
 ### Evaluator helper line
 
-`release-plz` does not cover the Python helper. Its version is bumped by hand in `python/candler-evaluator/pyproject.toml` with the same rules as the core line, read from the `evaluator-helper` commits since its last tag, and the tag `candler-evaluator@<version>` is cut only on Eliott's go.
+`release-plz` does not cover the Python helper. Its version is bumped by hand in `python/candler-evaluator/pyproject.toml` with the same rules as the core line, read from the `evaluator-helper` commits since its last tag.
+
+A release is made in two steps, and Eliott decides it:
+
+1. A pull request to `main` sets the version in `pyproject.toml`, runs `uv lock` there, gives the version's section of the package's `CHANGELOG.md` its number and date, and rewrites the contract pages that quote it (`python3 scripts/contract_versions.py`).
+2. On Eliott's go, the tag `candler-evaluator@<version>` is cut on the merged commit and pushed. `.github/workflows/publish-evaluator.yml` refuses a tag that differs from `pyproject.toml`, builds the package, tests the wheel and publishes both archives through PyPI's [trusted publishing](https://docs.pypi.org/trusted-publishers/), from the `pypi` environment, with no stored token.
 
 ## Branches and integration
 
