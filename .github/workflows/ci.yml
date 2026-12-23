@@ -361,5 +361,7 @@ jobs:
         uses: release-plz/action@v0.5
         with:
           command: release
+          # The same version as the update above; the action's default is newer.
+          version: "0.4.3"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
