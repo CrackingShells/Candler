@@ -21,7 +21,7 @@ Rebase `ci/publish-switch` onto `origin/main`. Run `release-plz update` in a scr
 ## Step 2: Tell users how to install it
 **Goal**: The README's first command works for someone who has nothing.
 **Implementation Logic**:
-`README.md` still says that Candler is not published yet. Quick start becomes `cargo install candler` and what it needs, with the build from source second. `docs(readme)` releases a patch, which is the proof wanted: this merge's own release goes out through the new path. Check in the scratch clone that release-plz attributes the change to the core line; if a root file does not count, the same correction in `crates/candler/README.md` carries it. If CI's publish fails after the tag is cut, the tag stays and the maintainer publishes that version by hand; say so in the pull request.
-**Deliverables**: `README.md` (§Quick start); `crates/candler/README.md` if needed; the merge on `main`
+`README.md` still says that Candler is not published yet. Quick start becomes `cargo install candler` and what it needs, with the build from source second. `docs(readme)` releases a patch, which is the proof wanted: this merge's own release goes out through the new path. The root file belongs to no package and releases nothing (`leaves/release_rehearsal_v0.md`), so the same commit also touches `crates/candler/README.md`, with a change its reader needs; check the bump in the scratch clone. If CI's publish fails after the tag is cut, the tag stays and the maintainer publishes that version by hand; say so in the pull request.
+**Deliverables**: `README.md` (§Quick start); `crates/candler/README.md`; the merge on `main`
 **Consistency Checks**: `cargo info candler --registry crates-io` (expected: PASS)
 **Commit**: `docs(readme): install candler from crates.io`
