@@ -68,6 +68,10 @@ Three release lines, each with its own tags:
 
 Plug-ins pin a schema version, so a core release never forces a schema bump. `release-plz` gives a commit's bump to every crate whose files the commit touches, so a release-triggering commit that touches `crates/candler-schemas/` uses scope `schemas` and touches no other crate; its changes elsewhere go in a commit of their own.
 
+A schema release does carry the core with it: the core crates depend on `candler-schemas`, so each schema release also releases the core line, as a patch unless the core's own commits ask for more, and with no changelog entry for it. This holds for a breaking schema change too.
+
+A `README.md` releases a line only from inside one of its crates: the root `README.md` belongs to no package, so a `docs(readme)` commit that touches it alone releases nothing.
+
 ### Core line
 
 | Commits since the last release | Bump |
