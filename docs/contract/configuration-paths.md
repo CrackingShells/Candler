@@ -8,7 +8,7 @@ The dotted paths an experiment file, a `--set` and a configuration file name: wh
 
 <!-- generated:version -->
 <!-- versions -->
-Core line: `v0.25.1`.
+Core line: `v0.26.0`.
 <!-- /versions -->
 <!-- /generated:version -->
 

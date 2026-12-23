@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.0](https://github.com/CrackingShells/Candler/compare/v0.25.1...v0.26.0) - 2026-12-23
+
+### Documentation
+
+- *(readme)* install what CI built, and say what the build needs
+
+### Features
+
+- *(isolation)* hand out the docker build contexts from the core
+
+### Fixes
+
+- *(runner)* keep a job from killing another job's children
+- *(release)* complete the core line's crates for crates.io
+- *(cli)* record an edited opencode driver as a dirty build
+- *(cli)* watch the docker files where they now live
+
+### Refactoring
+
+- *(resolve)* [**breaking**] name the preflight services for what they resolve
+- *(isolation)* [**breaking**] let ImageAssets take a third image later
+
 ## [0.25.1](https://github.com/CrackingShells/Candler/compare/v0.25.0...v0.25.1) - 2026-12-21
 
 ### Documentation

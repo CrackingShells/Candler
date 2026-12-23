@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.0](https://github.com/CrackingShells/Candler/compare/v0.25.1...v0.26.0) - 2026-12-23
+
+### Documentation
+
+- *(readme)* install what CI built, and say what the build needs
+
+### Features
+
+- *(isolation)* hand out the docker build contexts from the core
+
+### Fixes
+
+- *(release)* complete the core line's crates for crates.io
+
+### Refactoring
+
+- *(resolve)* [**breaking**] name the preflight services for what they resolve
+
 ## [0.25.0](https://github.com/CrackingShells/Candler/compare/v0.24.0...v0.25.0) - 2026-12-18
 
 ### Documentation

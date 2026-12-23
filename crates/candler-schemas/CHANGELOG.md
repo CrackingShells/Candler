@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.1](https://github.com/CrackingShells/Candler/compare/schemas@0.18.0...schemas@0.18.1) - 2026-12-23
+
+### Documentation
+
+- *(schemas)* say isolation.image may hold the image the file sets
+
+### Fixes
+
+- *(schemas)* name the resolver by its owner, not by a roadmap depth
+- *(schemas)* complete the crate for crates.io
+
 ## [0.18.0](https://github.com/CrackingShells/Candler/compare/schemas@0.17.0...schemas@0.18.0) - 2026-12-17
 
 ### Refactoring
