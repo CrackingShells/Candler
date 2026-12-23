@@ -21,12 +21,16 @@ use candler_core::isolation::model::{BuildRequest, ImageId, ImageRef, Labels};
 use candler_core::supervise::{EventSink, Supervisor};
 
 /// The build context of the test agent: busybox with `nc`, `wget` and `sh`.
-pub const TESTAGENT_CONTEXT: &str =
-    concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/docker/testagent");
+pub const TESTAGENT_CONTEXT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../candler-core/tests/assets/testagent"
+);
 
 /// The build context of the gateway sidecar.
-pub const SIDECAR_CONTEXT: &str =
-    concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/docker/gateway");
+pub const SIDECAR_CONTEXT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../candler-core/assets/docker/gateway"
+);
 
 /// The label of every image this module builds, valued with the digits of its context's digest.
 const LABEL: &str = "candler.test_image";

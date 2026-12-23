@@ -81,7 +81,10 @@ pub(super) fn start_fake(real: &Path, made: &mut Made, label: &str, env: &[Strin
             "127.0.0.1"
         }
     );
-    let context = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/docker/fakemodel");
+    let context = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../candler-core/assets/docker/fakemodel"
+    );
     let tag = format!("candler-fakemodel:{label}-{}", std::process::id());
     let tagged = format!("candler.test={label}");
     must(

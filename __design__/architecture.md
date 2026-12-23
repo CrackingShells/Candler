@@ -412,8 +412,9 @@ that finds none refuses, naming the three ways to give one.
 
 **Terminals.** `watch` prints event records by default, and `--live` draws progress.
 Colour is on only when stdout is a terminal and `NO_COLOR` is unset; there is no `--no-color`. The
-binary embeds the container assets with `include_bytes!` and writes them to a cache keyed by their
-digest, so it runs from any directory.
+`candler-core` embeds the Docker build contexts (`crates/candler-core/assets/docker`) with
+`include_bytes!` and `isolation::assets::build_contexts` writes them below the store root, in a
+directory keyed by their digest, so the binary and a library user run from any directory.
 
 Every data verb prints its record as JSON on stdout, and a refusal prints one `refusal/1` record
 per line on stderr. The option `--format text` asks for the text rendering of both. It is neither
@@ -839,7 +840,7 @@ process.
 
 **The registry.** The binary holds the drivers in one table (`crates/candler/src/drivers.rs`),
 keyed by the name a driver gives. Each entry holds the driver, the directory
-under `assets/docker` that builds its base image, the streams it collects for offline reading, its
+under `candler-core/assets/docker` that builds its base image, the streams it collects for offline reading, its
 reader and the recogniser of its raw streams. `request.harness` selects the entry before any
 image or resolver is built, and an unknown name is refused (`experiment.unknown_harness`), never
 run as another harness. `comparable.harness.driver` is `None` for live cells. The label
@@ -885,7 +886,7 @@ driver's command line.
 
 The driver is written against OpenCode 2.2.7 and accepts exactly that version: `opencode
 --version` prints `opencode v2.2.7`, and `parse_version` refuses any other. The binary is one file,
-`opencode`, installed only inside a Candler image (`assets/docker/base-opencode`), pinned by
+`opencode`, installed only inside a Candler image (`candler-core/assets/docker/base-opencode`), pinned by
 version and by the sha256 of the release archive of each architecture.
 
 - **Command.** `opencode run --standalone --format json --auto -m candler/<model>[#<effort>] -- <prompt>`.
@@ -1006,7 +1007,7 @@ through stdin and stdin stays open, so a notification starts a further turn.
   job and must be woken by its notification: the session must wait) and control C2 (the agent
   must stop: the session must close) run the real harness in the cell's base image, through the
   production gateway sidecar, against a scripted fake model that speaks TLS and spends no tokens.
-  The fake model is embedded in the binary as an asset and built as `candler-fakemodel:src-<digest>`.
+  The fake model is embedded in `candler-core` with the other build contexts and built as `candler-fakemodel:src-<digest>`.
   The check runs when a job opens, once and before any run, if any fresh cell is a session cell;
   each cell's mode is known only after planning, because `runner.mode` can be a factor level, and a
   job with no session cell never runs a control. Control runs go to a scratch store and never

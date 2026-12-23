@@ -413,7 +413,7 @@ impl VersionRig {
             env.clone(), // BORROW: the service owns its environment
             records,
         );
-        let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/docker");
+        let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/docker");
         let assets = ImageAssets {
             base_context: sources.join("base"),
             env_context: sources.join("env"),

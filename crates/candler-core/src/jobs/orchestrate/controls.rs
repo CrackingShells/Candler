@@ -2,7 +2,7 @@
 //!
 //! Control C1 (the agent must wait for a background job) and control C2 (the agent must stop
 //! once it has answered) run the real harness in the real base image, through the production
-//! gateway sidecar, against the scripted fake model in `assets/docker/fakemodel`. A control
+//! gateway sidecar, against the scripted fake model in `candler-core/assets/docker/fakemodel`. A control
 //! validates the instrument and never a model: the runner is given the base image and a control,
 //! and nothing of any cell's model, so no model's behaviour can reach the verdict.
 //!

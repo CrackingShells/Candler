@@ -1,4 +1,4 @@
-//! The foreground steps `run` takes before it writes a job: the paths of the image sources, the
+//! The foreground steps `run` takes before it writes a job: the build contexts of the images, the
 //! settings an experiment file and `--set` ask for, and the resolver composed on the services of
 //! a foreground check. The verbs that resolve an experiment share them.
 
@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
 
+use candler_core::isolation::assets::build_contexts;
 use candler_core::isolation::docker::{ClientEnv, DockerCli};
-use candler_core::isolation::image::{DockerImageService, ImageAssets};
+use candler_core::isolation::image::DockerImageService;
 use candler_core::isolation::layout;
 use candler_core::resolve::config::Config;
 use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput};
@@ -28,42 +29,12 @@ use candler_schemas::refusal::pointer_of;
 use candler_schemas::values::JsonValue;
 
 use super::CliError;
-use super::assets;
 use super::refusal::{CliRefusal, FieldLocation, REQUEST_KEYS};
 use candler_harness::driver::HarnessDriver;
 use candler_harness::spec::AgentSetting;
 
 /// The path of the setting the `source` of a reference replaces; `--set` refuses it by name.
 const RETIRED_TREATMENT_SOURCE: &str = concat!("request.", "treatment_source");
-
-/// The places the sources of the images are.
-pub(crate) struct AssetPaths {
-    /// The base and env build contexts and the store root.
-    pub(crate) images: ImageAssets,
-    /// The build context of the gateway's sidecar image.
-    pub(crate) gateway: PathBuf,
-    /// The build context of the fake model's image, which the session controls run against.
-    pub(crate) fakemodel: PathBuf,
-}
-
-/// The paths of the image sources: the embedded assets, written below the store root when they
-/// are not there yet. The base image is built from the directory `base_context` of
-/// `assets/docker`.
-///
-/// # Errors
-/// [`CliError::Failed`] when the assets cannot be written.
-pub(crate) fn asset_paths(store_root: &Path, base_context: &str) -> Result<AssetPaths, CliError> {
-    let docker = assets::materialise(store_root)?.join("docker");
-    Ok(AssetPaths {
-        images: ImageAssets {
-            base_context: docker.join(base_context),
-            env_context: docker.join("env"),
-            store_root: store_root.to_path_buf(), // BORROW: the assets own their store root
-        },
-        gateway: docker.join("gateway"),
-        fakemodel: docker.join("fakemodel"),
-    })
-}
 
 /// An event sink that drops what it is given: the foreground checks belong to no job.
 struct Silent;
@@ -378,7 +349,7 @@ pub(crate) fn foreground(
     driver: &Arc<dyn HarnessDriver>,
     truth: GroundTruth,
 ) -> Result<Foreground, CliError> {
-    let assets = asset_paths(root, driver.base_image().context)?;
+    let assets = build_contexts(root, driver.base_image().context).map_err(failed)?;
     let control = layout::control_dir(root);
     std::fs::create_dir_all(&control).map_err(failed)?;
     // TRAIT_OBJECT: the foreground checks belong to no job and report no event
