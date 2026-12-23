@@ -22,14 +22,17 @@ def vectors() -> Path:
 
 @pytest.fixture
 def run_helper():
-    """Run `python -m candler_evaluator <module>` on JSON lines; returns the process."""
+    """Run `python -m candler_evaluator <module>` on JSON lines; returns the process.
+
+    The module is looked for in `path`, by default the example of the same name.
+    """
 
     def run(
-        plugin: str, lines: list[dict], timeout: float = 60
+        plugin: str, lines: list[dict], timeout: float = 60, path: Path | None = None
     ) -> subprocess.CompletedProcess:
         env = {
             **os.environ,
-            "PYTHONPATH": str(ROOT / "examples" / plugin),
+            "PYTHONPATH": str(path or ROOT / "examples" / plugin),
             "PYTHONDONTWRITEBYTECODE": "1",
         }
         stdin = "".join(json.dumps(line) + "\n" for line in lines)

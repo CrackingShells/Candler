@@ -165,6 +165,12 @@ jobs:
             git status --porcelain -- src/candler_evaluator/_models
             exit 1
           }
+      # The tests above import the source tree, so they pass with a module left out of the
+      # wheel; this installs the built wheel elsewhere and uses it.
+      - name: Build the package
+        run: uv build --out-dir "$RUNNER_TEMP/dist"
+      - name: Test the built wheel
+        run: python3 scripts/check_wheel.py "$RUNNER_TEMP"/dist/*.whl
 
   commits:
     name: Commit messages
