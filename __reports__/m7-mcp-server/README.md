@@ -32,8 +32,20 @@ No new report; these rulings override v1 where they disagree.
 | Docs before 1.0 | **Rejected**, and with it v1's "skills link the contract pages". Docs are the web-wide surface: they tell a visiting agent what Candler is and whether it fits its work, like a product specification. Skills and the MCP server are the interactive surfaces and must be self-contained: an agent in an isolated environment without internet must be able to use Candler. |
 | F2, F4, F5 | Fold into the new milestone. |
 
+## Round 03: M7 re-plan (2026-12-01)
+
+The re-evaluation A14 called for, after M6c Integrity's dogfooding pass (P7), with Eliott's decisions of 2026-12-01.
+
+- `03-findings_m7_replan_v0.md` (latest): the evidence on `main` (Candler cannot be published; consumers bypass the API; offline facts; four P7 frictions), Eliott's decisions, the nine milestones M7a to M7i, the rules every tool obeys, and the attack list for the spending ceiling. Source of amendment A15. It supersedes the unpushed packaging amendment `9a639da8`.
+
+## Round 04: M7a boundaries (2026-12-23)
+
+- `04-findings_m7a_boundaries_v0.md` (latest): what the M7a plan session found against its spec, and the decisions on where the Docker files live, the order of the first publish, PyPI, and which crate users install. Source of amendment A16.
+
 ## Status
 
 M6b "Surface consolidation" is inserted before M7 by amendment A11 (`__roadmap__/candler-v1/…/m5b/stats/surface/m6b_surface_consolidation.md`). M6c follows it by amendment A12, renamed "Integrity" by amendment A13 (`__roadmap__/candler-v1/…/m5b/stats/surface/integrity/m6c_integrity.md`). Next: the M6c build (`__roadmap__/integrity/`).
 
 **Deprecated (amendment A14, 2026-11-24).** This pre-study and its rulings are deprecated pending a re-evaluation of M7 after M6c Integrity, once its dogfooding pass has shown what an agent consuming Candler actually lacks. The M7 leaf is blocked until then.
+
+**Re-planned (amendment A15, 2026-12-01).** Round 03 is that re-evaluation. The M7 leaf stays blocked, and nine milestones replace it, M7a to M7i, under `…/surface/integrity/mcp/`. Rounds 00 to 02 stay deprecated, except where round 03 cites them. Next: M7a Publishable crates, in its own plan-mode session.
