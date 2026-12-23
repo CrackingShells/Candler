@@ -43,9 +43,9 @@ Anyone can install Candler and depend on it, and CI proves on each change that t
 ## Status
 ```mermaid
 graph TD
-    assets_in_core[Docker contexts in the core]:::inprogress
+    assets_in_core[Docker contexts in the core]:::done
     evaluator_package[Evaluator helper package]:::done
-    packaging[Packaging]:::planned
+    packaging[Packaging]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -56,9 +56,9 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `assets_in_core.md` | 📄 Leaf Task | 🔄 In Progress |
+| `assets_in_core.md` | 📄 Leaf Task | ✅ Done |
 | `evaluator_package.md` | 📄 Leaf Task | ✅ Done |
-| `packaging/` | 📁 Directory | ⬜ Planned |
+| `packaging/` | 📁 Directory | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
