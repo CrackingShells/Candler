@@ -105,7 +105,7 @@ A change that makes any record valid before invalid is never a plain `fix(schema
 
 ## Branches and integration
 
-- `main` is always releasable and changes only through pull requests. Work happens on a topic branch named `<type>/<topic>`, for example `feat/outcome-record`, usually in its own worktree: `python3 scripts/worktree.py add <path> <branch>` creates it from `origin/main` and sets it up.
+- `main` is always releasable and changes only through pull requests, with one exception: a branch that touches only `__roadmap__/` and `__reports__/` releases nothing and may be pushed directly, once the maintainer agrees to that push. It is rebased onto `origin/main`, checked with `cog check origin/main..HEAD` and merged with `git merge --no-ff` first; if `main` refuses the push, it goes through a pull request. Work happens on a topic branch named `<type>/<topic>`, for example `feat/outcome-record`, usually in its own worktree: `python3 scripts/worktree.py add <path> <branch>` creates it from `origin/main` and sets it up.
 - Push the branch and open a pull request against `main`. Its title becomes the merge commit's subject, `merge(<scope>): <what lands and why>`, so the merge itself records the reason. GitHub appends ` (#<number>)` to it, and the title with that suffix fits in 72 characters. Its body becomes the merge commit's body; an agent-authored one ends with the `Co-Authored-By:` trailer.
 - CI runs the gates and the commit check on the pull request. Before merging, rebase the branch onto `main` (`git rebase origin/main`, then `git push --force-with-lease`).
 - Merge with a merge commit; the repository refuses squash and rebase merges. The merge is a push to `main`, which runs CI again and then the release (see [Enforcement](#enforcement)).
