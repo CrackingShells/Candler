@@ -23,7 +23,7 @@ pub const WATCHED: [&str; 15] = [
     "../candler-harness-claude-code/Cargo.toml",
     "../candler-schemas/src",
     "../candler-schemas/Cargo.toml",
-    "../../assets",
+    "../candler-core/assets",
     "../../Cargo.toml",
     "../../Cargo.lock",
 ];

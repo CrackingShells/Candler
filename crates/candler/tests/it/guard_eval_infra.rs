@@ -50,6 +50,7 @@ fn checkout() -> (TempDir, std::path::PathBuf) {
         ("crates/candler/src/main.rs", "fn main() {}\n"),
         ("crates/candler/Cargo.toml", "[package]\n"),
         ("crates/candler-core/src/lib.rs", "\n"),
+        ("crates/candler-core/assets/docker/env/Dockerfile", "\n"),
         ("NOTES.md", "notes\n"),
     ] {
         let file = root.join(path);
@@ -109,13 +110,17 @@ fn git_checkout_clean_records_the_full_commit() {
 }
 
 /// Guards: R01 §Run manifest, `eval_infra` — a git checkout with a change in a watched crate is
-/// recorded `dirty = true`, whether the sibling or the binary's own source changed.
+/// recorded `dirty = true`, whether the sibling, a Docker file the binary embeds through it, or
+/// the binary's own source changed.
 /// Oracle: the test edits the file itself, and `git rev-parse HEAD`.
+/// Bite: a watch list that does not name `../candler-core/assets`, so the edited Docker file is
+/// recorded clean.
 #[test]
 fn git_checkout_dirty_records_dirty() {
     for watched in [
         "crates/candler/src/main.rs",
         "crates/candler-core/src/lib.rs",
+        "crates/candler-core/assets/docker/env/Dockerfile",
     ] {
         let (repo, dir) = checkout();
         fs::write(repo.path().join(watched), "changed\n").unwrap();
