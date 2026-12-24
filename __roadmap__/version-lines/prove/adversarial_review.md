@@ -3,9 +3,9 @@
 **Goal**: One agent that wrote none of it tries to break the whole change (P0)
 **Estimate**: sonnet, $3, cap $6. Read-only: it reports, the author fixes.
 **Pre-conditions**:
-- [ ] `[cmd]` `git diff 77c68616...claude/version-rules-f69b28 --stat` shows both level 1 leaves
+- [x] `[cmd]` `git diff 77c68616...claude/version-rules-f69b28 --stat` shows both level 1 leaves
 **Success Gates**:
-- ⬜ `[nl]` Each target below has a verdict with its evidence
+- ✅ `[nl]` Each target below has a verdict with its evidence
 **References**: [R02](../../../CONTRIBUTING.md) — the rules the change claims
 
 ## Step 1: Attack the change

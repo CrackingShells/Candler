@@ -3,11 +3,11 @@
 **Goal**: The change reaches `main` on the maintainer's go, and the first release under it matches the rehearsal (P0)
 **Estimate**: coordinator, $4.
 **Pre-conditions**:
-- [ ] `[cmd]` `git fetch origin && git merge-base --is-ancestor origin/main HEAD` succeeds after the rebase
+- [x] `[cmd]` `git fetch origin && git merge-base --is-ancestor origin/main HEAD` succeeds after the rebase
 **Success Gates**:
-- ⬜ `[run]` The gates of `AGENTS.md` §Checks pass on the rebased tip
-- ⬜ `[nl]` The maintainer gave a go for the push and for the pull request, each asked for
-- ⬜ `[run]` The release that follows the merge publishes the versions the first rehearsal case showed
+- ✅ `[run]` The gates of `AGENTS.md` §Checks pass on the rebased tip
+- ✅ `[nl]` The maintainer gave a go for the push and for the pull request, each asked for
+- ✅ `[run]` The release that follows the merge publishes the versions the first rehearsal case showed
 **References**: [R02 §Branches and integration](../../../../CONTRIBUTING.md) — the path to `main`
 
 ## Step 1: Check, ask, land

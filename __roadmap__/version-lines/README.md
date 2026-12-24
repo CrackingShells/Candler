@@ -18,14 +18,14 @@ A version number tells its reader whether their code still works, and whether th
 
 ## Pre-conditions
 - [x] `[nl]` The maintainer approved the plan (2026-12-24)
-- [ ] `[cmd]` In each leaf's worktree, `cargo metadata --format-version 1 --no-deps | jq -r '.workspace_root, .target_directory'` prints that worktree and a target dir inside it
-- [ ] `[cmd]` `df -h /System/Volumes/Data` shows at least 40 GiB free before each level
+- [x] `[cmd]` In each leaf's worktree, `cargo metadata --format-version 1 --no-deps | jq -r '.workspace_root, .target_directory'` prints that worktree and a target dir inside it
+- [x] `[cmd]` `df -h /System/Volumes/Data` shows at least 40 GiB free before each level
 
 ## Success Gates
-- ⬜ With `release-plz` 0.4.3 in a scratch clone, every case of `prove/rehearsal.md` moves exactly the crates and numbers its table says
-- ⬜ The case "a refactor in a library, then a feature that uses it" releases the library; under a narrowed `release_commits` it does not
-- ⬜ Two builds of Candler never share a session-control record; the same build reuses its own
-- ⬜ No document, manifest, CI step or contract page states the old rules
+- ✅ With `release-plz` 0.4.3 in a scratch clone, every case of `prove/rehearsal.md` moves exactly the crates and numbers its table says
+- ✅ The case "a refactor in a library, then a feature that uses it" releases the library; under a narrowed `release_commits` it does not
+- ✅ Two builds of Candler never share a session-control record; the same build reuses its own (one limit, stated in `controls.rs`: two builds of one uncommitted tree, one replacing the other as a job starts)
+- ✅ No document, manifest, CI step or contract page states the old rules
 
 ## Gotchas
 - **Execution model.** The coordinator leads and does not verify its own dispatches. Each level 1 leaf goes to one subagent with `model: "sonnet"` passed explicitly, and fixes go back to the same agent. One review pass, never stacked.
@@ -42,7 +42,7 @@ A version number tells its reader whether their code still works, and whether th
 graph TD
     release_rule[Release rule and version lines]:::done
     control_key[Control key by executable]:::done
-    prove[Prove]:::inprogress
+    prove[Prove]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -55,7 +55,7 @@ graph TD
 |:-----|:-----|:-------|
 | `release_rule.md` | 📄 Leaf Task | ✅ Done |
 | `control_key.md` | 📄 Leaf Task | ✅ Done |
-| `prove/` | 📁 Directory | 🔄 In Progress |
+| `prove/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

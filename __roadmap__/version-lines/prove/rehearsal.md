@@ -3,10 +3,10 @@
 **Goal**: The versions each kind of merge produces are observed, not deduced (P0)
 **Estimate**: sonnet, $4, cap $8. At the cap, stop and report the cases left. Everything it makes lives in its scratch subdirectory and is deleted at the end.
 **Pre-conditions**:
-- [ ] `[cmd]` `release-plz --version` of the scratch install prints 0.4.3, the version CI pins
+- [x] `[cmd]` `release-plz --version` of the scratch install prints 0.4.3, the version CI pins
 **Success Gates**:
-- ⬜ `[run]` The table below holds, each case with its version before and after for all six crates
-- ⬜ `[run]` `cargo publish --workspace --dry-run` passes, and so does CI's check for versioned test dependencies between published crates
+- ✅ `[run]` The table below holds, each case with its version before and after for all six crates
+- ✅ `[run]` `cargo publish --workspace --dry-run` passes, and so does CI's check for versioned test dependencies between published crates
 **References**: [R02 §Versioning](../../../CONTRIBUTING.md) — the rules under test
 
 ## Step 1: Run the cases

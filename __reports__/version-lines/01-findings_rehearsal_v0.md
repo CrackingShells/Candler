@@ -132,3 +132,7 @@ python3 scripts/contract_versions.py     # then commit and tag locally
 The packages were checked with `cargo publish --workspace --dry-run`, the `package` job's
 dependency check, `python3 scripts/install_packaged.py --root <dir>` and the installed
 `candler --version`. The case scripts lived in a scratch directory and are not kept.
+
+## The first live release (2026-12-24)
+
+The merge of https://github.com/CrackingShells/Candler/pull/101 released what the first case showed. crates.io has 0.26.2 of `candler`, `candler-core` and the three harness crates, and `candler-schemas` stays at 0.18.1. The tags `v0.26.2` and `candler-harness@0.26.2`, `candler-harness-claude-code@0.26.2`, `candler-harness-opencode@0.26.2` name the version commit, and only `candler` got a GitHub release. The published `candler` requires its siblings by three numbers and the libraries theirs by two. After it, `scripts/release_due.py` lists nothing.
