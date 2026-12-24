@@ -330,6 +330,8 @@ jobs:
           else
             cog check "$PUSH_BEFORE..$PUSH_AFTER"
           fi
+      - name: Test the rule that says when a release is due
+        run: python3 scripts/test_release_due.py
       - name: Check that a commit releasing the schemas touches no other crate
         env:
           EVENT: ${{ github.event_name }}
@@ -340,24 +342,20 @@ jobs:
         run: |
           set -eu
           # release-plz gives a commit's bump to every crate whose files it
-          # touches, so a release-triggering commit that touches the schemas
-          # crate must carry its bump to the schemas line alone.
-          release=$(sed -n "s/^release_commits = '\(.*\)'\$/\1/p" release-plz.toml)
-          [ -n "$release" ] || {
-            echo "::error::release-plz.toml has no release_commits line to read"
-            exit 1
-          }
+          # touches, so a commit that calls for a release and touches the
+          # schemas crate must carry its bump to the schemas line alone.
           if [ "$EVENT" = pull_request ]; then
-            set -- "$PR_BASE..$PR_HEAD"
+            range="$PR_BASE..$PR_HEAD"
           elif [ "$PUSH_BEFORE" = 0000000000000000000000000000000000000000 ]; then
-            set -- --no-walk "$PUSH_AFTER"
+            range="$PUSH_AFTER^!"
           else
-            set -- "$PUSH_BEFORE..$PUSH_AFTER"
+            range="$PUSH_BEFORE..$PUSH_AFTER"
           fi
+          # Assigned first, so a script that fails fails the step.
+          due=$(python3 scripts/release_due.py "$range")
           failed=0
-          for commit in $(git rev-list --no-merges "$@"); do
+          for commit in $(cut -d' ' -f1 <<<"$due"); do
             subject=$(git log -1 --format=%s "$commit")
-            grep -Eq "$release" <<<"$subject" || continue
             files=$(git diff-tree --no-commit-id --name-only -r --root "$commit")
             grep -q '^crates/candler-schemas/' <<<"$files" || continue
             others=$(grep '^crates/' <<<"$files" | grep -v '^crates/candler-schemas/' | cut -d/ -f1,2 | sort -u || true)
@@ -408,6 +406,12 @@ jobs:
           git fetch -q origin main
           if [ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]; then
             echo "main has moved past $GITHUB_SHA; the run for the newer push releases."
+            exit 0
+          fi
+          # Assigned first, so a script that fails fails the step.
+          due=$(python3 scripts/release_due.py)
+          if [ -z "$due" ]; then
+            echo "Nothing to release."
             exit 0
           fi
           release-plz update --repo-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" > "$RUNNER_TEMP/bumps"
