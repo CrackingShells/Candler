@@ -20,7 +20,7 @@ MANIFESTS = {
     "crates/support/Cargo.toml": '[package]\nname = "support"\npublish = false\n',
 }
 
-# (subject, body, the file the commit touches, whether it calls for a release)
+# (subject, body, the files the commit touches, whether it calls for a release)
 CASES = [
     ("refactor(api): move a type", "BREAKING CHANGE: import it anew", "crates/core/src/a.rs", True),
     ("refactor(api): move another", "BREAKING-CHANGE: import it anew", "crates/core/src/b.rs", True),
@@ -37,6 +37,8 @@ CASES = [
     ("style(api): format", "", "crates/core/src/k.rs", False),
     ("docs(readme): say how to install", "", "crates/cli/README.md", False),
     ("fix(api): steady a test", "", "crates/core/tests/it/l.rs", False),
+    # Git lists the file under `tests/` first.
+    ("fix(cli): mend it and its test", "", "crates/cli/tests/it/q.rs crates/core/src/q.rs", True),
     ("fix(evaluator-helper): close it", "", "python/helper/m.py", False),
     ("fix(test-suite): wait longer", "", "crates/support/src/n.rs", False),
     ("feat(repo): add a script", "", "scripts/o.py", False),
@@ -97,16 +99,20 @@ class ReleaseDue(unittest.TestCase):
         published, since the last core tag.
         Oracle: the last column of CASES, written by hand from CONTRIBUTING, Versioning.
         Bite: footers ignored; `refactor` releasing; a crate's `tests/` or an unpublished member
-        counting; a merge listed; the range starting at another line's tag or at the first commit.
+        counting; only a commit's first file read; a merge listed for what it brought in; a root
+        commit read as touching nothing; the range starting at another line's tag or at the first
+        commit.
         """
         self.git("tag", "v0.1.0")
-        for subject, body, file, _ in CASES:
-            self.write(file, "# x\n")
+        for subject, body, files, _ in CASES:
+            for file in files.split():
+                self.write(file, "# x\n")
             self.commit(subject, body)
         # Another line's tag does not start the range.
         self.git("tag", "schemas@0.2.0")
         self.git("switch", "-q", "-c", "side")
-        self.commit("rdm(repo): plan", "")
+        self.write("crates/core/src/side.rs", "# x\n")
+        self.commit("refactor(api): tidy on the side", "")
         self.git("switch", "-q", "main")
         self.git("merge", "-q", "--no-ff", "side", "-m", "feat(repo)!: merge the side")
 
@@ -114,6 +120,8 @@ class ReleaseDue(unittest.TestCase):
         self.assertCountEqual(self.subjects(), expected)
         self.assertCountEqual(self.subjects("v0.1.0..HEAD"), expected)
         self.assertEqual(self.subjects("HEAD^!"), [])
+        # The first tag marks the root commit, which adds the manifests.
+        self.assertEqual(self.subjects("v0.1.0"), ["feat(repo): start"])
 
     def test_what_cannot_be_read_is_an_error_not_an_empty_list(self):
         """Guards: a failure never passes for "nothing to release".

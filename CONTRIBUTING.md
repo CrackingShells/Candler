@@ -78,7 +78,7 @@ A number moves when its crate changes, so a release of one harness crate or of t
 - its type is `feat`, `fix`, `perf` or `revert`, or it is breaking, whatever its type: `!` before the colon of the subject, or a `BREAKING CHANGE:` footer;
 - it touches something published: a file of a published crate outside that crate's `tests/`, the root `Cargo.toml` or `Cargo.lock`.
 
-When no commit does, nothing is released.
+When no commit does, nothing is released. A listed commit that changes no package, such as a `feat` and its revert or a root `Cargo.toml` edit that only the test crates see, cuts no tag, so it stays in the range and a later `refactor` alone is then released; this is harmless.
 
 ### What ships
 
@@ -87,7 +87,17 @@ Once a release is due, `release-plz` releases every crate whose package changed 
 A sibling's release can also move a crate that did not change itself:
 
 - `candler` requires its siblings by three numbers, so a release of any of them releases `candler`, and `candler-core` with it. That is how a fix reaches `cargo install --locked candler`.
-- The libraries require their siblings by two numbers. A dependency's breaking release changes that requirement and moves its dependents by a patch. When a dependent's own public types change with it, the commit that changes that crate is marked breaking.
+- The libraries require their siblings by two numbers. A dependency's breaking release changes that requirement and moves its dependents by a patch. A project that uses the libraries and is locked on an older sibling may, after updating only one crate, lack an item that crate needs; `cargo update` of the siblings fixes it.
+
+#### When a break reaches a dependent's public types
+
+A patch is wrong for a library that exposes the types that broke: `candler-core` and the two drivers expose those of `candler-harness`, and all four expose those of `candler-schemas`. A project on `"0.26"` of both crates would get two versions of the dependency from `cargo update`, and stop compiling. `release-plz` cannot see this, and no commit touches the dependent, so the pull request that makes the break also raises the dependent's middle number by hand, in one commit `refactor(release): …` without `!`:
+
+1. the crate's `version`, or `[workspace.package] version` for `candler-core`;
+2. the requirements on it in the root `Cargo.toml` (two numbers) and in `crates/candler/Cargo.toml` (three numbers);
+3. `Cargo.lock`, then `python3 scripts/contract_versions.py`.
+
+`release-plz` keeps a number set above the published one. A `!` on that commit would also raise `candler`, whose manifest it edits; `build` would leave the crate's changelog without an entry.
 
 ### Bumps
 
