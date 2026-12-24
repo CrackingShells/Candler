@@ -16,7 +16,9 @@ use std::sync::{Arc, Mutex};
 
 use candler_core::isolation::docker::{DockerCli, DockerError};
 use candler_core::jobs::model::JobSpec;
-use candler_core::jobs::orchestrate::controls::{Control, ControlRunner, Identity, Measures};
+use candler_core::jobs::orchestrate::controls::{
+    Control, ControlRunner, Identity, Measures, control_digest,
+};
 use candler_core::jobs::orchestrate::gate_controls;
 use candler_core::jobs::orchestrate::session::{JobHost, OrchestrateError};
 use candler_core::runner::Runtime;
@@ -449,6 +451,21 @@ async fn controls_record_is_reused_until_the_control_changes() {
         2,
         "the old record stays, the new one is another key"
     );
+}
+
+/// Guards: R01 §Session runner — the record is keyed by the code that judges the controls: two
+/// executables with different bytes give two control digests, the same executable the same one.
+/// Oracle: by hand, the equality and inequality of the digests of two byte strings over one set
+/// of the fake model's files.
+/// Bite: leave the executable out of the parameters of `control_digest` (the two digests are
+/// equal).
+#[test]
+fn controls_record_key_names_the_executable() {
+    let key = |executable: &[u8]| {
+        control_digest(DIGEST_A, &Digest::of_bytes(executable)).expect("a digest")
+    };
+    assert_eq!(key(b"one build"), key(b"one build"));
+    assert_ne!(key(b"one build"), key(b"another build"));
 }
 
 /// Guards: R01 §Session runner — no model's outcome or tool list reaches the control
