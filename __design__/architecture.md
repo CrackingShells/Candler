@@ -1031,9 +1031,10 @@ through stdin and stdin stays open, so a notification starts a further turn.
   the control's own short `idle_s` only; the run-loop guards cover the other values and the
   timing of the close. The record is keyed by the digest of the base image's
   build sources and a control digest (the fake model's files, the control's parameters and
-  Candler's version, which holds the verdict and the close rule), so a changed script, parameter
-  or release re-runs the controls with no manual version. It is written once and never rewritten
-  (I11), and a failing verdict is not written. A failure refuses the whole job before any run with
+  the bytes of the running executable, which holds the verdict and the close rule), so a changed
+  script or parameter, or a rebuilt Candler, re-runs the controls with no manual version. It is
+  written once and never rewritten (I11), and a failing verdict is not written. A failure refuses
+  the whole job before any run with
   `jobs.session_controls_failed` (environment side), naming the harness version and the failed
   control. Every session run records `session.control` (the record's path and digest) in
   `measured[]`, outside the cell digest. A model's behaviour never refuses a run.

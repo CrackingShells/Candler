@@ -6,11 +6,12 @@
 //! validates the instrument and never a model: the runner is given the base image and a control,
 //! and nothing of any cell's model, so no model's behaviour can reach the verdict.
 //!
-//! A passing record is keyed by the content of the base image and the digest of the control (the
-//! fake model's files, the control's parameters and the version of this crate, which holds the
-//! verdict and the close rule), so a changed script, parameter or release is a new key. The record is written once, and a failing verdict writes nothing. The controls run the
-//! close rule at the controls' own `idle_s` only: a defect that appears at a longer idle is for
-//! the run loop's own guards.
+//! A passing record is keyed by the content of the base image and the digest of the control: the
+//! fake model's files, the control's parameters and the bytes of the running executable, which
+//! holds the verdict and the close rule. A changed script, parameter or build is a new key, so
+//! each new build runs the two controls once per base image. The record is written once, and a
+//! failing verdict writes nothing. The controls run the close rule at the controls' own `idle_s`
+//! only: a defect that appears at a longer idle is for the run loop's own guards.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -210,16 +211,21 @@ pub struct Identity {
     pub base_src: String,
     /// The base image's id.
     pub base_id: String,
-    /// The digest of the controls: the fake model's files and the controls' parameters.
+    /// The digest of the controls: the fake model's files, the controls' parameters and the
+    /// executable that judges them.
     pub control_digest: Digest,
 }
 
-/// The digest of the controls: the digest `fake_files` of the fake model's build context and the
-/// parameters of both controls and of the verdict.
+/// The digest of the controls: the digest `fake_files` of the fake model's build context, the
+/// digest `executable` of the program that judges the controls, and the parameters of both
+/// controls and of the verdict.
 ///
 /// # Errors
 /// [`OrchestrateError::Controls`] when the digest cannot be formed, which a SHA-256 never does.
-pub(crate) fn control_digest(fake_files: &str) -> Result<Digest, OrchestrateError> {
+pub(crate) fn control_digest(
+    fake_files: &str,
+    executable: &Digest,
+) -> Result<Digest, OrchestrateError> {
     let controls: Vec<Value> = Control::ALL
         .iter()
         .map(|control| {
@@ -232,7 +238,7 @@ pub(crate) fn control_digest(fake_files: &str) -> Result<Digest, OrchestrateErro
         .collect();
     let parameters = json!({
         "fakemodel": fake_files,
-        "candler_core": env!("CARGO_PKG_VERSION"),
+        "executable": executable,
         "controls": controls,
         "wall_s": WALL_S,
     });
@@ -540,7 +546,14 @@ impl ControlRunner for DockerControlRunner {
             let src = tag.rsplit("src-").next().unwrap_or(&tag).to_owned(); // BORROW: the identity owns its text
             let fake = context_digest(&self.contexts.fakemodel)
                 .map_err(|e| format!("the fake model's files: {e}"))?;
-            let control_digest = control_digest(&fake).map_err(|e| e.to_string())?;
+            let exe =
+                std::env::current_exe().map_err(|e| format!("the running executable: {e}"))?;
+            let bytes = tokio::fs::read(&exe)
+                .await
+                .map_err(|e| format!("the running executable {}: {e}", exe.display()))?;
+            // BORROW: explicit .as_slice()
+            let executable = digest_of(bytes.as_slice()).map_err(|e| e.to_string())?;
+            let control_digest = control_digest(&fake, &executable).map_err(|e| e.to_string())?;
             Ok(Identity {
                 base_src: src,
                 base_id: base.id.0,
