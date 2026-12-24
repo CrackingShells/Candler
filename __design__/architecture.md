@@ -1030,9 +1030,11 @@ through stdin and stdin stays open, so a notification starts a further turn.
   the harness leaving on end of input without being forced. The controls prove the close rule at
   the control's own short `idle_s` only; the run-loop guards cover the other values and the
   timing of the close. The record is keyed by the digest of the base image's
-  build sources and a control digest (the fake model's files, the control's parameters and
-  the bytes of the running executable, which holds the verdict and the close rule), so a changed
-  script or parameter, or a rebuilt Candler, re-runs the controls with no manual version. It is
+  build sources and a control digest (the fake model's files, the control's parameters, the
+  bytes of the running executable, and the commit and dirty flag compiled into the running
+  program; the build holds the verdict and the close rule), so a changed script or parameter, or a
+  rebuilt Candler, re-runs the controls with no manual version. Both name the build, because a
+  program replaced while it runs may read the new file's bytes but keeps its own commit. It is
   written once and never rewritten (I11), and a failing verdict is not written. A failure refuses
   the whole job before any run with
   `jobs.session_controls_failed` (environment side), naming the harness version and the failed
