@@ -1,7 +1,7 @@
 [package]
 name = "candler-harness-opencode"
 description = "OpenCode driver and trace readers for Candler"
-version.workspace = true
+version = "0.26.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

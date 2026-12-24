@@ -8,7 +8,7 @@ The traits a harness driver crate implements: `HarnessDriver` describes how to p
 
 <!-- generated:version -->
 <!-- versions -->
-Core line: `v0.26.1`; the `candler-harness` crate has the same version.
+Harness line: `candler-harness@0.26.1`, the version of the `candler-harness` crate.
 <!-- /versions -->
 <!-- /generated:version -->
 

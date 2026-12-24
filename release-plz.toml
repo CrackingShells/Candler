@@ -4,16 +4,15 @@
 # Each published package's current version is the one on crates.io, so a new
 # crate's first version is published by hand before release-plz can update it.
 # The test-only crates say `publish = false` in their manifests.
+#
+# When a release is due is decided by scripts/release_due.py, which the release
+# job runs first. release-plz then ships every crate whose package changed.
 [workspace]
 publish = true
 git_release_enable = false
 git_tag_enable = false
-features_always_increment_minor = true
-# Release-triggering commits (CONTRIBUTING, Versioning): feat, fix, perf,
-# refactor, style, revert, breaking changes and docs(readme).
-release_commits = '^(feat|fix|perf|refactor|style|revert)(\(|!|:)|^docs\(readme\)'
 
-# Core line: one tag, v<version>, for the five core crates. Every member names
+# Core line: one tag, v<version>, for `candler` and `candler-core`. Both name
 # the template so each finds its baseline tag; only `candler` creates it.
 [[package]]
 name = "candler"
@@ -21,30 +20,30 @@ version_group = "core"
 git_tag_enable = true
 git_tag_name = "v{{ version }}"
 git_release_enable = true
-# The core's changelog and release notes cover the whole group.
-changelog_include = ["candler-core", "candler-harness", "candler-harness-claude-code", "candler-harness-opencode"]
+# The core's changelog and release notes cover every library it is built from.
+changelog_include = ["candler-core", "candler-harness", "candler-harness-claude-code", "candler-harness-opencode", "candler-schemas"]
 
 [[package]]
 name = "candler-core"
 version_group = "core"
 git_tag_name = "v{{ version }}"
 
+# Harness lines: each harness crate has its own number and tag,
+# <crate>@<version>, and no GitHub release.
 [[package]]
 name = "candler-harness"
-version_group = "core"
-git_tag_name = "v{{ version }}"
+git_tag_enable = true
+git_tag_name = "candler-harness@{{ version }}"
 
 [[package]]
 name = "candler-harness-claude-code"
-version_group = "core"
-git_tag_name = "v{{ version }}"
+git_tag_enable = true
+git_tag_name = "candler-harness-claude-code@{{ version }}"
 
 [[package]]
 name = "candler-harness-opencode"
-version_group = "core"
-git_tag_name = "v{{ version }}"
-# Its changes are in candler's changelog.
-changelog_update = false
+git_tag_enable = true
+git_tag_name = "candler-harness-opencode@{{ version }}"
 
 # Schema line: schemas@<version>.
 [[package]]
