@@ -40,9 +40,9 @@ A version number tells its reader whether their code still works, and whether th
 ## Status
 ```mermaid
 graph TD
-    release_rule[Release rule and version lines]:::inprogress
-    control_key[Control key by executable]:::inprogress
-    prove[Prove]:::planned
+    release_rule[Release rule and version lines]:::done
+    control_key[Control key by executable]:::done
+    prove[Prove]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -53,9 +53,9 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `release_rule.md` | 📄 Leaf Task | 🔄 In Progress |
-| `control_key.md` | 📄 Leaf Task | 🔄 In Progress |
-| `prove/` | 📁 Directory | ⬜ Planned |
+| `release_rule.md` | 📄 Leaf Task | ✅ Done |
+| `control_key.md` | 📄 Leaf Task | ✅ Done |
+| `prove/` | 📁 Directory | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

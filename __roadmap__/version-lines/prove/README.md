@@ -15,8 +15,8 @@ Every claim about which crate moves, and by how much, has been seen.
 ## Status
 ```mermaid
 graph TD
-    rehearsal[Rehearsal with release-plz]:::planned
-    adversarial_review[Adversarial review]:::planned
+    rehearsal[Rehearsal with release-plz]:::inprogress
+    adversarial_review[Adversarial review]:::inprogress
     land[Land]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -28,8 +28,8 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `rehearsal.md` | 📄 Leaf Task | ⬜ Planned |
-| `adversarial_review.md` | 📄 Leaf Task | ⬜ Planned |
+| `rehearsal.md` | 📄 Leaf Task | 🔄 In Progress |
+| `adversarial_review.md` | 📄 Leaf Task | 🔄 In Progress |
 | `land/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
