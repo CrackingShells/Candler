@@ -11,8 +11,8 @@ models generated from Candler's wire schemas.
 pip install candler-evaluator
 ```
 
-It needs Python 3.10 or later, on Linux or macOS. The version is `0.y.z`, so a minor release may
-break a plug-in; the
+It needs Python 3.10 or later, on Linux or macOS. The version is `0.y.z`, so a release that moves
+the middle number may break a plug-in, and one that moves only the last does not; the
 [changelog](https://github.com/CrackingShells/Candler/blob/main/python/candler-evaluator/CHANGELOG.md)
 says which.
 
