@@ -17,6 +17,7 @@
 3. The module's doc comment, the doc of `Identity::control_digest` and of `control_digest` say so. The cost is stated once: each new build runs the two controls once per base image.
 4. A guard beside the reuse guard holds the first success gate at the narrowest seam that can fail: it goes red when the executable leaves the parameters. The reuse guard's own text stays true; change it only if it is not.
 5. The architecture paragraph on session controls says what the key holds and that a rebuilt Candler re-runs the controls.
+6. After the review: the parameters also hold the `commit` and `dirty` compiled into the running program, because on macOS a program replaced while it starts reads the new file's bytes. The guard calls the production `identify`.
 **Deliverables**: `crates/candler-core/src/jobs/orchestrate/controls.rs` (`control_digest`, `DockerControlRunner::identify`); `crates/candler-core/src/jobs/orchestrate/tests/guard_controls.rs`; `__design__/architecture.md`
 **Consistency Checks**: `cargo nextest run -p candler-core -E 'test(/guard_controls::/)' && ! grep -n CARGO_PKG_VERSION crates/candler-core/src/jobs/orchestrate/controls.rs` (expected: PASS)
 **Commit**: `fix(orchestrator): re-run the session controls for each build`

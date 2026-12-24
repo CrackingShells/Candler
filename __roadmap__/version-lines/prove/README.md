@@ -7,16 +7,16 @@ Level 1 changed the rules by reading `release-plz`'s source. This level runs the
 Every claim about which crate moves, and by how much, has been seen.
 
 ## Pre-conditions
-- [ ] Both level 1 leaves are merged into the integration branch and their tests pass there
+- [x] Both level 1 leaves are merged into the integration branch and their tests pass there
 
 ## Success Gates
-- ⬜ `rehearsal.md` and `adversarial_review.md` are done, and each finding is fixed or answered in the campaign's report
+- ✅ `rehearsal.md` and `adversarial_review.md` are done, and each finding is fixed or answered in the campaign's report
 
 ## Status
 ```mermaid
 graph TD
-    rehearsal[Rehearsal with release-plz]:::inprogress
-    adversarial_review[Adversarial review]:::inprogress
+    rehearsal[Rehearsal with release-plz]:::done
+    adversarial_review[Adversarial review]:::done
     land[Land]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -28,8 +28,8 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `rehearsal.md` | 📄 Leaf Task | 🔄 In Progress |
-| `adversarial_review.md` | 📄 Leaf Task | 🔄 In Progress |
+| `rehearsal.md` | 📄 Leaf Task | ✅ Done |
+| `adversarial_review.md` | 📄 Leaf Task | ✅ Done |
 | `land/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log

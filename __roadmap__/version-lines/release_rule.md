@@ -38,7 +38,7 @@
 ## Step 3: State the rules
 **Goal**: The documents say what the tooling does.
 **Implementation Logic**:
-1. `CONTRIBUTING.md` §Versioning: the lines table gains the three harness lines; one bump table serves every line (below 1.0: breaking moves the middle, everything else the last); when a release is due and what ships are stated as two rules; a refactor, `style` or crate README ships with the next release; `candler` moves with every sibling, and `candler-core` with it; a dependency's breaking release moves its dependents by a patch, so an author whose own public types change with it marks that commit breaking; the schema classes map to the same two moves; the helper line follows the same rules, by hand.
+1. `CONTRIBUTING.md` §Versioning: the lines table gains the three harness lines; one bump table serves every line (below 1.0: breaking moves the middle, everything else the last); when a release is due and what ships are stated as two rules; a refactor, `style` or crate README ships with the next release; `candler` moves with every sibling, and `candler-core` with it; a dependency's breaking release moves its dependents by a patch, so an author whose break reaches a dependent's public types raises that crate's number by hand in the same pull request (the rehearsal showed that no commit touches the dependent, so none can be marked breaking); the schema classes map to the same two moves; the helper line follows the same rules, by hand.
 2. §Enforcement (schemas check, `release-plz`) and §Contract pages (stamps) follow.
 3. `__design__/architecture.md`: the Release line column of §Workspace and the Tooling paragraph.
 4. `python/candler-evaluator/README.md`: which number may break a plug-in.
