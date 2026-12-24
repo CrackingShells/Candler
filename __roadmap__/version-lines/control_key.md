@@ -3,10 +3,10 @@
 **Goal**: A session-control record is reused only by the build of Candler that wrote it (P1)
 **Estimate**: sonnet, $4, cap $8. At the cap, stop, commit what is green, and list what is left in the leaf report. Builds use the worktree's own `target/`; the leaf removes it at its merge.
 **Pre-conditions**:
-- [ ] `[cmd]` `git merge-base --is-ancestor claude/version-rules-f69b28 HEAD` succeeds in the leaf's worktree
+- [x] `[cmd]` `git merge-base --is-ancestor claude/version-rules-f69b28 HEAD` succeeds in the leaf's worktree
 **Success Gates**:
-- ⬜ `[run]` Two executables with different bytes give two control digests under one crate version, and the same executable gives the same one; on the base both give the same digest
-- ⬜ `[static]` No session-control code or document names the crate version as part of the key
+- ✅ `[run]` Two executables with different bytes give two control digests under one crate version, and the same executable gives the same one; on the base both give the same digest
+- ✅ `[static]` No session-control code or document names the crate version as part of the key
 **References**: [R01](../../__design__/architecture.md) — the session-controls paragraph ("The record is keyed by …")
 
 ## Step 1: Key the record by the running executable

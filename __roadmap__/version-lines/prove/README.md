@@ -17,7 +17,7 @@ Every claim about which crate moves, and by how much, has been seen.
 graph TD
     rehearsal[Rehearsal with release-plz]:::done
     adversarial_review[Adversarial review]:::done
-    land[Land]:::planned
+    land[Land]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -30,7 +30,7 @@ graph TD
 |:-----|:-----|:-------|
 | `rehearsal.md` | 📄 Leaf Task | ✅ Done |
 | `adversarial_review.md` | 📄 Leaf Task | ✅ Done |
-| `land/` | 📁 Directory | ⬜ Planned |
+| `land/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

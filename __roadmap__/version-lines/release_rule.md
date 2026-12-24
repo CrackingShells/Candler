@@ -3,12 +3,12 @@
 **Goal**: A merge to `main` releases only when a commit calls for it, ships every crate that changed, and moves the middle number only for a break; each harness crate has its own number (P0)
 **Estimate**: sonnet, $9, cap $18. At the cap, stop, commit what is green, and list what is left in the leaf report. Builds use the worktree's own `target/`; the leaf removes it at its merge.
 **Pre-conditions**:
-- [ ] `[cmd]` `git merge-base --is-ancestor claude/version-rules-f69b28 HEAD` succeeds in the leaf's worktree
+- [x] `[cmd]` `git merge-base --is-ancestor claude/version-rules-f69b28 HEAD` succeeds in the leaf's worktree
 **Success Gates**:
-- ⬜ `[run]` `python3 scripts/release_due.py <range>` lists a `refactor` whose footer is `BREAKING CHANGE:` and a `fix` on a published crate, and lists neither a plain `refactor`, a `docs(readme)` on a crate's `README.md`, a change under a crate's `tests/`, nor a `fix` of the Python helper; the base has no such script and its regex releases the refactor
-- ⬜ `[run]` `cargo metadata --no-deps` gives each harness crate a version of its own; raising the workspace version leaves the three unchanged, where on the base it moves them
-- ⬜ `[run]` The contract pages quote `candler-harness@<version>` in the driver pages and the index, and `python3 scripts/contract_versions.py --check` fails when that number is stale
-- ⬜ `[static]` `CONTRIBUTING.md` and `__design__/architecture.md` §Workspace state the new lines and rules, and no sentence states the old ones
+- ✅ `[run]` `python3 scripts/release_due.py <range>` lists a `refactor` whose footer is `BREAKING CHANGE:` and a `fix` on a published crate, and lists neither a plain `refactor`, a `docs(readme)` on a crate's `README.md`, a change under a crate's `tests/`, nor a `fix` of the Python helper; the base has no such script and its regex releases the refactor
+- ✅ `[run]` `cargo metadata --no-deps` gives each harness crate a version of its own; raising the workspace version leaves the three unchanged, where on the base it moves them
+- ✅ `[run]` The contract pages quote `candler-harness@<version>` in the driver pages and the index, and `python3 scripts/contract_versions.py --check` fails when that number is stale
+- ✅ `[static]` `CONTRIBUTING.md` and `__design__/architecture.md` §Workspace state the new lines and rules, and no sentence states the old ones
 **References**: [R02 §Versioning](../../CONTRIBUTING.md) — the rules to rewrite; [R01 §Workspace](../../__design__/architecture.md) — the release-line column and the Tooling paragraph
 
 ## Step 1: Decide when a release is due
