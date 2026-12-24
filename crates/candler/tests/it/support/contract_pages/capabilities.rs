@@ -12,9 +12,9 @@ use std::sync::Arc;
 use candler_harness::driver::HarnessDriver;
 use candler_harness::spec::{AgentSetting, DriverFact};
 
-use super::harness::{HarnessPage, assemble, cell, version_section};
+use super::harness::{HarnessPage, assemble, cell};
 use super::refusals::{Entry, catalogue_entries};
-use super::versions::Versions;
+use super::versions::{CLOSE, OPEN, Versions};
 use super::{answer_words, setting_label};
 use crate::drivers::Registry;
 
@@ -138,6 +138,15 @@ fn fields_table(registry: &Registry) -> Result<String, String> {
         })?;
     }
     Ok(out)
+}
+
+/// The Version block of the capability page: the core line. The table is what the drivers answer,
+/// and `candler`, which requires each driver by three numbers, moves with every release of one.
+fn version_section(versions: &Versions) -> Result<String, String> {
+    let core = versions.tag("v").ok_or("no core version")?;
+    Ok(format!(
+        "<!-- generated:version -->\n{OPEN}\nCore line: {core}, which moves with every release of a driver.\n{CLOSE}\n<!-- /generated:version -->"
+    ))
 }
 
 /// The capability page.

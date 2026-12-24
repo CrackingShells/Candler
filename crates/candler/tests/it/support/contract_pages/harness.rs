@@ -165,26 +165,13 @@ fn driver_fields() -> Result<String, String> {
     Ok(out)
 }
 
-/// The Version block of the harness pages: the core line, which the `candler-harness` crate
-/// shares.
+/// The Version block of the driver-traits page: the line of the `candler-harness` crate.
 pub fn version_section(versions: &Versions) -> Result<String, String> {
-    let manifest = repo_root().join("crates/candler-harness/Cargo.toml");
-    let text = fs::read_to_string(&manifest).map_err(|e| format!("{}: {e}", manifest.display()))?;
-    let document: toml::Value = toml::from_str(&text).map_err(|e| e.to_string())?;
-    let shared = document
-        .get("package")
-        .and_then(|package| package.get("version"))
-        .and_then(|version| version.get("workspace"))
-        .and_then(toml::Value::as_bool)
-        == Some(true);
-    if !shared {
-        return Err(
-            "`candler-harness` has a version of its own; the page names one line".to_owned(),
-        );
-    }
-    let core = versions.tag("v").ok_or("no core version")?;
+    let harness = versions
+        .tag("candler-harness@")
+        .ok_or("no harness version")?;
     Ok(format!(
-        "<!-- generated:version -->\n{OPEN}\nCore line: {core}; the `candler-harness` crate has the same version.\n{CLOSE}\n<!-- /generated:version -->"
+        "<!-- generated:version -->\n{OPEN}\nHarness line: {harness}, the version of the `candler-harness` crate.\n{CLOSE}\n<!-- /generated:version -->"
     ))
 }
 

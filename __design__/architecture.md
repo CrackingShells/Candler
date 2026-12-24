@@ -146,10 +146,10 @@ publishes new versions through each crate's trusted publisher (`CONTRIBUTING.md`
 | Crate | Holds | Who names it | Release line |
 |---|---|---|---|
 | `candler-schemas` | Every wire type as a serde struct; generated JSON Schema files committed beside them | A Rust program that reads Candler's records | `schemas@x.y.z` |
-| `candler-core` | API, resolution, job and process supervisors, orchestrator, store, evaluation engine, outcome algebra, analysis (`statrs`) | A Rust program that uses Candler as a library | core `vx.y.z` |
-| `candler-harness` | The public `HarnessDriver` (with its reference layout), `TraceReader` and `SessionTracker` traits and the settings table types | The author of a driver for another agent | core |
-| `candler-harness-claude-code`, `candler-harness-opencode` | Shipped drivers, readers and reference layouts, one crate per harness | A library user who runs agents | core |
-| `candler` | The binary: CLI, and later the MCP server as a subcommand | Anyone running experiments | core |
+| `candler-core` | API, resolution, job and process supervisors, orchestrator, store, evaluation engine, outcome algebra, analysis (`statrs`) | A Rust program that uses Candler as a library | core `vx.y.z`, shared with `candler` |
+| `candler-harness` | The public `HarnessDriver` (with its reference layout), `TraceReader` and `SessionTracker` traits and the settings table types | The author of a driver for another agent | `candler-harness@x.y.z` |
+| `candler-harness-claude-code`, `candler-harness-opencode` | Shipped drivers, readers and reference layouts, one crate per harness | A library user who runs agents | `candler-harness-claude-code@x.y.z`, `candler-harness-opencode@x.y.z` |
+| `candler` | The binary: CLI, and later the MCP server as a subcommand | Anyone running experiments | core `vx.y.z` |
 
 `cargo install --locked candler` is the install; the five supporting crates are published because
 cargo requires every dependency of a published crate to be published. The test-only crates are not
@@ -165,11 +165,11 @@ require it, the HTN plug-in uses it): the JSON-RPC loop; the file-descriptor std
 expectation with its deadline; instrument digests and dirty flags; models generated from the JSON
 Schema.
 
-Tooling: Rust 2024 edition, Grit `rust-conventions`, `release-plz` (per-crate versions and
-changelogs from Conventional Commits; CI releases from `main` on every push, publishing each
-new crate version to crates.io by trusted publishing, with a tag and a GitHub release per
-line), `cocogitto` (`cog verify` in a
-`commit-msg` hook and in CI). `serde_json` with `float_roundtrip`.
+Tooling: Rust 2024 edition, Grit `rust-conventions`, `release-plz` (versions and changelogs from
+Conventional Commits; CI releases from `main` when `scripts/release_due.py` says a release is due,
+shipping every crate that changed to crates.io by trusted publishing, with a tag per line and a
+GitHub release for the core and the schemas; `CONTRIBUTING.md` §Versioning), `cocogitto`
+(`cog verify` in a `commit-msg` hook and in CI). `serde_json` with `float_roundtrip`.
 
 #### What a crate exposes
 
@@ -1030,10 +1030,13 @@ through stdin and stdin stays open, so a notification starts a further turn.
   the harness leaving on end of input without being forced. The controls prove the close rule at
   the control's own short `idle_s` only; the run-loop guards cover the other values and the
   timing of the close. The record is keyed by the digest of the base image's
-  build sources and a control digest (the fake model's files, the control's parameters and
-  Candler's version, which holds the verdict and the close rule), so a changed script, parameter
-  or release re-runs the controls with no manual version. It is written once and never rewritten
-  (I11), and a failing verdict is not written. A failure refuses the whole job before any run with
+  build sources and a control digest (the fake model's files, the control's parameters, the
+  bytes of the running executable, and the commit and dirty flag compiled into the running
+  program; the build holds the verdict and the close rule), so a changed script or parameter, or a
+  rebuilt Candler, re-runs the controls with no manual version. Both name the build, because a
+  program replaced while it runs may read the new file's bytes but keeps its own commit. It is
+  written once and never rewritten (I11), and a failing verdict is not written. A failure refuses
+  the whole job before any run with
   `jobs.session_controls_failed` (environment side), naming the harness version and the failed
   control. Every session run records `session.control` (the record's path and digest) in
   `measured[]`, outside the cell digest. A model's behaviour never refuses a run.

@@ -225,9 +225,9 @@ fn d2_each_page_has_the_five_sections_in_order() {
         "not a bullet"
     );
     check_frame(&frame_page(
-        "- a note [checked: v@0.6.0]\n- another [checked: candler-evaluator@0.1.0]\n",
+        "- a note [checked: v@0.6.0]\n- another [checked: candler-evaluator@0.1.0]\n- a third [checked: candler-harness@0.26.1]\n",
     ))
-    .expect("each of the three lines stamps");
+    .expect("each line stamps");
     assert!(
         check_frame(&format!("{good}\n## Extra\n")).is_err(),
         "an extra section"
@@ -259,10 +259,11 @@ fn d2_each_page_has_the_five_sections_in_order() {
 }
 
 /// Guards: D4 — every version number the pages quote sits inside a `<!-- versions -->` block and
-/// equals its manifest's: the core `v` the workspace `version` of `Cargo.toml`, `schemas@` that of
+/// equals its manifest's: the core `v` the workspace `version` of `Cargo.toml`, `candler-harness@`
+/// that of `crates/candler-harness/Cargo.toml`, `schemas@` that of
 /// `crates/candler-schemas/Cargo.toml`, `candler-evaluator@` that of the helper's `pyproject.toml`;
-/// the index's table holds all three.
-/// Oracle: the three manifests.
+/// the index's table holds all four.
+/// Oracle: the four manifests.
 /// Bite: a stale version in the index table; a version number outside a block.
 #[test]
 fn d4_compatibility_table_equals_the_manifests() {
@@ -274,7 +275,7 @@ fn d4_compatibility_table_equals_the_manifests() {
         .into_iter()
         .map(|(line, _)| line)
         .collect();
-    for line in ["v", "schemas@", "candler-evaluator@"] {
+    for line in ["v", "candler-harness@", "schemas@", "candler-evaluator@"] {
         assert!(
             lines.iter().any(|found| found == line),
             "the table has no `{line}` row"
@@ -290,20 +291,22 @@ fn d4_compatibility_table_equals_the_manifests() {
     }
 }
 
-/// Guards: D4 — a stale version in a block is refused, a block with no stale version passes, and a
-/// version outside a block is found.
+/// Guards: D4 — a stale version or an unknown line in a block is refused, a block with neither
+/// passes, and a version outside a block is found.
 /// Oracle: the versions written by hand below.
-/// Bite: the comparison made to ignore the line; a stale `schemas@` left in the table.
+/// Bite: the comparison made to ignore the line; a stale `schemas@` left in the table; an unknown
+/// line compared with another line's version.
 #[test]
 fn d4_a_stale_version_is_refused() {
     let versions = Versions {
         core: "1.2.3".to_owned(),
+        harness: "3.2.1".to_owned(),
         schemas: "4.5.6".to_owned(),
         evaluator: "7.8.9".to_owned(),
     };
     let table = |core: &str, schemas: &str| {
         format!(
-            "<!-- versions -->\n| core | `v{core}` |\n| wire | `schemas@{schemas}` |\n| helper | `candler-evaluator@7.8.9` |\n<!-- /versions -->\n"
+            "<!-- versions -->\n| core | `v{core}` |\n| harness | `candler-harness@3.2.1` |\n| wire | `schemas@{schemas}` |\n| helper | `candler-evaluator@7.8.9` |\n<!-- /versions -->\n"
         )
     };
     check_blocks(&table("1.2.3", "4.5.6"), &versions).expect("equal versions pass");
@@ -314,6 +317,22 @@ fn d4_a_stale_version_is_refused() {
     assert!(
         check_blocks(&table("1.2.4", "4.5.6"), &versions).is_err(),
         "a stale core"
+    );
+    assert!(
+        check_blocks(
+            &table("1.2.3", "4.5.6").replace("harness@3.2.1", "harness@3.2.0"),
+            &versions
+        )
+        .is_err(),
+        "a stale candler-harness@"
+    );
+    assert!(
+        check_blocks(
+            "<!-- versions -->\n`candler-other@7.8.9`\n<!-- /versions -->\n",
+            &versions
+        )
+        .is_err(),
+        "an unknown line"
     );
     assert!(
         check_blocks("<!-- versions -->\n`v1.2.3`\n", &versions).is_err(),

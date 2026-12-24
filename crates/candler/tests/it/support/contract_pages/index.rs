@@ -32,6 +32,9 @@ pub fn render_index(dir: &Path, versions: &Versions) -> Result<String, String> {
         );
     }
     let core = versions.tag("v").ok_or("no core version")?;
+    let harness = versions
+        .tag("candler-harness@")
+        .ok_or("no harness version")?;
     let schemas = versions.tag("schemas@").ok_or("no schemas version")?;
     let evaluator = versions
         .tag("candler-evaluator@")
@@ -65,6 +68,7 @@ Every row of a Fields table has one class. A `required` followed by a variant in
 | Line | Version | Manifest |
 |---|---|---|
 | core | {core} | `Cargo.toml` |
+| harness interface | {harness} | `crates/candler-harness/Cargo.toml` |
 | wire schemas | {schemas} | `crates/candler-schemas/Cargo.toml` |
 | evaluator helper | {evaluator} | `python/candler-evaluator/pyproject.toml` |
 {CLOSE}

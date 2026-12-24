@@ -15,18 +15,25 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use candler_core::isolation::docker::{DockerCli, DockerError};
+use candler_core::isolation::image::{base_tag, context_digest};
+use candler_core::isolation::model::{ImageId, ImageInfo, Labels};
 use candler_core::jobs::model::JobSpec;
-use candler_core::jobs::orchestrate::controls::{Control, ControlRunner, Identity, Measures};
+use candler_core::jobs::orchestrate::controls::{
+    Control, ControlContexts, ControlRunner, DockerControlRunner, Identity, Measures,
+    control_digest,
+};
 use candler_core::jobs::orchestrate::gate_controls;
 use candler_core::jobs::orchestrate::session::{JobHost, OrchestrateError};
 use candler_core::runner::Runtime;
 use candler_core::runner::evidence::Inputs;
+use candler_core::runner::evidence::provenance::EvalInfra;
 use candler_core::runner::evidence::session::ControlRef;
 use candler_core::runner::exec::CellRun;
 use candler_core::supervise::Supervisor;
 use candler_schemas::primitives::Digest;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
+use support::docker_fakes::RecordingDocker;
 use support::job_orchestrate::{Rig, spec};
 use support::run_plan::Facts;
 
@@ -448,6 +455,72 @@ async fn controls_record_is_reused_until_the_control_changes() {
         records(&rt).len(),
         2,
         "the old record stays, the new one is another key"
+    );
+}
+
+/// Guards: R01 §Session runner — the record is keyed by the build that judges the controls: the
+/// production runner's digest holds the bytes of the running executable and the commit and dirty
+/// flag compiled into the program, each of which alone changes it, and neither the tag nor the
+/// distance from it.
+/// Oracle: the test binary's bytes read and digested here, a build identity written by hand, and
+/// by hand which pairs of digests are equal.
+/// Bite: in `identify`, digest the executable's path or pass a default build identity; in
+/// `control_digest`, leave out `executable`, `commit` or `dirty`, or add `tag`.
+#[tokio::test]
+async fn controls_record_key_names_the_running_build() {
+    let build = EvalInfra {
+        tag: Some(String::from("v1.0.0")),
+        commits_ahead: Some(3),
+        commit: Some("c".repeat(40)),
+        dirty: Some(false),
+    };
+    let sources = tempfile::tempdir().expect("a directory");
+    let [base, fakemodel] = ["base", "fakemodel"].map(|name| {
+        let context = sources.path().join(name);
+        std::fs::create_dir(&context).expect("a directory");
+        std::fs::write(context.join("Dockerfile"), format!("FROM {name}\n")).expect("a file");
+        context
+    });
+    let tag = base_tag(&base, &[]).expect("the base tag");
+    let image = ImageInfo::new(
+        ImageId(format!("sha256:{}", "1".repeat(64))),
+        Vec::new(),
+        Labels::new(),
+    );
+    let (_rig, mut rt, _spec) = job(vec![cell("session", "m", true)]);
+    rt.docker = Arc::new(RecordingDocker::new().with_image(&tag, image));
+    rt.eval_infra = build.clone();
+    let runner = DockerControlRunner::new(ControlContexts {
+        base,
+        base_build_args: Vec::new(),
+        fakemodel: fakemodel.clone(),
+        gateway: PathBuf::new(),
+    });
+    let identity = runner.identify(&rt).await.expect("an identity");
+
+    let fake = context_digest(&fakemodel).expect("the fake model's digest");
+    let exe = std::env::current_exe().expect("the test binary");
+    let executable = Digest::of_bytes(&std::fs::read(exe).expect("its bytes"));
+    let key = |executable: &Digest, build: &EvalInfra| {
+        control_digest(fake.as_str(), executable, build).expect("a digest")
+    };
+    let running = key(&executable, &build);
+    assert_eq!(identity.control_digest, running);
+
+    assert_ne!(key(&Digest::of_bytes(b"another file"), &build), running);
+    let mut other = build.clone();
+    other.commit = Some("d".repeat(40));
+    assert_ne!(key(&executable, &other), running, "another commit");
+    let mut other = build.clone();
+    other.dirty = Some(true);
+    assert_ne!(key(&executable, &other), running, "a dirty tree");
+    let mut other = build;
+    other.tag = None;
+    other.commits_ahead = None;
+    assert_eq!(
+        key(&executable, &other),
+        running,
+        "one commit, described otherwise"
     );
 }
 
