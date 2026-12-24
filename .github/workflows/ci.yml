@@ -186,6 +186,23 @@ jobs:
             echo "::error::give each of these dev-dependencies a path and no version: $found"
             exit 1
           }
+      # A sibling's release releases candler only when candler's requirement on it changes, which
+      # takes the three numbers in its own manifest; that is how a fix reaches
+      # `cargo install --locked candler`.
+      - name: Check that candler names every published crate by three numbers
+        run: |
+          set -eu
+          found=$(cargo metadata --no-deps --format-version 1 | jq -r '
+            [.packages[] | select(.publish != [])] as $published
+            | [$published[] | select(.name == "candler") | .dependencies[]
+               | select(.kind == null and .path != null
+                        and (.req | test("^\\^[0-9]+\\.[0-9]+\\.[0-9]+")))
+               | .name] as $named
+            | ($published | map(.name)) - $named - ["candler"] | .[]')
+          [ -z "$found" ] || {
+            echo "::error::crates/candler/Cargo.toml must name each of these by path and three numbers:" $found
+            exit 1
+          }
       # cargo packs a crate whose page or licence is gone without a word.
       - name: Check that every package holds its page and the licence
         run: |
