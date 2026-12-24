@@ -78,7 +78,7 @@ A number moves when its crate changes, so a release of one harness crate or of t
 - its type is `feat`, `fix`, `perf` or `revert`, or it is breaking, whatever its type: `!` before the colon of the subject, or a `BREAKING CHANGE:` footer;
 - it touches something published: a file of a published crate outside that crate's `tests/`, the root `Cargo.toml` or `Cargo.lock`.
 
-When no commit does, nothing is released.
+When no commit does, nothing is released. A listed commit that changes no package, such as a `feat` and its revert or a root `Cargo.toml` edit that only the test crates see, cuts no tag, so it stays in the range and a later `refactor` alone is then released; this is harmless.
 
 ### What ships
 
@@ -87,7 +87,7 @@ Once a release is due, `release-plz` releases every crate whose package changed 
 A sibling's release can also move a crate that did not change itself:
 
 - `candler` requires its siblings by three numbers, so a release of any of them releases `candler`, and `candler-core` with it. That is how a fix reaches `cargo install --locked candler`.
-- The libraries require their siblings by two numbers. A dependency's breaking release changes that requirement and moves its dependents by a patch. When a dependent's own public types change with it, the commit that changes that crate is marked breaking.
+- The libraries require their siblings by two numbers. A dependency's breaking release changes that requirement and moves its dependents by a patch. When a dependent's own public types change with it, the commit that changes that crate is marked breaking. A project that uses the libraries and is locked on an older sibling may, after updating only one crate, lack an item that crate needs; `cargo update` of the siblings fixes it.
 
 ### Bumps
 

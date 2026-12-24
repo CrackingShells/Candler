@@ -165,7 +165,7 @@ fn driver_fields() -> Result<String, String> {
     Ok(out)
 }
 
-/// The Version block of the harness pages: the line of the `candler-harness` crate.
+/// The Version block of the driver-traits page: the line of the `candler-harness` crate.
 pub fn version_section(versions: &Versions) -> Result<String, String> {
     let harness = versions
         .tag("candler-harness@")
