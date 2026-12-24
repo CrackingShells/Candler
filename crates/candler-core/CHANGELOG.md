@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.2](https://github.com/CrackingShells/Candler/compare/v0.26.1...v0.26.2) - 2026-12-24
+
+### Fixes
+
+- *(orchestrator)* name the running build in the session-control key
+- *(orchestrator)* re-run the session controls for each build
+
 ## [0.26.0](https://github.com/CrackingShells/Candler/compare/v0.25.1...v0.26.0) - 2026-12-23
 
 ### Features

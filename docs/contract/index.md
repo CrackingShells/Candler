@@ -34,8 +34,8 @@ Every row of a Fields table has one class. A `required` followed by a variant in
 <!-- versions -->
 | Line | Version | Manifest |
 |---|---|---|
-| core | `v0.26.1` | `Cargo.toml` |
-| harness interface | `candler-harness@0.26.1` | `crates/candler-harness/Cargo.toml` |
+| core | `v0.26.2` | `Cargo.toml` |
+| harness interface | `candler-harness@0.26.2` | `crates/candler-harness/Cargo.toml` |
 | wire schemas | `schemas@0.18.1` | `crates/candler-schemas/Cargo.toml` |
 | evaluator helper | `candler-evaluator@0.2.0` | `python/candler-evaluator/pyproject.toml` |
 <!-- /versions -->
