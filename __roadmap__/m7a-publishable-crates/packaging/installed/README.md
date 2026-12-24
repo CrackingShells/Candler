@@ -17,7 +17,7 @@ The installed binary runs a job with no checkout, and the way CI will publish ha
 graph TD
     installed_binary_job[Installed binary job]:::done
     release_rehearsal[Release rehearsal]:::done
-    landing[Landing]:::inprogress
+    landing[Landing]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -30,7 +30,7 @@ graph TD
 |:-----|:-----|:-------|
 | `installed_binary_job.md` | 📄 Leaf Task | ✅ Done |
 | `release_rehearsal.md` | 📄 Leaf Task | ✅ Done |
-| `landing/` | 📁 Directory | 🔄 In Progress |
+| `landing/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

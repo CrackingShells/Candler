@@ -15,8 +15,8 @@ A release reaches crates.io from CI, with no stored token.
 ## Status
 ```mermaid
 graph TD
-    publish_switch[Switch CI to publishing]:::planned
-    close[Close]:::planned
+    publish_switch[Switch CI to publishing]:::done
+    close[Close]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -27,8 +27,8 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `publish_switch.md` | 📄 Leaf Task | ⬜ Planned |
-| `close/` | 📁 Directory | ⬜ Planned |
+| `publish_switch.md` | 📄 Leaf Task | ✅ Done |
+| `close/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

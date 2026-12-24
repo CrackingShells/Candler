@@ -15,8 +15,8 @@ Candler and its evaluator helper are on the public registries, and CI keeps them
 ## Status
 ```mermaid
 graph TD
-    first_publish[First publish]:::inprogress
-    switch[Publish switch]:::planned
+    first_publish[First publish]:::done
+    switch[Publish switch]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -27,8 +27,8 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `first_publish.md` | 📄 Leaf Task | 🔄 In Progress |
-| `switch/` | 📁 Directory | ⬜ Planned |
+| `first_publish.md` | 📄 Leaf Task | ✅ Done |
+| `switch/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

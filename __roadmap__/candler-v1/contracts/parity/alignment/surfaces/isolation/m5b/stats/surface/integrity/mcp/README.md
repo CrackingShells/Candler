@@ -29,7 +29,7 @@ Anyone can install Candler, every consumer goes through its API, and LLM agents 
 ```mermaid
 graph TD
     m7_mcp_server[M7 MCP server]:::blocked
-    m7a_publishable_crates[M7a Publishable crates]:::amendment
+    m7a_publishable_crates[M7a Publishable crates]:::done
     api[Operation layer and doc frictions]:::amendment
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -42,7 +42,7 @@ graph TD
 | Node | Type | Status |
 |:-----|:-----|:-------|
 | `m7_mcp_server.md` | 📄 Leaf Task | 🚫 Blocked |
-| `m7a_publishable_crates.md` | 📄 Leaf Task | 🔵 Amendment |
+| `m7a_publishable_crates.md` | 📄 Leaf Task | ✅ Done |
 | `api/` | 📁 Directory | 🔵 Amendment |
 
 ## Amendment Log

@@ -16,7 +16,7 @@ Every shipped crate is complete for crates.io and is built from its own tarball 
 ```mermaid
 graph TD
     package_gate[Packaged build gate]:::done
-    installed[Installed binary]:::inprogress
+    installed[Installed binary]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -28,7 +28,7 @@ graph TD
 | Node | Type | Status |
 |:-----|:-----|:-------|
 | `package_gate.md` | 📄 Leaf Task | ✅ Done |
-| `installed/` | 📁 Directory | 🔄 In Progress |
+| `installed/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |

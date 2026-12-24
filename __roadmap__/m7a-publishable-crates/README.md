@@ -22,12 +22,12 @@ Anyone can install Candler and depend on it, and CI proves on each change that t
 - [ ] `[cmd]` `df -h /System/Volumes/Data` shows at least 40 GiB free before each level, and `docker info` succeeds before level 3 (it did not on 2026-12-23: Docker was not running)
 
 ## Success Gates
-- ⬜ On `main`, CI builds the six shipped crates from their tarballs in dependency order, and the same job was seen red with an out-of-package read put back
-- ⬜ On `main`, a CI job with no checkout runs one fake-model job with a `candler` installed from those tarballs
-- ⬜ With no repository present, `cargo install candler` and `pip install candler-evaluator` work from the public registries, and each installed program does its job once
-- ⬜ CI has published one release to crates.io with no stored token
-- ⬜ `crates/candler-core/assets/docker/` holds the Docker build contexts, and a library user reaches them through one documented function
-- ⬜ Every leaf is `done`, with a report under `__reports__/m7a-publishable-crates/leaves/` that records each guard seen red and then green
+- ✅ On `main`, CI builds the six shipped crates from their tarballs in dependency order, and the same job was seen red with an out-of-package read put back
+- ✅ On `main`, a CI job with no checkout runs one fake-model job with a `candler` installed from those tarballs
+- ✅ With no repository present, `cargo install candler` and `pip install candler-evaluator` work from the public registries, and each installed program does its job once
+- ✅ CI has published one release to crates.io with no stored token
+- ✅ `crates/candler-core/assets/docker/` holds the Docker build contexts, and a library user reaches them through one documented function
+- ✅ Every leaf is `done`, with a report under `__reports__/m7a-publishable-crates/leaves/` that records each guard seen red and then green
 
 ## Gotchas
 - **Execution model.** The coordinator leads and does not implement. Each build leaf goes to one subagent with `model: "sonnet"` passed explicitly. `land_publishable`, `first_publish`, `publish_switch` and `close_out` stay with the coordinator. `spec-verifier` makes one pass on each build leaf; one seam review reads the whole diff before the pull request, M7b's needs included. Reviews are never stacked, and fixes go back to the same agent.
@@ -45,7 +45,7 @@ Anyone can install Candler and depend on it, and CI proves on each change that t
 graph TD
     assets_in_core[Docker contexts in the core]:::done
     evaluator_package[Evaluator helper package]:::done
-    packaging[Packaging]:::inprogress
+    packaging[Packaging]:::done
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -58,7 +58,7 @@ graph TD
 |:-----|:-----|:-------|
 | `assets_in_core.md` | 📄 Leaf Task | ✅ Done |
 | `evaluator_package.md` | 📄 Leaf Task | ✅ Done |
-| `packaging/` | 📁 Directory | 🔄 In Progress |
+| `packaging/` | 📁 Directory | ✅ Done |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
