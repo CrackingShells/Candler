@@ -172,6 +172,20 @@ jobs:
           save-if: false
       - name: Build every published crate from its tarball
         run: cargo publish --workspace --dry-run
+      # cargo keeps a test dependency that has a version, and then wants that version on
+      # crates.io to pack the crate; release-plz ignores test dependencies when it orders the
+      # crates. The dry run above does not see it: it packs the crates in cargo's own order.
+      - name: Check that no published crate has a versioned test dependency on another
+        run: |
+          set -eu
+          found=$(cargo metadata --no-deps --format-version 1 | jq -r '
+            .packages[] | select(.publish != []) | .name as $crate | .dependencies[]
+            | select(.kind == "dev" and .path != null and .req != "*")
+            | "\($crate) names \(.name) \(.req)"')
+          [ -z "$found" ] || {
+            echo "::error::give each of these dev-dependencies a path and no version: $found"
+            exit 1
+          }
       # cargo packs a crate whose page or licence is gone without a word.
       - name: Check that every package holds its page and the licence
         run: |
