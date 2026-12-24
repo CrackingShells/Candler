@@ -1,7 +1,7 @@
 [package]
 name = "candler-harness"
 description = "Interface between Candler and an agent harness: the driver and trace reader traits"
-version.workspace = true
+version = "0.26.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

@@ -11,7 +11,8 @@ pub const SECTIONS: [&str; 5] = ["Surface", "Version", "Fields", "Refusals", "No
 /// The most words a page's Notes hold, not counting bullet markers and stamps.
 pub const MAX_NOTE_WORDS: usize = 120;
 
-const STAMP: &str = r"\[checked: (?:schemas|v|candler-evaluator)@\d+\.\d+\.\d+[^\]\s]*\]";
+const STAMP: &str =
+    r"\[checked: (?:schemas|v|candler-harness|candler-evaluator)@\d+\.\d+\.\d+[^\]\s]*\]";
 
 /// Checks the five sections and their order, then the Notes.
 pub fn check_frame(text: &str) -> Result<(), String> {

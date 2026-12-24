@@ -1,4 +1,4 @@
-//! The version numbers of the three manifests, and the `<!-- versions -->` blocks that quote them.
+//! The version numbers of the four manifests, and the `<!-- versions -->` blocks that quote them.
 
 use std::fs;
 use std::path::Path;
@@ -10,11 +10,13 @@ pub const OPEN: &str = "<!-- versions -->";
 /// The closing marker of a block of version numbers.
 pub const CLOSE: &str = "<!-- /versions -->";
 
-/// The three release lines, read from their manifests.
+/// The release lines the pages quote, read from their manifests.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Versions {
     /// The workspace `version` of `Cargo.toml`: the core line, tagged `v<version>`.
     pub core: String,
+    /// The `version` of `crates/candler-harness/Cargo.toml`: tagged `candler-harness@<version>`.
+    pub harness: String,
     /// The `version` of `crates/candler-schemas/Cargo.toml`: tagged `schemas@<version>`.
     pub schemas: String,
     /// The `version` of `python/candler-evaluator/pyproject.toml`: `candler-evaluator@<version>`.
@@ -42,6 +44,7 @@ impl Versions {
         };
         Ok(Versions {
             core: read("Cargo.toml", &["workspace", "package", "version"])?,
+            harness: read("crates/candler-harness/Cargo.toml", &["package", "version"])?,
             schemas: read("crates/candler-schemas/Cargo.toml", &["package", "version"])?,
             evaluator: read(
                 "python/candler-evaluator/pyproject.toml",
@@ -54,6 +57,7 @@ impl Versions {
     pub fn tag(&self, line: &str) -> Option<String> {
         match line {
             "v" => Some(format!("`v{}`", self.core)),
+            "candler-harness@" => Some(format!("`candler-harness@{}`", self.harness)),
             "schemas@" => Some(format!("`schemas@{}`", self.schemas)),
             "candler-evaluator@" => Some(format!("`candler-evaluator@{}`", self.evaluator)),
             _ => None,
@@ -61,9 +65,9 @@ impl Versions {
     }
 }
 
+/// A code span that reads as a release tag, whether or not its line is one [`Versions`] holds.
 fn token() -> Result<Regex, String> {
-    Regex::new(r"`(v|schemas@|candler-evaluator@)(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)`")
-        .map_err(|e| e.to_string())
+    Regex::new(r"`(v|[a-z][a-z-]*@)(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)`").map_err(|e| e.to_string())
 }
 
 /// Every version token of the text, as (line, version), in order.
@@ -113,14 +117,19 @@ pub fn tokens_outside_blocks(text: &str) -> Result<Vec<(String, String)>, String
     tokens(&outside)
 }
 
-/// Whether every token inside the blocks of `text` equals its manifest's version.
+/// Whether every token inside the blocks of `text` names a release line and equals its
+/// manifest's version.
 pub fn check_blocks(text: &str, versions: &Versions) -> Result<(), String> {
     for block in blocks(text)? {
         for (line, found) in tokens(&block)? {
             let expected = match line.as_str() {
                 "v" => &versions.core,
+                "candler-harness@" => &versions.harness,
                 "schemas@" => &versions.schemas,
-                _ => &versions.evaluator,
+                "candler-evaluator@" => &versions.evaluator,
+                // EXHAUSTIVE: the line is any text the token pattern matched; an unknown one
+                // is refused.
+                _ => return Err(format!("`{line}{found}` names no release line")),
             };
             if &found != expected {
                 return Err(format!(

@@ -10,11 +10,11 @@ license = "AGPL-3.0-or-later"
 repository = "https://github.com/CrackingShells/Candler"
 
 [workspace.dependencies]
-candler-core = { path = "crates/candler-core", version = "0.26.1" }
-candler-harness = { path = "crates/candler-harness", version = "0.26.1" }
-candler-harness-claude-code = { path = "crates/candler-harness-claude-code", version = "0.26.1" }
-candler-harness-opencode = { path = "crates/candler-harness-opencode", version = "0.26.1" }
-candler-schemas = { path = "crates/candler-schemas", version = "0.18.1" }
+candler-core = { path = "crates/candler-core", version = "0.26" }
+candler-harness = { path = "crates/candler-harness", version = "0.26" }
+candler-harness-claude-code = { path = "crates/candler-harness-claude-code", version = "0.26" }
+candler-harness-opencode = { path = "crates/candler-harness-opencode", version = "0.26" }
+candler-schemas = { path = "crates/candler-schemas", version = "0.18" }
 candler-test-core = { path = "crates/candler-test-core" }
 candler-test-driver = { path = "crates/candler-test-driver" }
 candler-test-std = { path = "crates/candler-test-std" }
