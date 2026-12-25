@@ -1,50 +1,16 @@
-//! `candler run`: resolves an experiment, plans its runs and starts the job's supervisor.
+//! `candler run`: starts the job of an experiment and prints its id.
 //!
-//! The verb works in the foreground up to the point where nothing can be refused any more: it
-//! reads the experiment file, resolves it through the preflight steps, plans the runs without
-//! taking the experiment lock, and writes the job's directory. It then starts the detached
-//! supervisor, prints the job's id and returns. The supervisor outlives it: `detach` waits only
-//! until the supervisor holds the job's lock, never for the job, and reaps its handle by
-//! `try_wait` when the supervisor exits first, so the launcher leaves no zombie behind. When the
-//! supervisor does not start, the launcher reports it, exits with 2 and removes nothing: a
-//! supervisor that is only late is left to run, and `candler ps` shows what became of it.
-//!
-//! The only paths this verb reads relative to the working directory are the experiment file and
-//! the treatment source a flag names, which the user typed, and the project configuration
-//! `candler.toml` found from the working directory, which `ps` and `kill` find the same way.
-//! Jobs are registered only through [`candler_core::resolve::preflight::Resolver::register`]; no `environments[]` is written.
+//! The work is the operation's ([`candler_core::ops::run`]); this file reads the arguments and
+//! prints.
 
+use candler_core::experiment::request::ExperimentRequest;
 use candler_core::ops::error::OpError;
+use candler_core::ops::run::run as start;
+use candler_schemas::primitives::FieldPath;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-
-use candler_core::experiment::inputs::{ResolvedInputs, resolve_inputs};
-use candler_core::experiment::request::{
-    ExperimentRequest, json_of, path_of, refuse_plan, request_settings, requested_harness,
-};
-use candler_core::isolation::docker::DockerCli;
-use candler_core::isolation::driver::DockerDriver as _;
-use candler_core::isolation::image::sidecar_tag;
-use candler_core::isolation::model::{BuildRequest, Labels};
-use candler_core::jobs::model::JobSpec;
-use candler_core::jobs::orchestrate::session::EnvSecrets;
-use candler_core::jobs::runtime::launch::{SupervisorEnv, launch};
-use candler_core::resolve::config::{Config, ConfigEnv};
-use candler_core::resolve::foreground::foreground;
-use candler_core::resolve::layers::{FileValues, ResolveInput};
-use candler_core::resolve::reference::PinStore;
-use candler_core::resolve::steps::ground_truth::GroundTruth;
-use candler_core::runner::plan::{Force, Levels, PlanCtx, PlanMode, experiment_of, plan_runs};
-use candler_core::runner::references::{Resolved, resolve_each};
-use candler_core::store::Store;
-use candler_harness::driver::HarnessDriver;
-use candler_schemas::execution::ExperimentFile;
-use candler_schemas::execution::paths;
-use candler_schemas::primitives::FieldPath;
 
 use super::{Exit, context, parse_field};
-use crate::drivers;
 
 /// The arguments of `candler run`.
 #[derive(Debug, clap::Args)]
@@ -63,139 +29,17 @@ pub struct Args {
     pub output: super::OutputArgs,
 }
 
-/// Builds the gateway's sidecar image from the gateway's assets, through the supervised docker
-/// client, under the tag of the assets' digest, unless docker already holds that tag: an image
-/// built from other sources is never the one a job uses.
-async fn ensure_sidecar(cli: &DockerCli, context: PathBuf) -> Result<(), OpError> {
-    let tag = sidecar_tag(&context).map_err(|e| OpError::failed("run", e))?;
-    if cli
-        .image_inspect(&tag)
-        .await
-        .map_err(|e| OpError::failed("run", e))?
-        .is_some()
-    {
-        return Ok(());
-    }
-    let request = BuildRequest {
-        context,
-        tag,
-        build_args: Vec::new(),
-        labels: Labels::new(),
-    };
-    cli.build(&request)
-        .await
-        .map(|_| ())
-        .map_err(|e| OpError::failed("run", e))
-}
-
-/// Resolves, plans and starts the job.
+/// Starts the job the arguments describe.
 ///
 /// # Errors
-/// [`OpError::Refused`] when the experiment cannot be resolved or planned, [`OpError::Failed`]
-/// when docker, the store or the supervisor fails.
+/// The errors of [`start`], and [`OpError::Failed`] when stdout cannot be written.
 pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
-    let Args {
-        experiment,
-        fields,
-        force,
-        ..
-    } = args;
-    let cwd = std::env::current_dir()
-        .map_err(|e| OpError::refused(format!("no working directory: {e}")))?;
+    let context = context("run", store)?;
     let request = ExperimentRequest {
-        experiment,
-        overrides: fields,
+        experiment: args.experiment,
+        overrides: args.fields,
     };
-    let (file, experiment_dir) = request.read(&cwd)?;
-    let root = context("run", store)?.store_root("run").await?;
-    let store = Store::init(&root).map_err(|e| OpError::failed("run", e))?;
-    let config = Arc::new(
-        Config::load(&cwd, &ConfigEnv::from_process()).map_err(|e| OpError::failed("run", e))?,
-    );
-    let settings = request_settings(
-        "run",
-        &file,
-        experiment_dir.as_path(),
-        &request.overrides,
-        &cwd,
-    )?;
-    let declared = resolve_inputs(&store, file.inputs(), experiment_dir.as_path())
-        .map_err(OpError::refused_by)?;
-    let input = with_declared_inputs(settings, &declared)?;
-    let driver = drivers::builtin()
-        .driver(&requested_harness(&input)?)
-        .map_err(OpError::refused_by)?;
-    let truth = GroundTruth::from_inputs(declared.files.as_slice()); // BORROW: explicit .as_slice()
-    let services = foreground("run", Arc::clone(&config), &root, &driver, truth.clone())?; // BORROW: the scan of the cells' references reads it too
-    ensure_sidecar(&services.cli, services.gateway_context).await?;
-    let resolved = resolve_each(&file, experiment_dir.as_path(), &services.resolver, &input)
-        .await
-        .map_err(OpError::refused_by)?;
-    let spec = plan_job(
-        &store,
-        &file,
-        resolved,
-        &services.pins,
-        force,
-        declared,
-        &driver,
-    )?;
-    let exe = std::env::current_exe().map_err(|e| OpError::failed("run", e))?;
-    let env = SupervisorEnv::Declared(file.secrets());
-    let (_, job) = launch("run", store.layout(), &spec, exe, env).await?;
-    writeln!(std::io::stdout(), "{}", job.job).map_err(|e| OpError::failed("run", e))?;
+    let started = start(&context, &request, args.force).await?;
+    writeln!(std::io::stdout(), "{}", started.job).map_err(|e| OpError::failed("run", e))?;
     Ok(Exit::Success)
-}
-
-/// The input with the agent's declared inputs as the setting `request.inputs`, which the image
-/// step merges into the `inputs` root. No agent input sets nothing.
-fn with_declared_inputs(
-    mut input: ResolveInput,
-    declared: &ResolvedInputs,
-) -> Result<ResolveInput, OpError> {
-    if declared.agent.is_empty() {
-        return Ok(input);
-    }
-    let value = json_of("run", &declared.agent)?;
-    let path = path_of(paths::REQUEST_INPUTS)?;
-    match input.file.as_mut() {
-        Some(file) => file.values.push((path, value)),
-        None => input = input.file(FileValues::new(vec![(path, value)])),
-    }
-    Ok(input)
-}
-
-/// Plans the runs without the experiment lock and builds the job's spec: the agent's input files
-/// are mounted into every run and the evaluator-only inputs are listed for the manifest.
-fn plan_job(
-    store: &Store,
-    file: &ExperimentFile,
-    resolved: Vec<Resolved>,
-    pins: &PinStore,
-    force: bool,
-    declared: ResolvedInputs,
-    // TRAIT_OBJECT: the registry selects the driver at runtime
-    driver: &Arc<dyn HarnessDriver>,
-) -> Result<JobSpec, OpError> {
-    let pinned = || Levels::from(resolved.as_slice()).with_store(pins);
-    let experiment = experiment_of(file, pinned()).map_err(|e| refuse_plan(e, file))?;
-    let ctx = PlanCtx {
-        store: store.clone(), // BORROW: the context owns its handle on the store
-        experiment_lock: store.layout().experiment_lock(&experiment),
-        secrets_present: EnvSecrets::new(file.secrets()).present(),
-        driver: Some(Arc::clone(driver)), // BORROW: the context shares the driver the collision check reads
-        input_targets: declared.targets.clone(), // BORROW: the context owns the paths the inputs mount
-    };
-    let mode = if force { Force::Yes } else { Force::No };
-    let outcome =
-        plan_runs(&ctx, file, pinned(), mode, PlanMode::Check).map_err(|e| refuse_plan(e, file))?;
-    Ok(JobSpec {
-        experiment: file.clone(), // BORROW: the spec owns its file
-        resolutions: resolved,
-        plans: outcome.plans,
-        budget: file.budget().clone(), // BORROW: the spec owns its budget
-        force,
-        inputs: declared.mounts,
-        evaluation_inputs: declared.evaluators,
-    })
 }

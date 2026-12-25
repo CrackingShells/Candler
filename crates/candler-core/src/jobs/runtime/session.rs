@@ -136,7 +136,7 @@ pub(crate) fn checked_bytes(job_dir: &Path, mut stdin: impl Read) -> Result<Vec<
 /// # Errors
 /// [`RuntimeError::SpecDigest`] when `stdin` or `job.json` cannot be read, the digest differs,
 /// or the bytes are not a spec.
-pub fn read_spec(job_dir: &Path, stdin: impl Read) -> Result<JobSpec, RuntimeError> {
+pub(crate) fn read_spec(job_dir: &Path, stdin: impl Read) -> Result<JobSpec, RuntimeError> {
     let refused = |detail: String| RuntimeError::SpecDigest { detail };
     let bytes = checked_bytes(job_dir, stdin)?;
     let spec = serde_json::from_slice(&bytes).map_err(|e| refused(e.to_string()))?;

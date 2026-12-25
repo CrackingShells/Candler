@@ -10,8 +10,10 @@ use candler_harness::spec::AgentSetting;
 
 use crate::isolation::assets::build_contexts;
 use crate::isolation::docker::{ClientEnv, DockerCli};
-use crate::isolation::image::DockerImageService;
+use crate::isolation::driver::DockerDriver as _;
+use crate::isolation::image::{DockerImageService, sidecar_tag};
 use crate::isolation::layout;
+use crate::isolation::model::{BuildRequest, Labels};
 use crate::ops::error::OpError;
 use crate::resolve::config::Config;
 use crate::resolve::preflight::Resolver;
@@ -21,15 +23,48 @@ use crate::resolve::steps::{ExecutionServices, register_execution_steps};
 use crate::supervise::{Discard, EventSink, Supervisor};
 
 /// The services the foreground preflight runs on.
-pub struct Foreground {
+pub(crate) struct Foreground {
     /// The docker client of the check.
-    pub cli: DockerCli,
+    cli: DockerCli,
     /// The pins of the references this command's plan and its resolutions share.
-    pub pins: Arc<PinStore>,
+    pub(crate) pins: Arc<PinStore>,
     /// The resolver with every step of the foreground check registered.
-    pub resolver: Resolver,
+    pub(crate) resolver: Resolver,
     /// The build context of the gateway's sidecar image.
-    pub gateway_context: PathBuf,
+    gateway_context: PathBuf,
+}
+
+impl Foreground {
+    /// Builds the gateway's sidecar image from the gateway's assets, through the supervised docker
+    /// client, under the tag of the assets' digest, unless docker already holds that tag: an image
+    /// built from other sources is never the one a job uses.
+    ///
+    /// # Errors
+    /// [`OpError::Failed`] for `verb` when the assets cannot be read or docker fails.
+    pub(crate) async fn ensure_sidecar(&self, verb: &'static str) -> Result<(), OpError> {
+        let context = self.gateway_context.clone(); // BORROW: the build request owns its context
+        let tag = sidecar_tag(&context).map_err(|e| OpError::failed(verb, e))?;
+        if self
+            .cli
+            .image_inspect(&tag)
+            .await
+            .map_err(|e| OpError::failed(verb, e))?
+            .is_some()
+        {
+            return Ok(());
+        }
+        let request = BuildRequest {
+            context,
+            tag,
+            build_args: Vec::new(),
+            labels: Labels::new(),
+        };
+        self.cli
+            .build(&request)
+            .await
+            .map(|_| ())
+            .map_err(|e| OpError::failed(verb, e))
+    }
 }
 
 /// Builds the docker client and the image service over one supervisor, and composes on them the
@@ -41,7 +76,7 @@ pub struct Foreground {
 /// # Errors
 /// [`OpError`], whose failures name the caller's `verb`, when the assets cannot be written, the
 /// control directory cannot be made, or the docker client cannot be built.
-pub fn foreground(
+pub(crate) fn foreground(
     verb: &'static str,
     config: Arc<Config>,
     root: &Path,

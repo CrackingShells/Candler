@@ -3,6 +3,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::str::FromStr as _;
+use std::sync::Arc;
+
+use candler_harness::driver::HarnessDriver;
 
 use candler_schemas::execution::paths;
 use candler_schemas::execution::{
@@ -13,13 +16,19 @@ use candler_schemas::refusal::pointer_of;
 use candler_schemas::values::JsonValue;
 
 use crate::experiment;
+use crate::experiment::inputs::ResolvedInputs;
+use crate::jobs::model::JobSpec;
+use crate::jobs::orchestrate::session::EnvSecrets;
 use crate::ops::error::OpError;
 use crate::ops::refusal::{FieldLocation, OpRefusal};
 use crate::resolve;
 use crate::resolve::layers::{FileValues, Resolution, ResolveInput};
 use crate::resolve::preflight::ResolveError;
+use crate::resolve::reference::PinStore;
 use crate::resolve::steps::env::EnvRefusal;
-use crate::runner::plan::{PlanError, experiment_of};
+use crate::runner::plan::{Force, Levels, PlanCtx, PlanError, PlanMode, experiment_of, plan_runs};
+use crate::runner::references::Resolved;
+use crate::store::Store;
 
 /// A request for an experiment, as resolving or running it takes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,7 +80,7 @@ const RETIRED_TREATMENT_SOURCE: &str = concat!("request.", "treatment_source");
 /// The refusal of a plan, placed where the experiment file writes the fault when it can be told:
 /// a setting a factor varies is placed at the `path` of that factor.
 #[must_use]
-pub fn refuse_plan(error: PlanError, file: &ExperimentFile) -> OpError {
+fn refuse_plan(error: PlanError, file: &ExperimentFile) -> OpError {
     let pointer = if let PlanError::SettingAsFactor { path } = &error {
         factor_pointer(file, path.as_str())
     } else {
@@ -222,6 +231,60 @@ fn check_env_source<'a>(paths: impl IntoIterator<Item = &'a FieldPath>) -> Resul
         })
 }
 
+/// The input with the agent's declared inputs as the setting `request.inputs`, which the image
+/// step merges into the `inputs` root. No agent input sets nothing.
+pub(crate) fn with_declared_inputs(
+    verb: &'static str,
+    mut input: ResolveInput,
+    declared: &ResolvedInputs,
+) -> Result<ResolveInput, OpError> {
+    if declared.agent.is_empty() {
+        return Ok(input);
+    }
+    let value = json_of(verb, &declared.agent)?;
+    let path = path_of(paths::REQUEST_INPUTS)?;
+    match input.file.as_mut() {
+        Some(file) => file.values.push((path, value)),
+        None => input = input.file(FileValues::new(vec![(path, value)])),
+    }
+    Ok(input)
+}
+
+/// Plans the runs without the experiment lock and builds the job's spec: the agent's input files
+/// are mounted into every run and the evaluator-only inputs are listed for the manifest.
+pub(crate) fn plan_job(
+    store: &Store,
+    file: &ExperimentFile,
+    resolved: Vec<Resolved>,
+    pins: &PinStore,
+    force: bool,
+    declared: ResolvedInputs,
+    // TRAIT_OBJECT: the registry selects the driver at runtime
+    driver: &Arc<dyn HarnessDriver>,
+) -> Result<JobSpec, OpError> {
+    let pinned = || Levels::from(resolved.as_slice()).with_store(pins);
+    let experiment = experiment_of(file, pinned()).map_err(|e| refuse_plan(e, file))?;
+    let ctx = PlanCtx {
+        store: store.clone(), // BORROW: the context owns its handle on the store
+        experiment_lock: store.layout().experiment_lock(&experiment),
+        secrets_present: EnvSecrets::new(file.secrets()).present(),
+        driver: Some(Arc::clone(driver)), // BORROW: the context shares the driver the collision check reads
+        input_targets: declared.targets.clone(), // BORROW: the context owns the paths the inputs mount
+    };
+    let mode = if force { Force::Yes } else { Force::No };
+    let outcome =
+        plan_runs(&ctx, file, pinned(), mode, PlanMode::Check).map_err(|e| refuse_plan(e, file))?;
+    Ok(JobSpec {
+        experiment: file.clone(), // BORROW: the spec owns its file
+        resolutions: resolved,
+        plans: outcome.plans,
+        budget: file.budget().clone(), // BORROW: the spec owns its budget
+        force,
+        inputs: declared.mounts,
+        evaluation_inputs: declared.evaluators,
+    })
+}
+
 /// The value `text` stands for: JSON when it parses as JSON, else the text itself.
 fn value_of(text: &str) -> Result<JsonValue, OpError> {
     let json = serde_json::from_str::<serde_json::Value>(text)
@@ -233,7 +296,7 @@ fn value_of(text: &str) -> Result<JsonValue, OpError> {
 ///
 /// # Errors
 /// [`OpError`] when it cannot be written as one; a failure to serialise names the caller's `verb`.
-pub fn json_of<T: serde::Serialize>(verb: &'static str, value: &T) -> Result<JsonValue, OpError> {
+fn json_of<T: serde::Serialize>(verb: &'static str, value: &T) -> Result<JsonValue, OpError> {
     let json = serde_json::to_value(value).map_err(|e| OpError::failed(verb, e))?;
     JsonValue::new(json).map_err(OpError::refused_by)
 }
@@ -242,7 +305,7 @@ pub fn json_of<T: serde::Serialize>(verb: &'static str, value: &T) -> Result<Jso
 ///
 /// # Errors
 /// [`OpError::Coded`] when `text` is not a field path.
-pub fn path_of(text: &str) -> Result<FieldPath, OpError> {
+fn path_of(text: &str) -> Result<FieldPath, OpError> {
     FieldPath::from_str(text).map_err(OpError::refused_by)
 }
 
@@ -256,7 +319,7 @@ pub fn path_of(text: &str) -> Result<FieldPath, OpError> {
 /// [`OpError::Coded`] when a value cannot be written as a setting, when the file or an override
 /// names a path no setting has or a retired setting of the treatment, or when `env` is named
 /// outside the `[env]` table. A failure to serialise names the caller's `verb`.
-pub fn request_settings(
+pub(crate) fn request_settings(
     verb: &'static str,
     file: &ExperimentFile,
     experiment_dir: &Path,
@@ -309,7 +372,7 @@ pub fn request_settings(
 ///
 /// # Errors
 /// [`OpError::Refused`] when the request names no harness or a name that is not text.
-pub fn requested_harness(input: &ResolveInput) -> Result<String, OpError> {
+pub(crate) fn requested_harness(input: &ResolveInput) -> Result<String, OpError> {
     let whole = path_of(paths::REQUEST_HARNESS)?;
     let from_value = |value: &JsonValue| match value.as_value() {
         serde_json::Value::String(name) => Some(name.clone()), // BORROW: the caller owns the name
