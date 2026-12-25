@@ -2,21 +2,13 @@
 //! legacy results folders under rules the caller supplies as a TOML file.
 
 use candler_core::ops::error::OpError;
-use candler_core::ops::refusal::OpRefusal;
-use std::fs;
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
 
 use candler_core::import::assemble::import;
 use candler_core::import::raw::{RawIngestError, ingest_raw_with};
-use candler_core::import::rules::{
-    HarnessRule, ImportRules, MarkerCode, MarkerRule, ReferenceRule, SnapshotRule,
-};
+use candler_core::import::rules::{check_reader, load_rules};
 use candler_core::import::streams::ReaderFactory;
 use candler_core::store::Store;
-use candler_schemas::primitives::{Digest, FieldPath, FormatError, Name, NameToken, ReasonCode};
-use regex::Regex;
-use serde::Deserialize;
 
 use super::{Exit, context, write_record};
 use crate::Cli;
@@ -38,172 +30,15 @@ pub struct IngestArgs {
     pub rules: Option<PathBuf>,
 }
 
-/// The rules file: one field per import rule.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RulesFile {
-    format: String,
-    instrument: String,
-    suite_kind: String,
-    entry_params: Vec<String>,
-    #[serde(default)]
-    metadata: Vec<String>,
-    harness: HarnessSection,
-    #[serde(default)]
-    reference: Vec<ReferenceSection>,
-    #[serde(default)]
-    snapshot: Vec<SnapshotSection>,
-    #[serde(default)]
-    marker: Vec<MarkerSection>,
-}
-
-/// `[harness]`.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct HarnessSection {
-    name: String,
-    version_pointer: String,
-}
-
-/// `[[reference]]`.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ReferenceSection {
-    path: String,
-    pointer: String,
-    resolved: Option<String>,
-}
-
-/// `[[snapshot]]`.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SnapshotSection {
-    kind: String,
-    pointer: String,
-}
-
-/// `[[marker]]`: a pattern and exactly one of `code` and `capture`.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct MarkerSection {
-    pattern: String,
-    code: Option<String>,
-    capture: Option<String>,
-}
-
-/// A primitive read from the text of `field`.
-fn primitive<T>(field: &str, text: &str) -> Result<T, OpError>
-where
-    T: FromStr<Err = FormatError>,
-{
-    text.parse::<T>()
-        .map_err(|e| OpError::refused_by(e).led_by(format!("rules `{field}`: ")))
-}
-
-/// A refusal of the rules file, whose text is `detail`.
-fn invalid(detail: String) -> OpError {
-    OpError::refused_by(OpRefusal::RulesInvalid { detail })
-}
-
-/// The import rules the file at `path` states; a coded refusal names the file.
-fn load_rules(path: &Path) -> Result<(ImportRules, String), OpError> {
-    rules_from(path).map_err(|error| error.with_file(path))
-}
-
-/// The steps of [`load_rules`].
-fn rules_from(path: &Path) -> Result<(ImportRules, String), OpError> {
-    let bytes = fs::read(path).map_err(|e| {
-        invalid(format!(
-            "cannot read the rules file {}: {e}",
-            path.display()
-        ))
-    })?;
-    // The digest is of the file's bytes, whatever they parse to: it goes into every import record.
-    let digest = Digest::of_bytes(bytes.as_slice()); // BORROW: explicit .as_slice()
-    let text = String::from_utf8(bytes).map_err(|e| {
-        invalid(format!(
-            "the rules file {} is not UTF-8: {e}",
-            path.display()
-        ))
-    })?;
-    // BORROW: explicit .as_str()
-    let file: RulesFile = toml::from_str(text.as_str()).map_err(|e| {
-        OpError::refused_by(OpRefusal::RulesInvalid {
-            detail: e.to_string(),
-        })
-        .led_by(String::from("rules file: "))
-    })?;
-    let mut builder = ImportRules::builder()
-        .source_digest(digest)
-        .format(primitive::<NameToken>("format", file.format.as_str())?) // BORROW: explicit .as_str()
-        .instrument(primitive::<Name>("instrument", file.instrument.as_str())?) // BORROW: explicit .as_str()
-        .suite_kind(primitive::<Name>("suite_kind", file.suite_kind.as_str())?) // BORROW: explicit .as_str()
-        .harness(HarnessRule::new(
-            primitive::<Name>("harness.name", file.harness.name.as_str())?, // BORROW: explicit .as_str()
-            file.harness.version_pointer.clone(), // BORROW: the rule owns the pointer
-        ));
-    builder = builder.entry_params(
-        file.entry_params
-            .iter()
-            .map(|item| primitive::<Name>("entry_params", item.as_str())) // BORROW: explicit .as_str()
-            .collect::<Result<Vec<_>, _>>()?,
-    );
-    for item in &file.metadata {
-        builder = builder.metadata(primitive::<FieldPath>("metadata", item.as_str())?); // BORROW: explicit .as_str()
-    }
-    for item in &file.reference {
-        let mut rule = ReferenceRule::new(
-            primitive::<FieldPath>("reference.path", item.path.as_str())?, // BORROW: explicit .as_str()
-            item.pointer.clone(), // BORROW: the rule owns the pointer
-        );
-        if let Some(key) = &item.resolved {
-            rule = rule.with_resolved(key.as_str()); // BORROW: explicit .as_str()
-        }
-        builder = builder.reference(rule);
-    }
-    for item in &file.snapshot {
-        builder = builder.snapshot(SnapshotRule::new(
-            primitive::<Name>("snapshot.kind", item.kind.as_str())?, // BORROW: explicit .as_str()
-            item.pointer.clone(), // BORROW: the rule owns the pointer
-        ));
-    }
-    for item in &file.marker {
-        let pattern = Regex::new(item.pattern.as_str()) // BORROW: explicit .as_str()
-            .map_err(|e| invalid(format!("rules `marker.pattern`: {e}")))?;
-        let code = match (item.code.as_deref(), item.capture.as_deref()) {
-            (Some(code), None) => MarkerCode::Fixed(primitive::<ReasonCode>("marker.code", code)?),
-            (None, Some(group)) => MarkerCode::Capture(group.to_owned()), // BORROW: the rule owns the group name
-            (Some(_), Some(_)) | (None, None) => {
-                return Err(invalid(
-                    "rules `marker`: exactly one of `code` and `capture` is required".to_owned(),
-                ));
-            }
-        };
-        builder = builder.marker(MarkerRule::new(pattern, code));
-    }
-    let rules = builder
-        .build()
-        .map_err(|e| OpError::refused_by(e).led_by(String::from("rules: ")))?;
-    Ok((rules, file.harness.name))
-}
-
-/// Checks that the harness `name` has a reader, so that the factory cannot come up empty.
-fn check_reader(name: &str) -> Result<(), OpError> {
-    drivers::builtin()
-        .reader(name)
-        .map(drop)
-        .ok_or_else(|| invalid(format!("rules `harness.name`: no reader for `{name}`")))
-}
-
 /// Imports each results folder of `args.paths` into the store under the rules of `rules` and
 /// prints `{"runs": n, "records": n}` for each.
 async fn run_folders(cli: &Cli, args: &IngestArgs, rules: &Path) -> Result<Exit, OpError> {
-    let (loaded, harness) = load_rules(rules)?;
-    check_reader(harness.as_str()).map_err(|e| e.with_file(rules))?; // BORROW: explicit .as_str()
+    let context = context("import", cli.store.as_deref())?;
+    let (loaded, harness) = load_rules(&context.cwd, rules)?;
+    // BORROW: explicit .as_str()
+    check_reader(&context.harnesses, harness.as_str()).map_err(|e| e.with_file(rules))?;
     let rules = loaded;
-    let root = context("import", cli.store.as_deref())?
-        .store_root("import")
-        .await?;
+    let root = context.store_root("import").await?;
     let store = Store::init(root.as_path()).map_err(|e| OpError::failed("import", e))?; // BORROW: explicit .as_path()
     let factory: Box<ReaderFactory> = Box::new(|name| drivers::builtin().reader(name));
     for folder in &args.paths {
@@ -234,7 +69,7 @@ async fn run_folders(cli: &Cli, args: &IngestArgs, rules: &Path) -> Result<Exit,
 async fn run_traces(cli: &Cli, args: &IngestArgs) -> Result<Exit, OpError> {
     let registry = drivers::builtin();
     for name in &registry.names() {
-        check_reader(name.as_str())?; // BORROW: explicit .as_str()
+        check_reader(registry, name.as_str())?; // BORROW: explicit .as_str()
     }
     let root = context("ingest", cli.store.as_deref())?
         .store_root("ingest")
