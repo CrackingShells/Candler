@@ -35,7 +35,7 @@ use candler_schemas::refusal::RefusalRecord;
 use serde_json::Value;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
-use super::refusal::CliRefusal;
+use super::refusal::{CliRefusal, JobRefusal};
 use super::run::STORE_ENV;
 use super::{CliError, Exit, common, kill};
 use crate::Cli;
@@ -65,31 +65,6 @@ pub struct EvaluateArgs {
     pub runs: Option<String>,
 }
 
-/// The refusal a failed evaluate job recorded in its directory, kept whole so that the command
-/// prints it with the job's own code, side and path. It prints as the text it was made with.
-#[derive(Debug)]
-pub struct JobRefusal {
-    /// The record the supervisor wrote.
-    record: RefusalRecord,
-    /// The text of the failure, as the command has always worded it.
-    text: String,
-}
-
-impl std::fmt::Display for JobRefusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.text.as_str()) // BORROW: explicit .as_str()
-    }
-}
-
-impl std::error::Error for JobRefusal {}
-
-impl JobRefusal {
-    /// The record the supervisor wrote.
-    pub(super) const fn record<'a>(&'a self) -> &'a RefusalRecord {
-        &self.record
-    }
-}
-
 /// The error of a job that ended without a report: the job's recorded refusal when it left one,
 /// else the text alone.
 fn job_failure(dir: &JobDir, id: &JobId, recovered: Option<u32>) -> CliError {
@@ -108,7 +83,7 @@ fn job_failure(dir: &JobDir, id: &JobId, recovered: Option<u32>) -> CliError {
     match record {
         Some(record) => CliError::Failed {
             verb: "evaluate",
-            source: Box::new(JobRefusal { record, text }),
+            source: Box::new(JobRefusal::new(record, text)),
         },
         None => failed_with(text),
     }

@@ -84,7 +84,7 @@ pub enum CliRefusal {
     )]
     KillNotConfirmed,
     /// `inspect` was given a target that is none of its three forms.
-    #[error("`{target}` is none of: {}", super::inspect::FORMS)]
+    #[error("`{target}` is none of: {}", FORMS)]
     InspectTargetInvalid {
         /// The target as the caller gave it.
         target: String,
@@ -139,6 +139,40 @@ pub enum CliRefusal {
         /// The parser's own text.
         message: String,
     },
+}
+
+/// The three forms a target of `inspect` takes, as the refusals list them.
+pub(crate) const FORMS: &str = "a run directory (`<store>/runs/<key>`), a prefix of a run key (at least 6 characters), or a job id";
+
+/// The refusal a failed evaluate job recorded in its directory, kept whole so that the command
+/// prints it with the job's own code, side and path. It prints as the text it was made with.
+#[derive(Debug)]
+pub struct JobRefusal {
+    /// The record the supervisor wrote.
+    record: RefusalRecord,
+    /// The text of the failure, as the command has always worded it.
+    text: String,
+}
+
+impl std::fmt::Display for JobRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.text.as_str()) // BORROW: explicit .as_str()
+    }
+}
+
+impl std::error::Error for JobRefusal {}
+
+impl JobRefusal {
+    /// The refusal `record` of a failed job, worded as `text`.
+    #[must_use]
+    pub const fn new(record: RefusalRecord, text: String) -> Self {
+        Self { record, text }
+    }
+
+    /// The record the supervisor wrote.
+    pub const fn record<'a>(&'a self) -> &'a RefusalRecord {
+        &self.record
+    }
 }
 
 /// Where an experiment's dotted path was written.
@@ -433,7 +467,7 @@ fn record_of(error: &CliError) -> RefusalRecord {
     // A failed evaluate job's own record crossed the process boundary as a file: it is printed as
     // written, with the message and the causes of the place that raised it.
     if let CliError::Failed { source, .. } = error
-        && let Some(job) = source.downcast_ref::<super::evaluate::JobRefusal>()
+        && let Some(job) = source.downcast_ref::<JobRefusal>()
     {
         return job.record().clone(); // BORROW: the caller owns the record it prints
     }

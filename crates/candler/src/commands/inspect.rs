@@ -26,7 +26,7 @@ use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{JobId, RunKey};
 use serde_json::Value;
 
-use super::refusal::CliRefusal;
+use super::refusal::{CliRefusal, FORMS};
 use super::{CliError, Exit, OutputArgs, common, ps, write_record};
 use crate::Cli;
 
@@ -35,9 +35,6 @@ const CANDIDATES: usize = 5;
 
 /// The fewest characters a key prefix has.
 const MIN_PREFIX: usize = 6;
-
-/// The three forms a target takes, as the refusals list them.
-pub(crate) const FORMS: &str = "a run directory (`<store>/runs/<key>`), a prefix of a run key (at least 6 characters), or a job id";
 
 /// The arguments of `candler inspect`.
 #[derive(Debug, clap::Args)]
