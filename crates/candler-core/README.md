@@ -13,12 +13,23 @@ the [architecture](https://github.com/CrackingShells/Candler/blob/main/__design_
 
 The reference is the [API documentation](https://docs.rs/candler-core).
 
+## Calling an operation
+
+[`candler_core::ops`](https://docs.rs/candler-core/latest/candler_core/ops/) is where to start:
+every verb of the `candler` command line is a call of one of its operations, such as
+`ops::run::run`, `ops::evaluate::prepare` or `ops::show::show`. Each takes a `Context` (the
+working directory, store, harness drivers and supervisor executable of the caller), fails with an
+`OpError` whose `record()` is the refusal the command line prints, and shows a call in its
+documentation. The harness drivers are crates of their own, such as
+[`candler-harness-claude-code`](https://crates.io/crates/candler-harness-claude-code).
+
 ## Public modules
 
 `lib.rs` declares the modules and re-exports nothing. Callers write `candler_core::store::Store`.
 
 | Module | Holds |
 |---|---|
+| `ops` | The operations every surface calls, with their `Context`, `Outcome` and `OpError`. |
 | `resolve` | `config` (`candler.toml` and `config.toml`), `layers` (six layers, one value per path with its source), `preflight` (steps, reports and the `Resolver` that runs them), `paths` (`CONFIGURATION_PATHS`, the table of every configuration path, source of `docs/contract/configuration-paths.md`), `reference` (`PinStore`) and `steps` (`register_execution_steps` and its services, the registrars of the gateway and secret steps, the refusal of each step). |
 | `experiment` | `inputs`: `InputFiles`, the files and digests of a declared input of an experiment. |
 | `supervise` | `Supervisor` and `EventSink`. `spawn` holds the `SpawnRequest` a consumer builds (its builder, `StdinSpec`, `OutputSpec`, the `FrameObserver` it implements to read frames live) and the `Child` that `Supervisor::spawn` returns; `stop` holds what ends a child (`Child::stop` and `wait`, `Exit`, `Ended`, `StepRecord`, `Captured`, the `StopHandle` and the `StraySweeper` a consumer implements); `hook` holds the `StopHook` a request carries; `reap` ends a group known only by its record and returns a `ReapReport`. `git`, `http`, `output`, `platform` and `record` are internal steps of those. Unix only. |

@@ -31,6 +31,17 @@ const VERB: &str = "supervise";
 /// has ended. The process becomes the job's supervisor: it leads a session of its own and takes
 /// the job's lock.
 ///
+/// ```no_run
+/// # use candler_core::ops::context::Context;
+/// use candler_core::ops::supervise::supervise;
+/// use candler_schemas::primitives::JobId;
+/// # async fn example(context: &Context, job: &JobId) -> Result<(), Box<dyn std::error::Error>> {
+/// // in the executable that `Context::supervisor_exe` names, for `supervise --job <id>`
+/// supervise(context, job, std::io::stdin()).await?;
+/// # Ok(())
+/// # }
+/// ```
+///
 /// # Errors
 /// [`OpError::Failed`] when the spec is refused, the store or the job's directory cannot be
 /// opened, or the supervisor fails; [`OpError::Coded`] when the job's harness is unknown.

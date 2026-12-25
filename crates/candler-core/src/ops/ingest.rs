@@ -27,6 +27,23 @@ const FOLDER_VERB: &str = "import";
 /// outcome carries the failure with the reports of the folders before it. Relative paths are
 /// relative to the context's working directory.
 ///
+/// ```no_run
+/// # use candler_core::ops::context::Context;
+/// use candler_core::ops::ingest::ingest;
+/// use std::path::PathBuf;
+/// # async fn example(context: &Context) -> Result<(), Box<dyn std::error::Error>> {
+/// let paths = [PathBuf::from("traces/session-1")];
+/// let rules = None; // a rules file imports legacy results folders
+/// let outcome = ingest(context, &paths, rules).await?;
+/// println!("{}", serde_json::to_string(&outcome.record)?);
+/// // what failed comes beside the record of what was done
+/// if let Some(error) = outcome.error {
+///     return Err(error.into());
+/// }
+/// # Ok(())
+/// # }
+/// ```
+///
 /// # Errors
 /// [`OpError::Coded`] for a rules file that cannot be read or does not hold, for a harness without
 /// a reader, and for a path that holds no stream or cannot be read; the errors of

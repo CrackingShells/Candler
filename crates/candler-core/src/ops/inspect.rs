@@ -82,6 +82,20 @@ async fn find(context: &Context, target: &str) -> Result<Target, OpError> {
 /// The record of the run or the job that `target` names: a run directory, a prefix of a run key
 /// or a job id. A job's record reads every manifest of the store.
 ///
+/// ```no_run
+/// # use candler_core::ops::context::Context;
+/// use candler_core::ops::inspect::{Inspected, inspect};
+/// # async fn example(context: &Context) -> Result<(), Box<dyn std::error::Error>> {
+/// let target = "3f9a1c"; // a run directory, a run key prefix or a job id
+/// let json = match inspect(context, target).await? {
+///     Inspected::Run(run) => serde_json::to_string(&run)?,
+///     Inspected::Job(job) => serde_json::to_string(&job)?,
+/// };
+/// println!("{json}");
+/// # Ok(())
+/// # }
+/// ```
+///
 /// # Errors
 /// [`OpError::Coded`] for a target that matches none of the three forms, for a prefix that names
 /// no run or more than one, and for a run directory that no store holds; [`OpError::Refused`] for
@@ -97,6 +111,19 @@ pub async fn inspect(context: &Context, target: &str) -> Result<Inspected, OpErr
 }
 
 /// The stored trace of the run that `target` names, one line per event in `form`.
+///
+/// ```no_run
+/// # use candler_core::ops::context::Context;
+/// use candler_core::ops::inspect::transcript;
+/// use candler_core::trace::TranscriptForm;
+/// # async fn example(context: &Context) -> Result<(), Box<dyn std::error::Error>> {
+/// let target = "3f9a1c";
+/// for line in transcript(context, target, TranscriptForm::Text).await? {
+///     println!("{line}");
+/// }
+/// # Ok(())
+/// # }
+/// ```
 ///
 /// # Errors
 /// The errors of [`inspect`] in finding the target; [`OpError::Coded`] when it names a job, which

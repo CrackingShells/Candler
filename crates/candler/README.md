@@ -34,6 +34,8 @@ To write your own evaluator in Python, install its helper,
   what each method answers and where it stops being valid.
 - `candler <command> --help`.
 
-To use Candler from a Rust program, see [`candler-core`](https://crates.io/crates/candler-core).
+To use Candler from a Rust program, call the operations of
+[`candler_core::ops`](https://docs.rs/candler-core/latest/candler_core/ops/), the same ones the
+commands call; see [`candler-core`](https://crates.io/crates/candler-core).
 
 Candler is at `0.y.z`; expect changes.

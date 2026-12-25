@@ -41,6 +41,17 @@ impl DiffOptions {
 
 /// The record of the comparison. A change is not an error: the record counts it.
 ///
+/// ```no_run
+/// # use candler_core::ops::context::Context;
+/// use candler_core::ops::diff::{DiffOptions, diff};
+/// # async fn example(context: &Context) -> Result<(), Box<dyn std::error::Error>> {
+/// let options = DiffOptions::new("1.0.0".to_owned(), "2.0.0".to_owned());
+/// let report = diff(context, &options).await?;
+/// println!("{} changed", report.changed);
+/// # Ok(())
+/// # }
+/// ```
+///
 /// # Errors
 /// [`OpError::Coded`] for a malformed `name@version`, for a bare version that does not name one
 /// evaluator of the store, for a refused equivalence file, when nothing was compared and when no

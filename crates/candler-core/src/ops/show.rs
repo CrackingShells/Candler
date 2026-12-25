@@ -24,6 +24,17 @@ async fn selection(context: &Context, evaluator: Option<&str>) -> Result<Selecti
 /// The current outcomes counted per evaluator and status. `evaluator`, as `name@version` or a bare
 /// version one evaluator holds, counts that one only; without it every evaluator is counted.
 ///
+/// ```no_run
+/// # use candler_core::ops::context::Context;
+/// use candler_core::ops::show::show;
+/// # async fn example(context: &Context) -> Result<(), Box<dyn std::error::Error>> {
+/// let evaluator = None; // every evaluator
+/// let counts = show(context, evaluator).await?;
+/// println!("{}", serde_json::to_string(&counts)?);
+/// # Ok(())
+/// # }
+/// ```
+///
 /// # Errors
 /// [`OpError::Coded`] for a malformed `name@version`, for a bare version that does not name one
 /// evaluator of the store and when no store is named, and [`OpError::Failed`] when the store
@@ -38,6 +49,17 @@ pub async fn show(context: &Context, evaluator: Option<&str>) -> Result<ShowCoun
 
 /// The gate and quality rates of each cell under one evaluator: `evaluator`, as `name@version` or
 /// a bare version one evaluator holds, and without it the one evaluator the store holds.
+///
+/// ```no_run
+/// # use candler_core::ops::context::Context;
+/// use candler_core::ops::show::rates;
+/// # async fn example(context: &Context) -> Result<(), Box<dyn std::error::Error>> {
+/// let evaluator = Some("eval@1.0.0");
+/// let rates = rates(context, evaluator).await?;
+/// println!("{}", serde_json::to_string(&rates)?);
+/// # Ok(())
+/// # }
+/// ```
 ///
 /// # Errors
 /// The errors of [`show`], and [`OpError::Coded`] when no evaluator is given and the store holds

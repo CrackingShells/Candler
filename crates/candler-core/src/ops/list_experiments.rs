@@ -18,6 +18,17 @@ const VERB: &str = "ls";
 /// A file that is no experiment is an entry that says why. With no store root to resolve, the
 /// record names none and no run is counted.
 ///
+/// ```no_run
+/// # use candler_core::ops::context::Context;
+/// use candler_core::ops::list_experiments::list_experiments;
+/// # async fn example(context: &Context) -> Result<(), Box<dyn std::error::Error>> {
+/// let paths = []; // files beside those under `experiments/`
+/// let list = list_experiments(context, &paths).await?;
+/// println!("{}", serde_json::to_string(&list)?);
+/// # Ok(())
+/// # }
+/// ```
+///
 /// # Errors
 /// [`OpError::Failed`] when the configuration is unreadable.
 pub async fn list_experiments(
