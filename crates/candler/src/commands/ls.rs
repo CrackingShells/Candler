@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
+use candler_core::experiment;
 use candler_core::resolve::config::{Config, ConfigEnv};
 use candler_core::resolve::layers::is_setting;
 use candler_core::store::Store;
@@ -181,12 +182,11 @@ pub fn list_files(
             if let Some(reason) = skipped {
                 return skip(reason.clone()); // BORROW: the line owns its reason
             }
-            let text = match std::fs::read_to_string(path) {
-                Ok(text) => text,
+            let read = match experiment::read(path) {
+                Ok(read) => read,
                 Err(error) => return skip(error.to_string()),
             };
-            match ExperimentFile::from_toml_str(text.as_str()) {
-                // BORROW: .as_str() views the text as a `&str`
+            match read {
                 Ok(file) => Listing::Experiment {
                     path: path.clone(), // BORROW: the line owns its path
                     cells: file.cells().len(),
