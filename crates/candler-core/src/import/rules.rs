@@ -421,7 +421,7 @@ fn invalid(detail: String) -> OpError {
 /// [`OpError::Coded`] when the file cannot be read, is not a rules file or states a rule that
 /// cannot be applied.
 #[cfg(unix)]
-pub fn load_rules(cwd: &Path, path: &Path) -> Result<(ImportRules, String), OpError> {
+pub(crate) fn load_rules(cwd: &Path, path: &Path) -> Result<(ImportRules, String), OpError> {
     rules_from(cwd, path).map_err(|error| error.with_file(path))
 }
 
@@ -509,7 +509,7 @@ fn rules_from(cwd: &Path, path: &Path) -> Result<(ImportRules, String), OpError>
 /// # Errors
 /// [`OpError::Coded`] when it has none.
 #[cfg(unix)]
-pub fn check_reader(harnesses: &Harnesses, name: &str) -> Result<(), OpError> {
+pub(crate) fn check_reader(harnesses: &Harnesses, name: &str) -> Result<(), OpError> {
     harnesses
         .reader(name)
         .map(drop)

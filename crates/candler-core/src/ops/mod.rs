@@ -21,6 +21,7 @@ pub mod context;
 pub mod diff;
 pub mod error;
 pub mod events;
+pub mod ingest;
 pub mod inspect;
 pub mod list_jobs;
 pub mod refusal;
