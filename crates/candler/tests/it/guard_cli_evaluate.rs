@@ -23,6 +23,7 @@ use candler_core::jobs::events::{JobEvents, TailPos};
 use candler_core::jobs::runtime::TEARDOWN_BOUND;
 use candler_core::store::layout::StoreLayout;
 use candler_schemas::execution::{EventPayload, JobEnd};
+use candler_schemas::listing::JobStarted;
 use candler_schemas::primitives::{JobId, RunKey};
 use serde_json::{Value, json};
 
@@ -727,10 +728,9 @@ fn e5_a_variable_planted_in_the_caller_does_not_reach_a_run_job() {
         .output()
         .unwrap();
     assert!(launched.status.success(), "{}", stderr_of(&launched));
-    let id: JobId = String::from_utf8_lossy(&launched.stdout)
-        .trim()
-        .parse()
-        .unwrap();
+    let id = serde_json::from_slice::<JobStarted>(&launched.stdout)
+        .unwrap()
+        .job;
     let mut seen_supervisor = false;
     let ended = poll(JOB_LIMIT, || {
         for environment in supervisor_environments() {

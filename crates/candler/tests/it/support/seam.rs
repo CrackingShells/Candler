@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use candler_core::jobs::dir::JobDir;
 use candler_core::store::layout::StoreLayout;
+use candler_schemas::listing::JobStarted;
 use candler_schemas::primitives::JobId;
 use candler_test_core::fixtures::env::evaluator_env;
 use serde_json::Value;
@@ -207,7 +208,9 @@ pub fn finish(world: &World, out: &Output) -> JobId {
         out.status,
         String::from_utf8_lossy(&out.stderr)
     );
-    let id: JobId = stdout.trim().parse().unwrap();
+    let id = serde_json::from_slice::<JobStarted>(&out.stdout)
+        .unwrap()
+        .job;
     let dir = JobDir::open(&StoreLayout::new(&world.store()), &id).unwrap();
     let events = dir.path().join("events.jsonl");
     let ended = poll(Duration::from_secs(90), || {

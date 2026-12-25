@@ -19,12 +19,14 @@ use candler_core::ops::kill::{kill, kill_targets};
 use candler_core::ops::list_experiments::list_experiments;
 use candler_core::ops::list_jobs::list_jobs;
 use candler_core::ops::resolve::resolve;
+use candler_core::ops::run::run;
 use candler_core::ops::show::{rates, show};
 use candler_core::ops::wait::wait;
 use candler_core::store::Store;
 use candler_core::store::outcome::OutcomeWriter;
 use candler_core::supervise::EventSink;
 use candler_schemas::execution::{EventPayload, JobEnd, JobRecord};
+use candler_schemas::listing::JobStarted;
 use candler_schemas::listing::ListedExperiment;
 use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{JobId, NameVersion};
@@ -348,6 +350,17 @@ const RESOLVE_SETS: [(&str, &str); 2] = [
     ("model.token_secret", PARITY_SECRET),
 ];
 
+/// Gives `command` the working directory and the environment of a caller in `world`: its fake
+/// docker, and no secret.
+fn in_world(command: &mut Command, world: &cli_run::World) {
+    command
+        .current_dir(&world.work)
+        .env_clear()
+        .env("PATH", format!("{}:/usr/bin:/bin", world.bin.display()))
+        .env("HOME", world.root.join("home"))
+        .env("XDG_STATE_HOME", &world.state);
+}
+
 /// The re-exec entry of [`resolve_prints_the_record_of_the_operation`], which runs the operation
 /// under the environment of its parent's choosing; it guards nothing itself and does nothing
 /// unless [`RECORD_TO`] is set.
@@ -390,14 +403,6 @@ fn resolve_prints_the_record_of_the_operation() {
     let world = cli_run::world();
     let store = world.work.join("parity-store");
     let returned = world.root.join("record.json");
-    let env = |command: &mut Command| {
-        command
-            .current_dir(&world.work)
-            .env_clear()
-            .env("PATH", format!("{}:/usr/bin:/bin", world.bin.display()))
-            .env("HOME", world.root.join("home"))
-            .env("XDG_STATE_HOME", &world.state);
-    };
     let mut binary = Command::new(env!("CARGO_BIN_EXE_candler"));
     binary
         .arg("resolve")
@@ -407,13 +412,13 @@ fn resolve_prints_the_record_of_the_operation() {
     for (path, value) in RESOLVE_SETS {
         binary.arg("--set").arg(format!("{path}={value}"));
     }
-    env(&mut binary);
+    in_world(&mut binary, &world);
     let out = binary.output().expect("the binary runs");
     assert_eq!(out.status.code(), Some(2), "{out:?}");
 
     let mut child = Command::new(std::env::current_exe().expect("this test binary"));
     child.args(["--exact", "guard_op_parity::resolve_library_child"]);
-    env(&mut child);
+    in_world(&mut child, &world);
     child
         .env(RECORD_TO, &returned)
         .env("CANDLER_TEST_EXPERIMENT", &world.experiment);
@@ -635,4 +640,99 @@ async fn kill_prints_the_record_of_the_operation() {
         &["kill", "--all", "-y"],
         &outcome.record,
     );
+}
+
+/// The values the parity row of `run` sets over the world's experiment.
+fn run_sets() -> [(&'static str, String); 2] {
+    [
+        ("isolation.build.lock", "env.lock".to_owned()),
+        ("model.token_secret", cli_run::SECRET_NAME.to_owned()),
+    ]
+}
+
+/// The re-exec entry of [`run_prints_the_record_of_the_operation`], as [`resolve_library_child`]
+/// is of its row.
+///
+/// Guards: none (re-exec entry).
+/// Oracle: none.
+/// Bite: none.
+#[tokio::test]
+async fn run_library_child() {
+    let Some(to) = std::env::var_os(RECORD_TO) else {
+        return;
+    };
+    let cwd = std::env::current_dir().expect("a working directory");
+    let request = ExperimentRequest {
+        experiment: std::env::var_os("CANDLER_TEST_EXPERIMENT")
+            .expect("the experiment")
+            .into(),
+        overrides: run_sets()
+            .into_iter()
+            .map(|(path, value)| (path.parse().expect("a path"), value))
+            .collect(),
+    };
+    let started = run(&context(&cwd, &cwd.join("library-store")), &request, false)
+        .await
+        .expect("a started job");
+    let record = serde_json::to_vec(&started).expect("the record serialises");
+    fs::write(to, record).expect("the record writes");
+}
+
+/// Guards: `run` prints the record of the operation, which names a job of the store the call
+/// used, and `--format text` prints that id alone.
+///
+/// Oracle: the record `candler_core::ops::run::run` returns in a process with the environment of
+/// the binary; two calls start two jobs, so each id is checked against its own store.
+///
+/// Bite: print the bare id without the record around it; print the record under `--format text`.
+#[tokio::test]
+async fn run_prints_the_record_of_the_operation() {
+    let world = cli_run::world();
+    let returned = world.root.join("record.json");
+    let binary = |store: &str, extra: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_candler"));
+        command
+            .arg("run")
+            .arg(&world.experiment)
+            .arg("--store")
+            .arg(world.work.join(store))
+            .args(extra);
+        for (path, value) in run_sets() {
+            command.arg("--set").arg(format!("{path}={value}"));
+        }
+        in_world(&mut command, &world);
+        command.env(cli_run::SECRET_NAME, "fixture-token-0123456789");
+        let out = command.output().expect("the binary runs");
+        assert!(out.status.success(), "{out:?}");
+        out.stdout
+    };
+    let printed: JobStarted =
+        serde_json::from_slice(&binary("binary-store", &[])).expect("one record");
+    let text = String::from_utf8(binary("text-store", &["--format", "text"])).expect("text");
+    let worded: JobId = text.trim_end_matches('\n').parse().expect("a bare id");
+
+    let mut child = Command::new(std::env::current_exe().expect("this test binary"));
+    child.args(["--exact", "guard_op_parity::run_library_child"]);
+    in_world(&mut child, &world);
+    child
+        .env(cli_run::SECRET_NAME, "fixture-token-0123456789")
+        .env(RECORD_TO, &returned)
+        .env("CANDLER_TEST_EXPERIMENT", &world.experiment);
+    let ran = child.output().expect("the child runs");
+    assert!(ran.status.success(), "{ran:?}");
+    let record: JobStarted = serde_json::from_slice(&fs::read(&returned).expect("the record"))
+        .expect("the record parses");
+
+    // each waits for its job, so no supervisor is left when the world is removed
+    for (store, job) in [
+        ("binary-store", printed.job),
+        ("text-store", worded),
+        ("library-store", record.job),
+    ] {
+        let context = context(&world.work, &world.work.join(store));
+        wait(&context, &job)
+            .await
+            .expect("the job is in its store and ends");
+    }
+    world.remove();
 }

@@ -1,4 +1,4 @@
-//! `candler run`: starts the job of an experiment and prints its id.
+//! `candler run`: starts the job of an experiment and prints the record that names it.
 //!
 //! The work is the operation's ([`candler_core::ops::run`]); this file reads the arguments and
 //! prints.
@@ -10,7 +10,7 @@ use candler_schemas::primitives::FieldPath;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use super::{Exit, context, parse_field};
+use super::{Exit, context, parse_field, write_record};
 
 /// The arguments of `candler run`.
 #[derive(Debug, clap::Args)]
@@ -40,6 +40,11 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
         overrides: args.fields,
     };
     let started = start(&context, &request, args.force).await?;
-    writeln!(std::io::stdout(), "{}", started.job).map_err(|e| OpError::failed("run", e))?;
+    let mut out = std::io::stdout();
+    if args.output.text() {
+        writeln!(out, "{}", started.job).map_err(|e| OpError::failed("run", e))?;
+    } else {
+        write_record("run", &mut out, &started)?;
+    }
     Ok(Exit::Success)
 }
