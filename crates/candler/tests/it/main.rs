@@ -31,6 +31,7 @@ mod guard_inspect_mcp_config;
 mod guard_instruction_collision;
 mod guard_mcp_origin;
 mod guard_op_parity;
+mod guard_op_supervisor;
 mod guard_registry;
 mod guard_run_context_files;
 mod guard_run_evaluate;

@@ -6,11 +6,12 @@ use std::future::{self, Future};
 use std::ops::ControlFlow;
 use std::time::Duration;
 
-use candler_schemas::execution::{Envelope, EventPayload, JobEnd};
+use candler_schemas::execution::{Envelope, JobEnd};
 
 use super::dir::{JobDir, JobError};
 use super::events::{JobEvents, TailPos};
 use super::lost::{self, JobLiveness};
+use super::runtime::reap::collect_supervisor;
 use super::runtime::session::recover_job_dir;
 
 /// How often a job is looked at while it is followed.
@@ -62,6 +63,10 @@ enum Seen {
 /// looks. `look` is called with nothing before the job is classified, and with what was seen
 /// after. A lost job is recovered first, and `recovered` then holds how many processes that
 /// stopped. `interrupt` is raced against the pause alone, so a recovery is never cut short.
+///
+/// The supervisor of a job that no longer runs is collected when it is this process's child. It
+/// logs the end before it exits, so a child still running at that point is given one more
+/// pause, and the end is then answered whether or not it has exited.
 async fn poll<T, I>(
     dir: &JobDir,
     recovered: &mut Option<u32>,
@@ -69,21 +74,28 @@ async fn poll<T, I>(
     mut look: impl FnMut(Option<Seen>) -> Result<Option<T>, WaitError>,
 ) -> Result<ControlFlow<I, T>, WaitError> {
     tokio::pin!(interrupt);
+    let mut exit_awaited = false;
     loop {
         if let Some(found) = look(None)? {
             return Ok(ControlFlow::Continue(found));
         }
-        let seen = match lost::classify(dir)? {
+        let mut liveness = lost::classify(dir)?;
+        if liveness == JobLiveness::Lost {
+            let report = recover_job_dir(dir).await.map_err(WaitError::Recover)?;
+            *recovered = Some(report.processes);
+            liveness = lost::classify(dir)?;
+        }
+        // A record that cannot be read names no supervisor to collect.
+        let exiting = liveness != JobLiveness::Running
+            && dir.record().is_ok_and(|record| collect_supervisor(&record));
+        let seen = match liveness {
             JobLiveness::Running => Seen::Running,
-            JobLiveness::Ended(end) => Seen::Ended(end),
-            JobLiveness::Lost => {
-                let report = recover_job_dir(dir).await.map_err(WaitError::Recover)?;
-                *recovered = Some(report.processes);
-                match lost::classify(dir)? {
-                    JobLiveness::Ended(end) => Seen::Ended(end),
-                    JobLiveness::Running | JobLiveness::Lost => Seen::Recovered,
-                }
+            JobLiveness::Ended(_) if exiting && !exit_awaited => {
+                exit_awaited = true;
+                Seen::Running
             }
+            JobLiveness::Ended(end) => Seen::Ended(end),
+            JobLiveness::Lost => Seen::Recovered,
         };
         if let Some(found) = look(Some(seen))? {
             return Ok(ControlFlow::Continue(found));
@@ -185,12 +197,9 @@ impl Follower {
                     WaitError::Job(error)
                 }
             })?;
-            let over = !*follow
-                || seen.is_some()
-                || tail
-                    .events
-                    .iter()
-                    .any(|envelope| matches!(envelope.event(), EventPayload::JobEnded { .. }));
+            // A followed job is over when its classification says so, not at the end it logs:
+            // the classification is what collects its supervisor.
+            let over = !*follow || seen.is_some();
             if tail.events.is_empty() && !over {
                 return Ok(None);
             }
