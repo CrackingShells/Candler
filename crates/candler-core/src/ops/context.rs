@@ -36,8 +36,8 @@ pub struct Context {
     /// Which build of the evaluation infrastructure the caller is. Used by the operation that
     /// supervises a job, which records it in each run.
     pub eval_infra: EvalInfra,
-    /// Where the events of the children an operation spawns go. Used by the operations that spawn
-    /// processes: resolving and evaluating.
+    /// Where the events of the children an operation spawns go. Used by the operation that
+    /// evaluates; the checks that resolving runs belong to no job and report nothing.
     pub sink: Arc<dyn EventSink>,
 }
 
@@ -73,9 +73,17 @@ impl Context {
     /// The errors of [`Context::config`], [`OpError::Failed`] when the values cannot be layered,
     /// and [`OpError::Coded`] when no store is named.
     pub async fn store_root(&self, verb: &'static str) -> Result<PathBuf, OpError> {
-        let config = self.config(verb)?;
-        let resolver = Resolver::new(Arc::clone(&config));
-        let resolution = resolve_with_store(self.store.as_deref(), &config, &resolver)
+        self.store_root_from(verb, &self.config(verb)?).await
+    }
+
+    /// [`Context::store_root`] for an operation that has loaded its configuration already.
+    pub(crate) async fn store_root_from(
+        &self,
+        verb: &'static str,
+        config: &Arc<Config>,
+    ) -> Result<PathBuf, OpError> {
+        let resolver = Resolver::new(Arc::clone(config));
+        let resolution = resolve_with_store(self.store.as_deref(), config, &resolver)
             .await
             .map_err(|e| OpError::failed(verb, e))?;
         resolved_root(&resolution).map_err(OpError::refused_by)
