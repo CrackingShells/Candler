@@ -4,6 +4,7 @@
 //! `flock` on the file, so the supervisor, `candler kill` and a recovery never interleave and
 //! `seq` is read from the log, not kept in memory.
 
+use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
@@ -33,6 +34,69 @@ pub struct Tail {
     pub events: Vec<Envelope>,
     /// The offset after the last complete line read; a torn last line starts here.
     pub next: TailPos,
+}
+
+/// How far a job is: the runs it started and ended and the outcomes it graded. A caller of the
+/// `events` operation folds each envelope it is given into one value of this.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Progress {
+    started: BTreeSet<RunKey>,
+    ended: BTreeSet<RunKey>,
+    outcomes: u32,
+    planned: Option<u32>,
+}
+
+impl Progress {
+    /// Counts one event. A run is counted once, however often it is logged.
+    pub fn see(&mut self, envelope: &Envelope) {
+        let event = envelope.event();
+        if let EventPayload::EvaluationPlanned { outcomes, .. } = event {
+            self.planned = Some(*outcomes);
+        } else if matches!(event, EventPayload::EvaluationOutcome { .. }) {
+            self.outcomes = self.outcomes.saturating_add(1);
+        } else if let Some(run) = envelope.run() {
+            if matches!(event, EventPayload::RunStarted { .. }) {
+                self.started.insert(run.clone()); // BORROW: the set owns its keys
+            } else if matches!(
+                event,
+                EventPayload::RunEnded { .. } | EventPayload::RunFailed { .. }
+            ) {
+                self.ended.insert(run.clone()); // BORROW: the set owns its keys
+            }
+        }
+    }
+
+    /// The runs that started.
+    #[must_use]
+    pub const fn started<'a>(&'a self) -> &'a BTreeSet<RunKey> {
+        &self.started
+    }
+
+    /// The runs that ended, failed ones included.
+    #[must_use]
+    pub const fn ended<'a>(&'a self) -> &'a BTreeSet<RunKey> {
+        &self.ended
+    }
+
+    /// How many outcomes were graded.
+    #[must_use]
+    pub const fn outcomes(&self) -> u32 {
+        self.outcomes
+    }
+
+    /// How many outcomes the job planned, when it said so.
+    #[must_use]
+    pub const fn planned(&self) -> Option<u32> {
+        self.planned
+    }
+}
+
+impl<'a> Extend<&'a Envelope> for Progress {
+    fn extend<I: IntoIterator<Item = &'a Envelope>>(&mut self, envelopes: I) {
+        for envelope in envelopes {
+            self.see(envelope);
+        }
+    }
 }
 
 /// The event log of one job.

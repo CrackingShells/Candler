@@ -11,7 +11,7 @@ use std::path::Path;
 
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::events::JobEvents;
-use candler_core::jobs::lost::{self, JobLiveness, RecoverOutcome, end_text};
+use candler_core::jobs::lost::{self, JobLiveness, RecoverOutcome, describe_recovery};
 use candler_core::jobs::runtime::TEARDOWN_BOUND;
 use candler_core::jobs::runtime::session::recover_job_dir;
 use candler_core::store::layout::StoreLayout;
@@ -21,7 +21,6 @@ use candler_schemas::primitives::{JobId, Marker, Timestamp};
 use candler_schemas::process::ChildRecord;
 use std::sync::Arc;
 
-use super::ps::describe_recovery;
 use super::refusal::CliRefusal;
 use super::{Exit, context};
 
@@ -145,8 +144,8 @@ impl Error for KillFailed {
 pub async fn stop_job(store: &StoreLayout, id: &JobId) -> Result<String, NotStopped> {
     let dir = JobDir::open(store, id).map_err(NotStopped::caused)?;
     let first = lost::classify(&dir).map_err(NotStopped::caused)?;
-    if let JobLiveness::Ended(end) = first {
-        return Ok(format!("{id}: {} (left alone)", end_text(end)));
+    if let JobLiveness::Ended(_) = first {
+        return Ok(format!("{id}: {} (left alone)", first.word()));
     }
     if first == JobLiveness::Running {
         let events = Arc::new(JobEvents::open(&dir).map_err(NotStopped::caused)?);
@@ -158,8 +157,9 @@ pub async fn stop_job(store: &StoreLayout, id: &JobId) -> Result<String, NotStop
         sup.reap(None, &record, &stop)
             .await
             .map_err(NotStopped::caused)?;
-        if let JobLiveness::Ended(end) = lost::classify(&dir).map_err(NotStopped::caused)? {
-            return Ok(format!("{id}: {}", end_text(end)));
+        let now = lost::classify(&dir).map_err(NotStopped::caused)?;
+        if let JobLiveness::Ended(_) = now {
+            return Ok(format!("{id}: {}", now.word()));
         }
     }
     let report = recover_job_dir(&dir)
@@ -179,26 +179,11 @@ pub async fn stop_job(store: &StoreLayout, id: &JobId) -> Result<String, NotStop
 }
 
 /// The ids to stop: the named job, or the name of every directory under `jobs/`.
-fn targets(args: &Args, jobs: &std::path::Path) -> Result<Vec<String>, OpError> {
+fn targets(args: &Args, store: &StoreLayout) -> Result<Vec<String>, OpError> {
     if let Some(id) = &args.id {
         return Ok(vec![id.to_string()]);
     }
-    let mut names = match std::fs::read_dir(jobs) {
-        Ok(read) => read
-            .filter_map(Result::ok)
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .filter(|name| !name.starts_with('.'))
-            .collect::<Vec<_>>(),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
-        Err(error) => {
-            return Err(OpError::Failed {
-                verb: "kill",
-                source: Box::new(error),
-            });
-        }
-    };
-    names.sort();
-    Ok(names)
+    store.job_names().map_err(|e| OpError::failed("kill", e))
 }
 
 /// Stops the jobs `args` names after a confirmation, writing what it did to `out`.
@@ -219,7 +204,8 @@ pub async fn kill(
         source: Box::new(error),
     };
     let root = context("kill", store)?.store_root("kill").await?;
-    let names = targets(args, &root.join("jobs"))?;
+    let store = StoreLayout::new(&root);
+    let names = targets(args, &store)?;
     if !args.yes {
         // Off a terminal the question cannot be answered, so the verb is refused before any line
         // of the prompt is emitted.
@@ -233,7 +219,6 @@ pub async fn kill(
             return Err(OpError::refused_by(CliRefusal::KillNotConfirmed));
         }
     }
-    let store = StoreLayout::new(&root);
     let mut failures = Vec::new();
     let mut first: Option<NotStopped> = None;
     for name in names {

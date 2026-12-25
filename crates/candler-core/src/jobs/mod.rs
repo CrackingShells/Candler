@@ -6,6 +6,8 @@
 
 pub mod dir;
 pub mod events;
+pub mod follow;
+pub(crate) mod list;
 pub mod lock;
 pub mod lost;
 pub mod model;

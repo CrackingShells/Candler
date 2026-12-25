@@ -13,9 +13,10 @@ use candler_schemas::process::ExitStatus;
 use candler_schemas::trace::EndedBy;
 use futures::future::BoxFuture;
 
-use super::dir::{JobDir, JobError};
-use super::events::{JobEvents, TailPos};
+use super::dir::{JobDir, JobError, RECORD_FILE};
+use super::events::{JobEvents, Progress, TailPos};
 use super::lock::{JobLock, LockState};
+use super::runtime::detach::START_DEADLINE;
 use super::view::{ChildEntry, JobView};
 use crate::isolation::container::guard::LostProof;
 use crate::isolation::container::sweeper::{ContainerSweeper, SweepError};
@@ -77,17 +78,35 @@ pub fn classify(dir: &JobDir) -> Result<JobLiveness, JobError> {
     })
 }
 
-/// The words of a job that ended with `end`.
-#[must_use]
-pub fn end_text(end: JobEnd) -> String {
-    let word = match end {
-        JobEnd::Completed => "completed",
-        JobEnd::BudgetStop => "budget_stop",
-        JobEnd::Killed => "killed",
-        JobEnd::Failed => "failed",
-        _ => "unknown",
-    };
-    format!("ended ({word})")
+impl JobLiveness {
+    /// The words for the state: `running`, `ended (<reason>)` or `lost`.
+    #[must_use]
+    pub fn word(self) -> String {
+        let end = match self {
+            Self::Running => return String::from("running"),
+            Self::Lost => return String::from("lost"),
+            Self::Ended(end) => end,
+        };
+        let reason = match end {
+            JobEnd::Completed => "completed",
+            JobEnd::BudgetStop => "budget_stop",
+            JobEnd::Killed => "killed",
+            JobEnd::Failed => "failed",
+            _ => "unknown",
+        };
+        format!("ended ({reason})")
+    }
+}
+
+/// Whether the job of `dir` is younger than the launcher's wait for its supervisor and has not
+/// logged `job.started`: the launcher may still be waiting, so nothing touches the job.
+pub(crate) fn is_starting(dir: &JobDir) -> bool {
+    let young = std::fs::metadata(dir.path().join(RECORD_FILE))
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|made| made.elapsed().ok())
+        .is_some_and(|age| age < START_DEADLINE);
+    young && matches!(has_started(dir), Ok(false))
 }
 
 /// The state of the job of `dir`, worded, without recovering a lost one. A job whose supervisor
@@ -100,11 +119,7 @@ pub(crate) fn state_word(dir: &JobDir) -> Result<String, JobError> {
     if !dir.path().join("lock").exists() {
         return Ok(String::from("starting"));
     }
-    Ok(match classify(dir)? {
-        JobLiveness::Running => String::from("running"),
-        JobLiveness::Ended(end) => end_text(end),
-        JobLiveness::Lost => String::from("lost"),
-    })
+    Ok(classify(dir)?.word())
 }
 
 /// How long a recovery waits after the first signal before it escalates.
@@ -178,6 +193,25 @@ impl RecoverReport {
         Self {
             outcome: RecoverOutcome::AlreadyEnded,
             ..Self::default()
+        }
+    }
+}
+
+/// What a recovery left, as the text a row or a message shows, and whether it is a failure.
+#[must_use]
+pub fn describe_recovery(report: &RecoverReport) -> (String, bool) {
+    match report.outcome {
+        RecoverOutcome::Incomplete => (
+            format!(
+                "lost: recovery incomplete: {} refused, sweep complete: {}",
+                report.refused.len(),
+                !report.unknown
+            ),
+            true,
+        ),
+        RecoverOutcome::Starting => (String::from("starting"), false),
+        RecoverOutcome::Recovered | RecoverOutcome::AlreadyEnded | RecoverOutcome::NotLost => {
+            (JobLiveness::Ended(JobEnd::Failed).word(), false)
         }
     }
 }
@@ -388,14 +422,8 @@ fn seal_runs(
     report: &mut RecoverReport,
 ) -> Result<(), RecoverError> {
     let store = store_of(dir)?;
-    let mut ended = BTreeSet::new();
-    for envelope in &events.tail(TailPos(0))?.events {
-        if let (Some(run), EventPayload::RunEnded { .. } | EventPayload::RunFailed { .. }) =
-            (envelope.run(), envelope.event())
-        {
-            ended.insert(run.clone()); // BORROW: the set owns its keys
-        }
-    }
+    let mut progress = Progress::default();
+    progress.extend(&events.tail(TailPos(0))?.events);
     for entry in store.runs()? {
         let Ok(manifest) = store.read_manifest(&entry.key) else {
             report.unreadable.push(store.layout().manifest(&entry.key));
@@ -413,7 +441,7 @@ fn seal_runs(
             report.runs_sealed += 1;
             payload = Some(EventPayload::run_ended(EndedBy::Interrupted, None));
         }
-        if ended.contains(&entry.key) {
+        if progress.ended().contains(&entry.key) {
             continue;
         }
         let payload = payload.unwrap_or_else(|| sealed_end(&manifest));
