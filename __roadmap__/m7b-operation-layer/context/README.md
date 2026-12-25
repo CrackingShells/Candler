@@ -15,7 +15,7 @@ A caller hands the core what it supplies in one value, and one operation is comp
 ## Status
 ```mermaid
 graph TD
-    caller_context[Caller context]:::planned
+    caller_context[Caller context]:::inprogress
     reading[Reading]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -27,7 +27,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `caller_context.md` | 📄 Leaf Task | ⬜ Planned |
+| `caller_context.md` | 📄 Leaf Task | 🔄 In Progress |
 | `reading/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log

@@ -18,7 +18,7 @@
 ## Step 1: Move the operation
 **Goal**: Values and failures come from the core; the output is still today's.
 **Implementation Logic**:
-`render_failures`, `plugin_dir_failures` and the run of the resolver move; text rendering stays. `resolve` returns an `Outcome`. The first problem reported today stays the first.
+The binary's own failure type goes; the record's `ResolutionFailure` replaces it. `render_failures`, `plugin_dir_failures` and the run of the resolver move; text rendering stays. `resolve` returns an `Outcome`. The first problem reported today stays the first.
 **Deliverables**: `crates/candler-core/src/ops/resolve.rs` (`resolve`)
 **Consistency Checks**: `! git grep -nE 'fn (plugin_dir_failures|render_failures)' -- crates/candler/src && RUSTC_WRAPPER=sccache cargo nextest run -p candler -E 'test(/^guard_cli_observe::o1_/)'` (expected: PASS)
 **Commit**: `refactor(resolve): resolve a request in the core`

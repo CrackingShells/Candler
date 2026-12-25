@@ -3,16 +3,16 @@
 **Goal**: Nine behaviours of the job, evaluate and transcript verbs that no test holds today are held before their code moves
 **Estimate**: Sonnet, $4 with its review, cap $8. At the cap, stop, commit what is green, and list what is left in the leaf report. Builds use the target dir the campaign README names; the lead removes it at the merge.
 **Pre-conditions**:
-- [ ] `[cmd]` `git merge-base --is-ancestor refactor/m7b-operation-layer HEAD` succeeds in the leaf's worktree
+- [x] `[cmd]` `git merge-base --is-ancestor refactor/m7b-operation-layer HEAD` succeeds in the leaf's worktree
 **Success Gates**:
-- ⬜ `[run]` Each new guard passes on the base and goes red under its own `Bite:`; the report quotes each red. The tests pass on the base by design, so the bite is the proof that they can fail
-- ⬜ `[run]` A behaviour an existing test already holds is dropped, and the report names that test
-- ⬜ `[static]` No file under `crates/*/src/` changes
-- ⬜ `[static]` Nothing is duplicated: for each new item in the diff, the report gives the search that shows no equivalent existed
-- ⬜ `[static]` Nothing is left over: the old items are gone, with no forwarding wrapper, unused item or type of one trivial use, and each commit is a finished step with no fix-up of an earlier one
-- ⬜ `[static]` Nothing got slower: no added pass over the store, the log or the process table, and no new blocking call in async code
-- ⬜ `[static]` It sits in its fixed home: tests go in the suite that owns the verb; a helper two suites need goes in `crates/candler/tests/it/support/`, after a search of the three test crates. `ops/` holds no logic, and no general-purpose module appears
-- ⬜ `[static]` The next agent can build on it: `job_reading`, `job_stopping`, `evaluate_operation` and `caller_context` move this code with these tests unedited; what they need is there, and the report names what to call
+- ✅ `[run]` Each new guard passes on the base and goes red under its own `Bite:`; the report quotes each red. The tests pass on the base by design, so the bite is the proof that they can fail
+- ✅ `[run]` A behaviour an existing test already holds is dropped, and the report names that test
+- ✅ `[static]` No file under `crates/*/src/` changes
+- ✅ `[static]` Nothing is duplicated: for each new item in the diff, the report gives the search that shows no equivalent existed
+- ✅ `[static]` Nothing is left over: the old items are gone, with no forwarding wrapper, unused item or type of one trivial use, and each commit is a finished step with no fix-up of an earlier one
+- ✅ `[static]` Nothing got slower: no added pass over the store, the log or the process table, and no new blocking call in async code
+- ✅ `[static]` It sits in its fixed home: tests go in the suite that owns the verb; a helper two suites need goes in `crates/candler/tests/it/support/`, after a search of the three test crates. `ops/` holds no logic, and no general-purpose module appears
+- ✅ `[static]` The next agent can build on it: `job_reading`, `job_stopping`, `evaluate_operation` and `caller_context` move this code with these tests unedited; what they need is there, and the report names what to call
 **References**: [Campaign](README.md) — the homes table, the text every implementer is told, the common step contract; [AGENTS §Tests](../../AGENTS.md) — the `Guards:`, `Oracle:`, `Bite:` lines and the no-sleep rule; [Architecture §CLI surface over the jobs](../../__design__/architecture.md) — what each verb prints
 
 ## Step 1: Hold partial results

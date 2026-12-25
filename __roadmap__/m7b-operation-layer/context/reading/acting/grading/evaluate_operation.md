@@ -27,7 +27,7 @@
 ## Step 2: Move the report
 **Goal**: The report, or the failed job's refusal and log tail, come from the core.
 **Implementation Logic**:
-`job_failure`, `log_tail`, `log_lines` and the reading of the report move; what `wait` and the collection of supervisors already do is deleted here.
+`job_failure`, `log_tail`, `log_lines` and the reading of the report move; the core's `FailedRequest` gives way to the record's `EvaluateFailure`; what `wait` and the collection of supervisors already do is deleted here.
 **Deliverables**: `crates/candler-core/src/ops/evaluate.rs` (`report`)
 **Consistency Checks**: `! git grep -nE 'fn (job_failure|log_tail|log_lines|reap_supervisor)' -- crates/candler/src && RUSTC_WRAPPER=sccache cargo nextest run -p candler -E 'test(/^guard_cli_evaluate::/)'` (expected: PASS)
 **Commit**: `refactor(evaluation): read an evaluation's report in the core`

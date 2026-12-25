@@ -3,7 +3,7 @@
 ## Context
 The campaign of milestone M7b ([spec](../candler-v1/contracts/parity/alignment/surfaces/isolation/m5b/stats/surface/integrity/mcp/api/m7b_operation_layer.md)). Every consumer of Candler must go through `candler-core`'s API, and today it cannot: reading a request, starting, stopping and following a job, and building most records happen in `crates/candler/src/`; four verbs have no record; and the binary already holds the same logic several times. M7d (the MCP server) wraps the operations built here and returns the same records and refusals.
 - **It is a refactor.** `run`, `kill`, `resolve` and `evaluate` change their output, and one defect is fixed (a long-lived caller keeps a dead supervisor). Everything else behaves as before: exit codes, refusal codes and texts, and the id `evaluate` prints on stderr.
-- **Order.** Depth gives it: a piece moves only after everything it calls. Related leaves form a chain that one implementer carries, so whoever wrote a function is the one who reuses it. A: `operation_contract`, `caller_context`, `api_boundary`, `public_surface`. B: `pinned_behaviours`, `job_reading`, `job_stopping`, `evaluate_operation`. C: `experiment_request`, `resolve_operation`, `job_launch`. D: `stored_results`, `ingest_and_experiments`.
+- **Order.** Depth gives it: a piece moves only after everything it calls. Related leaves form a chain, so that what one implementer learned reaches the one who reuses it. A: `operation_contract`, `caller_context`, `api_boundary`, `public_surface`. B: `pinned_behaviours`, `job_reading`, `job_stopping`, `evaluate_operation`. C: `experiment_request`, `resolve_operation`, `job_launch`. D: `stored_results`, `ingest_and_experiments`.
 - **Starting point.** `origin/main` at `934bc9c2`, where the suites of the crate `candler` give 180 passed and 8 ignored. The facts below come from reading that commit.
 
 ## Reference Documents
@@ -88,7 +88,8 @@ Decided here so that no implementer has to invent one.
 - **A consistency check** that starts with `! git grep` fails on the base, where the old item still stands.
 - **Growth in production lines is explained** in the leaf report. The count is a hint, never the gate.
 ### How the campaign runs
-- **Roles.** The lead does not implement. Leaves go to `murmuration-software:implementer` agents, one per chain, each leaf in its own worktree from `/leaf new m7b/<leaf> --base refactor/m7b-operation-layer`. One `murmuration-software:reviewer` judges each build leaf once. One further reviewer, the same each time, reads the merged diff after levels 2, 3 and 4 for what no single leaf shows; its last read is the closing review. What it finds is fixed by the agent that wrote it before the next level starts.
+- **Roles.** The lead does not implement. Leaves go to `murmuration-software:implementer` agents, each leaf in its own worktree from `/leaf new m7b/<leaf> --base refactor/m7b-operation-layer`. One `murmuration-software:reviewer` judges each build leaf once. One further reviewer, the same each time, reads the merged diff after levels 2, 3 and 4 for what no single leaf shows; its last read is the closing review. What it finds is fixed by the agent that wrote it before the next level starts.
+- **Along a chain**, an implementer goes on to the next leaf only while its context is small (about 150k tokens). Otherwise a fresh one starts from the predecessor's report and may message it. Measured at level 0: an agent ends a leaf with about 270k tokens in context, all read again at each call, so carrying it through a whole chain would cost about $50 more than fresh starts over the campaign.
 - **Level 3** runs `resolve_operation` and then `job_launch` with one agent, so at most three agents and three builds run at once.
 - **Shared machine.** Every cargo command sets `RUSTC_WRAPPER=sccache` and `CARGO_TARGET_DIR=<project>-worktrees/.targets/<slug>`, the directory `/leaf new` prints. The lead removes worktree, target and branch at the merge. Each agent works in its own scratch subdirectory and removes it. Docker is never pruned.
 - **Tests.** During a leaf, the suites that own the touched code, and `cargo check --workspace --all-targets` after a public type changes. The merges of `job_stopping`, `job_launch` and `evaluate_operation` also run the ignored Docker guards of kill, run and evaluate. The full suite runs once, before the pull request.
@@ -103,8 +104,8 @@ Refusals that report `candler.internal` for want of a code (M7c); refusal texts 
 ## Status
 ```mermaid
 graph TD
-    pinned_behaviours[Pinned behaviours]:::planned
-    operation_contract[Operation contract]:::planned
+    pinned_behaviours[Pinned behaviours]:::done
+    operation_contract[Operation contract]:::done
     context[Context]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -116,8 +117,8 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `pinned_behaviours.md` | 📄 Leaf Task | ⬜ Planned |
-| `operation_contract.md` | 📄 Leaf Task | ⬜ Planned |
+| `pinned_behaviours.md` | 📄 Leaf Task | ✅ Done |
+| `operation_contract.md` | 📄 Leaf Task | ✅ Done |
 | `context/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
