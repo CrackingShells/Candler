@@ -36,7 +36,7 @@ const ENV_ALLOWLIST: [&str; 6] = [
 /// What of the launcher's environment a supervisor is given, besides the store root.
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
-pub enum SupervisorEnv<'a> {
+pub(crate) enum SupervisorEnv<'a> {
     /// The allowlist as the launcher has it, and these secrets.
     Declared(&'a [SecretName]),
     /// Everything, so that the evaluators inherit it.
@@ -96,7 +96,7 @@ fn mint_job_id() -> Result<JobId, RuntimeError> {
 /// [`OpError::Failed`] for `verb` when the spec cannot be written down, the directory cannot be
 /// made or the supervisor does not start, which leaves the directory as it is;
 /// [`OpError::Runtime`] when the task that starts it is lost.
-pub async fn launch<T: Serialize>(
+pub(crate) async fn launch<T: Serialize>(
     verb: &'static str,
     context: &Context,
     store: &StoreLayout,

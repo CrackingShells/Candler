@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use candler_schemas::evaluation::{EvaluationError, PluginEnvironment, SuiteFile};
 use candler_schemas::execution::EventPayload;
+use candler_schemas::listing::EvaluateFailure;
 use candler_schemas::primitives::{Marker, Name, NameVersion, RequestId, RunKey};
-use candler_schemas::refusal::RefusalRecord;
 use futures::future::join_all;
 use globset::Glob;
 use tokio::sync::watch;
@@ -96,19 +96,7 @@ pub struct EvaluateReport {
     /// The outcome files written.
     pub outcome_files: Vec<PathBuf>,
     /// The requests that failed, each with the `refusal/1` record of why.
-    pub failed_requests: Vec<FailedRequest>,
-}
-
-/// A request that failed and published no outcome file: its id and the `refusal/1` record of the
-/// error that failed it. The record holds the stable code, the side at fault, the pointer and the
-/// message; a failure that holds no coded error carries the code `candler.internal`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct FailedRequest {
-    /// The request that failed.
-    pub request: RequestId,
-    /// Why it failed, as the record of `jobs/<id>/refusal.json` states a refusal.
-    pub refusal: RefusalRecord,
+    pub failed_requests: Vec<EvaluateFailure>,
 }
 
 impl EvaluateReport {
@@ -126,16 +114,7 @@ impl EvaluateReport {
                 .iter()
                 .map(|path| path.display().to_string())
                 .collect::<Vec<_>>(),
-            "failed_requests": self
-                .failed_requests
-                .iter()
-                .map(|failed| {
-                    serde_json::json!({
-                        "request": failed.request.to_string(),
-                        "refusal": failed.refusal,
-                    })
-                })
-                .collect::<Vec<_>>(),
+            "failed_requests": self.failed_requests,
         })
     }
 }

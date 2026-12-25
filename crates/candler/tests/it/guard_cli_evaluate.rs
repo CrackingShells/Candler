@@ -45,7 +45,7 @@ fn helper() -> PathBuf {
 
 /// The directory of the `pool` plug-in below the world: its manifest, built from the engine
 /// fixture's template, and a link to the helper's project.
-fn pool_plugin(world: &World) -> PathBuf {
+pub(crate) fn pool_plugin(world: &World) -> PathBuf {
     let dir = world.root.join("plugin");
     fs::create_dir_all(&dir).unwrap();
     symlink(helper(), dir.join("env")).unwrap();
@@ -65,7 +65,7 @@ fn pool_plugin(world: &World) -> PathBuf {
 
 /// The fixture suite `name` with every `(token, text)` of `fills` replaced, written below the
 /// world; returns its path.
-fn suite_of(world: &World, name: &str, fills: &[(&str, String)]) -> PathBuf {
+pub(crate) fn suite_of(world: &World, name: &str, fills: &[(&str, String)]) -> PathBuf {
     let mut text = fs::read_to_string(engine_fixtures().join(name)).unwrap();
     for (token, fill) in fills {
         text = text.replace(token, fill);
@@ -79,7 +79,7 @@ fn suite_of(world: &World, name: &str, fills: &[(&str, String)]) -> PathBuf {
 
 /// A project directory below the world, with a `candler.toml` that lists `dirs` as the plug-in
 /// directories, as written; returns it.
-fn project(world: &World, name: &str, dirs: &[&str]) -> PathBuf {
+pub(crate) fn project(world: &World, name: &str, dirs: &[&str]) -> PathBuf {
     let dir = world.root.join(name);
     fs::create_dir_all(&dir).unwrap();
     let listed: Vec<String> = dirs.iter().map(|dir| format!("\"{dir}\"")).collect();
@@ -100,7 +100,7 @@ fn user_config(world: &World, text: &str) {
 
 /// A `candler` command over the world's store, run from `cwd`, with the environment of the world
 /// and nothing else of the caller's but the path to the interpreter's tools.
-fn candler(world: &World, cwd: &Path) -> Command {
+pub(crate) fn candler(world: &World, cwd: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_candler"));
     command
         .arg("--store")
@@ -116,7 +116,7 @@ fn candler(world: &World, cwd: &Path) -> Command {
 
 /// Runs a world up to a sealed run: the plug-in's environment built, one `candler run` finished.
 /// Returns the world and the id of the run job.
-fn sealed_world() -> (World, JobId) {
+pub(crate) fn sealed_world() -> (World, JobId) {
     let world = world();
     sync_environment(&world);
     let launched = world.launch();
@@ -344,8 +344,8 @@ fn e4_evaluate_with_no_plugin_option_grades_exactly_the_runs_just_run() {
 }
 
 /// Guards: E1 (the binary half) — `evaluate` prints the job's id on stderr and its report on
-/// stdout. The first line of stderr is a job id, stdout holds one JSON document with the four
-/// keys of the report and nothing else, the job's log holds one `evaluation.outcome` per record
+/// stdout. The first line of stderr is a job id, stdout holds one JSON document with the keys
+/// of `evaluate-report/1` and nothing else, the job's log holds one `evaluation.outcome` per record
 /// the store's outcome files hold and ends in `job.ended` with `completed`, and `candler ps`
 /// shows the job `ended (completed)`.
 ///
@@ -380,8 +380,17 @@ fn e1_evaluate_prints_the_job_id_on_stderr_and_the_report_on_stdout() {
     keys.sort_unstable();
     assert_eq!(
         keys,
-        ["counts", "failed_requests", "outcome_files", "request_ids"]
+        [
+            "counts",
+            "failed_requests",
+            "job",
+            "outcome_files",
+            "request_ids",
+            "schema"
+        ]
     );
+    assert_eq!(report["schema"], "evaluate-report/1");
+    assert_eq!(report["job"], id.to_string());
 
     let records: usize = outcome_files(&world)
         .iter()
@@ -436,14 +445,18 @@ fn evaluator_gone(pid: u32, start: &Start) -> bool {
     })
 }
 
+/// Sends `signal`, as the command-line `kill` names it, to `pid`.
+fn send(signal: &str, pid: u32) -> bool {
+    Command::new("kill")
+        .args([signal, &pid.to_string()])
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
 /// Sends SIGINT to `pid`, a process the test spawned and has not waited for, so that its id still
 /// names it: the command-line `kill` does what a Ctrl-C on the terminal does.
 fn interrupt(pid: u32) {
-    let sent = Command::new("kill")
-        .args(["-INT", &pid.to_string()])
-        .status()
-        .unwrap();
-    assert!(sent.success(), "SIGINT was sent to {pid}");
+    assert!(send("-INT", pid), "SIGINT was sent to {pid}");
 }
 
 /// Guards: E1 (the binary half) — Ctrl-C on the waiting `evaluate` stops the job through the
@@ -802,6 +815,100 @@ fn e5_the_callers_environment_is_written_nowhere() {
         Vec::<String>::new(),
         "the variable is in a file of the store"
     );
+    world.remove();
+}
+
+/// A process that may have been stopped, continued when this goes, so that no failed test leaves
+/// it stopped.
+struct Continued(u32);
+
+impl Drop for Continued {
+    fn drop(&mut self) {
+        send("-CONT", self.0);
+    }
+}
+
+/// Guards: E1 (the binary half) — a second Ctrl-C ends `evaluate` while the first one's stop is
+/// still under way, and the job is left being stopped. The evaluator stops the job's supervisor
+/// (SIGSTOP) when the stop reaches it, so the job cannot end until the test continues the
+/// supervisor.
+///
+/// Oracle: the command's exit status and message; while the supervisor is stopped, the job's lock
+/// (held) and log (no `job.ended`); after it is continued, the job's one `job.ended` (`killed`).
+///
+/// Bite: the second Ctrl-C not raced against the stop (the command does not end while the stop
+/// waits on the stopped supervisor).
+#[test]
+fn e1_a_second_ctrl_c_ends_the_command_and_leaves_the_job_being_stopped() {
+    let (world, _) = sealed_world();
+    let marks = world.root.join("marks");
+    fs::create_dir_all(&marks).unwrap();
+    // The loop also ends when the directory goes, so a failed test leaves no process behind.
+    let body = format!(
+        "    import signal, time\n\
+         \x20   def stopped(*_):\n\
+         \x20       os.kill(int(open({marks:?} + \"/supervisor\").read()), signal.SIGSTOP)\n\
+         \x20       open({marks:?} + \"/stopping\", \"w\").close()\n\
+         \x20   signal.signal(signal.SIGTERM, stopped)\n\
+         \x20   open({marks:?} + \"/started\", \"w\").close()\n\
+         \x20   while os.path.isdir({marks:?}):\n\
+         \x20       time.sleep(0.05)\n\
+         \x20   return {{\"status\": \"pass\"}}"
+    );
+    let (plugin, suite) = one_kind_plugin(&world, &body);
+    let project = project(&world, "project", &[plugin.to_str().unwrap()]);
+    let err_path = world.work.join("evaluate.err");
+    let mut child = candler(&world, &project)
+        .arg("evaluate")
+        .arg(&suite)
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(&err_path).unwrap())
+        .spawn()
+        .unwrap();
+    until("the request to be in flight", JOB_LIMIT, || {
+        marks.join("started").exists() || child.try_wait().unwrap().is_some()
+    });
+    let err = fs::read_to_string(&err_path).unwrap();
+    assert!(child.try_wait().unwrap().is_none(), "{err}");
+    let job: JobId = err.lines().next().unwrap().parse().unwrap();
+    let dir = JobDir::open(&StoreLayout::new(&world.store()), &job).unwrap();
+    let supervisor = dir.record().unwrap().supervisor().pid();
+    fs::write(marks.join("supervisor"), supervisor.to_string()).unwrap();
+    let continued = Continued(supervisor);
+
+    interrupt(child.id());
+    until("the stop to reach the evaluator", HANG, || {
+        marks.join("stopping").exists()
+    });
+    interrupt(child.id());
+    let mut status = None;
+    until("the command to end", HANG, || {
+        status = child.try_wait().unwrap();
+        status.is_some()
+    });
+    let err = fs::read_to_string(&err_path).unwrap();
+    assert_eq!(status.and_then(|status| status.code()), Some(2), "{err}");
+    assert!(err.contains("interrupted again"), "{err}");
+    assert!(is_held(dir.path()), "the supervisor still holds the job");
+    let ends = || -> Vec<JobEnd> {
+        events_of(&world, &job)
+            .into_iter()
+            .filter_map(|event| {
+                if let EventPayload::JobEnded { reason, .. } = event {
+                    Some(reason)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    };
+    assert_eq!(ends(), [], "the job has not ended");
+
+    drop(continued);
+    until("the job to end and free its lock", HANG, || {
+        !is_held(dir.path())
+    });
+    assert_eq!(ends(), [JobEnd::Killed]);
     world.remove();
 }
 

@@ -23,7 +23,7 @@ pub const POLL: Duration = Duration::from_millis(200);
 /// refusal code, and these failures are reported without one.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
-pub enum WaitError {
+pub(crate) enum WaitError {
     /// The job directory or its log could not be read.
     #[error(transparent)]
     Job(#[from] JobError),
@@ -120,7 +120,7 @@ async fn poll<T, I>(
 ///
 /// # Errors
 /// [`WaitError`] when the job cannot be read or its recovery fails.
-pub async fn wait<I>(
+pub(crate) async fn wait<I>(
     dir: &JobDir,
     recovered: &mut Option<u32>,
     interrupt: impl Future<Output = I>,

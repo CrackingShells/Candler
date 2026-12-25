@@ -46,7 +46,7 @@ fn supervisor_record(record: &JobRecord, id: &JobId) -> Result<ChildRecord, Stri
 
 /// Why a job was not stopped: the reason as text, and the error behind it when there is one.
 #[derive(Debug)]
-pub struct NotStopped {
+pub(crate) struct NotStopped {
     reason: String,
     cause: Option<Box<dyn Error + Send + Sync>>,
 }
@@ -102,7 +102,7 @@ pub(crate) struct KillFailed {
 ///
 /// # Errors
 /// [`NotStopped`] when the job could not be stopped or recovered.
-pub async fn stop_job(store: &StoreLayout, id: &JobId) -> Result<KillRow, NotStopped> {
+pub(crate) async fn stop_job(store: &StoreLayout, id: &JobId) -> Result<KillRow, NotStopped> {
     let dir = JobDir::open(store, id).map_err(NotStopped::caused)?;
     let first = lost::classify(&dir).map_err(NotStopped::caused)?;
     let record = dir.record();

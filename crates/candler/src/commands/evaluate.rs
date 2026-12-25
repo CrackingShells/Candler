@@ -1,49 +1,27 @@
-//! `candler evaluate`: starts an evaluate job over stored runs, follows it and prints its report.
+//! `candler evaluate`: starts an evaluate job over stored runs, waits for it and prints its
+//! report.
 //!
-//! The verb derives what it can. The plug-ins are the ones the project's `candler.toml` lists
-//! under `plugins.dirs`, and the runs are the ones with no complete outcome set for the suite's
-//! evaluator versions. It works in the foreground only up to the preflight that builds the
-//! plug-in environments; it then writes the job's directory, starts the detached supervisor,
-//! prints the job's id on stderr and waits for the job to end, so that the report goes to stdout
-//! as the one document of the call. Ctrl-C stops the job through the guarded `kill` path.
+//! The work is the operations' ([`candler_core::ops::evaluate`], [`candler_core::ops::wait`] and
+//! [`candler_core::ops::kill`]); this file reads the arguments, handles Ctrl-C and prints. The
+//! job's id goes to stderr, so that the report is the one document on stdout. Ctrl-C ends the
+//! command while the job is prepared, and stops the job once it exists.
 
-use candler_core::ops::error::OpError;
-use candler_core::ops::refusal::OpRefusal;
-use std::future;
-use std::io::Write as _;
-use std::ops::ControlFlow;
-use std::path::PathBuf;
-use std::sync::Arc;
-
-use candler_core::evaluation::engine::{EvaluateError, RunSelection};
-use candler_core::evaluation::registry::{
-    Registry, default_env_root, discover_manifests, register_evaluation_steps,
-};
-use candler_core::jobs::dir::JobDir;
-use candler_core::jobs::events::{JobEvents, Progress, TailPos};
-use candler_core::jobs::follow::{WaitError, Waited, wait};
-use candler_core::jobs::model::{EvaluateSpec, JobSpecFile};
+use candler_core::jobs::follow::Waited;
 use candler_core::jobs::runtime::TEARDOWN_BOUND;
-use candler_core::jobs::runtime::evaluate::REPORT_FILE;
-use candler_core::jobs::runtime::launch::{SupervisorEnv, launch, spec_digest};
-use candler_core::jobs::runtime::refusal::REFUSAL_FILE;
-use candler_core::jobs::stop::stop_job;
-use candler_core::resolve::preflight::Resolver;
-use candler_core::resolve::store_root::{resolve_with_store, resolved_root};
-use candler_core::store::Store;
-use candler_core::store::layout::StoreLayout;
-use candler_core::supervise::Supervisor;
+use candler_core::ops::context::Context;
+use candler_core::ops::error::OpError;
+use candler_core::ops::evaluate::{prepare, report, start};
+use candler_core::ops::kill::kill;
+use candler_core::ops::wait::wait;
 use candler_schemas::execution::JobEnd;
+use candler_schemas::listing::{EvaluateReport, KillRow};
 use candler_schemas::primitives::JobId;
-use candler_schemas::refusal::RefusalRecord;
-use serde_json::Value;
+use std::io::Write as _;
+use std::path::PathBuf;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
-use super::{Exit, context};
+use super::{Exit, context, write_record};
 use crate::Cli;
-
-/// How many of the last lines of the supervisor's log a failed job's error carries.
-const LOG_LINES: usize = 5;
 
 /// The arguments of `candler evaluate`.
 #[derive(Debug, clap::Args)]
@@ -61,27 +39,6 @@ pub struct EvaluateArgs {
     pub runs: Option<String>,
 }
 
-/// The error of a job that ended without a report: the job's recorded refusal when it left one,
-/// else the text alone.
-fn job_failure(dir: &JobDir, id: &JobId, recovered: Option<u32>) -> OpError {
-    let text = recovered.map_or_else(
-        || format!("job {id} ended without a report: {}", log_tail(dir)),
-        |processes| {
-            let lost = format!(
-                "job {id} ended without a report: it was lost, its supervisor died; recovery stopped {processes} process(es) and ended it failed"
-            );
-            log_lines(dir).map_or(lost.clone(), |lines| format!("{lost}; {lines}")) // BORROW: both arms own the text
-        },
-    );
-    let record = std::fs::read(dir.path().join(REFUSAL_FILE))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<RefusalRecord>(bytes.as_slice()).ok()); // BORROW: explicit .as_slice()
-    match record {
-        Some(record) => OpError::job_failed(record, text),
-        None => failed_with(text),
-    }
-}
-
 /// A failure of the verb that has no error type of its own, described by `detail`.
 fn failed_with(detail: String) -> OpError {
     OpError::Failed {
@@ -90,83 +47,47 @@ fn failed_with(detail: String) -> OpError {
     }
 }
 
-/// The runs the job `id` started, from its event log, as the selection of keys.
-fn runs_of_job(layout: &StoreLayout, id: &JobId) -> Result<RunSelection, OpError> {
-    let dir = JobDir::open(layout, id).map_err(|e| OpError::failed("evaluate", e))?;
-    let tail = JobEvents::open(&dir)
-        .and_then(|events| events.tail(TailPos(0)))
-        .map_err(|e| OpError::failed("evaluate", e))?;
-    let mut progress = Progress::default();
-    progress.extend(&tail.events);
-    if progress.started().is_empty() {
-        return Err(OpError::Refused {
-            reason: format!("job {id} started no run, so there is nothing to grade"),
-        });
+/// The failure of the wait as this verb's own.
+fn of_evaluate(mut error: OpError) -> OpError {
+    if let OpError::Failed { verb, .. } = &mut error {
+        *verb = "evaluate";
     }
-    Ok(RunSelection::Keys(
-        progress.started().iter().cloned().collect(), // BORROW: the selection owns its keys
-    ))
+    error
 }
 
-/// The last lines of the supervisor's log of the job in `dir`, on one line, or the words that say
-/// it holds none.
-fn log_tail(dir: &JobDir) -> String {
-    log_lines(dir).unwrap_or_else(|| "its supervisor.log is empty".to_owned()) // BORROW: the text is a literal
-}
-
-/// The last lines of the supervisor's log of the job in `dir`, on one line, if it holds any.
-fn log_lines(dir: &JobDir) -> Option<String> {
-    let text = std::fs::read_to_string(dir.path().join("supervisor.log")).unwrap_or_default();
-    let lines: Vec<&str> = text
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .collect();
-    let from = lines.len().saturating_sub(LOG_LINES);
-    let kept = lines.get(from..).unwrap_or_default();
-    (!kept.is_empty()).then(|| kept.join("; "))
-}
-
-/// Waits for the job to end, recovering it when it is found lost, and says whether Ctrl-C reached
-/// the command meanwhile. Ctrl-C stops the job through `kill`'s path, and the wait for its end
-/// then lasts at most [`TEARDOWN_BOUND`].
+/// Waits for the job to end and says whether Ctrl-C reached the command meanwhile. Ctrl-C stops
+/// the job, and the wait for its end then lasts at most [`TEARDOWN_BOUND`].
 async fn await_end(
-    layout: &StoreLayout,
+    context: &Context,
     id: &JobId,
     sigint: &mut Signal,
 ) -> Result<(Waited, bool), OpError> {
-    let dir = JobDir::open(layout, id).map_err(|e| OpError::failed("evaluate", e))?;
-    let fail = |error: WaitError| error.of_verb("evaluate");
-    let mut recovered = None;
-    let first = wait(&dir, &mut recovered, sigint.recv())
-        .await
-        .map_err(fail)?;
-    if let ControlFlow::Continue(waited) = first {
-        return Ok((waited, false));
+    tokio::select! {
+        biased;
+        waited = wait(context, id) => return Ok((waited.map_err(of_evaluate)?, false)),
+        _ = sigint.recv() => {}
     }
-    // A second Ctrl-C ends the wait at once; the job stays stopped by the first.
-    let reason = tokio::select! {
-        stopped = stop_job(layout, id) => stopped.err().map(|error| error.to_string()),
+    // A second Ctrl-C ends the command at once; the job stays stopped by the first.
+    let names = [id.to_string()];
+    let stopped = tokio::select! {
+        stopped = kill(context, &names) => stopped,
         _ = sigint.recv() => return Err(interrupted_again(id)),
     };
-    // Whether a second Ctrl-C, not the bound, ends the wait for the stopped job.
-    let bound = tokio::time::sleep(TEARDOWN_BOUND);
-    let second = async {
-        tokio::select! {
-            _ = sigint.recv() => true,
-            () = bound => false,
-        }
-    };
-    match wait(&dir, &mut recovered, second).await.map_err(fail)? {
-        ControlFlow::Continue(waited) => Ok((waited, true)),
-        ControlFlow::Break(true) => Err(interrupted_again(id)),
-        ControlFlow::Break(false) => {
-            // One more look: the job may have ended as the bound ran out.
-            let last = wait(&dir, &mut recovered, future::ready(()))
-                .await
-                .map_err(fail)?;
-            if let ControlFlow::Continue(waited) = last {
-                return Ok((waited, true));
+    let reason = match stopped {
+        Ok(outcome) => outcome.record.jobs.into_iter().find_map(|row| {
+            if let KillRow::NotStopped { reason, .. } = row {
+                Some(reason)
+            } else {
+                None
             }
+        }),
+        Err(error) => Some(error.to_string()),
+    };
+    tokio::select! {
+        biased;
+        waited = wait(context, id) => Ok((waited.map_err(of_evaluate)?, true)),
+        _ = sigint.recv() => Err(interrupted_again(id)),
+        () = tokio::time::sleep(TEARDOWN_BOUND) => {
             let why = reason.as_deref().unwrap_or("the job did not end in time");
             Err(failed_with(format!(
                 "job {id} was told to stop and has not ended: {why}"
@@ -183,27 +104,15 @@ fn interrupted_again(id: &JobId) -> OpError {
     }
 }
 
-/// Prints the report of the finished job and decides the exit by its failed requests.
-fn print_report(dir: &JobDir) -> Result<Exit, OpError> {
-    let text = std::fs::read_to_string(dir.path().join(REPORT_FILE)).map_err(|error| {
-        failed_with(format!(
-            "the job completed without a readable report: {error}"
-        ))
-    })?;
-    let document: Value = serde_json::from_str(text.as_str()) // BORROW: explicit .as_str()
-        .map_err(|e| OpError::failed("evaluate", e))?;
-    writeln!(std::io::stdout(), "{document}").map_err(|e| OpError::failed("evaluate", e))?;
-    let count = document
-        .get("failed_requests")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
-    if count == 0 {
-        Ok(Exit::Success)
-    } else {
-        Err(OpError::Runtime {
-            detail: format!("`evaluate`: {count} request(s) failed"),
-        })
+/// The text rendering: the report as the document the job wrote, without the record's marker
+/// and job.
+fn print_document(record: &EvaluateReport) -> Result<(), OpError> {
+    let mut document = serde_json::to_value(record).map_err(|e| OpError::failed("evaluate", e))?;
+    if let Some(fields) = document.as_object_mut() {
+        // EXPLICIT: the two fields the record adds
+        let _ = (fields.remove("schema"), fields.remove("job"));
     }
+    writeln!(std::io::stdout(), "{document}").map_err(|e| OpError::failed("evaluate", e))
 }
 
 /// Starts an evaluate job over the selected runs, waits for it and prints its report.
@@ -215,81 +124,24 @@ fn print_report(dir: &JobDir) -> Result<Exit, OpError> {
 /// (by Ctrl-C or by `candler kill`) or a request of the evaluation failed.
 pub async fn run(cli: &Cli, args: &EvaluateArgs) -> Result<Exit, OpError> {
     let ctx = context("evaluate", cli.store.as_deref())?;
-    let config = ctx.config("evaluate")?;
-    let plugin_dirs = config
-        .project
-        .as_ref()
-        .map(|project| project.plugin_dirs.clone()) // BORROW: the spec owns its directories
-        .unwrap_or_default();
-    if plugin_dirs.is_empty() {
-        return Err(OpError::refused_by(OpRefusal::NoPluginDirs));
-    }
-    if config.user.slots_evaluators == Some(0) {
-        return Err(OpError::refused_by(OpRefusal::NoEvaluatorSlots));
-    }
-    let suite = ctx.cwd.join(&args.suite);
-    let suite_bytes = std::fs::read(&suite).map_err(|source| {
-        OpError::failed(
-            "evaluate",
-            EvaluateError::Io {
-                op: "read the suite",
-                path: suite.clone(), // BORROW: the error owns the path
-                source,
-            },
-        )
-    })?;
-    let manifests = discover_manifests(plugin_dirs.as_slice()) // BORROW: explicit .as_slice()
-        .map_err(|e| OpError::failed("evaluate", e))?;
-    let registry = Registry::load(manifests.as_slice()) // BORROW: explicit .as_slice()
-        .map_err(|e| OpError::failed("evaluate", e))?;
-    let env_root = default_env_root(&config).map_err(|e| OpError::failed("evaluate", e))?;
-    // TRAIT_OBJECT: the supervisor takes any sink
-    let supervisor = Arc::new(Supervisor::new(Arc::clone(&ctx.sink)));
-    let resolver = register_evaluation_steps(
-        Resolver::new(Arc::clone(&config)),
-        &registry,
-        env_root.as_path(), // BORROW: explicit .as_path()
-        &supervisor,
-    )
-    .map_err(|e| OpError::failed("evaluate", e))?;
-    let resolution = resolve_with_store(ctx.store.as_deref(), &config, &resolver)
-        .await
-        .map_err(|e| OpError::failed("evaluate", e))?;
-    let root = resolved_root(&resolution).map_err(OpError::refused_by)?;
-    let store = Store::open(root.as_path()).map_err(|e| OpError::failed("evaluate", e))?; // BORROW: explicit .as_path()
-
-    let selection = match (&args.job, &args.runs) {
-        (Some(job), _) => runs_of_job(store.layout(), job)?,
-        (None, Some(glob)) => RunSelection::Glob(glob.clone()), // BORROW: the spec owns its glob
-        (None, None) => RunSelection::Pending,
-    };
-    let spec = EvaluateSpec {
-        suite_digest: spec_digest(suite_bytes.as_slice())
-            .map_err(|e| OpError::failed("evaluate", e))?, // BORROW: explicit .as_slice()
-        suite,
-        plugin_dirs,
-        env_root,
-        selection,
-        request_deadline_secs: None,
-    };
+    let prepared = prepare(&ctx, &args.suite, args.job.as_ref(), args.runs.as_deref()).await?;
     // Ctrl-C is caught from here on: before the job exists the default action stops the call, and
     // after it only the guarded stop does.
     let mut sigint = signal(SignalKind::interrupt()).map_err(|e| OpError::failed("evaluate", e))?;
-    let spec = JobSpecFile::Evaluate(spec);
-    let env = SupervisorEnv::Inherited;
-    let (dir, started) = launch("evaluate", &ctx, store.layout(), &spec, env).await?;
-    let id = started.job;
+    let id = start(&ctx, prepared).await?.job;
     eprintln!("{id}");
 
-    let (waited, interrupted) = await_end(store.layout(), &id, &mut sigint).await?;
-    match waited.end {
-        JobEnd::Completed => print_report(&dir),
-        JobEnd::Killed if interrupted => Err(OpError::Runtime {
+    let (waited, interrupted) = await_end(&ctx, &id, &mut sigint).await?;
+    if interrupted && waited.end == JobEnd::Killed {
+        return Err(OpError::Runtime {
             detail: "`evaluate` was cancelled".to_owned(), // BORROW: the error owns its text
-        }),
-        JobEnd::Killed => Err(OpError::Runtime {
-            detail: "`evaluate` was killed".to_owned(), // BORROW: the error owns its text
-        }),
-        JobEnd::Failed | JobEnd::BudgetStop | _ => Err(job_failure(&dir, &id, waited.recovered)),
+        });
     }
+    let outcome = report(&ctx, &id, waited).await?;
+    if args.output.text() {
+        print_document(&outcome.record)?;
+    } else {
+        write_record("evaluate", &mut std::io::stdout(), &outcome.record)?;
+    }
+    outcome.error.map_or(Ok(Exit::Success), Err)
 }

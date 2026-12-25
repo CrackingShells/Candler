@@ -10,12 +10,10 @@ use candler_schemas::execution::EventPayload;
 use candler_schemas::primitives::JobId;
 
 use super::RuntimeError;
-use crate::jobs::dir::JobDir;
+use crate::jobs::dir::{JobDir, LOG_FILE};
 use crate::jobs::events::{JobEvents, TailPos};
 use crate::jobs::lock::{JobLock, LockState};
 
-/// The file the supervisor's output goes to, in the job's directory.
-const LOG_FILE: &str = "supervisor.log";
 /// How long the launcher waits for the supervisor to take the job's lock.
 pub const START_DEADLINE: Duration = Duration::from_secs(10);
 /// The pause between two looks at the lock.
