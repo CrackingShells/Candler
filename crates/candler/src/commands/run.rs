@@ -27,11 +27,9 @@ use candler_core::isolation::docker::DockerCli;
 use candler_core::isolation::driver::DockerDriver as _;
 use candler_core::isolation::image::sidecar_tag;
 use candler_core::isolation::model::{BuildRequest, Labels};
-use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::model::JobSpec;
 use candler_core::jobs::orchestrate::session::EnvSecrets;
-use candler_core::jobs::runtime::detach::{DetachArgs, detach};
-use candler_core::jobs::runtime::launch::{STORE_ENV, mint_job_id, own_identity, spec_digest};
+use candler_core::jobs::runtime::launch::{SupervisorEnv, launch};
 use candler_core::resolve::config::{Config, ConfigEnv};
 use candler_core::resolve::foreground::foreground;
 use candler_core::resolve::layers::{FileValues, ResolveInput};
@@ -41,23 +39,12 @@ use candler_core::runner::plan::{Force, Levels, PlanCtx, PlanMode, experiment_of
 use candler_core::runner::references::{Resolved, resolve_each};
 use candler_core::store::Store;
 use candler_harness::driver::HarnessDriver;
+use candler_schemas::execution::ExperimentFile;
 use candler_schemas::execution::paths;
-use candler_schemas::execution::{ExperimentFile, JobRecord, JobState};
 use candler_schemas::primitives::FieldPath;
 
 use super::{Exit, context, parse_field};
 use crate::drivers;
-
-/// The variables of the launcher the supervisor is given, besides the secrets the experiment
-/// declares and [`STORE_ENV`].
-const ENV_ALLOWLIST: [&str; 6] = [
-    "PATH",
-    "HOME",
-    "XDG_CONFIG_HOME",
-    "XDG_STATE_HOME",
-    "DOCKER_HOST",
-    "DOCKER_CONTEXT",
-];
 
 /// The arguments of `candler run`.
 #[derive(Debug, clap::Args)]
@@ -99,26 +86,6 @@ async fn ensure_sidecar(cli: &DockerCli, context: PathBuf) -> Result<(), OpError
         .await
         .map(|_| ())
         .map_err(|e| OpError::failed("run", e))
-}
-
-/// The variables the supervisor is started with: the allowlist as the launcher has it, the
-/// secrets the experiment declares, and the store root. A secret's value goes only here.
-fn supervisor_env(file: &ExperimentFile, root: &Path) -> Vec<(String, String)> {
-    let mut env: Vec<(String, String)> = ENV_ALLOWLIST
-        .iter()
-        .filter_map(|name| {
-            std::env::var(name)
-                .ok()
-                .map(|value| ((*name).to_owned(), value)) // BORROW: the pair owns its name
-        })
-        .collect();
-    for secret in file.secrets() {
-        if let Ok(value) = std::env::var(secret.as_str()) {
-            env.push((secret.to_string(), value));
-        }
-    }
-    env.push((STORE_ENV.to_owned(), root.display().to_string())); // BORROW: the pair owns its text
-    env
 }
 
 /// Resolves, plans and starts the job.
@@ -173,7 +140,11 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
         declared,
         &driver,
     )?;
-    start(&store, &file, &spec, &root).await
+    let exe = std::env::current_exe().map_err(|e| OpError::failed("run", e))?;
+    let env = SupervisorEnv::Declared(file.secrets());
+    let (_, job) = launch("run", store.layout(), &spec, exe, env).await?;
+    writeln!(std::io::stdout(), "{}", job.job).map_err(|e| OpError::failed("run", e))?;
+    Ok(Exit::Success)
 }
 
 /// The input with the agent's declared inputs as the setting `request.inputs`, which the image
@@ -227,58 +198,4 @@ fn plan_job(
         inputs: declared.mounts,
         evaluation_inputs: declared.evaluators,
     })
-}
-
-/// Writes the job's directory and starts its supervisor, then prints the job's id.
-async fn start(
-    store: &Store,
-    file: &ExperimentFile,
-    spec: &JobSpec,
-    root: &Path,
-) -> Result<Exit, OpError> {
-    let bytes = serde_json::to_vec(spec).map_err(|e| OpError::failed("run", e))?;
-    let digest = spec_digest(bytes.as_slice()).map_err(|e| OpError::failed("run", e))?; // BORROW: explicit .as_slice()
-    let id = mint_job_id().map_err(|e| OpError::failed("run", e))?;
-    let record = JobRecord::builder()
-        .id(id.clone()) // BORROW: the record owns its id
-        .supervisor(own_identity().map_err(|e| OpError::failed("run", e))?)
-        .spec_digest(digest)
-        .state(JobState::Running)
-        .build()
-        .map_err(|e| OpError::failed("run", e))?;
-    let dir = JobDir::create(store.layout(), id.clone(), &record)
-        .map_err(|e| OpError::failed("run", e))?; // BORROW: the dir owns its id
-    let args = DetachArgs {
-        exe: std::env::current_exe().map_err(|e| OpError::failed("run", e))?,
-        job_dir: dir.path().to_path_buf(), // BORROW: the args own their path
-        spec: bytes,
-        env: supervisor_env(file, root),
-    };
-    tokio::task::spawn_blocking(move || detach(args))
-        .await
-        .map_err(|e| OpError::Runtime {
-            detail: e.to_string(),
-        })?
-        .map_err(|e| OpError::failed("run", e))?;
-    writeln!(std::io::stdout(), "{id}").map_err(|e| OpError::failed("run", e))?;
-    Ok(Exit::Success)
-}
-
-#[cfg(test)]
-mod allowlist_tests {
-    use super::ENV_ALLOWLIST;
-
-    /// Guards: the supervisor reads the machine configuration (the model upstream's CA) from the
-    /// same directory as the launcher, so the allowlist carries the variable that names it.
-    ///
-    /// Oracle: the variable `ConfigEnv::from_process` reads for the configuration directory.
-    ///
-    /// Bite: `XDG_CONFIG_HOME` removed from the allowlist (red here).
-    #[test]
-    fn the_supervisor_is_given_the_launchers_config_home() {
-        assert!(
-            ENV_ALLOWLIST.contains(&"XDG_CONFIG_HOME"),
-            "the supervisor would read another configuration than the launcher's"
-        );
-    }
 }

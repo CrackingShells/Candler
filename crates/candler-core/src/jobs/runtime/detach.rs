@@ -30,7 +30,7 @@ pub struct DetachArgs {
     pub job_dir: PathBuf,
     /// The bytes of the job's spec, written to the supervisor's stdin.
     pub spec: Vec<u8>,
-    /// The environment the supervisor has, and nothing else: the caller's allowlist.
+    /// The environment the supervisor has, and nothing else.
     pub env: Vec<(String, String)>,
 }
 

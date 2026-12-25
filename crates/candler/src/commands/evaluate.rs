@@ -12,7 +12,7 @@ use candler_core::ops::refusal::OpRefusal;
 use std::future;
 use std::io::Write as _;
 use std::ops::ControlFlow;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use candler_core::evaluation::engine::{EvaluateError, RunSelection};
@@ -24,9 +24,8 @@ use candler_core::jobs::events::{JobEvents, Progress, TailPos};
 use candler_core::jobs::follow::{WaitError, Waited, wait};
 use candler_core::jobs::model::{EvaluateSpec, JobSpecFile};
 use candler_core::jobs::runtime::TEARDOWN_BOUND;
-use candler_core::jobs::runtime::detach::{DetachArgs, detach};
 use candler_core::jobs::runtime::evaluate::REPORT_FILE;
-use candler_core::jobs::runtime::launch::{STORE_ENV, mint_job_id, own_identity, spec_digest};
+use candler_core::jobs::runtime::launch::{SupervisorEnv, launch, spec_digest};
 use candler_core::jobs::runtime::refusal::REFUSAL_FILE;
 use candler_core::jobs::stop::stop_job;
 use candler_core::resolve::preflight::Resolver;
@@ -34,7 +33,7 @@ use candler_core::resolve::store_root::{resolve_with_store, resolved_root};
 use candler_core::store::Store;
 use candler_core::store::layout::StoreLayout;
 use candler_core::supervise::Supervisor;
-use candler_schemas::execution::{JobEnd, JobRecord, JobState};
+use candler_schemas::execution::JobEnd;
 use candler_schemas::primitives::JobId;
 use candler_schemas::refusal::RefusalRecord;
 use serde_json::Value;
@@ -107,18 +106,6 @@ fn runs_of_job(layout: &StoreLayout, id: &JobId) -> Result<RunSelection, OpError
     Ok(RunSelection::Keys(
         progress.started().iter().cloned().collect(), // BORROW: the selection owns its keys
     ))
-}
-
-/// The variables the supervisor is started with: the caller's whole environment, so that the
-/// evaluators inherit it, and the store root. They travel as the process environment of the
-/// supervisor and are written nowhere: the job's spec, records and log hold none of them.
-fn supervisor_env(root: &Path) -> Vec<(String, String)> {
-    let mut env: Vec<(String, String)> = std::env::vars_os()
-        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
-        .filter(|(name, _)| name != STORE_ENV)
-        .collect();
-    env.push((STORE_ENV.to_owned(), root.display().to_string())); // BORROW: the pair owns its text
-    env
 }
 
 /// The last lines of the supervisor's log of the job in `dir`, on one line, or the words that say
@@ -285,35 +272,13 @@ pub async fn run(cli: &Cli, args: &EvaluateArgs) -> Result<Exit, OpError> {
         selection,
         request_deadline_secs: None,
     };
-    let bytes = serde_json::to_vec(&JobSpecFile::Evaluate(spec))
-        .map_err(|e| OpError::failed("evaluate", e))?;
-    let digest = spec_digest(bytes.as_slice()).map_err(|e| OpError::failed("evaluate", e))?; // BORROW: explicit .as_slice()
-    let id = mint_job_id().map_err(|e| OpError::failed("evaluate", e))?;
-    let record = JobRecord::builder()
-        .id(id.clone()) // BORROW: the record owns its id
-        .supervisor(own_identity().map_err(|e| OpError::failed("evaluate", e))?)
-        .spec_digest(digest)
-        .state(JobState::Running)
-        .build()
-        .map_err(|e| OpError::failed("evaluate", e))?;
-
     // Ctrl-C is caught from here on: before the job exists the default action stops the call, and
     // after it only the guarded stop does.
     let mut sigint = signal(SignalKind::interrupt()).map_err(|e| OpError::failed("evaluate", e))?;
-    let dir = JobDir::create(store.layout(), id.clone(), &record)
-        .map_err(|e| OpError::failed("evaluate", e))?; // BORROW: the dir owns its id
-    let launch = DetachArgs {
-        exe: ctx.supervisor_exe,
-        job_dir: dir.path().to_path_buf(), // BORROW: the args own their path
-        spec: bytes,
-        env: supervisor_env(root.as_path()), // BORROW: explicit .as_path()
-    };
-    let launched = tokio::task::spawn_blocking(move || detach(launch))
-        .await
-        .map_err(|e| OpError::Runtime {
-            detail: e.to_string(),
-        })?;
-    launched.map_err(|e| OpError::failed("evaluate", e))?;
+    let spec = JobSpecFile::Evaluate(spec);
+    let env = SupervisorEnv::Inherited;
+    let (dir, started) = launch("evaluate", store.layout(), &spec, ctx.supervisor_exe, env).await?;
+    let id = started.job;
     eprintln!("{id}");
 
     let (waited, interrupted) = await_end(store.layout(), &id, &mut sigint).await?;
