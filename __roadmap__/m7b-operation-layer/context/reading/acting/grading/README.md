@@ -15,7 +15,7 @@ The core evaluates for every verb.
 ## Status
 ```mermaid
 graph TD
-    evaluate_operation[Evaluate operation]:::planned
+    evaluate_operation[Evaluate operation]:::done
     boundary[Boundary]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -27,7 +27,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `evaluate_operation.md` | 📄 Leaf Task | ⬜ Planned |
+| `evaluate_operation.md` | 📄 Leaf Task | ✅ Done |
 | `boundary/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log

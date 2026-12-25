@@ -3,17 +3,17 @@
 **Goal**: A library caller prepares, starts and reads an evaluation in three calls, and `evaluate` prints `evaluate-report/1`
 **Estimate**: Sonnet, $6 with its review, cap $12. At the cap, stop, commit what is green, and list what is left in the leaf report. Builds use the target dir the campaign README names; the lead removes it at the merge.
 **Pre-conditions**:
-- [ ] `../job_launch.md` and `../job_stopping.md` are `done`
-- [ ] `[cmd]` `git merge-base --is-ancestor refactor/m7b-operation-layer HEAD` succeeds in the leaf's worktree
+- [x] `../job_launch.md` and `../job_stopping.md` are `done`
+- [x] `[cmd]` `git merge-base --is-ancestor refactor/m7b-operation-layer HEAD` succeeds in the leaf's worktree
 **Success Gates**:
-- ⬜ `[run]` `evaluate` prints `evaluate-report/1`; on the base the report has no tag and no job id. A report with failed requests still prints, then exits 2
-- ⬜ `[run]` Ctrl-C before the job exists leaves no job; after it, the job ends killed
-- ⬜ `[run]` `guard_cli_evaluate` and `guard_run_evaluate` pass (ignored guards run, Docker up), only the assertions on the untagged report edited
-- ⬜ `[static]` Nothing is duplicated: for each new item in the diff, the report gives the search that shows no equivalent existed
-- ⬜ `[static]` Nothing is left over: the old items are gone, with no forwarding wrapper, unused item or type of one trivial use, and each commit is a finished step with no fix-up of an earlier one
-- ⬜ `[static]` Nothing got slower: no added pass over the store, the log or the process table, and no new blocking call in async code
-- ⬜ `[static]` It sits in its fixed home: `ops/evaluate.rs` strings the calls together; launch, stop and wait are the ones that exist; the log tail beside the job directory. `ops/` holds no logic, and no general-purpose module appears
-- ⬜ `[static]` The next agent can build on it: M7d's server calls the three operations; `api_boundary` finds no job logic left in the binary; what they need is there, and the report names what to call
+- ✅ `[run]` `evaluate` prints `evaluate-report/1`; on the base the report has no tag and no job id. A report with failed requests still prints, then exits 2
+- ✅ `[run]` Ctrl-C before the job exists leaves no job; after it, the job ends killed
+- ✅ `[run]` `guard_cli_evaluate` and `guard_run_evaluate` pass (ignored guards run, Docker up), only the assertions on the untagged report edited
+- ✅ `[static]` Nothing is duplicated: for each new item in the diff, the report gives the search that shows no equivalent existed
+- ✅ `[static]` Nothing is left over: the old items are gone, with no forwarding wrapper, unused item or type of one trivial use, and each commit is a finished step with no fix-up of an earlier one
+- ✅ `[static]` Nothing got slower: no added pass over the store, the log or the process table, and no new blocking call in async code
+- ✅ `[static]` It sits in its fixed home: `ops/evaluate.rs` strings the calls together; launch, stop and wait are the ones that exist; the log tail beside the job directory. `ops/` holds no logic, and no general-purpose module appears
+- ✅ `[static]` The next agent can build on it: M7d's server calls the three operations; `api_boundary` finds no job logic left in the binary; what they need is there, and the report names what to call
 **References**: [Campaign](../../../../README.md) — the homes table, the text every implementer is told, the common step contract; [Architecture §Live: run, then evaluate](../../../../../../__design__/architecture.md) — the flow; [Architecture §CLI surface over the jobs](../../../../../../__design__/architecture.md) — the id on stderr and Ctrl-C
 
 ## Step 1: Move prepare and start
