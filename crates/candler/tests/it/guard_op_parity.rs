@@ -7,12 +7,17 @@ use std::path::Path;
 use std::process::Command;
 
 use candler_core::jobs::dir::JobDir;
+use candler_core::ops::analyze::{AnalyzeOptions, analyze};
 use candler_core::ops::context::Context;
+use candler_core::ops::diff::{DiffOptions, diff};
 use candler_core::ops::inspect::{Inspected, inspect};
+use candler_core::ops::show::{rates, show};
 use candler_core::store::Store;
+use candler_core::store::outcome::OutcomeWriter;
 use candler_schemas::execution::JobRecord;
-use candler_schemas::primitives::JobId;
-use candler_test_core::fixtures::ids::digest_text;
+use candler_schemas::outcome::OutcomeRecord;
+use candler_schemas::primitives::{JobId, NameVersion};
+use candler_test_core::fixtures::ids::{digest_text, request};
 use candler_test_core::fixtures::manifest::{CellSpec, RunSpec};
 use candler_test_core::fixtures::store::seal;
 use serde::Serialize;
@@ -33,6 +38,17 @@ fn context(home: &Path, store: &Path) -> Context {
 
 /// Asserts that `candler --store <store> <args>`, run from `home`, prints `record`.
 fn assert_prints<T: Serialize>(home: &Path, store: &Path, args: &[&str], record: &T) {
+    assert_prints_exiting(0, home, store, args, record);
+}
+
+/// [`assert_prints`], for a call that exits `code`.
+fn assert_prints_exiting<T: Serialize>(
+    code: i32,
+    home: &Path,
+    store: &Path,
+    args: &[&str],
+    record: &T,
+) {
     let out = Command::new(env!("CARGO_BIN_EXE_candler"))
         .current_dir(home)
         .env_remove("CANDLER_STORE")
@@ -41,10 +57,154 @@ fn assert_prints<T: Serialize>(home: &Path, store: &Path, args: &[&str], record:
         .args(args)
         .output()
         .expect("the binary runs");
-    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(out.status.code(), Some(code), "{out:?}");
     let printed: Value = serde_json::from_slice(&out.stdout).expect("one JSON document");
     let returned = serde_json::to_value(record).expect("the record serialises");
     assert_eq!(printed, returned, "{args:?}");
+}
+
+/// A store with two cells that differ in `plan.a`, one run each, and the outcomes of one gate
+/// expectation under two evaluator versions: the second version turns the first cell's pass into
+/// a fail.
+fn graded_store(root: &Path) {
+    let store = Store::init(root).expect("a store");
+    for (plan_a, statuses) in [(1, ["pass", "fail"]), (2, ["fail", "fail"])] {
+        let manifest = RunSpec::new(CellSpec::of(&[("plan.a", json!(plan_a))])).manifest();
+        let run = manifest.run().clone(); // BORROW: the key is used after the manifest moves
+        seal(&store, &manifest);
+        for ((n, version), status) in [(1, "eval@1.0.0"), (2, "eval@2.0.0")]
+            .into_iter()
+            .zip(statuses)
+        {
+            let evaluator: NameVersion = version.parse().expect("name@version");
+            let id = request(n);
+            let record: OutcomeRecord = serde_json::from_value(json!({
+                "run": {"cell": run.cell().to_string(), "replicate": run.replicate(), "attempt": run.attempt()},
+                "expectation_id": "G1",
+                "role": "gate",
+                "evaluator": version,
+                "instruments": [],
+                "suite_entry_digest": digest_text('1'),
+                "context_digest": digest_text('2'),
+                "request_id": id.to_string(),
+                "status": status,
+                "weight": {"num": u32::from(status == "pass"), "den": 1},
+                "evidence": [{"note": "seen"}],
+            }))
+            .expect("an outcome record");
+            let mut writer =
+                OutcomeWriter::create(&store, &run, &evaluator, &id).expect("a writer");
+            writer.append(&record).expect("the record appends");
+            writer.commit().expect("the outcomes commit");
+        }
+    }
+}
+
+/// Guards: what `candler show` prints is the record the `show` operation returns, for every
+/// evaluator and for one.
+/// Oracle: the operation's record, serialised.
+/// Bite: a verb that changes a field before it prints, or passes the evaluator on wrongly.
+#[tokio::test]
+async fn show_prints_the_record_of_the_operation() {
+    let temp = tempfile::tempdir().expect("a temp dir");
+    let home = temp.path();
+    let root = home.join("store");
+    graded_store(&root);
+    let context = context(home, &root);
+
+    let every = show(&context, None).await.expect("the operation");
+    assert_prints(home, &root, &["show"], &every);
+    let one = show(&context, Some("2.0.0")).await.expect("the operation");
+    assert_prints(home, &root, &["show", "--evaluator", "2.0.0"], &one);
+}
+
+/// Guards: what `candler show --rates` prints is the record the `rates` operation returns.
+/// Oracle: the operation's record, serialised.
+/// Bite: a verb that changes a rate before it prints, or takes the other evaluator.
+#[tokio::test]
+async fn rates_prints_the_record_of_the_operation() {
+    let temp = tempfile::tempdir().expect("a temp dir");
+    let home = temp.path();
+    let root = home.join("store");
+    graded_store(&root);
+
+    let record = rates(&context(home, &root), Some("eval@1.0.0"))
+        .await
+        .expect("the operation");
+    let args = ["show", "--rates", "--evaluator", "eval@1.0.0"];
+    assert_prints(home, &root, &args, &record);
+}
+
+/// Guards: what `candler diff` prints is the record the `diff` operation returns, and a change it
+/// counts is the exit 1 of the command line.
+/// Oracle: the operation's record, serialised, and the one row the second version changed.
+/// Bite: a verb that changes a field before it prints, swaps the two evaluators or exits 0.
+#[tokio::test]
+async fn diff_prints_the_record_of_the_operation() {
+    let temp = tempfile::tempdir().expect("a temp dir");
+    let home = temp.path();
+    let root = home.join("store");
+    graded_store(&root);
+
+    let options = DiffOptions::new("1.0.0".to_owned(), "2.0.0".to_owned());
+    let record = diff(&context(home, &root), &options)
+        .await
+        .expect("the operation");
+    assert_eq!(record.changed, 1);
+    let args = ["diff", "--from", "1.0.0", "--to", "2.0.0"];
+    assert_prints_exiting(1, home, &root, &args, &record);
+}
+
+/// Guards: what `candler analyze` prints is the record the `analyze` operation returns.
+/// Oracle: the operation's record, serialised.
+/// Bite: a verb that changes a field before it prints, or analyses the other evaluator.
+#[tokio::test]
+async fn analyze_prints_the_record_of_the_operation() {
+    let temp = tempfile::tempdir().expect("a temp dir");
+    let home = temp.path();
+    let root = home.join("store");
+    graded_store(&root);
+
+    let mut options = AnalyzeOptions::default();
+    options.evaluator = Some("2.0.0".to_owned());
+    let record = analyze(&context(home, &root), &options)
+        .await
+        .expect("the operation");
+    let args = ["analyze", "--evaluator", "2.0.0"];
+    assert_prints(home, &root, &args, &record);
+}
+
+/// Guards: `analyze` reads the experiment file after the store's outcomes and the evaluator, so a
+/// bad store or evaluator is refused before a bad file, and the file's refusal names the path as
+/// the caller gave it.
+/// Oracle: the refusal codes of the contract and the path the test passes.
+/// Bite: read the experiment file before the store is opened or the evaluator is chosen.
+#[tokio::test]
+async fn analyze_refuses_the_store_and_the_evaluator_before_the_experiment_file() {
+    let temp = tempfile::tempdir().expect("a temp dir");
+    let home = temp.path();
+    let empty = home.join("empty");
+    Store::init(&empty).expect("a store");
+    let graded = home.join("store");
+    graded_store(&graded);
+
+    for (root, evaluator, code) in [
+        (&empty, "1.0.0", "analysis.no_outcomes"),
+        (&graded, "9.9.9", "analysis.unknown_evaluator"),
+        (&graded, "1.0.0", "analysis.experiment_unreadable"),
+    ] {
+        let mut options = AnalyzeOptions::default();
+        options.evaluator = Some(evaluator.to_owned());
+        options.experiment = Some("absent.toml".into());
+        let refused = analyze(&context(home, root), &options)
+            .await
+            .expect_err("a refusal");
+        let record = serde_json::to_value(refused.record()).expect("the record serialises");
+        assert_eq!(record["code"], code, "{record}");
+        if code == "analysis.experiment_unreadable" {
+            assert_eq!(record["file"], "absent.toml", "{record}");
+        }
+    }
 }
 
 /// Guards: what `candler inspect` prints for a run and for a job is the record the `inspect`

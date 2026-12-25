@@ -13,7 +13,10 @@
 //! when that is all that can go wrong, or the plain [`refusal::OpRefusal`] when it only refuses,
 //! and the operation adds the verb.
 
+pub mod analyze;
 pub mod context;
+pub mod diff;
 pub mod error;
 pub mod inspect;
 pub mod refusal;
+pub mod show;

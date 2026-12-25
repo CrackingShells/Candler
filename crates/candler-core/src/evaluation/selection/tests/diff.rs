@@ -266,7 +266,7 @@ fn empty_population() -> Spec {
 fn fixture() -> Equivalence {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/selection/equivalence.json");
-    Equivalence::load(&path).expect("the fixture loads")
+    Equivalence::load(Path::new(env!("CARGO_MANIFEST_DIR")), &path).expect("the fixture loads")
 }
 
 /// The `diff` of the planted table of rows against the fixture file; `Z1` is the exact pair.

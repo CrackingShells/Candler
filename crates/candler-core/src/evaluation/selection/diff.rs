@@ -5,6 +5,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use candler_schemas::distinct::first_clash;
+use candler_schemas::listing::{
+    DiffChange, DiffEquivalence, DiffReport as DiffRecord, DiffReportTag, DiffUncompared,
+};
 use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{Digest, ExpectationId, FormatError, RunKey};
 use serde::{Deserialize, Serialize, Serializer};
@@ -101,6 +104,52 @@ pub struct DiffReport {
     pub equivalence: Option<EquivalenceRecord>,
 }
 
+impl DiffReport {
+    /// The report as the `diff-report/1` record.
+    ///
+    /// # Errors
+    /// Returns [`serde_json::Error`] when a class or a row's fields cannot be written as JSON.
+    pub(crate) fn record(&self) -> Result<DiffRecord, serde_json::Error> {
+        let mut changes = Vec::new();
+        for change in &self.changes {
+            let class = serde_json::to_value(change.class)?
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(); // BORROW: the record owns its text
+            changes.push(DiffChange {
+                class,
+                run: change.run.to_string(),
+                expectation: change.expectation.to_string(),
+                from: serde_json::to_value(&change.from)?,
+                to: serde_json::to_value(&change.to)?,
+            });
+        }
+        Ok(DiffRecord {
+            schema: DiffReportTag,
+            compared: self.compared,
+            unchanged: self.unchanged,
+            excused: self.excused,
+            changed: self.changed,
+            changes,
+            uncompared: self
+                .uncompared
+                .iter()
+                .map(|left_out| DiffUncompared {
+                    expectation: left_out.expectation.to_string(),
+                    count: left_out.count,
+                })
+                .collect(),
+            equivalence: self
+                .equivalence
+                .as_ref()
+                .map(|equivalence| DiffEquivalence {
+                    sha256: equivalence.sha256.clone(), // BORROW: the record owns its text
+                    rows: equivalence.rows,
+                }),
+        })
+    }
+}
+
 /// Why an equivalence file was refused.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -183,11 +232,13 @@ pub struct Equivalence {
 impl Equivalence {
     /// Reads an equivalence file.
     ///
+    /// A relative `path` is read from `dir`, and the errors name `path` as given.
+    ///
     /// # Errors
     /// Returns [`EquivalenceError`] if the file cannot be read, holds an unknown key anywhere,
     /// names a run that is not a run key, or lists a row twice.
-    pub fn load(path: &Path) -> Result<Self, EquivalenceError> {
-        let bytes = fs::read(path).map_err(|source| EquivalenceError::Io {
+    pub fn load(dir: &Path, path: &Path) -> Result<Self, EquivalenceError> {
+        let bytes = fs::read(dir.join(path)).map_err(|source| EquivalenceError::Io {
             path: path.to_path_buf(), // BORROW: the error owns the path
             source,
         })?;
