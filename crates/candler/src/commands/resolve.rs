@@ -207,7 +207,13 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
         Config::load(&cwd, &ConfigEnv::from_process())
             .map_err(|e| OpError::failed("resolve", e))?,
     );
-    let mut input = request_settings(&file, experiment_dir.as_path(), &request.overrides, &cwd)?;
+    let mut input = request_settings(
+        "resolve",
+        &file,
+        experiment_dir.as_path(),
+        &request.overrides,
+        &cwd,
+    )?;
     if let Some(explicit) = store {
         let path: candler_schemas::primitives::FieldPath = "store.root"
             .parse()
@@ -221,6 +227,7 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
         .map_err(OpError::refused_by)?;
     // `resolve` declares no input, so there is no ground truth to check
     let services = foreground(
+        "resolve",
         Arc::clone(&config),
         &root,
         &driver,

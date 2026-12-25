@@ -982,3 +982,23 @@ fn r3_an_experiment_cannot_set_a_path_no_class_knows() {
         );
     }
 }
+
+/// Guards: a failure of `resolve` that is no refusal names `resolve`, not the verb that shares its
+/// preflight.
+///
+/// Oracle: the verb typed on the command line; the cause is a `--store` that is a file, so the
+/// foreground checks cannot write under it and fail before any docker call.
+///
+/// Bite: name `run` in the failures of the preflight `resolve` shares with it.
+#[test]
+fn r2_a_failure_of_resolve_names_resolve() {
+    let world = cli_run::world();
+    let store = world.work.join("not-a-directory");
+    fs::write(&store, "").expect("the file writes");
+    let experiment = world.experiment.display().to_string();
+    let store = store.display().to_string();
+    let args = ["resolve", experiment.as_str(), "--store", store.as_str()];
+    let record = record_of(&candler(&world.work, "/usr/bin:/bin", &args));
+    let message = record["message"].as_str().expect("a message");
+    assert!(message.starts_with("`resolve` failed"), "{record}");
+}

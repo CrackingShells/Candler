@@ -39,24 +39,25 @@ pub struct Foreground {
 /// image.
 ///
 /// # Errors
-/// [`OpError`] when the assets cannot be written, the control directory cannot be made, or the
-/// docker client cannot be built.
+/// [`OpError`], whose failures name the caller's `verb`, when the assets cannot be written, the
+/// control directory cannot be made, or the docker client cannot be built.
 pub fn foreground(
+    verb: &'static str,
     config: Arc<Config>,
     root: &Path,
     driver: &Arc<dyn HarnessDriver>,
     truth: GroundTruth,
 ) -> Result<Foreground, OpError> {
     let assets =
-        build_contexts(root, driver.base_image().context).map_err(|e| OpError::failed("run", e))?;
+        build_contexts(root, driver.base_image().context).map_err(|e| OpError::failed(verb, e))?;
     let control = layout::control_dir(root);
-    std::fs::create_dir_all(&control).map_err(|e| OpError::failed("run", e))?;
+    std::fs::create_dir_all(&control).map_err(|e| OpError::failed(verb, e))?;
     // TRAIT_OBJECT: the foreground checks belong to no job and report no event
     let sink: Arc<dyn EventSink> = Arc::new(Discard);
     let supervisor = Arc::new(Supervisor::new(sink));
     let env = ClientEnv::from_process();
     let cli = DockerCli::new(Arc::clone(&supervisor), env.clone(), control)
-        .map_err(|e| OpError::failed("run", e))?; // BORROW: the client owns its env
+        .map_err(|e| OpError::failed(verb, e))?; // BORROW: the client owns its env
     let driver = Arc::clone(driver);
     let images = DockerImageService::new(
         Arc::clone(&supervisor),
@@ -73,9 +74,9 @@ pub fn foreground(
         session_capable: !driver.answer(AgentSetting::SessionMode).is_refused(),
     };
     let step = GroundTruthStep::new(truth, Arc::clone(&services.pins))
-        .map_err(|e| OpError::failed("run", e))?;
+        .map_err(|e| OpError::failed(verb, e))?;
     let resolver = register_execution_steps(Resolver::new(config), &services, step)
-        .map_err(|e| OpError::failed("run", e))?;
+        .map_err(|e| OpError::failed(verb, e))?;
     Ok(Foreground {
         cli,
         pins: Arc::clone(&services.pins),
