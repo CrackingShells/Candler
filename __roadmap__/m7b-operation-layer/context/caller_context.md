@@ -3,17 +3,17 @@
 **Goal**: What a caller supplies reaches the core through one value, and `inspect` is the first whole operation the later ones copy in shape
 **Estimate**: Sonnet, $5 with its review, cap $10. At the cap, stop, commit what is green, and list what is left in the leaf report. Builds use the target dir the campaign README names; the lead removes it at the merge.
 **Pre-conditions**:
-- [ ] `../operation_contract.md` is `done`
-- [ ] `[cmd]` `git merge-base --is-ancestor refactor/m7b-operation-layer HEAD` succeeds in the leaf's worktree
+- [x] `../operation_contract.md` is `done`
+- [x] `[cmd]` `git merge-base --is-ancestor refactor/m7b-operation-layer HEAD` succeeds in the leaf's worktree
 **Success Gates**:
-- ⬜ `[run]` `guard_inspect`, `guard_registry` and `guard_cli_surface` pass with their files unedited
-- ⬜ `[run]` The record `inspect` prints equals the one the operation returns on the same store; that parity test does not compile on the base
-- ⬜ `[static]` `common.rs` holds only `StderrSink`
-- ⬜ `[static]` Nothing is duplicated: for each new item in the diff, the report gives the search that shows no equivalent existed
-- ⬜ `[static]` Nothing is left over: the old items are gone, with no forwarding wrapper, unused item or type of one trivial use, and each commit is a finished step with no fix-up of an earlier one
-- ⬜ `[static]` Nothing got slower: no added pass over the store, the log or the process table, and no new blocking call in async code
-- ⬜ `[static]` It sits in its fixed home: `Context` and `Outcome` in `ops`; the outcome selection beside `evaluation::selection::select`; the evaluator lookup beside `analysis::report::choose_evaluator`; the sink that discards beside `EventSink`; the store and configuration lookups with `resolve::config` and `store`. `ops/` holds no logic, and no general-purpose module appears
-- ⬜ `[static]` The next agent can build on it: every operation takes a `Context`; `Outcome` serves `list_jobs`, `kill`, `resolve` and `evaluate`; the parity file gains one test per verb; what they need is there, and the report names what to call
+- ✅ `[run]` `guard_inspect`, `guard_registry` and `guard_cli_surface` pass with their files unedited
+- ✅ `[run]` The record `inspect` prints equals the one the operation returns on the same store; that parity test does not compile on the base
+- ✅ `[static]` `common.rs` holds only `StderrSink`
+- ✅ `[static]` Nothing is duplicated: for each new item in the diff, the report gives the search that shows no equivalent existed
+- ✅ `[static]` Nothing is left over: the old items are gone, with no forwarding wrapper, unused item or type of one trivial use, and each commit is a finished step with no fix-up of an earlier one
+- ✅ `[static]` Nothing got slower: no added pass over the store, the log or the process table, and no new blocking call in async code
+- ✅ `[static]` It sits in its fixed home: `Context` and `Outcome` in `ops`; the outcome selection beside `evaluation::selection::select`; the evaluator lookup beside `analysis::report::choose_evaluator`; the sink that discards beside `EventSink`; the store and configuration lookups with `resolve::config` and `store`. `ops/` holds no logic, and no general-purpose module appears
+- ✅ `[static]` The next agent can build on it: every operation takes a `Context`; `Outcome` serves `list_jobs`, `kill`, `resolve` and `evaluate`; the parity file gains one test per verb; what they need is there, and the report names what to call
 **References**: [Campaign](../README.md) — the homes table, the text every implementer is told, the common step contract; [Architecture §Operation API](../../../__design__/architecture.md) — resolution order and the store root; [Architecture §What a crate exposes](../../../__design__/architecture.md) — clause C4 for the types a signature names
 
 ## Step 1: Hand over the drivers

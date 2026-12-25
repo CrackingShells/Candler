@@ -48,6 +48,7 @@ Decided here so that no implementer has to invent one.
 | Load the outcome selection | `common.rs` | beside `evaluation::selection::select` |
 | Pick an evaluator | `common.rs` | beside `analysis::report::choose_evaluator` |
 - **Reuse**, under `crates/candler-core/src/`: `JobEvents::tail` (`jobs/events.rs`), `lost::classify` (`jobs/lost.rs`), `recover_job_dir` (`jobs/runtime/session.rs`), `detach` (`jobs/runtime/detach.rs`), `mint_job_id` (`jobs/runtime/launch.rs`), `reap_one` (`jobs/runtime/reap.rs`), `visible_names` (`store/mod.rs`), `EventSink` (`supervise/mod.rs`), `select` (`evaluation/selection/select.rs`), `choose_evaluator` (`analysis/report.rs`).
+- **Errors.** `ops` depends on the modules, not the reverse. A lower function returns its module's own error, or an `OpRefusal` when it only refuses, and the operation adds the verb. It returns `OpError` only when it mixes the two. No new error type for a move.
 - **Cost stays what it is today.** An operation opens the store once and reads each file at most once; a follower reads only the new part of the log. A move adds no pass over the store or the log, and no cache.
 ### What moves, file by file
 | File in `crates/candler/src/` | Moves to core | Stays in the CLI |

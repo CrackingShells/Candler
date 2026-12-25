@@ -15,9 +15,9 @@ The core reads jobs, requests and stored results for every verb.
 ## Status
 ```mermaid
 graph TD
-    job_reading[Job reading]:::planned
-    experiment_request[Experiment request]:::planned
-    stored_results[Stored results]:::planned
+    job_reading[Job reading]:::inprogress
+    experiment_request[Experiment request]:::inprogress
+    stored_results[Stored results]:::inprogress
     acting[Acting]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -29,9 +29,9 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `job_reading.md` | 📄 Leaf Task | ⬜ Planned |
-| `experiment_request.md` | 📄 Leaf Task | ⬜ Planned |
-| `stored_results.md` | 📄 Leaf Task | ⬜ Planned |
+| `job_reading.md` | 📄 Leaf Task | 🔄 In Progress |
+| `experiment_request.md` | 📄 Leaf Task | 🔄 In Progress |
+| `stored_results.md` | 📄 Leaf Task | 🔄 In Progress |
 | `acting/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
