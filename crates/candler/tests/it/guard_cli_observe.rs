@@ -5,7 +5,7 @@
 //! `support/cli_run.rs`.
 #![cfg(test)]
 use candler_test_std::lock::is_held;
-use candler_test_std::wait::{poll, until};
+use candler_test_std::wait::{HANG, poll, until};
 
 use crate::support::cli_run;
 use candler_test_std::oracle::copy_tree;
@@ -1030,6 +1030,16 @@ fn o3_ps_shows_the_suite_of_an_evaluate_job() {
     }
 }
 
+/// A job of `store` that has begun and not ended: its record and a log of `job.started`, written
+/// by the job's own event sink. Its lock is free until a caller takes it.
+fn started_job(store: &Path, id: &str) -> JobDir {
+    let dir = job_in(store, id, Some(""));
+    JobEvents::open(&dir)
+        .unwrap()
+        .emit(None, EventPayload::job_started());
+    dir
+}
+
 /// Guards: O3 — `candler ps` over a store with a job it cannot read and a job it can prints a row
 /// for each, then exits 2.
 ///
@@ -1056,4 +1066,100 @@ fn o3_ps_prints_every_row_then_exits_two() {
     assert_eq!(rows[1][0], readable);
     assert_eq!(rows[1][2], "ended (completed)");
     assert_eq!(out.status.code(), Some(2), "{}", text(&out.stderr));
+}
+
+/// Guards: O3 — `candler watch` of a job whose supervisor is gone recovers it and says so: the
+/// last event it prints is the `job.ended` of the recovery, with the reason `failed`, and it exits
+/// 0.
+///
+/// Oracle: a job that began and whose lock nothing holds; the `job.ended` line, read as JSON.
+///
+/// Bite: `follow` returns on a lost job without recovering it (the last event is `job.started`).
+#[test]
+fn o3_watch_recovers_a_lost_job() {
+    let world = world();
+    let store = world.root.join("jobs-store");
+    started_job(&store, WATCHED);
+    let path = format!("{}:/usr/bin:/bin", world.bin.display());
+
+    let out = candler(&store, &["watch", WATCHED], &[("PATH", path.as_str())]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let events: Vec<Value> = text(&out.stdout)
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(events.first().unwrap()["kind"], "job.started", "{events:?}");
+    let last = events.last().unwrap();
+    assert_eq!(last["kind"], "job.ended", "{events:?}");
+    assert_eq!(last["payload"]["reason"], "failed", "{events:?}");
+    world.remove();
+}
+
+/// Guards: O3 — `candler watch` of a job whose log holds a line that is not an event exits 2 and
+/// names the byte at which that line begins.
+///
+/// Oracle: the length of the log before the test appended the bad line.
+///
+/// Bite: the corrupt line reported in the reader's own words, with no such sentence.
+#[test]
+fn o3_watch_reports_a_corrupt_log_line() {
+    let scratch = TempDir::new().unwrap();
+    let store = scratch.path().join("store");
+    let dir = started_job(&store, WATCHED);
+    let log = dir.path().join("events.jsonl");
+    let offset = fs::metadata(&log).unwrap().len();
+    let mut file = fs::OpenOptions::new().append(true).open(&log).unwrap();
+    file.write_all(b"not an event\n").unwrap();
+
+    let out = candler(&store, &["watch", WATCHED], &[]);
+    let stderr = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    let wanted = format!("the event log has a line that is not an event at byte {offset}");
+    assert!(stderr.contains(&wanted), "{stderr}");
+}
+
+/// Guards: O3 — `candler watch` of a running job ends, exits 0 and writes nothing on stderr when
+/// its output is closed, with JSON lines and with `--live`.
+///
+/// Oracle: a pipe whose read end is closed before the command starts, so that its first write
+/// fails; a job that stays running because the test holds its lock as a supervisor does.
+///
+/// Bite: a broken pipe returned as a failure (exit 2 and a message), or the follow loop going on
+/// after the output closed (the command does not end).
+#[test]
+fn o3_watch_ends_quietly_when_its_output_closes() {
+    let scratch = TempDir::new().unwrap();
+    let store = scratch.path().join("store");
+    let dir = started_job(&store, WATCHED);
+    let lock = fs::File::create(dir.path().join("lock")).unwrap();
+    lock.lock().unwrap();
+
+    for extra in [Vec::new(), vec!["--live"]] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let mut child = Command::new(env!("CARGO_BIN_EXE_candler"))
+            .arg("--store")
+            .arg(&store)
+            .args(["watch", WATCHED])
+            .args(&extra)
+            .env_clear()
+            .stdin(Stdio::null())
+            .stdout(writer)
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let ended = poll(HANG, || child.try_wait().unwrap().is_some());
+        if !ended {
+            child.kill().unwrap();
+        }
+        let out = child.wait_with_output().unwrap();
+        assert!(ended, "{extra:?}: watch goes on after its output closed");
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{extra:?}: {}",
+            text(&out.stderr)
+        );
+        assert_eq!(text(&out.stderr), "", "{extra:?}");
+    }
 }
