@@ -1,41 +1,20 @@
 //! `candler resolve`: resolves an experiment and prints every value with its source.
 //!
-//! The verb runs the foreground preflight `run` runs, with the secrets step and the gateway step
-//! added, and then stops. It never calls `ensure_sidecar`, `plan_job`, `JobDir::create` or
-//! `detach`, so no job and no agent starts and the store gets no job directory. Every failure is
-//! collected before the exit: the failed checks and errors of the preflight, and the entries of
-//! `plugins.dirs` that are not directories. Each failure is a line with its check id, which is
-//! `<step>.<check>` for a check, `<step>.error` for a step that returned an error, and
-//! `plugins.dir_missing` for a directory. The ids are check ids, not the codes of
-//! `docs/contract/codes.toml`.
-//!
-//! The values are those of the experiment before its agent inputs are stored: `resolve` writes
-//! nothing to the store, so the setting `request.inputs` that `run` adds from the experiment's
-//! declared inputs is not part of what it prints.
+//! The work is the operation's ([`candler_core::ops::resolve`]); this file reads the arguments
+//! and prints: the document, or one line per value or per failure.
 
+use candler_core::experiment::request::ExperimentRequest;
+use candler_core::ops::context::Outcome;
 use candler_core::ops::error::OpError;
-use std::collections::BTreeMap;
-use std::io::Write as _;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-
-use candler_core::experiment::request::{ExperimentRequest, request_settings, requested_harness};
-use candler_core::jobs::orchestrate::session::EnvSecrets;
-use candler_core::resolve::config::{Config, ConfigEnv};
-use candler_core::resolve::foreground::foreground;
-use candler_core::resolve::layers::Resolution;
-use candler_core::resolve::preflight::{ResolveError, StepError, StepReport};
-use candler_core::resolve::steps::gateway::register_gateway_step;
-use candler_core::resolve::steps::secrets::register_secret_step;
-use candler_core::runner::plan::{Levels, check_cells};
-use candler_core::runner::references::resolve_each;
-use candler_core::supervise::{Discard, EventSink, Supervisor};
+use candler_core::ops::resolve::resolve;
+use candler_schemas::listing::ResolutionReport;
 use candler_schemas::primitives::FieldPath;
-use candler_schemas::values::{SourceEntry, ValueSource};
+use candler_schemas::values::{ResolvedValue, SourceEntry, ValueSource};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use super::term::Paint;
 use super::{Exit, OutputArgs, context, parse_field};
-use crate::drivers;
 
 /// The arguments of `candler resolve`.
 #[derive(Debug, clap::Args)]
@@ -48,15 +27,6 @@ pub struct Args {
     pub fields: Vec<(FieldPath, String)>,
     #[command(flatten)]
     pub output: OutputArgs,
-}
-
-/// One failure of the verb: the check id and what was found.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Failure {
-    /// `<step>.<check>`, `<step>.error` or `plugins.dir_missing`.
-    pub id: String,
-    /// What was checked and what was found.
-    pub explanation: String,
 }
 
 /// The text a source is printed as: its kind, and for a derived value its step and the location
@@ -88,56 +58,18 @@ pub fn render_sources(entries: &[SourceEntry]) -> Vec<String> {
         .collect()
 }
 
-/// The failures of a resolution error: every failed check and every step error, not the five
-/// that the error's own text names.
-#[must_use]
-pub fn render_failures(reports: &[StepReport], errors: &[StepError]) -> Vec<Failure> {
-    let mut found = Vec::new();
-    for report in reports {
-        for check in report.checks.iter().filter(|check| !check.passed) {
-            found.push(Failure {
-                id: format!("{}.{}", report.step.name(), check.name.name()),
-                explanation: check.explanation.clone(), // BORROW: the failure owns its text
-            });
-        }
-    }
-    for error in errors {
-        found.push(Failure {
-            id: format!("{}.error", error.step.name()),
-            explanation: error.error.to_string(),
-        });
-    }
-    found
-}
-
-/// The entries of `plugins.dirs` that are not directories, each as a failure.
-#[must_use]
-pub fn plugin_dir_failures(config: &Config) -> Vec<Failure> {
-    let Some(project) = config.project.as_ref() else {
-        return Vec::new();
-    };
-    project
-        .plugin_dirs
-        .iter()
-        .filter(|dir| !dir.is_dir())
-        .map(|dir| Failure {
-            id: "plugins.dir_missing".to_owned(), // BORROW: the failure owns its text
-            explanation: format!(
-                "`plugins.dirs` names {}, which is not a directory",
-                dir.display()
-            ),
-        })
-        .collect()
-}
-
 /// The lines of the text form: `<path>\t<value as JSON>\t<source>`, one per value and per setting,
 /// sorted by path.
 #[must_use]
-pub fn render_values(resolution: &Resolution, paint: Paint) -> Vec<String> {
-    let values: BTreeMap<&FieldPath, String> = resolution
-        .values
+pub fn render_values(
+    values: &[ResolvedValue],
+    settings: &[ResolvedValue],
+    sources: &[SourceEntry],
+    paint: Paint,
+) -> Vec<String> {
+    let values: BTreeMap<&FieldPath, String> = values
         .iter()
-        .chain(resolution.settings.iter())
+        .chain(settings)
         .map(|resolved| {
             let text = resolved
                 .value()
@@ -145,9 +77,8 @@ pub fn render_values(resolution: &Resolution, paint: Paint) -> Vec<String> {
             (resolved.path(), text)
         })
         .collect();
-    let texts = render_sources(&resolution.sources);
-    resolution
-        .sources
+    let texts = render_sources(sources);
+    sources
         .iter()
         .zip(texts)
         .map(|(entry, source)| {
@@ -161,132 +92,62 @@ pub fn render_values(resolution: &Resolution, paint: Paint) -> Vec<String> {
         .collect()
 }
 
-/// Prints the failures, one line each.
-fn print_failures(
-    failures: &[Failure],
+/// Prints the report: one line per value or per failure under `text`, else the document, without
+/// its `schema` field.
+fn print_report(
+    report: &ResolutionReport,
     text: bool,
     out: &mut dyn std::io::Write, // TRAIT_OBJECT: stdout, or a buffer
 ) -> Result<(), OpError> {
+    let failed = |e| OpError::failed("resolve", e);
     let paint = Paint::detect();
-    let written = if text {
-        failures
+    match report {
+        ResolutionReport::Failed { failures, .. } if text => failures
             .iter()
             .try_for_each(|f| writeln!(out, "{}\t{}\t{}", paint.red("failed"), f.id, f.explanation))
-    } else {
-        let list: Vec<serde_json::Value> = failures
+            .map_err(failed),
+        ResolutionReport::Resolved {
+            values,
+            settings,
+            sources,
+            ..
+        } if text => render_values(values, settings, sources, paint)
             .iter()
-            .map(|f| serde_json::json!({"id": f.id, "explanation": f.explanation}))
-            .collect();
-        writeln!(out, "{}", serde_json::json!({ "failures": list }))
-    };
-    written.map_err(|e| OpError::failed("resolve", e))
+            .try_for_each(|line| writeln!(out, "{line}"))
+            .map_err(failed),
+        ResolutionReport::Failed { .. } | ResolutionReport::Resolved { .. } | _ => {
+            let mut document =
+                serde_json::to_value(report).map_err(|e| OpError::failed("resolve", e))?;
+            if let Some(fields) = document.as_object_mut() {
+                fields.remove("schema");
+            }
+            if matches!(report, ResolutionReport::Resolved { .. }) {
+                writeln!(out, "{document:#}").map_err(failed)
+            } else {
+                writeln!(out, "{document}").map_err(failed)
+            }
+        }
+    }
 }
 
 /// Resolves the experiment and prints what its settings come to.
 ///
 /// # Errors
-/// [`OpError::Refused`] or [`OpError::Coded`] when the file or a `--set` is refused, and the
-/// failure of the preflight (the exit is 2) when a check fails or `plugins.dirs` names something
-/// that is not a directory; every failure is printed before the exit.
+/// The errors of [`resolve`]; when a check fails or `plugins.dirs` names something that is not a
+/// directory, every failure is printed before the exit, which is 2.
 pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
     let Args {
         experiment,
         fields,
         output,
     } = args;
-    let text = output.text();
-    let cwd = std::env::current_dir()
-        .map_err(|e| OpError::refused(format!("no working directory: {e}")))?;
     let request = ExperimentRequest {
         experiment,
         overrides: fields,
     };
-    let (file, experiment_dir) = request.read(&cwd)?;
-    let root = context("resolve", store)?.store_root("resolve").await?;
-    let config = Arc::new(
-        Config::load(&cwd, &ConfigEnv::from_process())
-            .map_err(|e| OpError::failed("resolve", e))?,
-    );
-    let mut input = request_settings(
-        "resolve",
-        &file,
-        experiment_dir.as_path(),
-        &request.overrides,
-        &cwd,
-    )?;
-    if let Some(explicit) = store {
-        let path: candler_schemas::primitives::FieldPath = "store.root"
-            .parse()
-            .map_err(|e| OpError::failed("resolve", e))?;
-        input = input
-            .explicit_path(&config, path, explicit)
-            .map_err(|e| OpError::failed("resolve", e))?;
-    }
-    let driver = drivers::builtin()
-        .driver(&requested_harness(&input)?)
-        .map_err(OpError::refused_by)?;
-    // `resolve` declares no input, so there is no ground truth to check
-    let services = foreground(
-        "resolve",
-        Arc::clone(&config),
-        &root,
-        &driver,
-        candler_core::resolve::steps::ground_truth::GroundTruth::default(),
-    )?;
-    let supervisor = {
-        // TRAIT_OBJECT: the check belongs to no job and reports no event
-        let sink: Arc<dyn EventSink> = Arc::new(Discard);
-        Arc::new(Supervisor::new(sink))
-    };
-    let present = EnvSecrets::new(file.secrets()).present();
-    let pins = Arc::clone(&services.pins);
-    let resolver = register_secret_step(services.resolver, file.secrets().to_vec(), present)
-        .and_then(|resolver| register_gateway_step(resolver, supervisor))
-        .map_err(|e| OpError::failed("resolve", e))?;
-
-    let mut failures = plugin_dir_failures(&config);
-    let mut summary = None;
-    let mut found = None;
-    match resolve_each(&file, experiment_dir.as_path(), &resolver, &input).await {
-        Ok(each) => found = Some(each),
-        Err(ResolveError::Preflight { reports, errors }) => {
-            failures.extend(render_failures(&reports, &errors));
-            summary = Some(ResolveError::Preflight { reports, errors });
-        }
-        Err(other) => return Err(OpError::refused_by(other)),
-    }
-
-    let mut stdout = std::io::stdout().lock();
-    if !failures.is_empty() {
-        print_failures(&failures, text, &mut stdout)?;
-        return Err(match summary {
-            Some(error) => OpError::refused_by(error),
-            None => OpError::refused(format!(
-                "{} check(s) failed; see the lines above",
-                failures.len()
-            )),
-        });
-    }
-    let Some(each) = found else {
-        return Ok(Exit::Success);
-    };
-    let planned = Levels::from(each.as_slice()).with_store(&pins);
-    check_cells(&file, planned, driver.as_ref()).map_err(OpError::refused_by)?;
-    // the settings are the same under every tuple; the values shown are the first tuple's
-    let Some(first) = each.first() else {
-        return Ok(Exit::Success);
-    };
-    let resolution = &first.resolution;
-    if text {
-        for line in render_values(resolution, Paint::detect()) {
-            writeln!(stdout, "{line}").map_err(|e| OpError::failed("resolve", e))?;
-        }
-    } else {
-        let document =
-            serde_json::to_string_pretty(resolution).map_err(|e| OpError::failed("resolve", e))?;
-        writeln!(stdout, "{document}").map_err(|e| OpError::failed("resolve", e))?;
-    }
-    Ok(Exit::Success)
+    let Outcome { record, error } = resolve(&context("resolve", store)?, &request).await?;
+    print_report(&record, output.text(), &mut std::io::stdout().lock())?;
+    error.map_or(Ok(Exit::Success), Err)
 }
 
 #[cfg(test)]

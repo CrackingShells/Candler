@@ -24,5 +24,6 @@ pub mod events;
 pub mod inspect;
 pub mod list_jobs;
 pub mod refusal;
+pub mod resolve;
 pub mod show;
 pub mod wait;
