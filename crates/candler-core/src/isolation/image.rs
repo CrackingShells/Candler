@@ -857,7 +857,7 @@ pub(crate) fn base_tag(
 ///
 /// # Errors
 /// [`std::io::Error`] when a file of the context cannot be read.
-pub(crate) fn sidecar_tag(dir: &Path) -> Result<String, std::io::Error> {
+pub fn sidecar_tag(dir: &Path) -> Result<String, std::io::Error> {
     let mut hex = context_digest(dir)?;
     hex.truncate(SOURCE_DIGITS);
     Ok(format!("{SIDECAR_REPO}:src-{hex}"))
