@@ -9,7 +9,7 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
-use candler_schemas::execution::{Integrity, RunManifest, TreatmentEntry};
+use candler_schemas::execution::{ExperimentFile, Integrity, RunManifest, TreatmentEntry};
 use candler_schemas::outcome::Role;
 use candler_schemas::primitives::{Digest, ExpectationId, FieldPath, NameVersion, RunKey};
 use candler_schemas::values::JsonValue;
@@ -33,6 +33,7 @@ use crate::manifest::compare::{ArmView, Verdict, class_verdict, same_declaration
 use crate::ops::error::OpError;
 #[cfg(unix)]
 use crate::ops::refusal::OpRefusal;
+use crate::store::{Store, StoreError};
 
 /// The role as it is reported: `gate`, `quality` or `descriptive`.
 #[must_use]
@@ -42,6 +43,47 @@ pub const fn role_name(role: Role) -> &'static str {
         Role::Quality => "quality",
         Role::Descriptive => "descriptive",
     }
+}
+
+/// Every run of the store as a report reads it: the sealed runs with their integrity, and apart
+/// from them those without a seal.
+///
+/// # Errors
+/// Returns [`StoreError`] when the runs cannot be listed or a sealed run's manifest cannot be
+/// read.
+pub(crate) fn stored_runs(store: &Store) -> Result<(Vec<RunView>, Vec<Unsealed>), StoreError> {
+    let mut runs = Vec::new();
+    let mut unsealed = Vec::new();
+    for entry in store.runs()? {
+        if !entry.done {
+            // An unsealed run is counted apart; its experiment is known when its manifest is.
+            unsealed.push(Unsealed {
+                experiment: store
+                    .read_manifest(&entry.key)
+                    .ok()
+                    .map(|manifest| manifest.experiment().clone()), // BORROW: the record owns the digest
+                run: entry.key,
+            });
+            continue;
+        }
+        let manifest = store.read_manifest(&entry.key)?;
+        runs.push(RunView {
+            facts: RunFacts::new(entry.key, manifest.integrity().clone()), // BORROW: the view owns its integrity
+            manifest,
+        });
+    }
+    Ok((runs, unsealed))
+}
+
+/// The treatment record each cell of the experiment file would give a run: what [`check_factors`]
+/// compares a stored record with.
+#[must_use]
+pub(crate) fn treatments_of(experiment: &ExperimentFile) -> Vec<Vec<TreatmentEntry>> {
+    experiment
+        .cells()
+        .iter()
+        .map(|cell| experiment.treatment_of(cell))
+        .collect()
 }
 
 /// The evaluator whose outcomes a report covers.

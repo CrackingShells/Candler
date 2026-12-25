@@ -2,20 +2,12 @@
 //! differ in one declared factor, as the `analysis-report/1` record, or as text or CSV rendered
 //! from it. It reads the store and never writes it.
 
-use candler_core::evaluation::selection::select::read_selection;
-use candler_core::experiment;
+use candler_core::ops::analyze::{AnalyzeOptions, analyze};
 use candler_core::ops::error::OpError;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use candler_core::analysis::record::analysis_report;
-use candler_core::analysis::refusal::ReportError;
-use candler_core::analysis::report::{
-    Report, ReportInput, RunView, Unsealed, check_factors, choose_evaluator,
-};
-use candler_core::analysis::tally::RunFacts;
 use candler_schemas::analysis::{AnalysisReport, Entry, Reading};
-use candler_schemas::execution::TreatmentEntry;
 use serde_json::Value;
 
 use super::{Exit, context, write_record};
@@ -83,81 +75,20 @@ pub enum Table {
 /// Prints the report of one evaluator.
 ///
 /// # Errors
-/// Returns [`OpError::Refused`] for the refusals of [`ReportError`] and [`OpError::Failed`]
-/// when the store cannot be read or the report cannot be computed.
+/// The errors of the `analyze` operation, and [`OpError::Failed`] when the report cannot be
+/// written.
 pub async fn run(cli: &Cli, args: &AnalyzeArgs) -> Result<Exit, OpError> {
-    let store = context(VERB, cli.store.as_deref())?
-        .open_store(VERB)
-        .await?;
-    let selection = read_selection(&store).map_err(|e| OpError::failed(VERB, e))?;
-    let evaluator = choose_evaluator(&selection, args.evaluator.as_deref()).map_err(refused)?;
-    let file_treatments = args
-        .experiment
-        .as_deref()
-        .map(experiment_treatments)
-        .transpose()?;
-    let mut runs = Vec::new();
-    let mut unsealed = Vec::new();
-    for entry in store.runs().map_err(|e| OpError::failed(VERB, e))? {
-        if !entry.done {
-            // An unsealed run is counted apart; its experiment is known when its manifest is.
-            unsealed.push(Unsealed {
-                experiment: store
-                    .read_manifest(&entry.key)
-                    .ok()
-                    .map(|manifest| manifest.experiment().clone()), // BORROW: the record owns the digest
-                run: entry.key,
-            });
-            continue;
-        }
-        let manifest = store
-            .read_manifest(&entry.key)
-            .map_err(|e| OpError::failed(VERB, e))?;
-        runs.push(RunView {
-            facts: RunFacts::new(entry.key, manifest.integrity().clone()), // BORROW: the view owns its integrity
-            manifest,
-        });
-    }
-    check_factors(runs.as_slice(), file_treatments.as_deref()).map_err(refused)?;
-    let report = Report::build(ReportInput {
-        selection,
-        evaluator,
-        runs,
-        unsealed,
-    })
-    .map_err(|e| OpError::failed(VERB, e))?;
-    let record = analysis_report(&report).map_err(|e| OpError::failed(VERB, e))?;
+    let context = context(VERB, cli.store.as_deref())?;
+    let mut options = AnalyzeOptions::default();
+    options.evaluator.clone_from(&args.evaluator);
+    options.experiment.clone_from(&args.experiment);
+    let record = analyze(&context, &options).await?;
     match args.format {
         None => write_record(VERB, &mut std::io::stdout().lock(), &record)?,
         Some(Format::Text) => print!("{}", render_text(&record)),
         Some(Format::Csv) => print!("{}", render_csv(&record, args.table)?),
     }
     Ok(Exit::Success)
-}
-
-/// A refusal of the report as the command line states it.
-fn refused(error: ReportError) -> OpError {
-    OpError::refused_by(error)
-}
-
-/// The treatment record each cell of the experiment file would give a run: what a stored record is
-/// compared with.
-fn experiment_treatments(file: &std::path::Path) -> Result<Vec<Vec<TreatmentEntry>>, OpError> {
-    let unreadable = |detail: String| {
-        refused(ReportError::ExperimentUnreadable {
-            file: file.display().to_string(),
-            detail,
-        })
-        .with_file(file)
-    };
-    let experiment = experiment::read(file)
-        .map_err(|e| unreadable(e.to_string()))?
-        .map_err(|e| unreadable(e.to_string()))?;
-    Ok(experiment
-        .cells()
-        .iter()
-        .map(|cell| experiment.treatment_of(cell))
-        .collect())
 }
 
 /// A number as a CSV field, empty when there is none.

@@ -7,6 +7,7 @@ use std::path::Path;
 use std::process::Command;
 
 use candler_core::jobs::dir::JobDir;
+use candler_core::ops::analyze::{AnalyzeOptions, analyze};
 use candler_core::ops::context::Context;
 use candler_core::ops::diff::{DiffOptions, diff};
 use candler_core::ops::inspect::{Inspected, inspect};
@@ -152,6 +153,58 @@ async fn diff_prints_the_record_of_the_operation() {
     assert_eq!(record.changed, 1);
     let args = ["diff", "--from", "1.0.0", "--to", "2.0.0"];
     assert_prints_exiting(1, home, &root, &args, &record);
+}
+
+/// Guards: what `candler analyze` prints is the record the `analyze` operation returns.
+/// Oracle: the operation's record, serialised.
+/// Bite: a verb that changes a field before it prints, or analyses the other evaluator.
+#[tokio::test]
+async fn analyze_prints_the_record_of_the_operation() {
+    let temp = tempfile::tempdir().expect("a temp dir");
+    let home = temp.path();
+    let root = home.join("store");
+    graded_store(&root);
+
+    let mut options = AnalyzeOptions::default();
+    options.evaluator = Some("2.0.0".to_owned());
+    let record = analyze(&context(home, &root), &options)
+        .await
+        .expect("the operation");
+    let args = ["analyze", "--evaluator", "2.0.0"];
+    assert_prints(home, &root, &args, &record);
+}
+
+/// Guards: `analyze` reads the experiment file after the store's outcomes and the evaluator, so a
+/// bad store or evaluator is refused before a bad file, and the file's refusal names the path as
+/// the caller gave it.
+/// Oracle: the refusal codes of the contract and the path the test passes.
+/// Bite: read the experiment file before the store is opened or the evaluator is chosen.
+#[tokio::test]
+async fn analyze_refuses_the_store_and_the_evaluator_before_the_experiment_file() {
+    let temp = tempfile::tempdir().expect("a temp dir");
+    let home = temp.path();
+    let empty = home.join("empty");
+    Store::init(&empty).expect("a store");
+    let graded = home.join("store");
+    graded_store(&graded);
+
+    for (root, evaluator, code) in [
+        (&empty, "1.0.0", "analysis.no_outcomes"),
+        (&graded, "9.9.9", "analysis.unknown_evaluator"),
+        (&graded, "1.0.0", "analysis.experiment_unreadable"),
+    ] {
+        let mut options = AnalyzeOptions::default();
+        options.evaluator = Some(evaluator.to_owned());
+        options.experiment = Some("absent.toml".into());
+        let refused = analyze(&context(home, root), &options)
+            .await
+            .expect_err("a refusal");
+        let record = serde_json::to_value(refused.record()).expect("the record serialises");
+        assert_eq!(record["code"], code, "{record}");
+        if code == "analysis.experiment_unreadable" {
+            assert_eq!(record["file"], "absent.toml", "{record}");
+        }
+    }
 }
 
 /// Guards: what `candler inspect` prints for a run and for a job is the record the `inspect`
