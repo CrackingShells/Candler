@@ -3,13 +3,9 @@
 
 mod support;
 
-/// The binary's driver registry, compiled from its source so the capability page reads the drivers
+/// The binary's driver list, compiled from its source so the capability page reads the drivers
 /// the binary registers.
 #[path = "../../src/drivers.rs"]
-#[expect(
-    dead_code,
-    reason = "the page reads the registry's drivers, not every method"
-)]
 mod drivers;
 
 mod contract_pages;

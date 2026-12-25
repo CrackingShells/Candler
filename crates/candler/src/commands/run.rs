@@ -48,7 +48,7 @@ use super::preflight::{
     requested_harness,
 };
 use super::{Exit, common};
-use crate::drivers::Registry;
+use crate::drivers;
 
 /// The environment variable that tells the supervisor which store the launcher used. The
 /// supervisor is started with a cleared environment, and the launcher found the store from its
@@ -182,7 +182,9 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
     let declared = resolve_inputs(&store, file.inputs(), experiment_dir.as_path())
         .map_err(OpError::refused_by)?;
     let input = with_declared_inputs(settings, &declared)?;
-    let driver = Registry::builtin().driver(&requested_harness(&input)?)?;
+    let driver = drivers::builtin()
+        .driver(&requested_harness(&input)?)
+        .map_err(OpError::refused_by)?;
     let truth = GroundTruth::from_inputs(declared.files.as_slice()); // BORROW: explicit .as_slice()
     let services = foreground(Arc::clone(&config), &root, &driver, truth.clone())?; // BORROW: the scan of the cells' references reads it too
     ensure_sidecar(&services.cli, services.gateway_context).await?;

@@ -37,7 +37,7 @@ use candler_schemas::values::{SourceEntry, ValueSource};
 use super::preflight::{check_factors, foreground, request_settings, requested_harness};
 use super::term::Paint;
 use super::{Exit, OutputArgs, common};
-use crate::drivers::Registry;
+use crate::drivers;
 
 /// The arguments of `candler resolve`.
 #[derive(Debug, clap::Args)]
@@ -252,7 +252,9 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
             .explicit_path(&config, path, explicit)
             .map_err(|e| OpError::failed("resolve", e))?;
     }
-    let driver = Registry::builtin().driver(&requested_harness(&input)?)?;
+    let driver = drivers::builtin()
+        .driver(&requested_harness(&input)?)
+        .map_err(OpError::refused_by)?;
     // `resolve` declares no input, so there is no ground truth to check
     let services = foreground(
         Arc::clone(&config),
