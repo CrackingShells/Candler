@@ -2,6 +2,8 @@
 
 mod archive;
 pub mod config;
+#[cfg(unix)]
+pub mod foreground;
 pub mod layers;
 pub mod paths;
 pub mod preflight;

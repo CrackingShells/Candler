@@ -15,13 +15,14 @@
 //! Jobs are registered only through [`candler_core::resolve::preflight::Resolver::register`]; no `environments[]` is written.
 
 use candler_core::ops::error::OpError;
-use candler_core::ops::refusal::OpRefusal;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
 use std::sync::Arc;
 
 use candler_core::experiment::inputs::{ResolvedInputs, resolve_inputs};
+use candler_core::experiment::request::{
+    ExperimentRequest, json_of, path_of, refuse_plan, request_settings, requested_harness,
+};
 use candler_core::isolation::docker::DockerCli;
 use candler_core::isolation::driver::DockerDriver as _;
 use candler_core::isolation::image::sidecar_tag;
@@ -32,6 +33,7 @@ use candler_core::jobs::orchestrate::session::EnvSecrets;
 use candler_core::jobs::runtime::detach::{DetachArgs, detach};
 use candler_core::jobs::runtime::launch::{mint_job_id, own_identity, spec_digest};
 use candler_core::resolve::config::{Config, ConfigEnv};
+use candler_core::resolve::foreground::foreground;
 use candler_core::resolve::layers::{FileValues, ResolveInput};
 use candler_core::resolve::reference::PinStore;
 use candler_core::resolve::steps::ground_truth::GroundTruth;
@@ -43,11 +45,7 @@ use candler_schemas::execution::paths;
 use candler_schemas::execution::{ExperimentFile, JobRecord, JobState};
 use candler_schemas::primitives::FieldPath;
 
-use super::preflight::{
-    check_factors, foreground, json_of, path_of, refuse_plan, refused, request_settings,
-    requested_harness,
-};
-use super::{Exit, context};
+use super::{Exit, context, parse_field};
 use crate::drivers;
 
 /// The environment variable that tells the supervisor which store the launcher used. The
@@ -81,15 +79,6 @@ pub struct Args {
     pub force: bool,
     #[command(flatten)]
     pub output: super::OutputArgs,
-}
-
-/// Reads `PATH=VALUE` from the command line.
-fn parse_field(text: &str) -> Result<(FieldPath, String), String> {
-    let Some((path, value)) = text.split_once('=') else {
-        return Err("expected PATH=VALUE".to_owned()); // BORROW: the parser owns its message
-    };
-    let path = FieldPath::from_str(path).map_err(|e| e.to_string())?;
-    Ok((path, value.to_owned())) // BORROW: the argument owns its value
 }
 
 /// Builds the gateway's sidecar image from the gateway's assets, through the supervised docker
@@ -137,23 +126,6 @@ fn supervisor_env(file: &ExperimentFile, root: &Path) -> Vec<(String, String)> {
     env
 }
 
-/// Reads the experiment file at `path`.
-fn read_experiment(path: &Path) -> Result<ExperimentFile, OpError> {
-    let text = std::fs::read_to_string(path).map_err(|e| {
-        OpError::refused_by(OpRefusal::ExperimentUnreadable {
-            path: path.display().to_string(),
-            detail: e.to_string(),
-        })
-        .with_file(path)
-    })?;
-    ExperimentFile::from_toml_str(text.as_str()) // BORROW: .as_str() views the text as a `&str`
-        .map_err(|e| {
-            OpError::refused_by(e)
-                .led_by(format!("{} is not an experiment: ", path.display()))
-                .with_file(path)
-        })
-}
-
 /// Resolves, plans and starts the job.
 ///
 /// # Errors
@@ -166,19 +138,19 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
         force,
         ..
     } = args;
-    let cwd = std::env::current_dir().map_err(|e| refused(format!("no working directory: {e}")))?;
-    let file = read_experiment(&experiment)?;
-    check_factors(&file)?;
-    let experiment_dir = cwd
-        .join(&experiment)
-        .parent()
-        .map_or_else(|| cwd.clone(), Path::to_path_buf); // BORROW: the directory is owned
+    let cwd = std::env::current_dir()
+        .map_err(|e| OpError::refused(format!("no working directory: {e}")))?;
+    let request = ExperimentRequest {
+        experiment,
+        overrides: fields,
+    };
+    let (file, experiment_dir) = request.read(&cwd)?;
     let root = context("run", store)?.store_root("run").await?;
     let store = Store::init(&root).map_err(|e| OpError::failed("run", e))?;
     let config = Arc::new(
         Config::load(&cwd, &ConfigEnv::from_process()).map_err(|e| OpError::failed("run", e))?,
     );
-    let settings = request_settings(&file, experiment_dir.as_path(), &fields, &cwd)?;
+    let settings = request_settings(&file, experiment_dir.as_path(), &request.overrides, &cwd)?;
     let declared = resolve_inputs(&store, file.inputs(), experiment_dir.as_path())
         .map_err(OpError::refused_by)?;
     let input = with_declared_inputs(settings, &declared)?;

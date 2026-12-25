@@ -8,7 +8,6 @@ pub mod ingest;
 pub mod inspect;
 pub mod kill;
 pub mod ls;
-pub mod preflight;
 pub mod ps;
 pub mod refusal;
 pub mod resolve;
@@ -19,10 +18,12 @@ pub mod term;
 pub mod watch;
 
 use std::path::{Path, PathBuf};
+use std::str::FromStr as _;
 use std::sync::Arc;
 
 use candler_core::ops::context::Context;
 use candler_core::ops::error::OpError;
+use candler_schemas::primitives::FieldPath;
 
 use crate::drivers;
 
@@ -43,6 +44,18 @@ pub fn context(verb: &'static str, store: Option<&Path>) -> Result<Context, OpEr
     // TRAIT_OBJECT: the core takes any sink
     context.sink = Arc::new(common::StderrSink);
     Ok(context)
+}
+
+/// Reads `PATH=VALUE` from the command line.
+///
+/// # Errors
+/// The message of the argument parser when there is no `=` or what is before it is not a path.
+fn parse_field(text: &str) -> Result<(FieldPath, String), String> {
+    let Some((path, value)) = text.split_once('=') else {
+        return Err("expected PATH=VALUE".to_owned()); // BORROW: the parser owns its message
+    };
+    let path = FieldPath::from_str(path).map_err(|e| e.to_string())?;
+    Ok((path, value.to_owned())) // BORROW: the argument owns its value
 }
 
 /// The rendering a data verb prints when asked, in place of its JSON record.

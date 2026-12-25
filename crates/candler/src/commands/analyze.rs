@@ -3,6 +3,7 @@
 //! from it. It reads the store and never writes it.
 
 use candler_core::evaluation::selection::select::read_selection;
+use candler_core::experiment;
 use candler_core::ops::error::OpError;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -14,7 +15,7 @@ use candler_core::analysis::report::{
 };
 use candler_core::analysis::tally::RunFacts;
 use candler_schemas::analysis::{AnalysisReport, Entry, Reading};
-use candler_schemas::execution::{ExperimentFile, TreatmentEntry};
+use candler_schemas::execution::TreatmentEntry;
 use serde_json::Value;
 
 use super::{Exit, context, write_record};
@@ -149,9 +150,9 @@ fn experiment_treatments(file: &std::path::Path) -> Result<Vec<Vec<TreatmentEntr
         })
         .with_file(file)
     };
-    let text = std::fs::read_to_string(file).map_err(|e| unreadable(e.to_string()))?;
-    let experiment =
-        ExperimentFile::from_toml_str(text.as_str()).map_err(|e| unreadable(e.to_string()))?;
+    let experiment = experiment::read(file)
+        .map_err(|e| unreadable(e.to_string()))?
+        .map_err(|e| unreadable(e.to_string()))?;
     Ok(experiment
         .cells()
         .iter()

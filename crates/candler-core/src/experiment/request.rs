@@ -1,27 +1,9 @@
-//! The foreground steps `run` takes before it writes a job: the build contexts of the images, the
-//! settings an experiment file and `--set` ask for, and the resolver composed on the services of
-//! a foreground check. The verbs that resolve an experiment share them.
+//! What a caller asks of an experiment: the file and the values that replace the file's.
 
-use candler_core::ops::error::OpError;
-use candler_core::ops::refusal::{FieldLocation, OpRefusal};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
-use std::sync::Arc;
+use std::str::FromStr as _;
 
-use candler_core::isolation::assets::build_contexts;
-use candler_core::isolation::docker::{ClientEnv, DockerCli};
-use candler_core::isolation::image::DockerImageService;
-use candler_core::isolation::layout;
-use candler_core::resolve::config::Config;
-use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput};
-use candler_core::resolve::preflight::{ResolveError, Resolver};
-use candler_core::resolve::reference::PinStore;
-use candler_core::resolve::steps::env::EnvRefusal;
-use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep};
-use candler_core::resolve::steps::{ExecutionServices, register_execution_steps};
-use candler_core::runner::plan::{PlanError, experiment_of};
-use candler_core::supervise::{Discard, EventSink, Supervisor};
 use candler_schemas::execution::paths;
 use candler_schemas::execution::{
     ExecutionError, ExperimentFile, Level, retired_treatment_form, takes_reference,
@@ -30,52 +12,66 @@ use candler_schemas::primitives::FieldPath;
 use candler_schemas::refusal::pointer_of;
 use candler_schemas::values::JsonValue;
 
-use candler_harness::driver::HarnessDriver;
-use candler_harness::spec::AgentSetting;
+use crate::experiment;
+use crate::ops::error::OpError;
+use crate::ops::refusal::{FieldLocation, OpRefusal};
+use crate::resolve;
+use crate::resolve::layers::{FileValues, Resolution, ResolveInput};
+use crate::resolve::preflight::ResolveError;
+use crate::resolve::steps::env::EnvRefusal;
+use crate::runner::plan::{PlanError, experiment_of};
+
+/// A request for an experiment, as resolving or running it takes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExperimentRequest {
+    /// The experiment file. A relative path is relative to the caller's working directory.
+    pub experiment: PathBuf,
+    /// The values that replace the file's: where both give a path, the one here wins. Each is a
+    /// path and its value as text, read as JSON when it is JSON and as the text itself
+    /// otherwise. A relative location among them is relative to the caller's working directory,
+    /// not to the file's.
+    pub overrides: Vec<(FieldPath, String)>,
+}
+
+impl ExperimentRequest {
+    /// Reads the experiment file and checks its factors, and answers with it and the directory
+    /// it is in, which the file's own relative paths start from. `cwd` is the caller's working
+    /// directory.
+    ///
+    /// # Errors
+    /// [`OpError::Coded`] when the file cannot be read, is not an experiment or has a factor over a
+    /// setting.
+    pub fn read(&self, cwd: &Path) -> Result<(ExperimentFile, PathBuf), OpError> {
+        let path = self.experiment.as_path();
+        let location = cwd.join(path);
+        let file = experiment::read(&location)
+            .map_err(|e| {
+                OpError::refused_by(OpRefusal::ExperimentUnreadable {
+                    path: path.display().to_string(),
+                    detail: e.to_string(),
+                })
+                .with_file(path)
+            })?
+            .map_err(|e| {
+                OpError::refused_by(e)
+                    .led_by(format!("{} is not an experiment: ", path.display()))
+                    .with_file(path)
+            })?;
+        let dir = location
+            .parent()
+            .map_or_else(|| cwd.to_path_buf(), Path::to_path_buf); // BORROW: the directory is owned
+        check_factors(&file)?;
+        Ok((file, dir))
+    }
+}
 
 /// The path of the setting the `source` of a reference replaces; `--set` refuses it by name.
 const RETIRED_TREATMENT_SOURCE: &str = concat!("request.", "treatment_source");
 
-/// A refusal of the request.
-pub(crate) fn refused(reason: impl Into<String>) -> OpError {
-    OpError::Refused {
-        reason: reason.into(),
-    }
-}
-
-/// The resolver with the preflight steps of the image, the harness, the references and the ground
-/// truth registered.
-///
-/// # Errors
-/// [`ResolveError`] when a step name is registered twice or malformed.
-pub fn compose_resolver(
-    config: Arc<Config>,
-    services: &ExecutionServices,
-    truth: GroundTruth,
-) -> Result<Resolver, ResolveError> {
-    let step = GroundTruthStep::new(truth, Arc::clone(&services.pins))?;
-    register_execution_steps(Resolver::new(config), services, step)
-}
-
-/// The value `text` stands for: JSON when it parses as JSON, else the text itself.
-fn value_of(text: &str) -> Result<JsonValue, OpError> {
-    let json = serde_json::from_str::<serde_json::Value>(text)
-        .unwrap_or_else(|_| serde_json::Value::String(text.to_owned())); // BORROW: the value owns its text
-    JsonValue::new(json).map_err(OpError::refused_by)
-}
-
-pub(crate) fn json_of<T: serde::Serialize>(value: &T) -> Result<JsonValue, OpError> {
-    let json = serde_json::to_value(value).map_err(|e| OpError::failed("run", e))?;
-    JsonValue::new(json).map_err(OpError::refused_by)
-}
-
-pub(crate) fn path_of(text: &str) -> Result<FieldPath, OpError> {
-    FieldPath::from_str(text).map_err(OpError::refused_by)
-}
-
 /// The refusal of a plan, placed where the experiment file writes the fault when it can be told:
 /// a setting a factor varies is placed at the `path` of that factor.
-pub(crate) fn refuse_plan(error: PlanError, file: &ExperimentFile) -> OpError {
+#[must_use]
+pub fn refuse_plan(error: PlanError, file: &ExperimentFile) -> OpError {
     let pointer = if let PlanError::SettingAsFactor { path } = &error {
         factor_pointer(file, path.as_str())
     } else {
@@ -107,7 +103,7 @@ fn factor_pointer(file: &ExperimentFile, setting: &str) -> Option<String> {
 ///
 /// # Errors
 /// [`OpError::Coded`] with [`PlanError::SettingAsFactor`] when a factor varies a setting.
-pub(crate) fn check_factors(file: &ExperimentFile) -> Result<(), OpError> {
+fn check_factors(file: &ExperimentFile) -> Result<(), OpError> {
     // Only a setting factor is refused here; every other error the empty resolution gives, such as
     // a treatment level it does not resolve, is the plan's to report once the levels are resolved.
     if let Err(error @ PlanError::SettingAsFactor { .. }) =
@@ -119,32 +115,30 @@ pub(crate) fn check_factors(file: &ExperimentFile) -> Result<(), OpError> {
 }
 
 /// Refuses a `--set` path under `request` that is not one of the request settings, or below one.
-fn check_request_key(path: &FieldPath) -> Result<(), OpError> {
+fn check_request_key(path: &FieldPath) -> Result<(), OpRefusal> {
     let mut segments = path.segments();
     let under_request = segments.next() == Some("request") && segments.next().is_some();
-    let known = candler_core::resolve::paths::request_keys::<2>()
-        .iter()
-        .any(|key| {
-            key.parse::<FieldPath>()
-                .is_ok_and(|known| path.starts_with(&known))
-        });
+    let known = resolve::paths::request_keys::<2>().iter().any(|key| {
+        key.parse::<FieldPath>()
+            .is_ok_and(|known| path.starts_with(&known))
+    });
     if under_request && !known {
-        return Err(OpError::refused_by(OpRefusal::UnknownRequestKey {
+        return Err(OpRefusal::UnknownRequestKey {
             path: path.to_string(),
-        }));
+        });
     }
     Ok(())
 }
 
 /// Refuses a path that no path class of the surface knows, naming it and where it was written.
-fn check_known(path: &FieldPath, location: FieldLocation) -> Result<(), OpError> {
-    if candler_core::resolve::layers::is_known_path(path) {
+fn check_known(path: &FieldPath, location: FieldLocation) -> Result<(), OpRefusal> {
+    if resolve::layers::is_known_path(path) {
         return Ok(());
     }
-    Err(OpError::refused_by(OpRefusal::UnknownFieldPath {
+    Err(OpRefusal::UnknownFieldPath {
         path: path.to_string(),
         location,
-    }))
+    })
 }
 
 /// The leaves of a table level, each as the keys that lead to it from the table: a leaf is any
@@ -167,7 +161,7 @@ fn leaves(
 
 /// Refuses an experiment file that writes a path no path class knows: a key of `[fixed]`, the
 /// `path` of a factor, or a leaf of a table level.
-fn check_file_paths(file: &ExperimentFile) -> Result<(), OpError> {
+fn check_file_paths(file: &ExperimentFile) -> Result<(), OpRefusal> {
     for path in file.fixed().keys() {
         check_known(path, FieldLocation::Fixed)?;
     }
@@ -210,8 +204,8 @@ fn check_set_paths(fields: &[(FieldPath, String)]) -> Result<(), OpError> {
                 path: RETIRED_TREATMENT_SOURCE.to_owned(), // BORROW: the refusal owns its path
             }));
         }
-        check_request_key(path)?;
-        check_known(path, FieldLocation::Set)?;
+        check_request_key(path).map_err(OpError::refused_by)?;
+        check_known(path, FieldLocation::Set).map_err(OpError::refused_by)?;
     }
     Ok(())
 }
@@ -228,15 +222,40 @@ fn check_env_source<'a>(paths: impl IntoIterator<Item = &'a FieldPath>) -> Resul
         })
 }
 
-/// What the experiment file and the command line ask for, as the input of a resolution: the
-/// file's fixed values, the setting `request.harness` it names, and the arguments of `--set` as
-/// explicit values. A location setting (the build requirements, lock, Dockerfile and context) is
-/// relative to the file's directory when the file writes it, and to the working directory `cwd`
-/// when `--set` gives it; so is the `source` of a reference that `--set` gives.
+/// The value `text` stands for: JSON when it parses as JSON, else the text itself.
+fn value_of(text: &str) -> Result<JsonValue, OpError> {
+    let json = serde_json::from_str::<serde_json::Value>(text)
+        .unwrap_or_else(|_| serde_json::Value::String(text.to_owned())); // BORROW: the value owns its text
+    JsonValue::new(json).map_err(OpError::refused_by)
+}
+
+/// `value` as the value of a setting.
 ///
 /// # Errors
-/// [`OpError::Coded`] when a value cannot be written as a setting, when `--set` names a retired
-/// setting of the treatment, or when it names a key under `request` that no request setting has.
+/// [`OpError`] when it cannot be written as one.
+pub fn json_of<T: serde::Serialize>(value: &T) -> Result<JsonValue, OpError> {
+    let json = serde_json::to_value(value).map_err(|e| OpError::failed("run", e))?;
+    JsonValue::new(json).map_err(OpError::refused_by)
+}
+
+/// The field path `text` writes.
+///
+/// # Errors
+/// [`OpError::Coded`] when `text` is not a field path.
+pub fn path_of(text: &str) -> Result<FieldPath, OpError> {
+    FieldPath::from_str(text).map_err(OpError::refused_by)
+}
+
+/// What the experiment file and the overrides ask for, as the input of a resolution: the file's
+/// fixed values, the setting `request.harness` it names, and the overrides `fields` as explicit
+/// values. A location setting (the build requirements, lock, Dockerfile and context) is relative
+/// to the file's directory `experiment_dir` when the file writes it, and to the working directory
+/// `cwd` when an override gives it; so is the `source` of a reference that an override gives.
+///
+/// # Errors
+/// [`OpError::Coded`] when a value cannot be written as a setting, when the file or an override
+/// names a path no setting has or a retired setting of the treatment, or when `env` is named
+/// outside the `[env]` table.
 pub fn request_settings(
     file: &ExperimentFile,
     experiment_dir: &Path,
@@ -263,7 +282,7 @@ pub fn request_settings(
         .map_err(OpError::refused_by)?;
     let mut input = ResolveInput::new(file.secrets().iter().map(ToString::to_string).collect())
         .file(file_values);
-    check_file_paths(file)?;
+    check_file_paths(file).map_err(OpError::refused_by)?;
     check_set_paths(fields)?;
     for (path, text) in fields {
         let mut value = value_of(text)?;
@@ -281,21 +300,12 @@ pub fn request_settings(
     Ok(input)
 }
 
-/// The services the foreground preflight runs on.
-pub(crate) struct Foreground {
-    pub(crate) cli: DockerCli,
-    /// The pins of the references this command's plan and its resolutions share.
-    pub(crate) pins: Arc<PinStore>,
-    pub(crate) resolver: Resolver,
-    pub(crate) gateway_context: PathBuf,
-}
-
-/// The name of the harness the request asks for: the experiment file's, as `--set
-/// request.harness` replaces it (an object with a `name`, or the name itself).
+/// The name of the harness the request asks for: the experiment file's, as an override of
+/// `request.harness` replaces it (an object with a `name`, or the name itself).
 ///
 /// # Errors
 /// [`OpError::Refused`] when the request names no harness or a name that is not text.
-pub(crate) fn requested_harness(input: &ResolveInput) -> Result<String, OpError> {
+pub fn requested_harness(input: &ResolveInput) -> Result<String, OpError> {
     let whole = path_of(paths::REQUEST_HARNESS)?;
     let from_value = |value: &JsonValue| match value.as_value() {
         serde_json::Value::String(name) => Some(name.clone()), // BORROW: the caller owns the name
@@ -318,62 +328,20 @@ pub(crate) fn requested_harness(input: &ResolveInput) -> Result<String, OpError>
             name = from_value(value);
         }
     }
-    name.ok_or_else(|| refused("`request.harness` names no harness"))
-}
-
-/// Builds the docker client and the image service over one supervisor, and
-/// composes the resolver on them. The harness is the registry's `driver`: it reads the
-/// image's version and says which versions are supported, and its base context builds the base
-/// image.
-///
-/// # Errors
-/// [`OpError`] when the assets cannot be written, the control directory cannot be made, or the
-/// docker client cannot be built.
-pub(crate) fn foreground(
-    config: Arc<Config>,
-    root: &Path,
-    driver: &Arc<dyn HarnessDriver>,
-    truth: GroundTruth,
-) -> Result<Foreground, OpError> {
-    let assets =
-        build_contexts(root, driver.base_image().context).map_err(|e| OpError::failed("run", e))?;
-    let control = layout::control_dir(root);
-    std::fs::create_dir_all(&control).map_err(|e| OpError::failed("run", e))?;
-    // TRAIT_OBJECT: the foreground checks belong to no job and report no event
-    let sink: Arc<dyn EventSink> = Arc::new(Discard);
-    let supervisor = Arc::new(Supervisor::new(sink));
-    let env = ClientEnv::from_process();
-    let cli = DockerCli::new(Arc::clone(&supervisor), env.clone(), control)
-        .map_err(|e| OpError::failed("run", e))?; // BORROW: the client owns its env
-    let driver = Arc::clone(driver);
-    let images = DockerImageService::new(
-        Arc::clone(&supervisor),
-        cli.clone(), // BORROW: the service owns its client
-        env,
-        assets.images,
-        Arc::clone(&driver),
-    );
-    let services = ExecutionServices {
-        pins: Arc::new(PinStore::new(Arc::clone(&supervisor))),
-        supervisor,
-        images: Arc::new(images),
-        harness_supported: driver.supported(),
-        session_capable: !driver.answer(AgentSetting::SessionMode).is_refused(),
-    };
-    let resolver =
-        compose_resolver(config, &services, truth).map_err(|e| OpError::failed("run", e))?;
-    Ok(Foreground {
-        cli,
-        pins: Arc::clone(&services.pins),
-        resolver,
-        gateway_context: assets.gateway,
-    })
+    name.ok_or_else(|| OpError::refused("`request.harness` names no harness"))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::path::Path;
+
+    use candler_schemas::execution::ExperimentFile;
+    use candler_schemas::primitives::FieldPath;
+    use candler_schemas::values::JsonValue;
+
+    use super::{ExperimentRequest, request_settings};
+    use crate::ops::error::OpError;
+    use crate::resolve::layers::ResolveInput;
 
     fn file(fixed: &str) -> ExperimentFile {
         let text = format!(
@@ -498,5 +466,27 @@ x = \"y\"
             source_of(&input.explicit),
             Some(serde_json::json!("/work/shared"))
         );
+    }
+
+    /// Guards: a relative experiment path is read under the caller's working directory, not the
+    /// process's, and the directory answered is the one the file is in.
+    /// Oracle: the file is written by hand into a new directory that is not the process's.
+    /// Bite: read the path as given.
+    #[test]
+    fn a_relative_experiment_is_read_under_the_callers_directory() {
+        let cwd = tempfile::tempdir().expect("a directory");
+        std::fs::write(
+            cwd.path().join("study.toml"),
+            "schema = \"experiment/1\"\nreplicates = 1\n[budget.per_run]\nwall_s = 5\n\n[harness]\nname = \"h\"\n",
+        )
+        .expect("an experiment file");
+        let request = ExperimentRequest {
+            experiment: "study.toml".into(),
+            overrides: Vec::new(),
+        };
+        let (_, dir) = request
+            .read(cwd.path())
+            .expect("the file under the directory");
+        assert_eq!(dir, cwd.path());
     }
 }

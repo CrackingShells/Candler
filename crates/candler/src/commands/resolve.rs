@@ -14,15 +14,15 @@
 //! declared inputs is not part of what it prints.
 
 use candler_core::ops::error::OpError;
-use candler_core::ops::refusal::OpRefusal;
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
 use std::sync::Arc;
 
+use candler_core::experiment::request::{ExperimentRequest, request_settings, requested_harness};
 use candler_core::jobs::orchestrate::session::EnvSecrets;
 use candler_core::resolve::config::{Config, ConfigEnv};
+use candler_core::resolve::foreground::foreground;
 use candler_core::resolve::layers::Resolution;
 use candler_core::resolve::preflight::{ResolveError, StepError, StepReport};
 use candler_core::resolve::steps::gateway::register_gateway_step;
@@ -30,13 +30,11 @@ use candler_core::resolve::steps::secrets::register_secret_step;
 use candler_core::runner::plan::{Levels, check_cells};
 use candler_core::runner::references::resolve_each;
 use candler_core::supervise::{Discard, EventSink, Supervisor};
-use candler_schemas::execution::ExperimentFile;
 use candler_schemas::primitives::FieldPath;
 use candler_schemas::values::{SourceEntry, ValueSource};
 
-use super::preflight::{check_factors, foreground, request_settings, requested_harness};
 use super::term::Paint;
-use super::{Exit, OutputArgs, context};
+use super::{Exit, OutputArgs, context, parse_field};
 use crate::drivers;
 
 /// The arguments of `candler resolve`.
@@ -50,15 +48,6 @@ pub struct Args {
     pub fields: Vec<(FieldPath, String)>,
     #[command(flatten)]
     pub output: OutputArgs,
-}
-
-/// Reads `PATH=VALUE` from the command line.
-fn parse_field(text: &str) -> Result<(FieldPath, String), String> {
-    let Some((path, value)) = text.split_once('=') else {
-        return Err("expected PATH=VALUE".to_owned()); // BORROW: the parser owns its message
-    };
-    let path = FieldPath::from_str(path).map_err(|e| e.to_string())?;
-    Ok((path, value.to_owned())) // BORROW: the argument owns its value
 }
 
 /// One failure of the verb: the check id and what was found.
@@ -172,23 +161,6 @@ pub fn render_values(resolution: &Resolution, paint: Paint) -> Vec<String> {
         .collect()
 }
 
-/// The experiment file at `path`.
-fn read_experiment(path: &Path) -> Result<ExperimentFile, OpError> {
-    let text = std::fs::read_to_string(path).map_err(|e| {
-        OpError::refused_by(OpRefusal::ExperimentUnreadable {
-            path: path.display().to_string(),
-            detail: e.to_string(),
-        })
-        .with_file(path)
-    })?;
-    ExperimentFile::from_toml_str(text.as_str()) // BORROW: .as_str() views the text as a `&str`
-        .map_err(|e| {
-            OpError::refused_by(e)
-                .led_by(format!("{} is not an experiment: ", path.display()))
-                .with_file(path)
-        })
-}
-
 /// Prints the failures, one line each.
 fn print_failures(
     failures: &[Failure],
@@ -225,18 +197,17 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
     let text = output.text();
     let cwd = std::env::current_dir()
         .map_err(|e| OpError::refused(format!("no working directory: {e}")))?;
-    let file = read_experiment(&experiment)?;
-    check_factors(&file)?;
-    let experiment_dir = cwd
-        .join(&experiment)
-        .parent()
-        .map_or_else(|| cwd.clone(), Path::to_path_buf); // BORROW: the directory is owned
+    let request = ExperimentRequest {
+        experiment,
+        overrides: fields,
+    };
+    let (file, experiment_dir) = request.read(&cwd)?;
     let root = context("resolve", store)?.store_root("resolve").await?;
     let config = Arc::new(
         Config::load(&cwd, &ConfigEnv::from_process())
             .map_err(|e| OpError::failed("resolve", e))?,
     );
-    let mut input = request_settings(&file, experiment_dir.as_path(), &fields, &cwd)?;
+    let mut input = request_settings(&file, experiment_dir.as_path(), &request.overrides, &cwd)?;
     if let Some(explicit) = store {
         let path: candler_schemas::primitives::FieldPath = "store.root"
             .parse()
