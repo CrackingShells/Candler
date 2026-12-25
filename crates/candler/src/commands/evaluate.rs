@@ -14,7 +14,6 @@ use std::io::Write as _;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use candler_core::evaluation::engine::{EvaluateError, RunSelection};
 use candler_core::evaluation::registry::{
@@ -22,13 +21,12 @@ use candler_core::evaluation::registry::{
 };
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::events::{JobEvents, Progress, TailPos};
-use candler_core::jobs::follow::{POLL, WaitError, Waited, wait};
+use candler_core::jobs::follow::{WaitError, Waited, wait};
 use candler_core::jobs::model::{EvaluateSpec, JobSpecFile};
 use candler_core::jobs::runtime::TEARDOWN_BOUND;
 use candler_core::jobs::runtime::detach::{DetachArgs, detach};
 use candler_core::jobs::runtime::evaluate::REPORT_FILE;
 use candler_core::jobs::runtime::launch::{mint_job_id, own_identity, spec_digest};
-use candler_core::jobs::runtime::reap::reap_one;
 use candler_core::jobs::runtime::refusal::REFUSAL_FILE;
 use candler_core::jobs::stop::stop_job;
 use candler_core::resolve::preflight::Resolver;
@@ -45,9 +43,6 @@ use tokio::signal::unix::{Signal, SignalKind, signal};
 use super::run::STORE_ENV;
 use super::{Exit, context};
 use crate::Cli;
-
-/// How often the supervisor is looked at for a zombie while a stop is under way.
-const REAP_POLL: Duration = Duration::from_millis(50);
 
 /// How many of the last lines of the supervisor's log a failed job's error carries.
 const LOG_LINES: usize = 5;
@@ -145,51 +140,33 @@ fn log_lines(dir: &JobDir) -> Option<String> {
     (!kept.is_empty()).then(|| kept.join("; "))
 }
 
-/// Completes at the next Ctrl-C, and until then collects the supervisor every [`POLL`].
-async fn ctrl_c(sigint: &mut Signal, supervisor: Option<u32>) {
-    loop {
-        reap_supervisor(supervisor);
-        tokio::select! {
-            // EXPLICIT: a closed stream only ends the wait for Ctrl-C
-            _ = sigint.recv() => return,
-            () = tokio::time::sleep(POLL) => {}
-        }
-    }
-}
-
 /// Waits for the job to end, recovering it when it is found lost, and says whether Ctrl-C reached
 /// the command meanwhile. Ctrl-C stops the job through `kill`'s path, and the wait for its end
 /// then lasts at most [`TEARDOWN_BOUND`].
 async fn await_end(
     layout: &StoreLayout,
     id: &JobId,
-    supervisor: Option<u32>,
     sigint: &mut Signal,
 ) -> Result<(Waited, bool), OpError> {
     let dir = JobDir::open(layout, id).map_err(|e| OpError::failed("evaluate", e))?;
     let fail = |error: WaitError| error.of_verb("evaluate");
     let mut recovered = None;
-    let first = wait(&dir, &mut recovered, ctrl_c(sigint, supervisor))
+    let first = wait(&dir, &mut recovered, sigint.recv())
         .await
         .map_err(fail)?;
     if let ControlFlow::Continue(waited) = first {
         return Ok((waited, false));
     }
     // A second Ctrl-C ends the wait at once; the job stays stopped by the first.
-    let stop = stop_job(layout, id);
-    tokio::pin!(stop);
-    let reason = loop {
-        tokio::select! {
-            stopped = &mut stop => break stopped.err().map(|error| error.to_string()),
-            _ = sigint.recv() => return Err(interrupted_again(id)),
-            () = tokio::time::sleep(REAP_POLL) => reap_supervisor(supervisor),
-        }
+    let reason = tokio::select! {
+        stopped = stop_job(layout, id) => stopped.err().map(|error| error.to_string()),
+        _ = sigint.recv() => return Err(interrupted_again(id)),
     };
     // Whether a second Ctrl-C, not the bound, ends the wait for the stopped job.
     let bound = tokio::time::sleep(TEARDOWN_BOUND);
     let second = async {
         tokio::select! {
-            () = ctrl_c(sigint, supervisor) => true,
+            _ = sigint.recv() => true,
             () = bound => false,
         }
     };
@@ -209,16 +186,6 @@ async fn await_end(
                 "job {id} was told to stop and has not ended: {why}"
             )))
         }
-    }
-}
-
-/// Waits, without blocking, for the supervisor if it has exited. It is this command's child, and a
-/// child nobody waits for stays a zombie, which the guard's liveness check reads as alive: the
-/// stop of `kill` would wait out its whole grace for a supervisor that is already gone.
-fn reap_supervisor(pid: Option<u32>) {
-    if let Some(pid) = pid {
-        // EXPLICIT: whether it was reaped does not matter; the next look tries again
-        let _ = reap_one(pid);
     }
 }
 
@@ -347,11 +314,10 @@ pub async fn run(cli: &Cli, args: &EvaluateArgs) -> Result<Exit, OpError> {
         .map_err(|e| OpError::Runtime {
             detail: e.to_string(),
         })?;
-    let supervisor = launched.map_err(|e| OpError::failed("evaluate", e))?.pid;
+    launched.map_err(|e| OpError::failed("evaluate", e))?;
     eprintln!("{id}");
 
-    let (waited, interrupted) =
-        await_end(store.layout(), &id, Some(supervisor), &mut sigint).await?;
+    let (waited, interrupted) = await_end(store.layout(), &id, &mut sigint).await?;
     match waited.end {
         JobEnd::Completed => print_report(&dir),
         JobEnd::Killed if interrupted => Err(OpError::Runtime {

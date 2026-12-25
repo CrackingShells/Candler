@@ -38,7 +38,15 @@ pub(crate) fn pid_of(raw: u32) -> Option<Pid> {
 /// gone or the system does not report it.
 #[must_use]
 pub(crate) fn process_start(pid: u32) -> ProcessStart {
-    read_start(pid).unwrap_or(ProcessStart::Unavailable)
+    read_start(pid, false).unwrap_or(ProcessStart::Unavailable)
+}
+
+/// [`process_start`], answering also for a process that has exited and that its parent has not
+/// waited for. What waits for a child needs it, to know which process it waits for: macOS
+/// reports the start of such a zombie only when asked for it, and [`process_start`] does not ask.
+#[must_use]
+pub(crate) fn start_until_waited(pid: u32) -> ProcessStart {
+    read_start(pid, true).unwrap_or(ProcessStart::Unavailable)
 }
 
 /// Whether the process the record names is still running: its id exists and its start time is
@@ -65,7 +73,7 @@ pub(crate) fn alive(pid: u32, start: &ProcessStart) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn read_start(pid: u32) -> Option<ProcessStart> {
+fn read_start(pid: u32, _zombies: bool) -> Option<ProcessStart> {
     let bytes = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
     let text = String::from_utf8_lossy(&bytes);
     let ticks = parse_proc_stat(&text).ok()?;
@@ -90,17 +98,18 @@ fn boot_id() -> Option<candler_schemas::primitives::BootId> {
 }
 
 #[cfg(target_os = "macos")]
-fn read_start(pid: u32) -> Option<ProcessStart> {
+fn read_start(pid: u32, zombies: bool) -> Option<ProcessStart> {
     use libproc::bsd_info::BSDInfo;
     use libproc::proc_pid::pidinfo;
     let raw = i32::try_from(pid).ok()?;
-    let info = pidinfo::<BSDInfo>(raw, 0).ok()?;
+    // The argument of this flavour says whether a zombie is looked for.
+    let info = pidinfo::<BSDInfo>(raw, u64::from(zombies)).ok()?;
     let usec = u32::try_from(info.pbi_start_tvusec).ok()?;
     Some(ProcessStart::darwin(info.pbi_start_tvsec, usec))
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn read_start(_pid: u32) -> Option<ProcessStart> {
+fn read_start(_pid: u32, _zombies: bool) -> Option<ProcessStart> {
     None
 }
 

@@ -15,8 +15,10 @@ use candler_schemas::process::ChildRecord;
 
 use super::dir::JobDir;
 use super::events::JobEvents;
+use super::follow::POLL;
 use super::lost::{self, JobLiveness, RecoverOutcome, describe_recovery};
 use super::runtime::TEARDOWN_BOUND;
+use super::runtime::reap::collect_supervisor;
 use super::runtime::session::recover_job_dir;
 use crate::store::layout::StoreLayout;
 use crate::supervise::{EventSink, Supervisor};
@@ -95,13 +97,21 @@ pub(crate) struct KillFailed {
 /// Stops the job `id` and says what became of it: left alone, stopped or recovered, never
 /// [`KillRow::NotStopped`]. A job that has ended is left alone.
 ///
-/// Must be called within a Tokio runtime.
+/// A supervisor that is this process's child is collected once it has exited, so that the stop
+/// returns then and leaves no zombie. Must be called within a Tokio runtime.
 ///
 /// # Errors
 /// [`NotStopped`] when the job could not be stopped or recovered.
 pub async fn stop_job(store: &StoreLayout, id: &JobId) -> Result<KillRow, NotStopped> {
     let dir = JobDir::open(store, id).map_err(NotStopped::caused)?;
     let first = lost::classify(&dir).map_err(NotStopped::caused)?;
+    let record = dir.record();
+    if first != JobLiveness::Running
+        && let Ok(record) = &record
+    {
+        // EXPLICIT: a supervisor that has not exited yet is collected by a later look
+        let _ = collect_supervisor(record);
+    }
     // BORROW: the row owns its id
     let owned = id.to_string();
     if let JobLiveness::Ended(end) = first {
@@ -112,12 +122,24 @@ pub async fn stop_job(store: &StoreLayout, id: &JobId) -> Result<KillRow, NotSto
         // TRAIT_OBJECT: the supervisor takes its sink as a trait object
         let sink: Arc<dyn EventSink> = events;
         let sup = Supervisor::new(sink);
-        let record = dir.record().map_err(NotStopped::caused)?;
+        let record = record.map_err(NotStopped::caused)?;
         let child = supervisor_record(&record, id).map_err(NotStopped::text)?;
         let stop = StopSpec::new(None, StopSignal::Term, TEARDOWN_BOUND);
-        sup.reap(None, &child, &stop)
-            .await
-            .map_err(NotStopped::caused)?;
+        let reaping = sup.reap(None, &child, &stop);
+        tokio::pin!(reaping);
+        // The reap waits for the process to be gone, which a child is only once collected.
+        let reaped = loop {
+            tokio::select! {
+                reaped = &mut reaping => break reaped,
+                () = tokio::time::sleep(POLL) => {
+                    // EXPLICIT: the next pause looks again
+                    let _ = collect_supervisor(&record);
+                }
+            }
+        };
+        reaped.map_err(NotStopped::caused)?;
+        // EXPLICIT: the reap may have ended between two pauses
+        let _ = collect_supervisor(&record);
         if let JobLiveness::Ended(end) = lost::classify(&dir).map_err(NotStopped::caused)? {
             return Ok(KillRow::Stopped { id: owned, end });
         }

@@ -11,6 +11,7 @@ use super::dir::JobDir;
 use super::events::{JobEvents, Progress, TailPos};
 use super::lost::{self, JobLiveness, describe_recovery};
 use super::model::JobSpecFile;
+use super::runtime::reap::collect_supervisor;
 use super::runtime::session::{kept_spec, recover_job_dir};
 use crate::runner::plan::experiment_of;
 use crate::store::layout::StoreLayout;
@@ -120,6 +121,10 @@ async fn row_of(store: &StoreLayout, name: String, path: &Path) -> (JobRow, Opti
         Ok(liveness) => liveness,
         Err(error) => return (unreadable(error.to_string()), Some(Box::new(error))),
     };
+    if liveness != JobLiveness::Running {
+        // EXPLICIT: a supervisor that has not exited yet is collected by a later look
+        let _ = collect_supervisor(&record);
+    }
     let mut failed = false;
     let state = match liveness {
         JobLiveness::Running | JobLiveness::Ended(_) => liveness.word(),
