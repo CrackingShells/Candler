@@ -13,13 +13,13 @@ use std::path::Path;
 
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::events::{JobEvents, TailPos};
-use candler_core::jobs::lost::{self, JobLiveness, RecoverOutcome, RecoverReport};
+use candler_core::jobs::lost::{self, JobLiveness, RecoverOutcome, RecoverReport, end_text};
 use candler_core::jobs::model::JobSpecFile;
 use candler_core::jobs::runtime::detach::START_DEADLINE;
 use candler_core::jobs::runtime::session::{SPEC_FILE, recover_job_dir};
 use candler_core::runner::plan::experiment_of;
 use candler_core::store::layout::StoreLayout;
-use candler_schemas::execution::{EventPayload, JobEnd};
+use candler_schemas::execution::EventPayload;
 use candler_schemas::primitives::{JobId, RunKey};
 
 use super::{Exit, OutputArgs, context, write_record};
@@ -150,19 +150,6 @@ fn progress_of(dir: &JobDir) -> String {
         }
     }
     format!("{}/{}", ended.len(), started.len())
-}
-
-/// The state column of a job that ended with `end`.
-#[must_use]
-pub fn end_text(end: JobEnd) -> String {
-    let word = match end {
-        JobEnd::Completed => "completed",
-        JobEnd::BudgetStop => "budget_stop",
-        JobEnd::Killed => "killed",
-        JobEnd::Failed => "failed",
-        _ => "unknown",
-    };
-    format!("ended ({word})")
 }
 
 /// Whether the job of `dir` is younger than the launcher's wait for its supervisor and has not
