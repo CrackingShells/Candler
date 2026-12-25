@@ -3,6 +3,7 @@
 //! a foreground check. The verbs that resolve an experiment share them.
 
 use candler_core::ops::error::OpError;
+use candler_core::ops::refusal::{FieldLocation, OpRefusal};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -29,7 +30,6 @@ use candler_schemas::primitives::{FieldPath, RunKey};
 use candler_schemas::refusal::pointer_of;
 use candler_schemas::values::JsonValue;
 
-use super::refusal::{CliRefusal, FieldLocation, REQUEST_KEYS};
 use candler_harness::driver::HarnessDriver;
 use candler_harness::spec::AgentSetting;
 
@@ -129,12 +129,14 @@ pub(crate) fn check_factors(file: &ExperimentFile) -> Result<(), OpError> {
 fn check_request_key(path: &FieldPath) -> Result<(), OpError> {
     let mut segments = path.segments();
     let under_request = segments.next() == Some("request") && segments.next().is_some();
-    let known = REQUEST_KEYS.iter().any(|key| {
-        key.parse::<FieldPath>()
-            .is_ok_and(|known| path.starts_with(&known))
-    });
+    let known = candler_core::resolve::paths::request_keys::<2>()
+        .iter()
+        .any(|key| {
+            key.parse::<FieldPath>()
+                .is_ok_and(|known| path.starts_with(&known))
+        });
     if under_request && !known {
-        return Err(OpError::refused_by(CliRefusal::UnknownRequestKey {
+        return Err(OpError::refused_by(OpRefusal::UnknownRequestKey {
             path: path.to_string(),
         }));
     }
@@ -146,7 +148,7 @@ fn check_known(path: &FieldPath, location: FieldLocation) -> Result<(), OpError>
     if candler_core::resolve::layers::is_known_path(path) {
         return Ok(());
     }
-    Err(OpError::refused_by(CliRefusal::UnknownFieldPath {
+    Err(OpError::refused_by(OpRefusal::UnknownFieldPath {
         path: path.to_string(),
         location,
     }))
@@ -211,7 +213,7 @@ fn check_set_paths(fields: &[(FieldPath, String)]) -> Result<(), OpError> {
             )));
         }
         if path.as_str() == RETIRED_TREATMENT_SOURCE {
-            return Err(OpError::refused_by(CliRefusal::RetiredSetting {
+            return Err(OpError::refused_by(OpRefusal::RetiredSetting {
                 path: RETIRED_TREATMENT_SOURCE.to_owned(), // BORROW: the refusal owns its path
             }));
         }

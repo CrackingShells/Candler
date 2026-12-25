@@ -15,6 +15,7 @@
 //! Jobs are registered only through [`candler_core::resolve::preflight::Resolver::register`]; no `environments[]` is written.
 
 use candler_core::ops::error::OpError;
+use candler_core::ops::refusal::OpRefusal;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -46,7 +47,6 @@ use super::preflight::{
     check_factors, foreground, json_of, path_of, refuse_plan, refused, request_settings,
     requested_harness,
 };
-use super::refusal::CliRefusal;
 use super::{Exit, common};
 use crate::drivers::Registry;
 
@@ -140,7 +140,7 @@ fn supervisor_env(file: &ExperimentFile, root: &Path) -> Vec<(String, String)> {
 /// Reads the experiment file at `path`.
 fn read_experiment(path: &Path) -> Result<ExperimentFile, OpError> {
     let text = std::fs::read_to_string(path).map_err(|e| {
-        OpError::refused_by(CliRefusal::ExperimentUnreadable {
+        OpError::refused_by(OpRefusal::ExperimentUnreadable {
             path: path.display().to_string(),
             detail: e.to_string(),
         })

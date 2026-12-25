@@ -2,6 +2,7 @@
 //! legacy results folders under rules the caller supplies as a TOML file.
 
 use candler_core::ops::error::OpError;
+use candler_core::ops::refusal::OpRefusal;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -17,7 +18,6 @@ use candler_schemas::primitives::{Digest, FieldPath, FormatError, Name, NameToke
 use regex::Regex;
 use serde::Deserialize;
 
-use super::refusal::CliRefusal;
 use super::{Exit, common, write_record};
 use crate::Cli;
 use crate::drivers::Registry;
@@ -102,7 +102,7 @@ where
 
 /// A refusal of the rules file, whose text is `detail`.
 fn invalid(detail: String) -> OpError {
-    OpError::refused_by(CliRefusal::RulesInvalid { detail })
+    OpError::refused_by(OpRefusal::RulesInvalid { detail })
 }
 
 /// The import rules the file at `path` states; a coded refusal names the file.
@@ -128,7 +128,7 @@ fn rules_from(path: &Path) -> Result<(ImportRules, String), OpError> {
     })?;
     // BORROW: explicit .as_str()
     let file: RulesFile = toml::from_str(text.as_str()).map_err(|e| {
-        OpError::refused_by(CliRefusal::RulesInvalid {
+        OpError::refused_by(OpRefusal::RulesInvalid {
             detail: e.to_string(),
         })
         .led_by(String::from("rules file: "))

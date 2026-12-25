@@ -7,6 +7,7 @@
 //! opened read-only, and a lost job is shown as lost, never recovered.
 
 use candler_core::ops::error::OpError;
+use candler_core::ops::refusal::{FORMS, OpRefusal};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write as _;
@@ -27,7 +28,6 @@ use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{JobId, RunKey};
 use serde_json::Value;
 
-use super::refusal::{CliRefusal, FORMS};
 use super::{Exit, OutputArgs, common, ps, write_record};
 use crate::Cli;
 
@@ -83,7 +83,7 @@ fn looks_like_key_prefix(text: &str) -> bool {
 /// The run a directory holds, with the store two levels up.
 fn run_directory(path: &Path) -> Result<Target, OpError> {
     let fail = |detail: String| {
-        OpError::refused_by(CliRefusal::RunDirectoryInvalid {
+        OpError::refused_by(OpRefusal::RunDirectoryInvalid {
             path: path.display().to_string(),
             detail,
         })
@@ -124,7 +124,7 @@ pub async fn resolve_target(cli: &Cli, target: &str) -> Result<Target, OpError> 
     let job = JobId::from_str(target).ok();
     let prefix = looks_like_key_prefix(target);
     if job.is_none() && !prefix {
-        return Err(OpError::refused_by(CliRefusal::InspectTargetInvalid {
+        return Err(OpError::refused_by(OpRefusal::InspectTargetInvalid {
             target: target.to_owned(), // BORROW: the refusal owns the target
         }));
     }
@@ -147,7 +147,7 @@ pub async fn resolve_target(cli: &Cli, target: &str) -> Result<Target, OpError> 
         .filter(|key| key.to_string().starts_with(target))
         .collect();
     match matches.as_slice() {
-        [] => Err(OpError::refused_by(CliRefusal::NoSuchRun {
+        [] => Err(OpError::refused_by(OpRefusal::NoSuchRun {
             target: target.to_owned(), // BORROW: the refusal owns the target
         })),
         [only] => Ok(Target::Run {
@@ -166,7 +166,7 @@ pub async fn resolve_target(cli: &Cli, target: &str) -> Result<Target, OpError> 
             } else {
                 String::new()
             };
-            Err(OpError::refused_by(CliRefusal::AmbiguousRun {
+            Err(OpError::refused_by(OpRefusal::AmbiguousRun {
                 target: target.to_owned(), // BORROW: the refusal owns the target
                 count: many.len(),
                 listed: listed.join(", "),

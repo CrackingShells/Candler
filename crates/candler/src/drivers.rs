@@ -5,6 +5,7 @@
 //! the driver of a harness by name and asks the driver for the rest.
 
 use candler_core::ops::error::OpError;
+use candler_core::ops::refusal::OpRefusal;
 use std::collections::BTreeMap;
 use std::str::FromStr as _;
 use std::sync::{Arc, LazyLock};
@@ -16,8 +17,6 @@ use candler_harness_claude_code::driver::ClaudeCodeDriver;
 use candler_harness_opencode::driver::OpenCodeDriver;
 use candler_schemas::primitives::Name;
 use candler_schemas::raw::StreamName;
-
-use crate::commands::refusal::CliRefusal;
 
 /// The harnesses this binary ships, by the name of their driver.
 pub struct Registry {
@@ -98,11 +97,11 @@ impl Registry {
     /// The driver of the harness `name`.
     ///
     /// # Errors
-    /// [`OpError::Coded`] carrying [`CliRefusal::UnknownHarness`], naming the harness and the
+    /// [`OpError::Coded`] carrying [`OpRefusal::UnknownHarness`], naming the harness and the
     /// registered ones, when no harness has that name.
     pub fn driver(&self, name: &str) -> Result<Arc<dyn HarnessDriver>, OpError> {
         self.drivers.get(name).cloned().ok_or_else(|| {
-            OpError::refused_by(CliRefusal::UnknownHarness {
+            OpError::refused_by(OpRefusal::UnknownHarness {
                 name: name.to_owned(), // BORROW: the refusal owns the name
                 registered: self.names().join(", "),
             })

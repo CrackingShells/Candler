@@ -4,53 +4,13 @@
 mod support;
 
 /// The binary's driver registry, compiled from its source so the capability page reads the drivers
-/// the binary registers. The registry reaches the binary's command layer only to build the refusal
-/// of an unknown harness, which these stand-ins give.
+/// the binary registers.
 #[path = "../../src/drivers.rs"]
 #[expect(
     dead_code,
     reason = "the page reads the registry's drivers, not every method"
 )]
 mod drivers;
-
-/// The stand-ins for the binary's command layer that `drivers` names.
-#[expect(
-    dead_code,
-    reason = "the registry only builds the refusal it never reads here"
-)]
-mod commands {
-    /// The binary's refusals.
-    pub mod refusal {
-        use candler_schemas::refusal::{Refusal, RefusalCode, Side};
-
-        /// A refusal of the binary.
-        #[derive(Debug, thiserror::Error)]
-        pub enum CliRefusal {
-            /// A harness that no driver answers to.
-            #[error("`{name}` is none of: {registered}")]
-            UnknownHarness {
-                /// The name asked for.
-                name: String,
-                /// The names registered.
-                registered: String,
-            },
-        }
-
-        impl Refusal for CliRefusal {
-            fn code(&self) -> RefusalCode {
-                RefusalCode::from_checked("experiment.unknown_harness")
-            }
-
-            fn side(&self) -> Side {
-                Side::Experiment
-            }
-
-            fn path(&self) -> Option<String> {
-                None
-            }
-        }
-    }
-}
 
 mod contract_pages;
 mod guard_analyze;

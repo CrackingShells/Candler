@@ -17,7 +17,7 @@ const INTERNAL_CODE: &str = "candler.internal";
 const NO_CODE_SECTIONS: [&str; 2] = ["internal", "helper"];
 
 /// The sections whose rows the core and the harness crates own: their rows are in the catalogue.
-const CATALOGUED_SECTIONS: [&str; 13] = [
+const CATALOGUED_SECTIONS: [&str; 14] = [
     "resolve",
     "experiment",
     "runner",
@@ -31,6 +31,7 @@ const CATALOGUED_SECTIONS: [&str; 13] = [
     "import",
     "analysis",
     "manifest",
+    "ops",
 ];
 
 /// The workspace root.

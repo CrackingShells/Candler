@@ -2,12 +2,12 @@
 
 use candler_core::evaluation::selection::diff::{Equivalence, diff};
 use candler_core::ops::error::OpError;
+use candler_core::ops::refusal::OpRefusal;
 use candler_schemas::listing::{
     DiffChange, DiffEquivalence, DiffReport, DiffReportTag, DiffUncompared,
 };
 use std::path::PathBuf;
 
-use super::refusal::CliRefusal;
 use super::{Exit, OutputArgs, common, write_record};
 use crate::Cli;
 
@@ -54,7 +54,7 @@ pub async fn run(cli: &Cli, args: &DiffArgs) -> Result<Exit, OpError> {
         equivalence.as_ref(),
     );
     if report.compared == 0 {
-        return Err(OpError::refused_by(CliRefusal::NothingCompared {
+        return Err(OpError::refused_by(OpRefusal::NothingCompared {
             from: from.to_string(),
             to: to.to_string(),
         }));

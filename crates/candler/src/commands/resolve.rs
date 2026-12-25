@@ -14,6 +14,7 @@
 //! declared inputs is not part of what it prints.
 
 use candler_core::ops::error::OpError;
+use candler_core::ops::refusal::OpRefusal;
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -34,7 +35,6 @@ use candler_schemas::primitives::{FieldPath, RunKey};
 use candler_schemas::values::{SourceEntry, ValueSource};
 
 use super::preflight::{check_factors, foreground, request_settings, requested_harness};
-use super::refusal::CliRefusal;
 use super::term::Paint;
 use super::{Exit, OutputArgs, common};
 use crate::drivers::Registry;
@@ -182,7 +182,7 @@ pub fn render_values(resolution: &Resolution, paint: Paint) -> Vec<String> {
 /// The experiment file at `path`.
 fn read_experiment(path: &Path) -> Result<ExperimentFile, OpError> {
     let text = std::fs::read_to_string(path).map_err(|e| {
-        OpError::refused_by(CliRefusal::ExperimentUnreadable {
+        OpError::refused_by(OpRefusal::ExperimentUnreadable {
             path: path.display().to_string(),
             detail: e.to_string(),
         })

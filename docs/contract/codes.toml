@@ -831,90 +831,92 @@ variant = "Unsupported"
 
 [cli]
 
-[cli."config.no_store"]
-side = "config"
-enum = "CliRefusal"
-variant = "NoStore"
-
-[cli."config.retired_setting"]
-side = "config"
-enum = "CliRefusal"
-variant = "RetiredSetting"
-
-[cli."experiment.unknown_request_key"]
-side = "experiment"
-enum = "CliRefusal"
-variant = "UnknownRequestKey"
-
-[cli."experiment.unknown_harness"]
-side = "experiment"
-enum = "CliRefusal"
-variant = "UnknownHarness"
-
-[cli."experiment.unknown_path"]
-side = "experiment"
-enum = "CliRefusal"
-variant = "UnknownFieldPath"
-
-[cli."config.import_rules_invalid"]
-side = "config"
-enum = "CliRefusal"
-variant = "RulesInvalid"
-
-[cli."config.no_plugin_dirs"]
-side = "config"
-enum = "CliRefusal"
-variant = "NoPluginDirs"
-
-[cli."config.no_evaluator_slots"]
-side = "config"
-enum = "CliRefusal"
-variant = "NoEvaluatorSlots"
-
-[cli."config.experiment_unreadable"]
-side = "config"
-enum = "CliRefusal"
-variant = "ExperimentUnreadable"
-
 [cli."config.kill_not_confirmed"]
 side = "config"
 enum = "CliRefusal"
 variant = "KillNotConfirmed"
 
-[cli."config.inspect_target_invalid"]
-side = "config"
-enum = "CliRefusal"
-variant = "InspectTargetInvalid"
-
-[cli."config.no_such_run"]
-side = "config"
-enum = "CliRefusal"
-variant = "NoSuchRun"
-
-[cli."config.ambiguous_run"]
-side = "config"
-enum = "CliRefusal"
-variant = "AmbiguousRun"
-
-[cli."config.run_directory_invalid"]
-side = "config"
-enum = "CliRefusal"
-variant = "RunDirectoryInvalid"
-
-[cli."config.evaluator_invalid"]
-side = "config"
-enum = "CliRefusal"
-variant = "EvaluatorInvalid"
-
-[cli."config.nothing_compared"]
-side = "config"
-enum = "CliRefusal"
-variant = "NothingCompared"
-
 [cli."cli.usage_invalid"]
 side = "config"
 enum = "CliRefusal"
 variant = "UsageInvalid"
+
+[ops]
+
+[ops."config.no_store"]
+side = "config"
+enum = "OpRefusal"
+variant = "NoStore"
+
+[ops."config.retired_setting"]
+side = "config"
+enum = "OpRefusal"
+variant = "RetiredSetting"
+
+[ops."experiment.unknown_request_key"]
+side = "experiment"
+enum = "OpRefusal"
+variant = "UnknownRequestKey"
+
+[ops."experiment.unknown_harness"]
+side = "experiment"
+enum = "OpRefusal"
+variant = "UnknownHarness"
+
+[ops."experiment.unknown_path"]
+side = "experiment"
+enum = "OpRefusal"
+variant = "UnknownFieldPath"
+
+[ops."config.import_rules_invalid"]
+side = "config"
+enum = "OpRefusal"
+variant = "RulesInvalid"
+
+[ops."config.no_plugin_dirs"]
+side = "config"
+enum = "OpRefusal"
+variant = "NoPluginDirs"
+
+[ops."config.no_evaluator_slots"]
+side = "config"
+enum = "OpRefusal"
+variant = "NoEvaluatorSlots"
+
+[ops."config.experiment_unreadable"]
+side = "config"
+enum = "OpRefusal"
+variant = "ExperimentUnreadable"
+
+[ops."config.inspect_target_invalid"]
+side = "config"
+enum = "OpRefusal"
+variant = "InspectTargetInvalid"
+
+[ops."config.no_such_run"]
+side = "config"
+enum = "OpRefusal"
+variant = "NoSuchRun"
+
+[ops."config.ambiguous_run"]
+side = "config"
+enum = "OpRefusal"
+variant = "AmbiguousRun"
+
+[ops."config.run_directory_invalid"]
+side = "config"
+enum = "OpRefusal"
+variant = "RunDirectoryInvalid"
+
+[ops."config.evaluator_invalid"]
+side = "config"
+enum = "OpRefusal"
+variant = "EvaluatorInvalid"
+
+[ops."config.nothing_compared"]
+side = "config"
+enum = "OpRefusal"
+variant = "NothingCompared"
 
 [jobs]
 

@@ -3,6 +3,7 @@
 //! to.
 
 use candler_core::ops::error::OpError;
+use candler_core::ops::refusal::OpRefusal;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -14,7 +15,6 @@ use candler_core::resolve::preflight::Resolver;
 use candler_core::store::Store;
 use candler_schemas::primitives::{FieldPath, NameVersion};
 
-use super::refusal::CliRefusal;
 use crate::Cli;
 
 use candler_core::evaluation::registry::{Registry, register_evaluation_steps};
@@ -101,7 +101,7 @@ pub fn resolved_root(resolution: &Resolution) -> Result<PathBuf, OpError> {
         .and_then(|entry| entry.value())
         .and_then(|value| value.as_value().as_str())
         .map(PathBuf::from)
-        .ok_or_else(|| OpError::refused_by(CliRefusal::NoStore))
+        .ok_or_else(|| OpError::refused_by(OpRefusal::NoStore))
 }
 
 /// The root of the store every verb uses: `explicit` (`--store` or `CANDLER_STORE`), else the
@@ -185,7 +185,7 @@ pub fn check_evaluator_text(flag: &'static str, text: &str) -> Result<(), OpErro
 /// The evaluator `text` names, written as `name@version`.
 fn named_evaluator(flag: &'static str, text: &str) -> Result<NameVersion, OpError> {
     text.parse::<NameVersion>().map_err(|e| {
-        OpError::refused_by(CliRefusal::EvaluatorInvalid {
+        OpError::refused_by(OpRefusal::EvaluatorInvalid {
             flag: flag.to_owned(), // BORROW: the refusal owns the flag
             text: text.to_owned(), // BORROW: the refusal owns the text
             detail: e.to_string(),

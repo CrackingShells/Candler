@@ -8,6 +8,7 @@
 //! as the one document of the call. Ctrl-C stops the job through the guarded `kill` path.
 
 use candler_core::ops::error::OpError;
+use candler_core::ops::refusal::OpRefusal;
 use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -36,7 +37,6 @@ use candler_schemas::refusal::RefusalRecord;
 use serde_json::Value;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
-use super::refusal::CliRefusal;
 use super::run::STORE_ENV;
 use super::{Exit, common, kill};
 use crate::Cli;
@@ -284,10 +284,10 @@ pub async fn run(cli: &Cli, args: &EvaluateArgs) -> Result<Exit, OpError> {
         .map(|project| project.plugin_dirs.clone()) // BORROW: the spec owns its directories
         .unwrap_or_default();
     if plugin_dirs.is_empty() {
-        return Err(OpError::refused_by(CliRefusal::NoPluginDirs));
+        return Err(OpError::refused_by(OpRefusal::NoPluginDirs));
     }
     if config.user.slots_evaluators == Some(0) {
-        return Err(OpError::refused_by(CliRefusal::NoEvaluatorSlots));
+        return Err(OpError::refused_by(OpRefusal::NoEvaluatorSlots));
     }
     let cwd = std::env::current_dir().map_err(|e| OpError::Runtime {
         detail: format!("cannot read the working directory: {e}"),
