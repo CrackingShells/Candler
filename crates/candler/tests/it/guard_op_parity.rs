@@ -644,6 +644,49 @@ async fn kill_prints_the_record_of_the_operation() {
     );
 }
 
+/// Guards: a bad request is refused alike by the library and the verb: one `refusal/1`, which
+/// names the file as the caller gave it, or the pointer into the document when there is one.
+///
+/// Oracle: the record `candler_core::ops::resolve::resolve` returns for the same file; the file
+/// name the test chose and the pointer of the factor it added.
+///
+/// Bite: open the file as given in place of under the caller's directory; drop the file or the
+/// pointer from the verb's record.
+#[tokio::test]
+async fn a_bad_request_is_refused_alike() {
+    let world = cli_run::world();
+    let home = world.work.as_path();
+    let store = home.join("store");
+    let experiment = fs::read_to_string(&world.experiment).expect("the experiment");
+    let unknown = format!("{experiment}\n[[factors]]\npath = \"zzz.other\"\nlevels = [1, 2]\n");
+    for (text, place, named) in [
+        ("replicates = [\n", "file", "bad.toml"),
+        (unknown.as_str(), "path", "/factors/1/path"),
+    ] {
+        fs::write(home.join("bad.toml"), text).expect("the experiment writes");
+        let request = ExperimentRequest {
+            experiment: "bad.toml".into(),
+            overrides: Vec::new(),
+        };
+        let Err(error) = resolve(&context(home, &store), &request).await else {
+            panic!("{place}: the request is bad");
+        };
+        let out = Command::new(env!("CARGO_BIN_EXE_candler"))
+            .current_dir(home)
+            .arg("--store")
+            .arg(&store)
+            .args(["resolve", "bad.toml"])
+            .output()
+            .expect("the binary runs");
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        let printed: Value = serde_json::from_slice(&out.stderr).expect("one record");
+        let returned = serde_json::to_value(error.record()).expect("the record serialises");
+        assert_eq!(printed, returned, "{place}");
+        assert_eq!(printed[place], json!(named), "{printed}");
+    }
+    world.remove();
+}
+
 /// The values the parity row of `run` sets over the world's experiment.
 fn run_sets() -> [(&'static str, String); 2] {
     [
