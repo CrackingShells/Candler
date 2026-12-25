@@ -20,7 +20,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use candler_core::experiment::inputs::{ResolvedInputs, resolve_inputs};
-use candler_core::experiment::request::{ExperimentRequest, refuse_plan};
+use candler_core::experiment::request::{
+    ExperimentRequest, json_of, path_of, refuse_plan, request_settings, requested_harness,
+};
 use candler_core::isolation::docker::DockerCli;
 use candler_core::isolation::driver::DockerDriver as _;
 use candler_core::isolation::image::sidecar_tag;
@@ -31,6 +33,7 @@ use candler_core::jobs::orchestrate::session::EnvSecrets;
 use candler_core::jobs::runtime::detach::{DetachArgs, detach};
 use candler_core::jobs::runtime::launch::{mint_job_id, own_identity, spec_digest};
 use candler_core::resolve::config::{Config, ConfigEnv};
+use candler_core::resolve::foreground::foreground;
 use candler_core::resolve::layers::{FileValues, ResolveInput};
 use candler_core::resolve::reference::PinStore;
 use candler_core::resolve::steps::ground_truth::GroundTruth;
@@ -42,9 +45,6 @@ use candler_schemas::execution::paths;
 use candler_schemas::execution::{ExperimentFile, JobRecord, JobState};
 use candler_schemas::primitives::FieldPath;
 
-use super::preflight::{
-    foreground, json_of, path_of, refused, request_settings, requested_harness,
-};
 use super::{Exit, context, parse_field};
 use crate::drivers;
 
@@ -138,7 +138,8 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
         force,
         ..
     } = args;
-    let cwd = std::env::current_dir().map_err(|e| refused(format!("no working directory: {e}")))?;
+    let cwd = std::env::current_dir()
+        .map_err(|e| OpError::refused(format!("no working directory: {e}")))?;
     let request = ExperimentRequest {
         experiment,
         overrides: fields,

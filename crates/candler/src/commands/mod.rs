@@ -8,7 +8,6 @@ pub mod ingest;
 pub mod inspect;
 pub mod kill;
 pub mod ls;
-pub mod preflight;
 pub mod ps;
 pub mod refusal;
 pub mod resolve;

@@ -19,9 +19,10 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use candler_core::experiment::request::ExperimentRequest;
+use candler_core::experiment::request::{ExperimentRequest, request_settings, requested_harness};
 use candler_core::jobs::orchestrate::session::EnvSecrets;
 use candler_core::resolve::config::{Config, ConfigEnv};
+use candler_core::resolve::foreground::foreground;
 use candler_core::resolve::layers::Resolution;
 use candler_core::resolve::preflight::{ResolveError, StepError, StepReport};
 use candler_core::resolve::steps::gateway::register_gateway_step;
@@ -32,7 +33,6 @@ use candler_core::supervise::{Discard, EventSink, Supervisor};
 use candler_schemas::primitives::FieldPath;
 use candler_schemas::values::{SourceEntry, ValueSource};
 
-use super::preflight::{foreground, request_settings, requested_harness};
 use super::term::Paint;
 use super::{Exit, OutputArgs, context, parse_field};
 use crate::drivers;

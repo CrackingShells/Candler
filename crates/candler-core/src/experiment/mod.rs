@@ -1,4 +1,4 @@
-//! What an experiment file says: its inputs and its budget.
+//! What an experiment file says, its inputs and its budget, and what a caller asks of one.
 
 pub mod inputs;
 pub(crate) mod refusal;

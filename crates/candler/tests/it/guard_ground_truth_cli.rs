@@ -13,7 +13,7 @@ use std::fs;
 /// and refuses, naming the input and the place (the CLI prints the message, not the code), one whose
 /// agent input holds the bytes of an evaluator-only file under another name.
 /// Oracle: hand-written; the canary is a literal string, and the trees are those of the input seam.
-/// Bite: drop the `register_ground_truth` call of `compose_resolver`, and the second row launches.
+/// Bite: drop the `register_ground_truth` call of `foreground`, and the second row launches.
 #[test]
 fn run_refuses_a_copy_and_accepts_a_tree_without_one() {
     let clean = world();

@@ -1,16 +1,22 @@
 //! What a caller asks of an experiment: the file and the values that replace the file's.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::str::FromStr as _;
 
-use candler_schemas::execution::{ExecutionError, ExperimentFile, Level, retired_treatment_form};
+use candler_schemas::execution::paths;
+use candler_schemas::execution::{
+    ExecutionError, ExperimentFile, Level, retired_treatment_form, takes_reference,
+};
 use candler_schemas::primitives::FieldPath;
 use candler_schemas::refusal::pointer_of;
+use candler_schemas::values::JsonValue;
 
 use crate::experiment;
 use crate::ops::error::OpError;
 use crate::ops::refusal::{FieldLocation, OpRefusal};
 use crate::resolve;
-use crate::resolve::layers::Resolution;
+use crate::resolve::layers::{FileValues, Resolution, ResolveInput};
 use crate::resolve::preflight::ResolveError;
 use crate::resolve::steps::env::EnvRefusal;
 use crate::runner::plan::{PlanError, experiment_of};
@@ -155,10 +161,7 @@ fn leaves(
 
 /// Refuses an experiment file that writes a path no path class knows: a key of `[fixed]`, the
 /// `path` of a factor, or a leaf of a table level.
-///
-/// # Errors
-/// [`OpRefusal::UnknownFieldPath`] for the first such path.
-pub fn check_file_paths(file: &ExperimentFile) -> Result<(), OpRefusal> {
+fn check_file_paths(file: &ExperimentFile) -> Result<(), OpRefusal> {
     for path in file.fixed().keys() {
         check_known(path, FieldLocation::Fixed)?;
     }
@@ -187,10 +190,7 @@ pub fn check_file_paths(file: &ExperimentFile) -> Result<(), OpRefusal> {
 
 /// Refuses the `--set` paths that name a retired setting, a key under `request` that no request
 /// setting has, or a path no path class knows.
-///
-/// # Errors
-/// [`OpError::Coded`] for the first such path.
-pub fn check_set_paths(fields: &[(FieldPath, String)]) -> Result<(), OpError> {
+fn check_set_paths(fields: &[(FieldPath, String)]) -> Result<(), OpError> {
     for (path, text) in fields {
         if let Some(form) = retired_treatment_form(path) {
             let held = serde_json::from_str::<serde_json::Value>(text).ok();
@@ -211,10 +211,7 @@ pub fn check_set_paths(fields: &[(FieldPath, String)]) -> Result<(), OpError> {
 }
 
 /// Refuses the first of `paths` that names `env`, which only the `[env]` table sets.
-///
-/// # Errors
-/// [`OpError::Coded`] with [`EnvRefusal::Source`] for the first such path.
-pub fn check_env_source<'a>(paths: impl IntoIterator<Item = &'a FieldPath>) -> Result<(), OpError> {
+fn check_env_source<'a>(paths: impl IntoIterator<Item = &'a FieldPath>) -> Result<(), OpError> {
     paths
         .into_iter()
         .find(|path| EnvRefusal::is_env_path(path))
@@ -225,9 +222,251 @@ pub fn check_env_source<'a>(paths: impl IntoIterator<Item = &'a FieldPath>) -> R
         })
 }
 
+/// The value `text` stands for: JSON when it parses as JSON, else the text itself.
+fn value_of(text: &str) -> Result<JsonValue, OpError> {
+    let json = serde_json::from_str::<serde_json::Value>(text)
+        .unwrap_or_else(|_| serde_json::Value::String(text.to_owned())); // BORROW: the value owns its text
+    JsonValue::new(json).map_err(OpError::refused_by)
+}
+
+/// `value` as the value of a setting.
+///
+/// # Errors
+/// [`OpError`] when it cannot be written as one.
+pub fn json_of<T: serde::Serialize>(value: &T) -> Result<JsonValue, OpError> {
+    let json = serde_json::to_value(value).map_err(|e| OpError::failed("run", e))?;
+    JsonValue::new(json).map_err(OpError::refused_by)
+}
+
+/// The field path `text` writes.
+///
+/// # Errors
+/// [`OpError::Coded`] when `text` is not a field path.
+pub fn path_of(text: &str) -> Result<FieldPath, OpError> {
+    FieldPath::from_str(text).map_err(OpError::refused_by)
+}
+
+/// What the experiment file and the overrides ask for, as the input of a resolution: the file's
+/// fixed values, the setting `request.harness` it names, and the overrides `fields` as explicit
+/// values. A location setting (the build requirements, lock, Dockerfile and context) is relative
+/// to the file's directory `experiment_dir` when the file writes it, and to the working directory
+/// `cwd` when an override gives it; so is the `source` of a reference that an override gives.
+///
+/// # Errors
+/// [`OpError::Coded`] when a value cannot be written as a setting, when the file or an override
+/// names a path no setting has or a retired setting of the treatment, or when `env` is named
+/// outside the `[env]` table.
+pub fn request_settings(
+    file: &ExperimentFile,
+    experiment_dir: &Path,
+    fields: &[(FieldPath, String)],
+    cwd: &Path,
+) -> Result<ResolveInput, OpError> {
+    check_env_source(
+        file.fixed()
+            .keys()
+            .chain(file.factors().iter().map(|factor| &factor.path))
+            .chain(fields.iter().map(|(path, _)| path)),
+    )?;
+    let mut values: BTreeMap<FieldPath, JsonValue> = file
+        .fixed()
+        .iter()
+        .map(|(path, value)| (path.clone(), value.clone())) // BORROW: the input owns its paths and values
+        .collect();
+    if !file.env().is_empty() {
+        values.insert(path_of(paths::ENV)?, json_of(file.env())?);
+    }
+    values.insert(path_of(paths::REQUEST_HARNESS)?, json_of(file.harness())?);
+    let file_values = FileValues::new(values.into_iter().collect())
+        .relative_to(experiment_dir)
+        .map_err(OpError::refused_by)?;
+    let mut input = ResolveInput::new(file.secrets().iter().map(ToString::to_string).collect())
+        .file(file_values);
+    check_file_paths(file).map_err(OpError::refused_by)?;
+    check_set_paths(fields)?;
+    for (path, text) in fields {
+        let mut value = value_of(text)?;
+        if takes_reference(path) {
+            // BORROW: .clone() gives the file values their own path
+            let given = FileValues::new(vec![(path.clone(), value.clone())])
+                .relative_to(cwd)
+                .map_err(OpError::refused_by)?;
+            if let Some((_, resolved)) = given.values.into_iter().next() {
+                value = resolved;
+            }
+        }
+        input = input.explicit(path.clone(), value); // BORROW: the input owns its path
+    }
+    Ok(input)
+}
+
+/// The name of the harness the request asks for: the experiment file's, as an override of
+/// `request.harness` replaces it (an object with a `name`, or the name itself).
+///
+/// # Errors
+/// [`OpError::Refused`] when the request names no harness or a name that is not text.
+pub fn requested_harness(input: &ResolveInput) -> Result<String, OpError> {
+    let whole = path_of(paths::REQUEST_HARNESS)?;
+    let from_value = |value: &JsonValue| match value.as_value() {
+        serde_json::Value::String(name) => Some(name.clone()), // BORROW: the caller owns the name
+        serde_json::Value::Object(map) => map
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned), // BORROW: the caller owns the name
+        serde_json::Value::Null
+        | serde_json::Value::Bool(_)
+        | serde_json::Value::Number(_)
+        | serde_json::Value::Array(_) => None,
+    };
+    let mut name = input
+        .file
+        .as_ref()
+        .and_then(|file| file.values.iter().rev().find(|(path, _)| *path == whole))
+        .and_then(|(_, value)| from_value(value));
+    for (path, value) in &input.explicit {
+        if *path == whole {
+            name = from_value(value);
+        }
+    }
+    name.ok_or_else(|| OpError::refused("`request.harness` names no harness"))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::ExperimentRequest;
+    use std::path::Path;
+
+    use candler_schemas::execution::ExperimentFile;
+    use candler_schemas::primitives::FieldPath;
+    use candler_schemas::values::JsonValue;
+
+    use super::{ExperimentRequest, request_settings};
+    use crate::ops::error::OpError;
+    use crate::resolve::layers::ResolveInput;
+
+    fn file(fixed: &str) -> ExperimentFile {
+        let text = format!(
+            "schema = \"experiment/1\"\nreplicates = 3\n{fixed}\n[budget.per_run]\nwall_s = 5\n\n[harness]\nname = \"h\"\n"
+        );
+        ExperimentFile::from_toml_str(&text).expect("an experiment file")
+    }
+
+    fn settings(file: &ExperimentFile, set: &[&str]) -> Result<ResolveInput, OpError> {
+        let fields: Vec<(FieldPath, String)> = set
+            .iter()
+            .map(|text| {
+                let (path, value) = text.split_once('=').expect("key=value");
+                (path.parse().expect("a field path"), value.to_owned())
+            })
+            .collect();
+        request_settings(file, Path::new("/work"), &fields, Path::new("/work"))
+    }
+
+    /// Guards: an experiment file without an `env` table gives the resolution no `env` value, so
+    /// it resolves, and hashes, as before; a file with one gives exactly one `env` value, the
+    /// table as written.
+    /// Oracle: the paths and the table are written by hand.
+    /// Bite: an empty `env` value written for a file that has no table.
+    #[test]
+    fn env_is_a_value_only_when_the_file_has_a_table() {
+        let paths_of = |input: &ResolveInput| -> Vec<String> {
+            input
+                .file
+                .iter()
+                .flat_map(|values| values.values.iter())
+                .map(|(path, _)| path.to_string())
+                .collect()
+        };
+        let plain = settings(&file(""), &[]).expect("an input");
+        assert!(!paths_of(&plain).iter().any(|path| path == "env"));
+        let with = settings(&file("[env]\nTOOL_MODE = \"fast\"\n"), &[]).expect("an input");
+        assert_eq!(
+            paths_of(&with).iter().filter(|path| *path == "env").count(),
+            1
+        );
+        let table = with
+            .file
+            .iter()
+            .flat_map(|values| values.values.iter())
+            .find(|(path, _)| path.as_str() == "env")
+            .map(|(_, value)| value.as_value().clone());
+        assert_eq!(table, Some(serde_json::json!({"TOOL_MODE": "fast"})));
+    }
+
+    /// Guards: the `[env]` table is the only source of `env`: a `[fixed]` key, a factor and a
+    /// `--set` that name the path `env` are each refused, and the refusal names `env`.
+    /// Oracle: the three spellings are written by hand; the word `env` is the key's own path.
+    /// Bite: dropping any one of the three checks, which lets that channel write the table.
+    #[test]
+    fn env_has_one_source() {
+        let fixed = file("[fixed]\nenv = \"x\"\n");
+        let factor = file("[[factors]]\npath = \"env\"\nlevels = [\"a\", \"b\"]\n");
+        let plain = file("");
+        let cases = [
+            ("fixed", settings(&fixed, &[])),
+            ("factor", settings(&factor, &[])),
+            ("set", settings(&plain, &["env=x"])),
+            (
+                "dotted",
+                settings(
+                    &file(
+                        "[fixed.env]
+x = \"y\"
+",
+                    ),
+                    &[],
+                ),
+            ),
+        ];
+        for (channel, outcome) in cases {
+            let error = outcome.expect_err(channel);
+            assert!(
+                error.to_string().contains("outside the `[env]` table"),
+                "{channel}: {error}"
+            );
+        }
+    }
+
+    /// Guards: a reference that `--set` gives is read against the working directory, as the one
+    /// `source` of a `[fixed]` reference is read against the file's directory: the two spellings
+    /// of one directory reach the resolver as one absolute source, so they give one pin.
+    /// Oracle: the working directory is `/work` and the file's directory is `/work/study`; the
+    /// directory is written by hand as `shared` from the first and `../shared` from the second.
+    /// Bite: leave the `--set` value as written, and its source stays `shared`.
+    #[test]
+    fn a_set_reference_and_a_file_reference_read_one_directory() {
+        let fixed = file("[fixed]\n\"skills.demo\" = {source = \"../shared\"}\n");
+        let fields = vec![(
+            "skills.demo".parse().expect("a field path"),
+            "{\"source\": \"shared\"}".to_owned(),
+        )];
+        let input = request_settings(
+            &fixed,
+            Path::new("/work/study"),
+            &fields,
+            Path::new("/work"),
+        )
+        .expect("an input");
+        let source_of = |values: &[(FieldPath, JsonValue)]| {
+            values
+                .iter()
+                .find(|(path, _)| path.as_str() == "skills.demo")
+                .map(|(_, value)| value.as_value()["source"].clone())
+        };
+        let from_file = input
+            .file
+            .iter()
+            .flat_map(|file| file.values.iter())
+            .cloned()
+            .collect::<Vec<_>>();
+        assert_eq!(
+            source_of(&from_file),
+            Some(serde_json::json!("/work/shared"))
+        );
+        assert_eq!(
+            source_of(&input.explicit),
+            Some(serde_json::json!("/work/shared"))
+        );
+    }
 
     /// Guards: a relative experiment path is read under the caller's working directory, not the
     /// process's, and the directory answered is the one the file is in.
