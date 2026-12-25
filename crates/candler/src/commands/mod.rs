@@ -1,7 +1,6 @@
 //! The verbs of the `candler` binary, one file each, and what they share.
 
 pub mod analyze;
-pub mod common;
 pub mod diff;
 pub mod evaluate;
 pub mod ingest;
@@ -23,7 +22,9 @@ use std::sync::Arc;
 
 use candler_core::ops::context::Context;
 use candler_core::ops::error::OpError;
-use candler_schemas::primitives::FieldPath;
+use candler_core::supervise::EventSink;
+use candler_schemas::execution::EventPayload;
+use candler_schemas::primitives::{FieldPath, RunKey};
 
 use crate::drivers;
 
@@ -42,8 +43,23 @@ pub fn context(verb: &'static str, store: Option<&Path>) -> Result<Context, OpEr
     context.store = store.map(PathBuf::from);
     context.eval_infra = supervise::eval_infra();
     // TRAIT_OBJECT: the core takes any sink
-    context.sink = Arc::new(common::StderrSink);
+    context.sink = Arc::new(StderrSink);
     Ok(context)
+}
+
+/// The sink the supervisor reports to: one JSON line per event on stderr.
+#[derive(Debug, Default, Clone, Copy)]
+struct StderrSink;
+
+impl EventSink for StderrSink {
+    fn emit(&self, run: Option<&RunKey>, payload: EventPayload) {
+        if let Ok(line) = serde_json::to_string(&payload) {
+            match run {
+                Some(run) => eprintln!("candler: event {run} {line}"),
+                None => eprintln!("candler: event {line}"),
+            }
+        }
+    }
 }
 
 /// Reads `PATH=VALUE` from the command line.

@@ -11,6 +11,7 @@ mod drivers;
 mod contract_pages;
 mod guard_analyze;
 mod guard_analyze_golden;
+mod guard_api_only;
 mod guard_cli;
 mod guard_cli_e2e;
 mod guard_cli_evaluate;

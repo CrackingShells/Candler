@@ -15,6 +15,20 @@ const VERB: &str = "ps";
 /// A job whose supervisor was lost is recovered on the way, which writes to the store. A row that
 /// could not be read or recovered is in the record, and the outcome then carries a failure.
 ///
+/// ```no_run
+/// # use candler_core::ops::context::Context;
+/// use candler_core::ops::list_jobs::list_jobs;
+/// # async fn example(context: &Context) -> Result<(), Box<dyn std::error::Error>> {
+/// let outcome = list_jobs(context).await?;
+/// println!("{}", serde_json::to_string(&outcome.record)?);
+/// // what failed comes beside the record of what was done
+/// if let Some(error) = outcome.error {
+///     return Err(error.into());
+/// }
+/// # Ok(())
+/// # }
+/// ```
+///
 /// # Errors
 /// The errors of [`Context::store_root`], and [`OpError::Failed`] when `jobs/` cannot be listed.
 pub async fn list_jobs(context: &Context) -> Result<Outcome<JobList>, OpError> {

@@ -34,6 +34,18 @@ pub struct AnalyzeOptions {
 
 /// The report of one evaluator.
 ///
+/// ```no_run
+/// use candler_core::ops::analyze::{AnalyzeOptions, analyze};
+/// # use candler_core::ops::context::Context;
+/// # async fn example(context: &Context) -> Result<(), Box<dyn std::error::Error>> {
+/// let mut options = AnalyzeOptions::default();
+/// options.evaluator = Some("2.0.0".to_owned());
+/// let report = analyze(context, &options).await?;
+/// println!("{}", serde_json::to_string(&report)?);
+/// # Ok(())
+/// # }
+/// ```
+///
 /// # Errors
 /// [`OpError::Coded`] when the evaluator cannot be chosen, when the experiment file cannot be read,
 /// when the treatment records disagree with each other or with it and when no store is named, and

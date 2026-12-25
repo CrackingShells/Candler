@@ -36,6 +36,22 @@ const VERB: &str = "run";
 /// accepts the differences the plan finds against the stored runs. The supervisor is given the
 /// secrets the experiment declares and a fixed set of the caller's variables, and no other.
 ///
+/// ```no_run
+/// use candler_core::experiment::request::ExperimentRequest;
+/// # use candler_core::ops::context::Context;
+/// use candler_core::ops::run::run;
+/// # async fn example(context: &Context) -> Result<(), Box<dyn std::error::Error>> {
+/// let request = ExperimentRequest {
+///     experiment: "experiments/first.toml".into(),
+///     overrides: Vec::new(),
+/// };
+/// let force = false;
+/// let started = run(context, &request, force).await?;
+/// println!("{}", started.job);
+/// # Ok(())
+/// # }
+/// ```
+///
 /// # Errors
 /// [`OpError::Coded`] when the experiment cannot be resolved or planned, [`OpError::Failed`]
 /// when the configuration, docker, the store or the supervisor fails, and [`OpError::Runtime`]

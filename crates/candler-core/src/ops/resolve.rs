@@ -42,6 +42,25 @@ const VERB: &str = "resolve";
 /// The values are those of the first tuple of reference-factor levels; the settings are the same
 /// under every tuple. [`Context::store`], when set, is the explicit value of `store.root`.
 ///
+/// ```no_run
+/// use candler_core::experiment::request::ExperimentRequest;
+/// # use candler_core::ops::context::Context;
+/// use candler_core::ops::resolve::resolve;
+/// # async fn example(context: &Context) -> Result<(), Box<dyn std::error::Error>> {
+/// let request = ExperimentRequest {
+///     experiment: "experiments/first.toml".into(),
+///     overrides: vec![("replicates".parse()?, "3".to_owned())],
+/// };
+/// let outcome = resolve(context, &request).await?;
+/// println!("{}", serde_json::to_string(&outcome.record)?);
+/// // what failed comes beside the record of what was done
+/// if let Some(error) = outcome.error {
+///     return Err(error.into());
+/// }
+/// # Ok(())
+/// # }
+/// ```
+///
 /// # Errors
 /// [`OpError::Coded`] when the file or an override is refused, when the harness is unknown, when
 /// no store is named and when a cell is refused, and [`OpError::Failed`] when the configuration

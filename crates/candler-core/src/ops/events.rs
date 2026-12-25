@@ -39,6 +39,20 @@ impl Events {
 /// The events of the job `id`: those its log holds, or, with `follow`, every one until the job
 /// ends. Nothing is read before [`Events::next`].
 ///
+/// ```no_run
+/// # use candler_core::ops::context::Context;
+/// use candler_core::ops::events::events;
+/// use candler_schemas::primitives::JobId;
+/// # async fn example(context: &Context, job: &JobId) -> Result<(), Box<dyn std::error::Error>> {
+/// let follow = true;
+/// let mut log = events(context, job, follow).await?;
+/// while let Some(batch) = log.next().await? {
+///     println!("{} events", batch.len());
+/// }
+/// # Ok(())
+/// # }
+/// ```
+///
 /// # Errors
 /// The errors of [`Context::store_root`], and [`OpError::Failed`] when the store holds no such
 /// job or its log cannot be opened.

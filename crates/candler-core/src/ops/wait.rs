@@ -37,6 +37,17 @@ impl WaitError {
 /// recovers it again. A job whose supervisor never logged `job.started` never ends, so a caller
 /// that may name one bounds the wait.
 ///
+/// ```no_run
+/// # use candler_core::ops::context::Context;
+/// use candler_core::ops::wait::wait;
+/// use candler_schemas::primitives::JobId;
+/// # async fn example(context: &Context, job: &JobId) -> Result<(), Box<dyn std::error::Error>> {
+/// let waited = wait(context, job).await?;
+/// println!("{:?}", waited.end);
+/// # Ok(())
+/// # }
+/// ```
+///
 /// # Errors
 /// The errors of [`Context::store_root`], and [`OpError::Failed`] when the store holds no such
 /// job, it cannot be read or its recovery fails.

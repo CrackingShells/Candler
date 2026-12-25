@@ -49,6 +49,19 @@ pub struct PreparedEvaluation {
 /// else the runs whose keys match the glob `runs` when one is given, else the runs with no
 /// complete outcome set. A `job` wins over `runs`. No job is made.
 ///
+/// ```no_run
+/// # use candler_core::ops::context::Context;
+/// use candler_core::ops::evaluate::{prepare, start};
+/// use std::path::Path;
+/// # async fn example(context: &Context) -> Result<(), Box<dyn std::error::Error>> {
+/// let (job, runs) = (None, None);
+/// let prepared = prepare(context, Path::new("suites/first.toml"), job, runs).await?;
+/// let started = start(context, prepared).await?;
+/// println!("{}", started.job);
+/// # Ok(())
+/// # }
+/// ```
+///
 /// # Errors
 /// [`OpError::Coded`] when no plug-in directory is configured, no evaluator slot exists or no
 /// store is named, [`OpError::Refused`] when the job named by `job` started no run, and
@@ -125,6 +138,16 @@ pub async fn prepare(
 /// Starts the job of `prepared`, whose supervisor is given the caller's whole environment, so that
 /// the evaluators inherit it.
 ///
+/// ```no_run
+/// # use candler_core::ops::context::Context;
+/// use candler_core::ops::evaluate::{PreparedEvaluation, start};
+/// # async fn example(context: &Context, prepared: PreparedEvaluation) -> Result<(), Box<dyn std::error::Error>> {
+/// let started = start(context, prepared).await?;
+/// println!("{}", started.job);
+/// # Ok(())
+/// # }
+/// ```
+///
 /// # Errors
 /// [`OpError::Failed`] when the job's directory cannot be made or its supervisor does not start,
 /// and [`OpError::Runtime`] when the task that starts it is lost.
@@ -137,6 +160,23 @@ pub async fn start(context: &Context, prepared: PreparedEvaluation) -> Result<Jo
 
 /// The report of the job `id` that ended as `waited` says. A report in which requests failed
 /// comes with the failure that counts them.
+///
+/// ```no_run
+/// # use candler_core::ops::context::Context;
+/// use candler_core::ops::evaluate::report;
+/// use candler_core::ops::wait::wait;
+/// use candler_schemas::primitives::JobId;
+/// # async fn example(context: &Context, job: &JobId) -> Result<(), Box<dyn std::error::Error>> {
+/// let waited = wait(context, job).await?;
+/// let outcome = report(context, job, waited).await?;
+/// println!("{}", outcome.record.job);
+/// // what failed comes beside the record of what was done
+/// if let Some(error) = outcome.error {
+///     return Err(error.into());
+/// }
+/// # Ok(())
+/// # }
+/// ```
 ///
 /// # Errors
 /// The errors of [`Context::store_root`]; [`OpError::Runtime`] when the job was killed;
