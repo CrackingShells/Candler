@@ -5,7 +5,6 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use super::events::Silent;
 use candler_core::experiment::inputs::InputFiles;
 use candler_core::isolation::image::{
     BuildSetting, ImageError, ImageService, LockDigest, LockRequest,
@@ -18,6 +17,7 @@ use candler_core::resolve::reference::PinStore;
 use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep};
 use candler_core::resolve::steps::{ExecutionServices, register_execution_steps};
 use candler_core::runner::references::{Resolved, resolve_each};
+use candler_core::supervise::Discard;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::InputEntry;
 use candler_schemas::execution::{ExperimentFile, ReferencePin};
@@ -113,7 +113,7 @@ pub use super::hostports::hostports;
 #[must_use]
 pub fn fresh_pins() -> Arc<PinStore> {
     // TRAIT_OBJECT: the supervisor reports to no job
-    let sink: Arc<dyn EventSink> = Arc::new(Silent);
+    let sink: Arc<dyn EventSink> = Arc::new(Discard);
     Arc::new(PinStore::new(Arc::new(Supervisor::new(sink))))
 }
 
@@ -162,7 +162,7 @@ pub fn production(
     session_capable: bool,
 ) -> Resolver {
     let services = ExecutionServices {
-        supervisor: Arc::new(Supervisor::new(Arc::new(Silent))),
+        supervisor: Arc::new(Supervisor::new(Arc::new(Discard))),
         pins: Arc::clone(pins),
         images,
         harness_supported: semver::VersionReq::STAR,

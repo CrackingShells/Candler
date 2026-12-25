@@ -97,6 +97,14 @@ pub trait EventSink: Send + Sync {
     fn emit(&self, run: Option<&RunKey>, payload: EventPayload);
 }
 
+/// A sink that drops every event: what it would report belongs to no job's log.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Discard;
+
+impl EventSink for Discard {
+    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
+}
+
 /// Spawns children, stops them and reaps them, reporting to an [`EventSink`].
 pub struct Supervisor {
     // TRAIT_OBJECT: the sink is chosen by the job runner and by tests

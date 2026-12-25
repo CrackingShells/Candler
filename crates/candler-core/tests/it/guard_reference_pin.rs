@@ -21,19 +21,19 @@ use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep};
 use candler_core::resolve::steps::reference_pin::ReferenceRefusal;
 use candler_core::resolve::steps::{ExecutionServices, register_execution_steps};
 use candler_core::runner::references::{Resolved, resolve_each};
+use candler_core::supervise::Discard;
 use candler_core::supervise::{EventSink, Supervisor};
 use candler_schemas::execution::{Comparable, ExperimentFile};
 use candler_schemas::primitives::{Digest, FieldPath, NameToken};
 use candler_schemas::refusal::Refusal;
 use candler_schemas::values::{JsonValue, ResolvedValue};
-use candler_test_core::fakes::events::Silent;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use std::sync::Mutex;
 
 fn supervisor() -> Arc<Supervisor> {
     // TRAIT_OBJECT: the supervisor reports to no job
-    let sink: Arc<dyn EventSink> = Arc::new(Silent);
+    let sink: Arc<dyn EventSink> = Arc::new(Discard);
     Arc::new(Supervisor::new(sink))
 }
 

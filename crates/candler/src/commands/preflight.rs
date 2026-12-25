@@ -21,12 +21,12 @@ use candler_core::resolve::steps::env::EnvRefusal;
 use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep};
 use candler_core::resolve::steps::{ExecutionServices, register_execution_steps};
 use candler_core::runner::plan::{PlanError, experiment_of};
-use candler_core::supervise::{EventSink, Supervisor};
+use candler_core::supervise::{Discard, EventSink, Supervisor};
 use candler_schemas::execution::paths;
 use candler_schemas::execution::{
-    EventPayload, ExecutionError, ExperimentFile, Level, retired_treatment_form, takes_reference,
+    ExecutionError, ExperimentFile, Level, retired_treatment_form, takes_reference,
 };
-use candler_schemas::primitives::{FieldPath, RunKey};
+use candler_schemas::primitives::FieldPath;
 use candler_schemas::refusal::pointer_of;
 use candler_schemas::values::JsonValue;
 
@@ -35,13 +35,6 @@ use candler_harness::spec::AgentSetting;
 
 /// The path of the setting the `source` of a reference replaces; `--set` refuses it by name.
 const RETIRED_TREATMENT_SOURCE: &str = concat!("request.", "treatment_source");
-
-/// An event sink that drops what it is given: the foreground checks belong to no job.
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
 
 /// A refusal of the request.
 pub(crate) fn refused(reason: impl Into<String>) -> OpError {
@@ -347,7 +340,7 @@ pub(crate) fn foreground(
     let control = layout::control_dir(root);
     std::fs::create_dir_all(&control).map_err(|e| OpError::failed("run", e))?;
     // TRAIT_OBJECT: the foreground checks belong to no job and report no event
-    let sink: Arc<dyn EventSink> = Arc::new(Silent);
+    let sink: Arc<dyn EventSink> = Arc::new(Discard);
     let supervisor = Arc::new(Supervisor::new(sink));
     let env = ClientEnv::from_process();
     let cli = DockerCli::new(Arc::clone(&supervisor), env.clone(), control)

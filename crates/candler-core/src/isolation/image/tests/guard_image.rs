@@ -9,7 +9,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::test_support::events::Silent;
+use crate::supervise::Discard;
 use candler_core::isolation::docker::{ClientEnv, DockerCli};
 use candler_core::isolation::image::{
     BuildSetting, DockerImageService, ImageAssets, ImageService, LockDigest, PackageProbe,
@@ -107,7 +107,7 @@ impl Rig {
             ),
         );
         // TRAIT_OBJECT: the supervisor takes its sink as a trait object
-        let sink: Arc<dyn EventSink> = Arc::new(Silent);
+        let sink: Arc<dyn EventSink> = Arc::new(Discard);
         let supervisor = Arc::new(Supervisor::new(sink));
         let env = ClientEnv::from_process();
         let cli = DockerCli::with_binary(

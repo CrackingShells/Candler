@@ -33,9 +33,9 @@ use crate::resolve::reference::PinStore;
 use crate::runner::Runtime;
 use crate::runner::evidence::provenance::EvalInfra;
 use crate::store::Store;
+use crate::supervise::Discard;
 use crate::supervise::{EventSink, Supervisor};
 use crate::test_support::docker::{docker, image_id, random_job};
-use crate::test_support::events::Silent;
 
 /// The build context of the gateway sidecar.
 const SIDECAR_CONTEXT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/docker/gateway");
@@ -70,7 +70,7 @@ impl World {
             std::fs::create_dir_all(sub).expect("a directory");
         }
         // TRAIT_OBJECT: the supervisor takes its sink as a trait object
-        let sink: Arc<dyn EventSink> = Arc::new(Silent);
+        let sink: Arc<dyn EventSink> = Arc::new(Discard);
         let supervisor = Arc::new(Supervisor::new(Arc::clone(&sink)));
         let env = ClientEnv::from_process();
         let cli = DockerCli::new(Arc::clone(&supervisor), env.clone(), records) // BORROW: .clone() gives the client its own environment

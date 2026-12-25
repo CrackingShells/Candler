@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use candler_schemas::execution::{Comparable, EventPayload, JobRecord, JobState, SecretPresence};
+use candler_schemas::execution::{Comparable, JobRecord, JobState, SecretPresence};
 use candler_schemas::primitives::{Digest, JobId, RunKey};
 use candler_schemas::values::SourceEntry;
 use futures::future::BoxFuture;
@@ -49,7 +49,7 @@ use crate::runner::exec::{CellRun, exec_run};
 use crate::runner::plan::RunPlan;
 use crate::runner::{JobMeter, RunControl, Runtime};
 use crate::store::Store;
-use crate::supervise::EventSink;
+use crate::supervise::Discard;
 use crate::supervise::signal::control_marker;
 
 use super::session::OrchestrateError;
@@ -488,13 +488,6 @@ impl SecretSource for Fixed {
     }
 }
 
-/// Discards every event: a control belongs to no job's log.
-struct NullSink;
-
-impl EventSink for NullSink {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-}
-
 /// Polls `check` until it gives a value, for at most [`WAIT`]; none when it never does.
 async fn wait_for<T, F, Fut>(mut check: F) -> Option<T>
 where
@@ -655,7 +648,7 @@ impl DockerControlRunner {
         let mut crt = Runtime {
             supervisor: Arc::clone(&rt.supervisor),
             store: store.clone(), // BORROW: the runtime owns its handle on the store
-            sink: Arc::new(NullSink),
+            sink: Arc::new(Discard),
             slots: rt.slots.clone(), // BORROW: the control takes a slot of the job's own
             docker: Arc::clone(&docker),
             isolation: None,

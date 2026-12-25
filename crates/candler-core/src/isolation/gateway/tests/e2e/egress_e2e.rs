@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::test_support::events::Silent;
+use crate::supervise::Discard;
 use candler_core::isolation::docker::{ClientEnv, DockerCli as DockerClient};
 use candler_core::isolation::gateway::{
     ChildRecorder, DockerGateway, Gateway, GatewayStart, SecretError, SecretSource, SecretValue,
@@ -500,7 +500,7 @@ async fn egress_allowlist_holds_on_a_real_daemon() {
     let rig = made.labels[0].clone();
     let experiment: Digest = EXPERIMENT.parse().expect("a digest");
     let run: RunKey = format!("{CELL_HEX}-r1-a1").parse().expect("a run key");
-    let sink_events: Arc<dyn EventSink> = Arc::new(Silent);
+    let sink_events: Arc<dyn EventSink> = Arc::new(Discard);
     let sup = Arc::new(Supervisor::new(sink_events));
     let cli = DockerClient::new(Arc::clone(&sup), ClientEnv::from_process(), dir.clone())
         .expect("a docker client");

@@ -29,9 +29,9 @@ use candler_core::resolve::steps::gateway::register_gateway_step;
 use candler_core::resolve::steps::secrets::register_secret_step;
 use candler_core::runner::plan::{Levels, check_cells};
 use candler_core::runner::references::resolve_each;
-use candler_core::supervise::{EventSink, Supervisor};
-use candler_schemas::execution::{EventPayload, ExperimentFile};
-use candler_schemas::primitives::{FieldPath, RunKey};
+use candler_core::supervise::{Discard, EventSink, Supervisor};
+use candler_schemas::execution::ExperimentFile;
+use candler_schemas::primitives::FieldPath;
 use candler_schemas::values::{SourceEntry, ValueSource};
 
 use super::preflight::{check_factors, foreground, request_settings, requested_harness};
@@ -59,13 +59,6 @@ fn parse_field(text: &str) -> Result<(FieldPath, String), String> {
     };
     let path = FieldPath::from_str(path).map_err(|e| e.to_string())?;
     Ok((path, value.to_owned())) // BORROW: the argument owns its value
-}
-
-/// An event sink that drops what it is given: a resolution belongs to no job.
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
 }
 
 /// One failure of the verb: the check id and what was found.
@@ -264,7 +257,7 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
     )?;
     let supervisor = {
         // TRAIT_OBJECT: the check belongs to no job and reports no event
-        let sink: Arc<dyn EventSink> = Arc::new(Silent);
+        let sink: Arc<dyn EventSink> = Arc::new(Discard);
         Arc::new(Supervisor::new(sink))
     };
     let present = EnvSecrets::new(file.secrets()).present();
