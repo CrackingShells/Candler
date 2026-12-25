@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 use super::ps::{describe_recovery, end_text};
 use super::refusal::CliRefusal;
-use super::{Exit, common};
+use super::{Exit, context};
 
 /// The arguments of `candler kill`.
 #[derive(Debug, clap::Args)]
@@ -218,7 +218,7 @@ pub async fn kill(
         verb: "kill",
         source: Box::new(error),
     };
-    let root = common::store_root("kill", store).await?;
+    let root = context("kill", store)?.store_root("kill").await?;
     let names = targets(args, &root.join("jobs"))?;
     if !args.yes {
         // Off a terminal the question cannot be answered, so the verb is refused before any line

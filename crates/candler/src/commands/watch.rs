@@ -17,7 +17,7 @@ use candler_schemas::execution::EventPayload;
 use candler_schemas::primitives::{JobId, RunKey};
 
 use super::term::Paint;
-use super::{Exit, OutputArgs, common};
+use super::{Exit, OutputArgs, context};
 
 /// How often the log is read for new events.
 const POLL: Duration = Duration::from_millis(200);
@@ -170,7 +170,7 @@ pub async fn follow(
     } else {
         Mode::Json
     };
-    let root = common::store_root("watch", store).await?;
+    let root = context("watch", store)?.store_root("watch").await?;
     let dir = JobDir::open(&StoreLayout::new(&root), &args.id)
         .map_err(|e| OpError::failed("watch", e))?;
     let events = JobEvents::open(&dir).map_err(|e| OpError::failed("watch", e))?;

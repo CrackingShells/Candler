@@ -28,7 +28,7 @@ use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{JobId, RunKey};
 use serde_json::Value;
 
-use super::{Exit, OutputArgs, common, ps, write_record};
+use super::{Exit, OutputArgs, context, ps, write_record};
 use crate::Cli;
 
 /// How many candidates an ambiguous key prefix lists.
@@ -128,7 +128,9 @@ pub async fn resolve_target(cli: &Cli, target: &str) -> Result<Target, OpError> 
             target: target.to_owned(), // BORROW: the refusal owns the target
         }));
     }
-    let store = common::open_store("inspect", cli).await?;
+    let store = context("inspect", cli.store.as_deref())?
+        .open_store("inspect")
+        .await?;
     if let Some(id) = job
         && store.layout().job_dir(&id).is_dir()
     {

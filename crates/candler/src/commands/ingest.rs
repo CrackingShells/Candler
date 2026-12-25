@@ -18,7 +18,7 @@ use candler_schemas::primitives::{Digest, FieldPath, FormatError, Name, NameToke
 use regex::Regex;
 use serde::Deserialize;
 
-use super::{Exit, common, write_record};
+use super::{Exit, context, write_record};
 use crate::Cli;
 use crate::drivers;
 use candler_schemas::listing::{IngestReport, IngestReportTag, IngestSkipped};
@@ -201,7 +201,9 @@ async fn run_folders(cli: &Cli, args: &IngestArgs, rules: &Path) -> Result<Exit,
     let (loaded, harness) = load_rules(rules)?;
     check_reader(harness.as_str()).map_err(|e| e.with_file(rules))?; // BORROW: explicit .as_str()
     let rules = loaded;
-    let root = common::store_root("import", cli.store.as_deref()).await?;
+    let root = context("import", cli.store.as_deref())?
+        .store_root("import")
+        .await?;
     let store = Store::init(root.as_path()).map_err(|e| OpError::failed("import", e))?; // BORROW: explicit .as_path()
     let factory: Box<ReaderFactory> = Box::new(|name| drivers::builtin().reader(name));
     for folder in &args.paths {
@@ -234,7 +236,9 @@ async fn run_traces(cli: &Cli, args: &IngestArgs) -> Result<Exit, OpError> {
     for name in &registry.names() {
         check_reader(name.as_str())?; // BORROW: explicit .as_str()
     }
-    let root = common::store_root("ingest", cli.store.as_deref()).await?;
+    let root = context("ingest", cli.store.as_deref())?
+        .store_root("ingest")
+        .await?;
     let store = Store::init(root.as_path()).map_err(|e| OpError::failed("ingest", e))?; // BORROW: explicit .as_path()
     let (mut created, mut existing) = (0_u64, 0_u64);
     let mut skipped: Vec<IngestSkipped> = Vec::new();

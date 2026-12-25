@@ -36,7 +36,7 @@ use candler_schemas::values::{SourceEntry, ValueSource};
 
 use super::preflight::{check_factors, foreground, request_settings, requested_harness};
 use super::term::Paint;
-use super::{Exit, OutputArgs, common};
+use super::{Exit, OutputArgs, context};
 use crate::drivers;
 
 /// The arguments of `candler resolve`.
@@ -231,7 +231,7 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
         .join(&experiment)
         .parent()
         .map_or_else(|| cwd.clone(), Path::to_path_buf); // BORROW: the directory is owned
-    let root = common::store_root("resolve", store).await?;
+    let root = context("resolve", store)?.store_root("resolve").await?;
     let config = Arc::new(
         Config::load(&cwd, &ConfigEnv::from_process())
             .map_err(|e| OpError::failed("resolve", e))?,

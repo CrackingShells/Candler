@@ -7,6 +7,7 @@ use candler_schemas::outcome::{OutcomeRecord, Status};
 use candler_schemas::primitives::{Digest, ExpectationId, NameVersion, RunKey};
 
 use super::fields::FourFields;
+use crate::store::{Store, StoreError};
 
 /// The I4 key of an outcome: the evaluator, the run, the expectation, the digest of the context
 /// the evaluator received and the digest of the suite entry it was given.
@@ -138,6 +139,18 @@ impl Selection {
 /// Reports whether `a` and `b` are records of one evaluator, run and expectation.
 fn same_outcome(a: &OutcomeRecord, b: &OutcomeRecord) -> bool {
     a.evaluator() == b.evaluator() && a.run() == b.run() && a.expectation_id() == b.expectation_id()
+}
+
+/// The selection over every outcome record the store holds.
+///
+/// # Errors
+/// Returns [`StoreError`] when the runs or an outcome file cannot be read.
+pub fn read_selection(store: &Store) -> Result<Selection, StoreError> {
+    let mut records = Vec::new();
+    for entry in store.runs()? {
+        records.extend(store.run_outcomes(&entry.key)?);
+    }
+    Ok(select(records))
 }
 
 /// Selects the current record under each I4 key and flags every change under one key.

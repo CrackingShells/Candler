@@ -47,7 +47,7 @@ use super::preflight::{
     check_factors, foreground, json_of, path_of, refuse_plan, refused, request_settings,
     requested_harness,
 };
-use super::{Exit, common};
+use super::{Exit, context};
 use crate::drivers;
 
 /// The environment variable that tells the supervisor which store the launcher used. The
@@ -173,7 +173,7 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
         .join(&experiment)
         .parent()
         .map_or_else(|| cwd.clone(), Path::to_path_buf); // BORROW: the directory is owned
-    let root = common::store_root("run", store).await?;
+    let root = context("run", store)?.store_root("run").await?;
     let store = Store::init(&root).map_err(|e| OpError::failed("run", e))?;
     let config = Arc::new(
         Config::load(&cwd, &ConfigEnv::from_process()).map_err(|e| OpError::failed("run", e))?,

@@ -4,8 +4,12 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::resolve::config::{Config, ConfigEnv};
+use crate::resolve::preflight::Resolver;
+use crate::resolve::store_root::{resolve_with_store, resolved_root};
 use crate::runner::evidence::provenance::EvalInfra;
 use crate::runner::harnesses::Harnesses;
+use crate::store::Store;
 use crate::supervise::{Discard, EventSink};
 
 use super::error::OpError;
@@ -51,6 +55,40 @@ impl Context {
             // TRAIT_OBJECT: the caller chooses the sink
             sink: Arc::new(Discard),
         }
+    }
+
+    /// The configuration found from the working directory and the process environment.
+    ///
+    /// # Errors
+    /// [`OpError::Failed`] for `verb` when a configuration file is unreadable.
+    pub fn config(&self, verb: &'static str) -> Result<Arc<Config>, OpError> {
+        Config::load(&self.cwd, &ConfigEnv::from_process())
+            .map(Arc::new)
+            .map_err(|e| OpError::failed(verb, e))
+    }
+
+    /// The root of the store every operation uses, found with no preflight step.
+    ///
+    /// # Errors
+    /// The errors of [`Context::config`], [`OpError::Failed`] when the values cannot be layered,
+    /// and [`OpError::Coded`] when no store is named.
+    pub async fn store_root(&self, verb: &'static str) -> Result<PathBuf, OpError> {
+        let config = self.config(verb)?;
+        let resolver = Resolver::new(Arc::clone(&config));
+        let resolution = resolve_with_store(self.store.as_deref(), &config, &resolver)
+            .await
+            .map_err(|e| OpError::failed(verb, e))?;
+        resolved_root(&resolution).map_err(OpError::refused_by)
+    }
+
+    /// The store at [`Context::store_root`]. An operation opens it once and passes it down.
+    ///
+    /// # Errors
+    /// The errors of [`Context::store_root`], and [`OpError::Failed`] when the root holds no
+    /// store.
+    pub async fn open_store(&self, verb: &'static str) -> Result<Store, OpError> {
+        let root = self.store_root(verb).await?;
+        Store::open(&root).map_err(|e| OpError::failed(verb, e))
     }
 }
 

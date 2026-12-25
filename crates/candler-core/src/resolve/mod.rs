@@ -9,3 +9,5 @@ pub mod reference;
 pub(crate) mod refusal;
 #[cfg(unix)]
 pub mod steps;
+#[cfg(unix)]
+pub mod store_root;

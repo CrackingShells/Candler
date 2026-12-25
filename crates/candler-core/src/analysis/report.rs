@@ -29,6 +29,10 @@ use super::wilson::{Counts, Interval};
 use crate::evaluation::selection::rates::CellKey;
 use crate::evaluation::selection::select::{Selection, select};
 use crate::manifest::compare::{ArmView, Verdict, class_verdict, same_declaration};
+#[cfg(unix)]
+use crate::ops::error::OpError;
+#[cfg(unix)]
+use crate::ops::refusal::OpRefusal;
 
 /// The role as it is reported: `gate`, `quality` or `descriptive`.
 #[must_use]
@@ -95,6 +99,54 @@ pub fn choose_evaluator(
             names: several.iter().map(ToString::to_string).collect(),
         }),
     }
+}
+
+/// The evaluator a verb works on, as the flag `flag` names it.
+///
+/// A `name@version` is that evaluator, as it was written; a bare version is the one evaluator of
+/// the selection that holds it; no request is the one evaluator the selection holds. The choice of
+/// the last two is [`choose_evaluator`], the one `analyze` makes.
+///
+/// # Errors
+/// [`OpError::Coded`] for a `name@version` that does not parse and for the refusals of
+/// [`choose_evaluator`]: no outcomes, several evaluators and no request, a version no
+/// evaluator holds, and a version several evaluators hold.
+#[cfg(unix)]
+pub fn evaluator_of(
+    selection: &Selection,
+    flag: &'static str,
+    requested: Option<&str>,
+) -> Result<NameVersion, OpError> {
+    if let Some(text) = requested.filter(|text| text.contains('@')) {
+        return named_evaluator(flag, text).map_err(OpError::refused_by);
+    }
+    choose_evaluator(selection, requested)
+        .map_err(|e| OpError::refused_by(e).led_by(format!("{flag}: ")))
+}
+
+/// Refuses `text` when it holds an `@` and is not a `name@version`, as [`evaluator_of`] would, so
+/// that the refusal comes before the store is read; any other text passes.
+///
+/// # Errors
+/// [`OpRefusal::EvaluatorInvalid`] for a `name@version` that does not parse.
+#[cfg(unix)]
+pub fn check_evaluator_text(flag: &'static str, text: &str) -> Result<(), OpRefusal> {
+    if text.contains('@') {
+        named_evaluator(flag, text).map(drop)
+    } else {
+        Ok(())
+    }
+}
+
+/// The evaluator `text` names, written as `name@version`.
+#[cfg(unix)]
+fn named_evaluator(flag: &'static str, text: &str) -> Result<NameVersion, OpRefusal> {
+    text.parse::<NameVersion>()
+        .map_err(|e| OpRefusal::EvaluatorInvalid {
+            flag: flag.to_owned(), // BORROW: the refusal owns the flag
+            text: text.to_owned(), // BORROW: the refusal owns the text
+            detail: e.to_string(),
+        })
 }
 
 /// One run as the report reads it: whether it counts, and its manifest.

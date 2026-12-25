@@ -16,7 +16,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use candler_core::evaluation::engine::{EvaluateError, RunSelection};
-use candler_core::evaluation::registry::{Registry, default_env_root, discover_manifests};
+use candler_core::evaluation::registry::{
+    Registry, default_env_root, discover_manifests, register_evaluation_steps,
+};
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::events::{JobEvents, TailPos};
 use candler_core::jobs::lost::{self, JobLiveness};
@@ -28,6 +30,8 @@ use candler_core::jobs::runtime::launch::{mint_job_id, own_identity, spec_digest
 use candler_core::jobs::runtime::reap::reap_one;
 use candler_core::jobs::runtime::refusal::REFUSAL_FILE;
 use candler_core::jobs::runtime::session::recover_job_dir;
+use candler_core::resolve::preflight::Resolver;
+use candler_core::resolve::store_root::{resolve_with_store, resolved_root};
 use candler_core::store::Store;
 use candler_core::store::layout::StoreLayout;
 use candler_core::supervise::Supervisor;
@@ -38,7 +42,7 @@ use serde_json::Value;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use super::run::STORE_ENV;
-use super::{Exit, common, kill};
+use super::{Exit, context, kill};
 use crate::Cli;
 
 /// How often the job's log is looked at while the command waits.
@@ -277,7 +281,8 @@ fn print_report(dir: &JobDir) -> Result<Exit, OpError> {
 /// the job fail, with the end of the job's log; [`OpError::Runtime`] when the job was stopped
 /// (by Ctrl-C or by `candler kill`) or a request of the evaluation failed.
 pub async fn run(cli: &Cli, args: &EvaluateArgs) -> Result<Exit, OpError> {
-    let config = common::load_config("evaluate")?;
+    let ctx = context("evaluate", cli.store.as_deref())?;
+    let config = ctx.config("evaluate")?;
     let plugin_dirs = config
         .project
         .as_ref()
@@ -289,10 +294,7 @@ pub async fn run(cli: &Cli, args: &EvaluateArgs) -> Result<Exit, OpError> {
     if config.user.slots_evaluators == Some(0) {
         return Err(OpError::refused_by(OpRefusal::NoEvaluatorSlots));
     }
-    let cwd = std::env::current_dir().map_err(|e| OpError::Runtime {
-        detail: format!("cannot read the working directory: {e}"),
-    })?;
-    let suite = cwd.join(&args.suite);
+    let suite = ctx.cwd.join(&args.suite);
     let suite_bytes = std::fs::read(&suite).map_err(|source| {
         OpError::failed(
             "evaluate",
@@ -309,16 +311,18 @@ pub async fn run(cli: &Cli, args: &EvaluateArgs) -> Result<Exit, OpError> {
         .map_err(|e| OpError::failed("evaluate", e))?;
     let env_root = default_env_root(&config).map_err(|e| OpError::failed("evaluate", e))?;
     // TRAIT_OBJECT: the supervisor takes any sink
-    let supervisor = Arc::new(Supervisor::new(Arc::new(common::StderrSink)));
-    let resolver = common::evaluation_resolver(
-        "evaluate",
-        &config,
+    let supervisor = Arc::new(Supervisor::new(Arc::clone(&ctx.sink)));
+    let resolver = register_evaluation_steps(
+        Resolver::new(Arc::clone(&config)),
         &registry,
         env_root.as_path(), // BORROW: explicit .as_path()
         &supervisor,
-    )?;
-    let resolution = common::resolve("evaluate", cli.store.as_deref(), &config, &resolver).await?;
-    let root = common::resolved_root(&resolution)?;
+    )
+    .map_err(|e| OpError::failed("evaluate", e))?;
+    let resolution = resolve_with_store(ctx.store.as_deref(), &config, &resolver)
+        .await
+        .map_err(|e| OpError::failed("evaluate", e))?;
+    let root = resolved_root(&resolution).map_err(OpError::refused_by)?;
     let store = Store::open(root.as_path()).map_err(|e| OpError::failed("evaluate", e))?; // BORROW: explicit .as_path()
 
     let selection = match (&args.job, &args.runs) {
@@ -353,7 +357,7 @@ pub async fn run(cli: &Cli, args: &EvaluateArgs) -> Result<Exit, OpError> {
     let dir = JobDir::create(store.layout(), id.clone(), &record)
         .map_err(|e| OpError::failed("evaluate", e))?; // BORROW: the dir owns its id
     let launch = DetachArgs {
-        exe: std::env::current_exe().map_err(|e| OpError::failed("evaluate", e))?,
+        exe: ctx.supervisor_exe,
         job_dir: dir.path().to_path_buf(), // BORROW: the args own their path
         spec: bytes,
         env: supervisor_env(root.as_path()), // BORROW: explicit .as_path()

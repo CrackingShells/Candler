@@ -26,7 +26,7 @@ use candler_schemas::primitives::FieldPath;
 use serde_json::Value;
 
 use super::term::Paint;
-use super::{Exit, OutputArgs, common, write_record};
+use super::{Exit, OutputArgs, context, write_record};
 use candler_schemas::listing::{ExperimentList, ListedExperiment};
 
 /// The directory of a project that holds its experiments.
@@ -234,7 +234,7 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
             files.entry(root).or_insert(None);
         }
     }
-    let (root, runs) = match common::store_root("ls", store).await {
+    let (root, runs) = match context("ls", store)?.store_root("ls").await {
         Ok(root) => {
             let runs = stored_runs(&root);
             (Some(root.display().to_string()), runs)

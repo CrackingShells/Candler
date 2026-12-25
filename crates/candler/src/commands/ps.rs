@@ -22,7 +22,7 @@ use candler_core::store::layout::StoreLayout;
 use candler_schemas::execution::{EventPayload, JobEnd};
 use candler_schemas::primitives::{JobId, RunKey};
 
-use super::{Exit, OutputArgs, common, write_record};
+use super::{Exit, OutputArgs, context, write_record};
 use candler_schemas::listing::{JobList, JobRow};
 
 /// The arguments of `candler ps`.
@@ -243,7 +243,7 @@ pub async fn render(
     text: bool,
     out: &mut dyn Write,
 ) -> Result<Option<RowFailed>, OpError> {
-    let root = common::store_root("ps", store).await?;
+    let root = context("ps", store)?.store_root("ps").await?;
     let store = StoreLayout::new(&root);
     let jobs = root.join("jobs");
     let fail = |error: io::Error| OpError::Failed {
