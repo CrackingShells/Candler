@@ -44,7 +44,7 @@ use candler_core::supervise::EventSink as _;
 use candler_schemas::execution::{
     EventPayload, ExperimentFile, JobEnd, JobRecord, JobState, SupervisorIdentity,
 };
-use candler_schemas::listing::ResolutionReport;
+use candler_schemas::listing::{JobStarted, ResolutionReport};
 use candler_schemas::primitives::{Digest, JobId};
 use candler_schemas::process::ProcessStart;
 use candler_test_core::fixtures::manifest::CellSpec;
@@ -957,7 +957,9 @@ fn o3_launched_job_spec_json_holds_no_secret_value() {
     let world = world();
     let out = world.launch();
     assert!(out.status.success(), "{}", text(&out.stderr));
-    let id: JobId = text(&out.stdout).trim().parse().unwrap();
+    let id = serde_json::from_slice::<JobStarted>(&out.stdout)
+        .unwrap()
+        .job;
     let dir = JobDir::open(&StoreLayout::new(&world.store()), &id).unwrap();
     let spec = dir.path().join(SPEC_FILE);
     until(

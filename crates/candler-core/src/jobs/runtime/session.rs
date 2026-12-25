@@ -105,13 +105,12 @@ pub(crate) fn digest_of(bytes: &[u8]) -> Result<Digest, RuntimeError> {
     Ok(Digest::of_bytes(bytes))
 }
 
-/// Reads the job's spec from `stdin` to its end, checks the SHA-256 of those bytes against the
-/// digest in `<job_dir>/job.json`, and only then reads the bytes as a spec.
+/// The bytes of `stdin` to its end, once their SHA-256 is the digest `<job_dir>/job.json`
+/// records.
 ///
 /// # Errors
-/// [`RuntimeError::SpecDigest`] when `stdin` or `job.json` cannot be read, the digest differs,
-/// or the bytes are not a spec.
-pub fn read_spec(job_dir: &Path, mut stdin: impl Read) -> Result<JobSpec, RuntimeError> {
+/// [`RuntimeError::SpecDigest`] when `stdin` or `job.json` cannot be read or the digest differs.
+pub(crate) fn checked_bytes(job_dir: &Path, mut stdin: impl Read) -> Result<Vec<u8>, RuntimeError> {
     let refused = |detail: String| RuntimeError::SpecDigest { detail };
     let mut bytes = Vec::new();
     stdin
@@ -128,6 +127,18 @@ pub fn read_spec(job_dir: &Path, mut stdin: impl Read) -> Result<JobSpec, Runtim
             record.spec_digest()
         )));
     }
+    Ok(bytes)
+}
+
+/// Reads the job's spec from `stdin` to its end, checks the SHA-256 of those bytes against the
+/// digest in `<job_dir>/job.json`, and only then reads the bytes as a spec.
+///
+/// # Errors
+/// [`RuntimeError::SpecDigest`] when `stdin` or `job.json` cannot be read, the digest differs,
+/// or the bytes are not a spec.
+pub(crate) fn read_spec(job_dir: &Path, stdin: impl Read) -> Result<JobSpec, RuntimeError> {
+    let refused = |detail: String| RuntimeError::SpecDigest { detail };
+    let bytes = checked_bytes(job_dir, stdin)?;
     let spec = serde_json::from_slice(&bytes).map_err(|e| refused(e.to_string()))?;
     write_atomic(&job_dir.join(SPEC_FILE), &bytes).map_err(|e| refused(e.to_string()))?;
     Ok(spec)

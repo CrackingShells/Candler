@@ -34,7 +34,7 @@ pub struct InputFiles {
 
 /// What a declared set of inputs resolved to.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ResolvedInputs {
+pub(crate) struct ResolvedInputs {
     /// The agent's inputs as `{kind, digest}`, sorted by kind.
     pub agent: Vec<DigestRef>,
     /// The file of every agent input at its workspace path, with the digest of its bytes.
@@ -50,7 +50,7 @@ pub struct ResolvedInputs {
 /// Why the declared inputs were refused.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
-pub enum InputError {
+pub(crate) enum InputError {
     /// An input cannot be used as declared.
     #[error("input `{kind}` ({path}) {problem}")]
     Refused {
@@ -93,7 +93,7 @@ fn refused(input: &ExperimentInput, path: &str, problem: impl Into<String>) -> I
 /// symlink is met, a directory holds no file a file name is not a plain relative path, or two
 /// agent files would be mounted at one workspace path or one inside the other;
 /// [`InputError::Store`] when a blob cannot be written.
-pub fn resolve_inputs(
+pub(crate) fn resolve_inputs(
     store: &Store,
     inputs: &[ExperimentInput],
     experiment_dir: &Path,

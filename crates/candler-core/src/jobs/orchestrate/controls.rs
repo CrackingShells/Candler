@@ -311,6 +311,17 @@ struct Recorded {
     measures: Measures,
 }
 
+/// The harness value of the job's cells, `{name, version}`, from the first of its resolutions.
+pub(crate) fn harness_of<'a>(spec: &'a JobSpec) -> Option<&'a Value> {
+    spec.resolutions
+        .first()
+        .into_iter()
+        .flat_map(|held| held.resolution.values.iter())
+        .find(|value| value.path().as_str() == candler_schemas::execution::paths::HARNESS) // BORROW: compares the path
+        .and_then(|value| value.value())
+        .map(candler_schemas::values::JsonValue::as_value)
+}
+
 /// The `<name> <version>` of the harness value `harness`.
 fn harness_text(harness: &Value) -> String {
     let field = |key: &str| harness.get(key).and_then(Value::as_str).unwrap_or("?");
@@ -389,14 +400,8 @@ pub(crate) async fn ensure(
     runner: &dyn ControlRunner, // TRAIT_OBJECT: the runner is docker, or a fake in tests
     ctl: &JobControl,
 ) -> Result<ControlRef, OrchestrateError> {
-    let harness = spec
-        .resolutions
-        .first()
-        .into_iter()
-        .flat_map(|held| held.resolution.values.iter())
-        .find(|value| value.path().as_str() == candler_schemas::execution::paths::HARNESS) // BORROW: compares the path
-        .and_then(|value| value.value())
-        .map(|value| value.as_value().clone()) // BORROW: the controls own the harness value
+    let harness = harness_of(spec)
+        .cloned() // BORROW: the controls own the harness value
         .ok_or_else(|| setup(&"the resolution names no harness"))?;
     let text = harness_text(&harness);
     let identity = runner

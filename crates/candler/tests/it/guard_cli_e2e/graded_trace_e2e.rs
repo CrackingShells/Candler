@@ -8,6 +8,7 @@
 //! `needs.artifacts = ["outputs/answer.txt"]`, which the context serves as `answer.txt`. The same
 //! run shows the server installed: among the run's resolved `mcp.*` values and in the file the
 //! harness reads.
+use candler_schemas::listing::JobStarted;
 use candler_test_std::wait::{poll, until};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -289,7 +290,10 @@ pub(super) fn run_job(
         "the launcher exits 0: {stdout}\n{}",
         String::from_utf8_lossy(&launched.stderr)
     );
-    let job = stdout.trim().to_owned();
+    let job = serde_json::from_slice::<JobStarted>(&launched.stdout)
+        .unwrap()
+        .job
+        .to_string();
     made.jobs.push(job.clone()); // BORROW: the cleanup owns the job id
     let store = world.store();
     let events = store.join("jobs").join(&job).join("events.jsonl");

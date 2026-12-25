@@ -17,6 +17,7 @@ use tokio::sync::watch;
 
 use crate::evaluation::client::{Client, ClientError};
 use crate::evaluation::registry::{EnvironmentKey, Registry, RegistryError};
+use crate::jobs::runtime::launch::STORE_ENV;
 use crate::jobs::slots::{Holder, SlotError, Slots};
 use crate::store::{Store, StoreError};
 use crate::supervise::{EventSink, Supervisor};
@@ -204,10 +205,6 @@ pub enum EvaluateError {
     #[error("an engine task failed: {0}")]
     Task(String),
 }
-
-/// The variable that tells a job's supervisor which store the launcher used. It is the launcher's
-/// own business, so no plug-in process is given it.
-const STORE_ROOT_VARIABLE: &str = "CANDLER_STORE_ROOT";
 
 /// Grades the runs `request` selects and records their outcomes. Every evaluator process is
 /// spawned and stopped through `supervisor`; when `cancel` turns `true`, the requests in flight are
@@ -516,7 +513,8 @@ fn process_of(
     // job, the caller's. It is passed on as the process environment and recorded nowhere.
     let forwarded: Vec<(String, String)> = std::env::vars_os()
         .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
-        .filter(|(name, _)| name != STORE_ROOT_VARIABLE)
+        // the store variable is the launcher's own business: no plug-in process is given it
+        .filter(|(name, _)| name != STORE_ENV)
         .collect();
     if let PluginEnvironment::Uv { project, .. } = plugin.manifest.environment() {
         let env = match env_dir {
