@@ -45,7 +45,7 @@ fn helper() -> PathBuf {
 
 /// The directory of the `pool` plug-in below the world: its manifest, built from the engine
 /// fixture's template, and a link to the helper's project.
-fn pool_plugin(world: &World) -> PathBuf {
+pub(crate) fn pool_plugin(world: &World) -> PathBuf {
     let dir = world.root.join("plugin");
     fs::create_dir_all(&dir).unwrap();
     symlink(helper(), dir.join("env")).unwrap();
@@ -65,7 +65,7 @@ fn pool_plugin(world: &World) -> PathBuf {
 
 /// The fixture suite `name` with every `(token, text)` of `fills` replaced, written below the
 /// world; returns its path.
-fn suite_of(world: &World, name: &str, fills: &[(&str, String)]) -> PathBuf {
+pub(crate) fn suite_of(world: &World, name: &str, fills: &[(&str, String)]) -> PathBuf {
     let mut text = fs::read_to_string(engine_fixtures().join(name)).unwrap();
     for (token, fill) in fills {
         text = text.replace(token, fill);
@@ -79,7 +79,7 @@ fn suite_of(world: &World, name: &str, fills: &[(&str, String)]) -> PathBuf {
 
 /// A project directory below the world, with a `candler.toml` that lists `dirs` as the plug-in
 /// directories, as written; returns it.
-fn project(world: &World, name: &str, dirs: &[&str]) -> PathBuf {
+pub(crate) fn project(world: &World, name: &str, dirs: &[&str]) -> PathBuf {
     let dir = world.root.join(name);
     fs::create_dir_all(&dir).unwrap();
     let listed: Vec<String> = dirs.iter().map(|dir| format!("\"{dir}\"")).collect();
@@ -100,7 +100,7 @@ fn user_config(world: &World, text: &str) {
 
 /// A `candler` command over the world's store, run from `cwd`, with the environment of the world
 /// and nothing else of the caller's but the path to the interpreter's tools.
-fn candler(world: &World, cwd: &Path) -> Command {
+pub(crate) fn candler(world: &World, cwd: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_candler"));
     command
         .arg("--store")
@@ -116,7 +116,7 @@ fn candler(world: &World, cwd: &Path) -> Command {
 
 /// Runs a world up to a sealed run: the plug-in's environment built, one `candler run` finished.
 /// Returns the world and the id of the run job.
-fn sealed_world() -> (World, JobId) {
+pub(crate) fn sealed_world() -> (World, JobId) {
     let world = world();
     sync_environment(&world);
     let launched = world.launch();
@@ -344,8 +344,8 @@ fn e4_evaluate_with_no_plugin_option_grades_exactly_the_runs_just_run() {
 }
 
 /// Guards: E1 (the binary half) — `evaluate` prints the job's id on stderr and its report on
-/// stdout. The first line of stderr is a job id, stdout holds one JSON document with the four
-/// keys of the report and nothing else, the job's log holds one `evaluation.outcome` per record
+/// stdout. The first line of stderr is a job id, stdout holds one JSON document with the keys
+/// of `evaluate-report/1` and nothing else, the job's log holds one `evaluation.outcome` per record
 /// the store's outcome files hold and ends in `job.ended` with `completed`, and `candler ps`
 /// shows the job `ended (completed)`.
 ///
@@ -380,8 +380,17 @@ fn e1_evaluate_prints_the_job_id_on_stderr_and_the_report_on_stdout() {
     keys.sort_unstable();
     assert_eq!(
         keys,
-        ["counts", "failed_requests", "outcome_files", "request_ids"]
+        [
+            "counts",
+            "failed_requests",
+            "job",
+            "outcome_files",
+            "request_ids",
+            "schema"
+        ]
     );
+    assert_eq!(report["schema"], "evaluate-report/1");
+    assert_eq!(report["job"], id.to_string());
 
     let records: usize = outcome_files(&world)
         .iter()

@@ -1,11 +1,10 @@
-//! `candler evaluate`: starts an evaluate job over stored runs, follows it and prints its report.
+//! `candler evaluate`: starts an evaluate job over stored runs, waits for it and prints its
+//! report.
 //!
-//! The verb derives what it can. The plug-ins are the ones the project's `candler.toml` lists
-//! under `plugins.dirs`, and the runs are the ones with no complete outcome set for the suite's
-//! evaluator versions. It works in the foreground only up to the preflight that builds the
-//! plug-in environments; it then writes the job's directory, starts the detached supervisor,
-//! prints the job's id on stderr and waits for the job to end, so that the report goes to stdout
-//! as the one document of the call. Ctrl-C stops the job through the guarded `kill` path.
+//! The work is the operations' ([`candler_core::ops::evaluate`], [`candler_core::ops::wait`] and
+//! [`candler_core::ops::kill`]); this file reads the arguments, handles Ctrl-C and prints. The
+//! job's id goes to stderr, so that the report is the one document on stdout. Ctrl-C ends the
+//! command while the job is prepared, and stops the job once it exists.
 
 use candler_core::jobs::follow::Waited;
 use candler_core::jobs::runtime::TEARDOWN_BOUND;
@@ -21,7 +20,7 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
-use super::{Exit, context};
+use super::{Exit, context, write_record};
 use crate::Cli;
 
 /// The arguments of `candler evaluate`.
@@ -105,7 +104,8 @@ fn interrupted_again(id: &JobId) -> OpError {
     }
 }
 
-/// Prints the report as the document the job wrote: the record without its marker and its job.
+/// The text rendering: the report as the document the job wrote, without the record's marker
+/// and job.
 fn print_document(record: &EvaluateReport) -> Result<(), OpError> {
     let mut document = serde_json::to_value(record).map_err(|e| OpError::failed("evaluate", e))?;
     if let Some(fields) = document.as_object_mut() {
@@ -138,6 +138,10 @@ pub async fn run(cli: &Cli, args: &EvaluateArgs) -> Result<Exit, OpError> {
         });
     }
     let outcome = report(&ctx, &id, waited).await?;
-    print_document(&outcome.record)?;
+    if args.output.text() {
+        print_document(&outcome.record)?;
+    } else {
+        write_record("evaluate", &mut std::io::stdout(), &outcome.record)?;
+    }
     outcome.error.map_or(Ok(Exit::Success), Err)
 }

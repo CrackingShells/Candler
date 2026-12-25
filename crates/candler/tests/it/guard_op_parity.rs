@@ -12,6 +12,7 @@ use candler_core::jobs::events::JobEvents;
 use candler_core::ops::analyze::{AnalyzeOptions, analyze};
 use candler_core::ops::context::Context;
 use candler_core::ops::diff::{DiffOptions, diff};
+use candler_core::ops::evaluate::report;
 use candler_core::ops::events::events;
 use candler_core::ops::ingest::ingest;
 use candler_core::ops::inspect::{Inspected, inspect};
@@ -37,6 +38,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::drivers;
+use crate::guard_cli_evaluate::{candler, pool_plugin, project, sealed_world, suite_of};
 use crate::support::cli_run;
 
 /// The context of a library caller that names `store` and works in `home`.
@@ -734,5 +736,60 @@ async fn run_prints_the_record_of_the_operation() {
             .await
             .expect("the job is in its store and ends");
     }
+    world.remove();
+}
+
+/// Guards: what `candler evaluate` prints is the record the `report` operation returns for the job
+/// it started, and `--format text` prints the report without the record's marker and job.
+///
+/// Oracle: the record `candler_core::ops::evaluate::report` returns for the printed job; the four
+/// keys of the report the job writes.
+///
+/// Bite: print the job's file as it is (no marker, no job); print the record under `--format text`.
+#[tokio::test]
+async fn evaluate_prints_the_record_of_the_operation() {
+    let (world, run_job) = sealed_world();
+    pool_plugin(&world);
+    let suite = suite_of(&world, "suite_pool_ok.toml", &[]);
+    let project = project(&world, "project", &["../plugin"]);
+    let binary = |extra: &[&str]| {
+        let out = candler(&world, &project)
+            .arg("evaluate")
+            .arg(&suite)
+            .args(extra)
+            .output()
+            .expect("the binary runs");
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        serde_json::from_slice::<Value>(&out.stdout).expect("one JSON document")
+    };
+
+    let printed = binary(&[]);
+    let job: JobId = printed["job"]
+        .as_str()
+        .expect("the record names its job")
+        .parse()
+        .expect("a job id");
+    let library = context(&project, &world.store());
+    let waited = wait(&library, &job).await.expect("the job has ended");
+    let outcome = report(&library, &job, waited).await.expect("a report");
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    assert_eq!(
+        printed,
+        serde_json::to_value(&outcome.record).expect("the record serialises")
+    );
+
+    // The runs of the run job are graded again, so that the report holds requests.
+    let text = binary(&[run_job.to_string().as_str(), "--format", "text"]);
+    let keys: Vec<&str> = text
+        .as_object()
+        .expect("an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        keys,
+        ["counts", "failed_requests", "outcome_files", "request_ids"]
+    );
+    assert_ne!(text["request_ids"], json!([]), "{text}");
     world.remove();
 }
