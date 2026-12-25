@@ -252,6 +252,7 @@ dependencies = [
  "clap",
  "proc-macro2",
  "regex",
+ "rustix",
  "semver",
  "serde",
  "serde_json",

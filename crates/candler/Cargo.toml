@@ -31,6 +31,7 @@ toml.workspace = true
 candler-test-core.workspace = true
 candler-test-std.workspace = true
 proc-macro2 = { version = "1", features = ["span-locations"] }
+rustix = { workspace = true, features = ["pty"] }
 syn = { version = "2", features = ["full"] }
 tempfile.workspace = true
 
