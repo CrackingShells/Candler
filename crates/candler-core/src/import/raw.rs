@@ -257,6 +257,20 @@ pub struct RawReport {
     pub skipped: Vec<Skipped>,
 }
 
+#[cfg(unix)]
+impl RawIngestError {
+    /// This error of a path read at `cwd.join(given)`, naming it `given`.
+    pub(crate) fn named_as_given(mut self, cwd: &Path, given: &Path) -> Self {
+        if let Self::NoStream { path }
+        | Self::RulesRequired { path }
+        | Self::Unreadable { path, .. } = &mut self
+        {
+            super::name_as_given(path, cwd, given);
+        }
+        self
+    }
+}
+
 /// The error of a file system call on `path`.
 fn unreadable(path: &Path, error: &io::Error) -> RawIngestError {
     RawIngestError::Unreadable {

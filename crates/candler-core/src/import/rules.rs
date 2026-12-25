@@ -1,12 +1,28 @@
 //! The caller-supplied rules that name a legacy folder's domain.
 
 use std::collections::BTreeSet;
+#[cfg(unix)]
+use std::fs;
+#[cfg(unix)]
+use std::path::Path;
+#[cfg(unix)]
+use std::str::FromStr;
 
 use candler_schemas::execution::takes_reference;
+#[cfg(unix)]
+use candler_schemas::primitives::FormatError;
 use candler_schemas::primitives::{Digest, FieldPath, Name, NameToken, ReasonCode};
 use regex::Regex;
+#[cfg(unix)]
+use serde::Deserialize;
 
 use super::ImportError;
+#[cfg(unix)]
+use crate::ops::error::OpError;
+#[cfg(unix)]
+use crate::ops::refusal::OpRefusal;
+#[cfg(unix)]
+use crate::runner::harnesses::Harnesses;
 
 /// Where the harness name and version of a run come from: the name the importer writes, and the JSON pointer to the version in the first line of the run's stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -320,4 +336,182 @@ impl ImportRules {
         }
         Ok(())
     }
+}
+
+/// The rules file: one field per import rule.
+#[cfg(unix)]
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RulesFile {
+    format: String,
+    instrument: String,
+    suite_kind: String,
+    entry_params: Vec<String>,
+    #[serde(default)]
+    metadata: Vec<String>,
+    harness: HarnessSection,
+    #[serde(default)]
+    reference: Vec<ReferenceSection>,
+    #[serde(default)]
+    snapshot: Vec<SnapshotSection>,
+    #[serde(default)]
+    marker: Vec<MarkerSection>,
+}
+
+/// `[harness]`.
+#[cfg(unix)]
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HarnessSection {
+    name: String,
+    version_pointer: String,
+}
+
+/// `[[reference]]`.
+#[cfg(unix)]
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReferenceSection {
+    path: String,
+    pointer: String,
+    resolved: Option<String>,
+}
+
+/// `[[snapshot]]`.
+#[cfg(unix)]
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SnapshotSection {
+    kind: String,
+    pointer: String,
+}
+
+/// `[[marker]]`: a pattern and exactly one of `code` and `capture`.
+#[cfg(unix)]
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MarkerSection {
+    pattern: String,
+    code: Option<String>,
+    capture: Option<String>,
+}
+
+#[cfg(unix)]
+/// A primitive read from the text of `field`.
+fn primitive<T>(field: &str, text: &str) -> Result<T, OpError>
+where
+    T: FromStr<Err = FormatError>,
+{
+    text.parse::<T>()
+        .map_err(|e| OpError::refused_by(e).led_by(format!("rules `{field}`: ")))
+}
+
+#[cfg(unix)]
+/// A refusal of the rules file, whose text is `detail`.
+fn invalid(detail: String) -> OpError {
+    OpError::refused_by(OpRefusal::RulesInvalid { detail })
+}
+
+/// The import rules the file at `path` states and the harness they name; a coded refusal names
+/// the file.
+///
+/// The file is read at `cwd.join(path)` and named `path`.
+///
+/// # Errors
+/// [`OpError::Coded`] when the file cannot be read, is not a rules file or states a rule that
+/// cannot be applied.
+#[cfg(unix)]
+pub(crate) fn load_rules(cwd: &Path, path: &Path) -> Result<(ImportRules, String), OpError> {
+    rules_from(cwd, path).map_err(|error| error.with_file(path))
+}
+
+/// The steps of [`load_rules`].
+#[cfg(unix)]
+fn rules_from(cwd: &Path, path: &Path) -> Result<(ImportRules, String), OpError> {
+    let bytes = fs::read(cwd.join(path)).map_err(|e| {
+        invalid(format!(
+            "cannot read the rules file {}: {e}",
+            path.display()
+        ))
+    })?;
+    // The digest is of the file's bytes, whatever they parse to: it goes into every import record.
+    let digest = Digest::of_bytes(bytes.as_slice()); // BORROW: explicit .as_slice()
+    let text = String::from_utf8(bytes).map_err(|e| {
+        invalid(format!(
+            "the rules file {} is not UTF-8: {e}",
+            path.display()
+        ))
+    })?;
+    // BORROW: explicit .as_str()
+    let file: RulesFile = toml::from_str(text.as_str()).map_err(|e| {
+        OpError::refused_by(OpRefusal::RulesInvalid {
+            detail: e.to_string(),
+        })
+        .led_by(String::from("rules file: "))
+    })?;
+    let mut builder = ImportRules::builder()
+        .source_digest(digest)
+        .format(primitive::<NameToken>("format", file.format.as_str())?) // BORROW: explicit .as_str()
+        .instrument(primitive::<Name>("instrument", file.instrument.as_str())?) // BORROW: explicit .as_str()
+        .suite_kind(primitive::<Name>("suite_kind", file.suite_kind.as_str())?) // BORROW: explicit .as_str()
+        .harness(HarnessRule::new(
+            primitive::<Name>("harness.name", file.harness.name.as_str())?, // BORROW: explicit .as_str()
+            file.harness.version_pointer.clone(), // BORROW: the rule owns the pointer
+        ));
+    builder = builder.entry_params(
+        file.entry_params
+            .iter()
+            .map(|item| primitive::<Name>("entry_params", item.as_str())) // BORROW: explicit .as_str()
+            .collect::<Result<Vec<_>, _>>()?,
+    );
+    for item in &file.metadata {
+        builder = builder.metadata(primitive::<FieldPath>("metadata", item.as_str())?); // BORROW: explicit .as_str()
+    }
+    for item in &file.reference {
+        let mut rule = ReferenceRule::new(
+            primitive::<FieldPath>("reference.path", item.path.as_str())?, // BORROW: explicit .as_str()
+            item.pointer.clone(), // BORROW: the rule owns the pointer
+        );
+        if let Some(key) = &item.resolved {
+            rule = rule.with_resolved(key.as_str()); // BORROW: explicit .as_str()
+        }
+        builder = builder.reference(rule);
+    }
+    for item in &file.snapshot {
+        builder = builder.snapshot(SnapshotRule::new(
+            primitive::<Name>("snapshot.kind", item.kind.as_str())?, // BORROW: explicit .as_str()
+            item.pointer.clone(), // BORROW: the rule owns the pointer
+        ));
+    }
+    for item in &file.marker {
+        let pattern = Regex::new(item.pattern.as_str()) // BORROW: explicit .as_str()
+            .map_err(|e| invalid(format!("rules `marker.pattern`: {e}")))?;
+        let code = match (item.code.as_deref(), item.capture.as_deref()) {
+            (Some(code), None) => MarkerCode::Fixed(primitive::<ReasonCode>("marker.code", code)?),
+            (None, Some(group)) => MarkerCode::Capture(group.to_owned()), // BORROW: the rule owns the group name
+            (Some(_), Some(_)) | (None, None) => {
+                return Err(invalid(
+                    "rules `marker`: exactly one of `code` and `capture` is required".to_owned(),
+                ));
+            }
+        };
+        builder = builder.marker(MarkerRule::new(pattern, code));
+    }
+    let rules = builder
+        .build()
+        .map_err(|e| OpError::refused_by(e).led_by(String::from("rules: ")))?;
+    Ok((rules, file.harness.name))
+}
+
+/// Checks that the harness `name` of `harnesses` has a reader, so that the factory of an import
+/// cannot come up empty.
+///
+/// # Errors
+/// [`OpError::Coded`] when it has none.
+#[cfg(unix)]
+pub(crate) fn check_reader(harnesses: &Harnesses, name: &str) -> Result<(), OpError> {
+    harnesses
+        .reader(name)
+        .map(drop)
+        .ok_or_else(|| invalid(format!("rules `harness.name`: no reader for `{name}`")))
 }

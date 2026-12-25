@@ -13,7 +13,9 @@ use candler_core::ops::analyze::{AnalyzeOptions, analyze};
 use candler_core::ops::context::Context;
 use candler_core::ops::diff::{DiffOptions, diff};
 use candler_core::ops::events::events;
+use candler_core::ops::ingest::ingest;
 use candler_core::ops::inspect::{Inspected, inspect};
+use candler_core::ops::list_experiments::list_experiments;
 use candler_core::ops::list_jobs::list_jobs;
 use candler_core::ops::resolve::resolve;
 use candler_core::ops::show::{rates, show};
@@ -22,6 +24,7 @@ use candler_core::store::Store;
 use candler_core::store::outcome::OutcomeWriter;
 use candler_core::supervise::EventSink;
 use candler_schemas::execution::{EventPayload, JobEnd, JobRecord};
+use candler_schemas::listing::ListedExperiment;
 use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{JobId, NameVersion};
 use candler_test_core::fixtures::ids::{digest_text, request};
@@ -421,4 +424,172 @@ fn resolve_prints_the_record_of_the_operation() {
         .expect("the record parses");
     assert_eq!(printed, record);
     world.remove();
+}
+
+/// The results folder of the mini-corpus and the rules that read it.
+fn mini_corpus() -> (String, String) {
+    let crate_dir = env!("CARGO_MANIFEST_DIR");
+    (
+        format!("{crate_dir}/../candler-core/tests/fixtures/mini-corpus"),
+        format!("{crate_dir}/tests/fixtures/cli/mini-corpus-rules.toml"),
+    )
+}
+
+/// Guards: `ingest --rules` over several folders where a later one fails prints the record of each
+/// folder before it, in order, and then refuses with exit 2: those folders are in the store.
+/// Oracle: the mini-corpus, whose 6 runs and 136 records are counted by hand from its grading
+/// files, given twice, and then a folder that does not exist.
+/// Bite: an operation that answers with the error alone, or a verb that fails before it prints the
+/// records, leaves stdout empty; a refusal that names the folder that was opened shows an
+/// absolute path.
+#[test]
+fn ingest_prints_the_folders_done_before_a_later_one_fails() {
+    let home = tempfile::tempdir().expect("a directory");
+    let (corpus, rules) = mini_corpus();
+    let out = Command::new(env!("CARGO_BIN_EXE_candler"))
+        .current_dir(home.path())
+        .env_remove("CANDLER_STORE")
+        .args(["--store", "store", "ingest", "--rules", &rules])
+        .args([corpus.as_str(), corpus.as_str(), "missing"])
+        .output()
+        .expect("the binary runs");
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let printed: Vec<Value> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("a JSON line"))
+        .collect();
+    let folder = json!({"schema": "ingest-report/1", "runs": 6, "records": 136});
+    assert_eq!(printed, [folder.clone(), folder], "{out:?}");
+    let refusal = String::from_utf8_lossy(&out.stderr);
+    assert!(refusal.contains("cannot read `missing/`"), "{refusal}");
+}
+
+/// Guards: `ingest` names a relative path as the caller wrote it, though it reads it under the
+/// working directory.
+/// Oracle: the empty directory the test makes, given as `./empty`.
+/// Bite: a refusal that names the path that was opened shows an absolute one.
+#[test]
+fn ingest_names_a_relative_path_as_written() {
+    let home = tempfile::tempdir().expect("a directory");
+    fs::create_dir(home.path().join("empty")).expect("a directory");
+    let out = Command::new(env!("CARGO_BIN_EXE_candler"))
+        .current_dir(home.path())
+        .env_remove("CANDLER_STORE")
+        .args(["--store", "store", "ingest", "./empty"])
+        .output()
+        .expect("the binary runs");
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let refusal = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        refusal.contains("`./empty` holds no raw trace stream"),
+        "{refusal}"
+    );
+}
+
+/// Guards: the JSON of `ingest` is the report of the operation, for raw trace directories and for
+/// a results folder.
+/// Oracle: the operation's report over one store and the binary's line over another that was also
+/// empty, so both create the same runs.
+/// Bite: a verb that prints a report of its own making, or an operation that sums otherwise,
+/// differs from the other.
+#[tokio::test]
+async fn ingest_prints_the_record_of_the_operation() {
+    let home = tempfile::tempdir().expect("a directory");
+    let (corpus, rules) = mini_corpus();
+    let traces = home.path().join("traces");
+    fs::create_dir(&traces).expect("a directory");
+    fs::write(traces.join("notes.jsonl"), "{}\n").expect("a skipped file");
+    let stream =
+        format!("{corpus}/synthetic_cell/_run_cache/with_skill/run-1/agent_stream.jsonl.gz");
+    fs::copy(stream, traces.join("one.jsonl.gz")).expect("a stream");
+    let calls: [(Option<&str>, &str, &[&str]); 2] = [
+        (None, "traces", &["ingest", "traces"]),
+        (
+            Some(&rules),
+            &corpus,
+            &["ingest", "--rules", &rules, &corpus],
+        ),
+    ];
+    for (n, (rules, path, args)) in calls.into_iter().enumerate() {
+        let library = home.path().join(format!("library-{n}"));
+        let outcome = ingest(
+            &context(home.path(), &library),
+            &[path.into()],
+            rules.map(Path::new),
+        )
+        .await
+        .expect("the operation");
+        assert!(outcome.error.is_none(), "{:?}", outcome.error);
+        let [report] = outcome.record.as_slice() else {
+            panic!("one report, not {:?}", outcome.record);
+        };
+        assert!(report.runs > 0, "{report:?}");
+        assert_prints(
+            home.path(),
+            &home.path().join(format!("cli-{n}")),
+            args,
+            report,
+        );
+    }
+}
+
+/// A copy, at `to`, of an experiment file of the `ls` fixtures.
+fn put_experiment(to: &Path) {
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/observe/ls/experiments/a.toml");
+    fs::create_dir_all(to.parent().expect("a directory")).expect("the directory");
+    fs::copy(fixture, to).expect("the fixture copies");
+}
+
+/// Guards: the JSON of `ls` is the list of the operation.
+/// Oracle: the operation's record, which names the fixture experiment and a file that is none.
+/// Bite: a verb that lists with a walk of its own, or prints another store, differs from it.
+#[tokio::test]
+async fn ls_prints_the_record_of_the_operation() {
+    let dir = tempfile::tempdir().expect("a directory");
+    // The record names absolute paths, and the binary's working directory is a resolved one.
+    let home = fs::canonicalize(dir.path()).expect("the directory resolves");
+    let store = home.join("store");
+    Store::init(&store).expect("a store");
+    put_experiment(&home.join("experiments/a.toml"));
+    fs::write(home.join("experiments/notes.toml"), "note = 1\n").expect("another file");
+
+    let record = list_experiments(&context(&home, &store), &[])
+        .await
+        .expect("the operation");
+
+    assert_eq!(record.experiments.len(), 2, "{record:?}");
+    assert_prints(&home, &store, &["ls"], &record);
+}
+
+/// Guards: an operation opens a relative path under the context's working directory, which is not
+/// the process's: an experiment file, a rules file and a results folder.
+/// Oracle: a directory that only the context names, which holds the three; the fixture experiment
+/// declares 2 cells and the mini-corpus 6 runs.
+/// Bite: a path opened as given finds nothing: the entry is skipped, or the call refused.
+#[tokio::test]
+async fn a_relative_path_is_read_under_the_working_directory_of_the_context() {
+    let home = tempfile::tempdir().expect("a directory");
+    let (corpus, rules) = mini_corpus();
+    put_experiment(&home.path().join("elsewhere.toml"));
+    fs::copy(rules, home.path().join("rules.toml")).expect("the rules copy");
+    std::os::unix::fs::symlink(corpus, home.path().join("results")).expect("a link");
+    let context = context(home.path(), &home.path().join("store"));
+
+    let outcome = ingest(&context, &["results".into()], Some(Path::new("rules.toml")))
+        .await
+        .expect("the rules file reads");
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    assert_eq!(outcome.record[0].runs, 6);
+
+    let record = list_experiments(&context, &["elsewhere.toml".into()])
+        .await
+        .expect("the operation");
+    assert!(
+        matches!(
+            record.experiments.as_slice(),
+            [ListedExperiment::Experiment { cells: 2, .. }]
+        ),
+        "{record:?}"
+    );
 }
