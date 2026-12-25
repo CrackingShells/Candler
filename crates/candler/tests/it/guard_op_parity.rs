@@ -8,6 +8,7 @@ use std::process::Command;
 
 use candler_core::jobs::dir::JobDir;
 use candler_core::ops::context::Context;
+use candler_core::ops::diff::{DiffOptions, diff};
 use candler_core::ops::inspect::{Inspected, inspect};
 use candler_core::ops::show::{rates, show};
 use candler_core::store::Store;
@@ -36,6 +37,17 @@ fn context(home: &Path, store: &Path) -> Context {
 
 /// Asserts that `candler --store <store> <args>`, run from `home`, prints `record`.
 fn assert_prints<T: Serialize>(home: &Path, store: &Path, args: &[&str], record: &T) {
+    assert_prints_exiting(0, home, store, args, record);
+}
+
+/// [`assert_prints`], for a call that exits `code`.
+fn assert_prints_exiting<T: Serialize>(
+    code: i32,
+    home: &Path,
+    store: &Path,
+    args: &[&str],
+    record: &T,
+) {
     let out = Command::new(env!("CARGO_BIN_EXE_candler"))
         .current_dir(home)
         .env_remove("CANDLER_STORE")
@@ -44,7 +56,7 @@ fn assert_prints<T: Serialize>(home: &Path, store: &Path, args: &[&str], record:
         .args(args)
         .output()
         .expect("the binary runs");
-    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(out.status.code(), Some(code), "{out:?}");
     let printed: Value = serde_json::from_slice(&out.stdout).expect("one JSON document");
     let returned = serde_json::to_value(record).expect("the record serialises");
     assert_eq!(printed, returned, "{args:?}");
@@ -120,6 +132,26 @@ async fn rates_prints_the_record_of_the_operation() {
         .expect("the operation");
     let args = ["show", "--rates", "--evaluator", "eval@1.0.0"];
     assert_prints(home, &root, &args, &record);
+}
+
+/// Guards: what `candler diff` prints is the record the `diff` operation returns, and a change it
+/// counts is the exit 1 of the command line.
+/// Oracle: the operation's record, serialised, and the one row the second version changed.
+/// Bite: a verb that changes a field before it prints, swaps the two evaluators or exits 0.
+#[tokio::test]
+async fn diff_prints_the_record_of_the_operation() {
+    let temp = tempfile::tempdir().expect("a temp dir");
+    let home = temp.path();
+    let root = home.join("store");
+    graded_store(&root);
+
+    let options = DiffOptions::new("1.0.0".to_owned(), "2.0.0".to_owned());
+    let record = diff(&context(home, &root), &options)
+        .await
+        .expect("the operation");
+    assert_eq!(record.changed, 1);
+    let args = ["diff", "--from", "1.0.0", "--to", "2.0.0"];
+    assert_prints_exiting(1, home, &root, &args, &record);
 }
 
 /// Guards: what `candler inspect` prints for a run and for a job is the record the `inspect`

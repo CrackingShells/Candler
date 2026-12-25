@@ -112,7 +112,7 @@ pub fn choose_evaluator(
 /// [`choose_evaluator`]: no outcomes, several evaluators and no request, a version no
 /// evaluator holds, and a version several evaluators hold.
 #[cfg(unix)]
-pub fn evaluator_of(
+pub(crate) fn evaluator_of(
     selection: &Selection,
     flag: &'static str,
     requested: Option<&str>,
@@ -130,7 +130,7 @@ pub fn evaluator_of(
 /// # Errors
 /// [`OpRefusal::EvaluatorInvalid`] for a `name@version` that does not parse.
 #[cfg(unix)]
-pub fn check_evaluator_text(flag: &'static str, text: &str) -> Result<(), OpRefusal> {
+pub(crate) fn check_evaluator_text(flag: &'static str, text: &str) -> Result<(), OpRefusal> {
     if text.contains('@') {
         named_evaluator(flag, text).map(drop)
     } else {

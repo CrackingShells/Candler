@@ -14,6 +14,7 @@
 //! and the operation adds the verb.
 
 pub mod context;
+pub mod diff;
 pub mod error;
 pub mod inspect;
 pub mod refusal;
