@@ -1,8 +1,9 @@
-//! The records the listing and comparison verbs print on stdout: the job list of `ps`, the
-//! experiment listing of `ls`, the report of `diff` and the per-cell rates of `show --rates`.
+//! The records the verbs answer with: the job list of `ps`, the experiment listing of `ls`, the
+//! report of `diff`, the per-cell rates of `show --rates`, and what `run`, `kill`, `resolve` and
+//! `evaluate` did.
 //!
-//! Each is a standalone document whose `schema` field holds its version marker. The CLI builds
-//! one from what the core computed and prints it as JSON, or renders its text form from it.
+//! Each is a standalone document whose `schema` field holds its version marker. It is built from
+//! what the core computed, and printed as JSON or rendered as text.
 
 use std::collections::BTreeMap;
 
@@ -10,8 +11,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::execution::JobEnd;
 use crate::generate::GeneratedSchema;
-use crate::primitives::schema_tag;
+use crate::primitives::{JobId, RequestId, schema_tag};
+use crate::refusal::RefusalRecord;
+use crate::values::{ResolvedValue, SourceEntry};
 
 /// The version marker of the job list.
 pub const JOB_LIST_SCHEMA: &str = "job-list/1";
@@ -31,6 +35,18 @@ pub const SHOW_COUNTS_SCHEMA: &str = "show-counts/1";
 /// The version marker of the ingest report.
 pub const INGEST_REPORT_SCHEMA: &str = "ingest-report/1";
 
+/// The version marker of the record of a started job.
+pub const JOB_STARTED_SCHEMA: &str = "job-started/1";
+
+/// The version marker of the report of `kill`.
+pub const KILL_REPORT_SCHEMA: &str = "kill-report/1";
+
+/// The version marker of the report of `resolve`.
+pub const RESOLUTION_REPORT_SCHEMA: &str = "resolution-report/1";
+
+/// The version marker of the report of `evaluate`.
+pub const EVALUATE_REPORT_SCHEMA: &str = "evaluate-report/1";
+
 /// The wire root schemas this module publishes.
 pub(crate) fn roots() -> Vec<GeneratedSchema> {
     vec![
@@ -40,6 +56,10 @@ pub(crate) fn roots() -> Vec<GeneratedSchema> {
         GeneratedSchema::of::<Rates>("rates"),
         GeneratedSchema::of::<ShowCounts>("show-counts"),
         GeneratedSchema::of::<IngestReport>("ingest-report"),
+        GeneratedSchema::of::<JobStarted>("job-started"),
+        GeneratedSchema::of::<KillReport>("kill-report"),
+        GeneratedSchema::of::<ResolutionReport>("resolution-report"),
+        GeneratedSchema::of::<EvaluateReport>("evaluate-report"),
     ]
 }
 
@@ -66,6 +86,26 @@ schema_tag! {
 schema_tag! {
     /// The constant `schema` field of the ingest report.
     pub IngestReportTag = INGEST_REPORT_SCHEMA
+}
+
+schema_tag! {
+    /// The constant `schema` field of the record of a started job.
+    pub JobStartedTag = JOB_STARTED_SCHEMA
+}
+
+schema_tag! {
+    /// The constant `schema` field of the report of `kill`.
+    pub KillReportTag = KILL_REPORT_SCHEMA
+}
+
+schema_tag! {
+    /// The constant `schema` field of the report of `resolve`.
+    pub ResolutionReportTag = RESOLUTION_REPORT_SCHEMA
+}
+
+schema_tag! {
+    /// The constant `schema` field of the report of `evaluate`.
+    pub EvaluateReportTag = EVALUATE_REPORT_SCHEMA
 }
 
 schema_tag! {
@@ -296,4 +336,150 @@ pub struct IngestSkipped {
     pub path: String,
     /// Why it was left out.
     pub reason: String,
+}
+
+/// The job a call started: what `candler run` answers with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JobStarted {
+    /// The version marker of the document: always `job-started/1`.
+    pub schema: JobStartedTag,
+    /// The id of the job.
+    pub job: JobId,
+}
+
+impl JobStarted {
+    /// The record of the started job `job`.
+    #[must_use]
+    pub const fn new(job: JobId) -> Self {
+        Self {
+            schema: JobStartedTag,
+            job,
+        }
+    }
+}
+
+/// What became of each job `candler kill` was asked to stop.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct KillReport {
+    /// The version marker of the document: always `kill-report/1`.
+    pub schema: KillReportTag,
+    /// One row per job, in the order they were taken.
+    pub jobs: Vec<KillRow>,
+}
+
+impl KillReport {
+    /// A report of the rows `jobs`.
+    #[must_use]
+    pub const fn new(jobs: Vec<KillRow>) -> Self {
+        Self {
+            schema: KillReportTag,
+            jobs,
+        }
+    }
+}
+
+/// One job of a [`KillReport`]. Its `id` is the job id, or the name of a directory under `jobs/`
+/// that is no job id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
+pub enum KillRow {
+    /// The job had already ended, and nothing was done.
+    LeftAlone {
+        /// The job.
+        id: String,
+        /// How it had ended.
+        end: JobEnd,
+    },
+    /// The job's supervisor was stopped and the job ended.
+    Stopped {
+        /// The job.
+        id: String,
+        /// How it ended.
+        end: JobEnd,
+    },
+    /// The job was recovered: its supervisor was gone, or left the job open after the stop.
+    Recovered {
+        /// The job.
+        id: String,
+        /// How many containers the recovery destroyed.
+        containers: u32,
+    },
+    /// The job could not be stopped or recovered.
+    NotStopped {
+        /// The job.
+        id: String,
+        /// Why.
+        reason: String,
+    },
+}
+
+/// What an experiment resolves to, or why it does not: what `candler resolve` answers with.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged, deny_unknown_fields)]
+#[non_exhaustive]
+pub enum ResolutionReport {
+    /// Every check passed.
+    Resolved {
+        /// The version marker of the document: always `resolution-report/1`.
+        schema: ResolutionReportTag,
+        /// The resolved values, sorted by path. They can reach a cell digest.
+        values: Vec<ResolvedValue>,
+        /// The resolved operational settings, sorted by path. They never reach a cell digest.
+        settings: Vec<ResolvedValue>,
+        /// The source of every path of `values` and `settings`, sorted by path.
+        sources: Vec<SourceEntry>,
+        /// The report of every preflight step that ran, in registration order, as the core
+        /// computed it: the `step`, the `derived` path and value pairs, the `origins` of those
+        /// that have one, and the `checks`, each with its `name`, `passed` and `explanation`.
+        preflight: Vec<Value>,
+    },
+    /// Some check failed.
+    Failed {
+        /// The version marker of the document: always `resolution-report/1`.
+        schema: ResolutionReportTag,
+        /// Every failed check and step.
+        failures: Vec<ResolutionFailure>,
+    },
+}
+
+/// One failure of a [`ResolutionReport`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ResolutionFailure {
+    /// `<step>.<check>` for a check, `<step>.error` for a step that returned an error, or
+    /// `plugins.dir_missing`.
+    pub id: String,
+    /// What was checked and what was found.
+    pub explanation: String,
+}
+
+/// What an evaluate job graded: what `candler evaluate` answers with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EvaluateReport {
+    /// The version marker of the document: always `evaluate-report/1`.
+    pub schema: EvaluateReportTag,
+    /// The id of the job.
+    pub job: JobId,
+    /// The id of every request sent.
+    pub request_ids: Vec<RequestId>,
+    /// The number of outcome records per status.
+    pub counts: BTreeMap<String, u64>,
+    /// The outcome files written.
+    pub outcome_files: Vec<String>,
+    /// The requests that failed and published no outcome file.
+    pub failed_requests: Vec<EvaluateFailure>,
+}
+
+/// One failed request of an [`EvaluateReport`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EvaluateFailure {
+    /// The request.
+    pub request: RequestId,
+    /// Why it failed.
+    pub refusal: RefusalRecord,
 }

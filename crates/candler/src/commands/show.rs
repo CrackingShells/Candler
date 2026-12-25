@@ -1,12 +1,13 @@
 //! `candler show`: stored outcomes, or their rates.
 
+use candler_core::ops::error::OpError;
 use std::collections::BTreeMap;
 
 use candler_core::evaluation::selection::rates::{rates, rates_toml};
 use candler_schemas::listing::{CellRate, Rates, ShowCounts, ShowCountsTag};
 use serde_json::json;
 
-use super::{CliError, Exit, common};
+use super::{Exit, common};
 use crate::Cli;
 
 /// The arguments of `candler show`.
@@ -40,10 +41,10 @@ pub enum ShowFormat {
 /// Prints the outcomes or the rates.
 ///
 /// # Errors
-/// Returns [`CliError::Coded`] for an evaluator that is not `name@version` and for a bare version
-/// or an absent evaluator that does not name one evaluator of the store, and [`CliError::Failed`] when the store cannot be read or the output cannot be
+/// Returns [`OpError::Coded`] for an evaluator that is not `name@version` and for a bare version
+/// or an absent evaluator that does not name one evaluator of the store, and [`OpError::Failed`] when the store cannot be read or the output cannot be
 /// written.
-pub async fn run(cli: &Cli, args: &ShowArgs) -> Result<Exit, CliError> {
+pub async fn run(cli: &Cli, args: &ShowArgs) -> Result<Exit, OpError> {
     let requested = args.evaluator.as_deref();
     if let Some(text) = requested {
         common::check_evaluator_text("--evaluator", text)?;
@@ -56,7 +57,7 @@ pub async fn run(cli: &Cli, args: &ShowArgs) -> Result<Exit, CliError> {
         None
     };
     let text = if args.rates {
-        let evaluator = evaluator.ok_or_else(|| CliError::refused("--rates needs an evaluator"))?;
+        let evaluator = evaluator.ok_or_else(|| OpError::refused("--rates needs an evaluator"))?;
         let cells = rates(&selection, &evaluator);
         if args.format == Some(ShowFormat::Toml) {
             rates_toml(&cells)
@@ -81,7 +82,7 @@ pub async fn run(cli: &Cli, args: &ShowArgs) -> Result<Exit, CliError> {
                     .concat()
             } else {
                 let text = serde_json::to_string(&Rates::new(table))
-                    .map_err(|e| CliError::failed("show", e))?;
+                    .map_err(|e| OpError::failed("show", e))?;
                 format!("{text}\n")
             }
         }
@@ -112,11 +113,11 @@ pub async fn run(cli: &Cli, args: &ShowArgs) -> Result<Exit, CliError> {
         match args.format {
             None => {
                 let text =
-                    serde_json::to_string(&document).map_err(|e| CliError::failed("show", e))?;
+                    serde_json::to_string(&document).map_err(|e| OpError::failed("show", e))?;
                 format!("{text}\n")
             }
             Some(ShowFormat::Toml) => {
-                toml::to_string(&document).map_err(|e| CliError::failed("show", e))?
+                toml::to_string(&document).map_err(|e| OpError::failed("show", e))?
             }
             Some(ShowFormat::Text) => document
                 .counts

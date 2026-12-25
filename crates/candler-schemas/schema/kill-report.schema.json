@@ -1,0 +1,156 @@
+{
+  "$defs": {
+    "JobEnd": {
+      "description": "How a job ended: `completed`, `budget_stop`, `killed` or `failed`.",
+      "oneOf": [
+        {
+          "const": "completed",
+          "description": "Every run finished.",
+          "type": "string"
+        },
+        {
+          "const": "budget_stop",
+          "description": "The budget stopped the job.",
+          "type": "string"
+        },
+        {
+          "const": "killed",
+          "description": "The job was killed.",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "The job failed.",
+          "type": "string"
+        }
+      ]
+    },
+    "KillRow": {
+      "description": "One job of a [`KillReport`]. Its `id` is the job id, or the name of a directory under `jobs/`\nthat is no job id.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The job had already ended, and nothing was done.",
+          "properties": {
+            "end": {
+              "$ref": "#/$defs/JobEnd",
+              "description": "How it had ended."
+            },
+            "id": {
+              "description": "The job.",
+              "type": "string"
+            },
+            "outcome": {
+              "const": "left_alone",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "id",
+            "end"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The job's supervisor was stopped and the job ended.",
+          "properties": {
+            "end": {
+              "$ref": "#/$defs/JobEnd",
+              "description": "How it ended."
+            },
+            "id": {
+              "description": "The job.",
+              "type": "string"
+            },
+            "outcome": {
+              "const": "stopped",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "id",
+            "end"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The job was recovered: its supervisor was gone, or left the job open after the stop.",
+          "properties": {
+            "containers": {
+              "description": "How many containers the recovery destroyed.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "id": {
+              "description": "The job.",
+              "type": "string"
+            },
+            "outcome": {
+              "const": "recovered",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "id",
+            "containers"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The job could not be stopped or recovered.",
+          "properties": {
+            "id": {
+              "description": "The job.",
+              "type": "string"
+            },
+            "outcome": {
+              "const": "not_stopped",
+              "type": "string"
+            },
+            "reason": {
+              "description": "Why.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "id",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "urn:candler:schemas:kill-report",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "What became of each job `candler kill` was asked to stop.",
+  "properties": {
+    "jobs": {
+      "description": "One row per job, in the order they were taken.",
+      "items": {
+        "$ref": "#/$defs/KillRow"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "kill-report/1",
+      "description": "The version marker of the document: always `kill-report/1`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "jobs"
+  ],
+  "title": "KillReport",
+  "type": "object"
+}

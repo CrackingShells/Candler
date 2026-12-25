@@ -14,6 +14,8 @@
 //! `candler.toml` found from the working directory, which `ps` and `kill` find the same way.
 //! Jobs are registered only through [`candler_core::resolve::preflight::Resolver::register`]; no `environments[]` is written.
 
+use candler_core::ops::error::OpError;
+use candler_core::ops::refusal::OpRefusal;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -42,11 +44,10 @@ use candler_schemas::execution::{ExperimentFile, JobRecord, JobState};
 use candler_schemas::primitives::FieldPath;
 
 use super::preflight::{
-    check_factors, failed, foreground, json_of, path_of, refuse_plan, refused, request_settings,
+    check_factors, foreground, json_of, path_of, refuse_plan, refused, request_settings,
     requested_harness,
 };
-use super::refusal::CliRefusal;
-use super::{CliError, Exit, common};
+use super::{Exit, common};
 use crate::drivers::Registry;
 
 /// The environment variable that tells the supervisor which store the launcher used. The
@@ -94,9 +95,14 @@ fn parse_field(text: &str) -> Result<(FieldPath, String), String> {
 /// Builds the gateway's sidecar image from the gateway's assets, through the supervised docker
 /// client, under the tag of the assets' digest, unless docker already holds that tag: an image
 /// built from other sources is never the one a job uses.
-async fn ensure_sidecar(cli: &DockerCli, context: PathBuf) -> Result<(), CliError> {
-    let tag = sidecar_tag(&context).map_err(failed)?;
-    if cli.image_inspect(&tag).await.map_err(failed)?.is_some() {
+async fn ensure_sidecar(cli: &DockerCli, context: PathBuf) -> Result<(), OpError> {
+    let tag = sidecar_tag(&context).map_err(|e| OpError::failed("run", e))?;
+    if cli
+        .image_inspect(&tag)
+        .await
+        .map_err(|e| OpError::failed("run", e))?
+        .is_some()
+    {
         return Ok(());
     }
     let request = BuildRequest {
@@ -105,7 +111,10 @@ async fn ensure_sidecar(cli: &DockerCli, context: PathBuf) -> Result<(), CliErro
         build_args: Vec::new(),
         labels: Labels::new(),
     };
-    cli.build(&request).await.map(|_| ()).map_err(failed)
+    cli.build(&request)
+        .await
+        .map(|_| ())
+        .map_err(|e| OpError::failed("run", e))
 }
 
 /// The variables the supervisor is started with: the allowlist as the launcher has it, the
@@ -129,9 +138,9 @@ fn supervisor_env(file: &ExperimentFile, root: &Path) -> Vec<(String, String)> {
 }
 
 /// Reads the experiment file at `path`.
-fn read_experiment(path: &Path) -> Result<ExperimentFile, CliError> {
+fn read_experiment(path: &Path) -> Result<ExperimentFile, OpError> {
     let text = std::fs::read_to_string(path).map_err(|e| {
-        CliError::refused_by(CliRefusal::ExperimentUnreadable {
+        OpError::refused_by(OpRefusal::ExperimentUnreadable {
             path: path.display().to_string(),
             detail: e.to_string(),
         })
@@ -139,7 +148,7 @@ fn read_experiment(path: &Path) -> Result<ExperimentFile, CliError> {
     })?;
     ExperimentFile::from_toml_str(text.as_str()) // BORROW: .as_str() views the text as a `&str`
         .map_err(|e| {
-            CliError::refused_by(e)
+            OpError::refused_by(e)
                 .led_by(format!("{} is not an experiment: ", path.display()))
                 .with_file(path)
         })
@@ -148,9 +157,9 @@ fn read_experiment(path: &Path) -> Result<ExperimentFile, CliError> {
 /// Resolves, plans and starts the job.
 ///
 /// # Errors
-/// [`CliError::Refused`] when the experiment cannot be resolved or planned, [`CliError::Failed`]
+/// [`OpError::Refused`] when the experiment cannot be resolved or planned, [`OpError::Failed`]
 /// when docker, the store or the supervisor fails.
-pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
+pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
     let Args {
         experiment,
         fields,
@@ -165,11 +174,13 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
         .parent()
         .map_or_else(|| cwd.clone(), Path::to_path_buf); // BORROW: the directory is owned
     let root = common::store_root("run", store).await?;
-    let store = Store::init(&root).map_err(failed)?;
-    let config = Arc::new(Config::load(&cwd, &ConfigEnv::from_process()).map_err(failed)?);
+    let store = Store::init(&root).map_err(|e| OpError::failed("run", e))?;
+    let config = Arc::new(
+        Config::load(&cwd, &ConfigEnv::from_process()).map_err(|e| OpError::failed("run", e))?,
+    );
     let settings = request_settings(&file, experiment_dir.as_path(), &fields, &cwd)?;
     let declared = resolve_inputs(&store, file.inputs(), experiment_dir.as_path())
-        .map_err(CliError::refused_by)?;
+        .map_err(OpError::refused_by)?;
     let input = with_declared_inputs(settings, &declared)?;
     let driver = Registry::builtin().driver(&requested_harness(&input)?)?;
     let truth = GroundTruth::from_inputs(declared.files.as_slice()); // BORROW: explicit .as_slice()
@@ -177,7 +188,7 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
     ensure_sidecar(&services.cli, services.gateway_context).await?;
     let resolved = resolve_each(&file, experiment_dir.as_path(), &services.resolver, &input)
         .await
-        .map_err(CliError::refused_by)?;
+        .map_err(OpError::refused_by)?;
     let spec = plan_job(
         &store,
         &file,
@@ -195,7 +206,7 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
 fn with_declared_inputs(
     mut input: ResolveInput,
     declared: &ResolvedInputs,
-) -> Result<ResolveInput, CliError> {
+) -> Result<ResolveInput, OpError> {
     if declared.agent.is_empty() {
         return Ok(input);
     }
@@ -219,7 +230,7 @@ fn plan_job(
     declared: ResolvedInputs,
     // TRAIT_OBJECT: the registry selects the driver at runtime
     driver: &Arc<dyn HarnessDriver>,
-) -> Result<JobSpec, CliError> {
+) -> Result<JobSpec, OpError> {
     let pinned = || Levels::from(resolved.as_slice()).with_store(pins);
     let experiment = experiment_of(file, pinned()).map_err(|e| refuse_plan(e, file))?;
     let ctx = PlanCtx {
@@ -249,31 +260,32 @@ async fn start(
     file: &ExperimentFile,
     spec: &JobSpec,
     root: &Path,
-) -> Result<Exit, CliError> {
-    let bytes = serde_json::to_vec(spec).map_err(failed)?;
-    let digest = spec_digest(bytes.as_slice()).map_err(failed)?; // BORROW: explicit .as_slice()
-    let id = mint_job_id().map_err(failed)?;
+) -> Result<Exit, OpError> {
+    let bytes = serde_json::to_vec(spec).map_err(|e| OpError::failed("run", e))?;
+    let digest = spec_digest(bytes.as_slice()).map_err(|e| OpError::failed("run", e))?; // BORROW: explicit .as_slice()
+    let id = mint_job_id().map_err(|e| OpError::failed("run", e))?;
     let record = JobRecord::builder()
         .id(id.clone()) // BORROW: the record owns its id
-        .supervisor(own_identity().map_err(failed)?)
+        .supervisor(own_identity().map_err(|e| OpError::failed("run", e))?)
         .spec_digest(digest)
         .state(JobState::Running)
         .build()
-        .map_err(failed)?;
-    let dir = JobDir::create(store.layout(), id.clone(), &record).map_err(failed)?; // BORROW: the dir owns its id
+        .map_err(|e| OpError::failed("run", e))?;
+    let dir = JobDir::create(store.layout(), id.clone(), &record)
+        .map_err(|e| OpError::failed("run", e))?; // BORROW: the dir owns its id
     let args = DetachArgs {
-        exe: std::env::current_exe().map_err(failed)?,
+        exe: std::env::current_exe().map_err(|e| OpError::failed("run", e))?,
         job_dir: dir.path().to_path_buf(), // BORROW: the args own their path
         spec: bytes,
         env: supervisor_env(file, root),
     };
     tokio::task::spawn_blocking(move || detach(args))
         .await
-        .map_err(|e| CliError::Runtime {
+        .map_err(|e| OpError::Runtime {
             detail: e.to_string(),
         })?
-        .map_err(failed)?;
-    writeln!(std::io::stdout(), "{id}").map_err(failed)?;
+        .map_err(|e| OpError::failed("run", e))?;
+    writeln!(std::io::stdout(), "{id}").map_err(|e| OpError::failed("run", e))?;
     Ok(Exit::Success)
 }
 

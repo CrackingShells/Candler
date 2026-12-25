@@ -5,6 +5,7 @@
 //! `ended`. A job whose supervisor has not logged `job.started` is `starting`, never `lost`:
 //! the launcher is still waiting for it, or it never began and nothing of it needs recovering.
 
+use candler_core::ops::error::OpError;
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::io::{self, Write};
@@ -21,7 +22,7 @@ use candler_core::store::layout::StoreLayout;
 use candler_schemas::execution::{EventPayload, JobEnd};
 use candler_schemas::primitives::{JobId, RunKey};
 
-use super::{CliError, Exit, OutputArgs, common, write_record};
+use super::{Exit, OutputArgs, common, write_record};
 use candler_schemas::listing::{JobList, JobRow};
 
 /// The arguments of `candler ps`.
@@ -235,17 +236,17 @@ async fn row_of(store: &StoreLayout, name: &str, path: &Path) -> (Row, Option<Ca
 /// row stands for, if any row failed.
 ///
 /// # Errors
-/// [`CliError::Failed`] when the jobs directory cannot be read or `out` cannot be written.
+/// [`OpError::Failed`] when the jobs directory cannot be read or `out` cannot be written.
 // TRAIT_OBJECT: the output is stdout, or a buffer in tests
 pub async fn render(
     store: Option<&Path>,
     text: bool,
     out: &mut dyn Write,
-) -> Result<Option<RowFailed>, CliError> {
+) -> Result<Option<RowFailed>, OpError> {
     let root = common::store_root("ps", store).await?;
     let store = StoreLayout::new(&root);
     let jobs = root.join("jobs");
-    let fail = |error: io::Error| CliError::Failed {
+    let fail = |error: io::Error| OpError::Failed {
         verb: "ps",
         source: Box::new(error),
     };
@@ -324,11 +325,11 @@ pub fn render_text(list: &JobList, out: &mut dyn Write) -> io::Result<()> {
 /// Runs the verb.
 ///
 /// # Errors
-/// [`CliError`] when the jobs cannot be listed or a job's recovery failed.
-pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
+/// [`OpError`] when the jobs cannot be listed or a job's recovery failed.
+pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
     let mut stdout = io::stdout().lock();
     if let Some(failed) = render(store, args.output.text(), &mut stdout).await? {
-        return Err(CliError::Failed {
+        return Err(OpError::Failed {
             verb: "ps",
             // TRAIT_OBJECT: the failures of different crates travel as one type
             source: Box::new(failed),

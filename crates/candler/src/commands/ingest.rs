@@ -1,6 +1,8 @@
 //! `candler ingest`: raw trace directories into the store, one run per stream, or, with `--rules`,
 //! legacy results folders under rules the caller supplies as a TOML file.
 
+use candler_core::ops::error::OpError;
+use candler_core::ops::refusal::OpRefusal;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -16,8 +18,7 @@ use candler_schemas::primitives::{Digest, FieldPath, FormatError, Name, NameToke
 use regex::Regex;
 use serde::Deserialize;
 
-use super::refusal::CliRefusal;
-use super::{CliError, Exit, common, write_record};
+use super::{Exit, common, write_record};
 use crate::Cli;
 use crate::drivers::Registry;
 use candler_schemas::listing::{IngestReport, IngestReportTag, IngestSkipped};
@@ -91,26 +92,26 @@ struct MarkerSection {
 }
 
 /// A primitive read from the text of `field`.
-fn primitive<T>(field: &str, text: &str) -> Result<T, CliError>
+fn primitive<T>(field: &str, text: &str) -> Result<T, OpError>
 where
     T: FromStr<Err = FormatError>,
 {
     text.parse::<T>()
-        .map_err(|e| CliError::refused_by(e).led_by(format!("rules `{field}`: ")))
+        .map_err(|e| OpError::refused_by(e).led_by(format!("rules `{field}`: ")))
 }
 
 /// A refusal of the rules file, whose text is `detail`.
-fn invalid(detail: String) -> CliError {
-    CliError::refused_by(CliRefusal::RulesInvalid { detail })
+fn invalid(detail: String) -> OpError {
+    OpError::refused_by(OpRefusal::RulesInvalid { detail })
 }
 
 /// The import rules the file at `path` states; a coded refusal names the file.
-fn load_rules(path: &Path) -> Result<(ImportRules, String), CliError> {
+fn load_rules(path: &Path) -> Result<(ImportRules, String), OpError> {
     rules_from(path).map_err(|error| error.with_file(path))
 }
 
 /// The steps of [`load_rules`].
-fn rules_from(path: &Path) -> Result<(ImportRules, String), CliError> {
+fn rules_from(path: &Path) -> Result<(ImportRules, String), OpError> {
     let bytes = fs::read(path).map_err(|e| {
         invalid(format!(
             "cannot read the rules file {}: {e}",
@@ -127,7 +128,7 @@ fn rules_from(path: &Path) -> Result<(ImportRules, String), CliError> {
     })?;
     // BORROW: explicit .as_str()
     let file: RulesFile = toml::from_str(text.as_str()).map_err(|e| {
-        CliError::refused_by(CliRefusal::RulesInvalid {
+        OpError::refused_by(OpRefusal::RulesInvalid {
             detail: e.to_string(),
         })
         .led_by(String::from("rules file: "))
@@ -182,12 +183,12 @@ fn rules_from(path: &Path) -> Result<(ImportRules, String), CliError> {
     }
     let rules = builder
         .build()
-        .map_err(|e| CliError::refused_by(e).led_by(String::from("rules: ")))?;
+        .map_err(|e| OpError::refused_by(e).led_by(String::from("rules: ")))?;
     Ok((rules, file.harness.name))
 }
 
 /// Checks that the harness `name` has a reader, so that the factory cannot come up empty.
-fn check_reader(name: &str) -> Result<(), CliError> {
+fn check_reader(name: &str) -> Result<(), OpError> {
     Registry::builtin()
         .reader(name)
         .map(drop)
@@ -196,12 +197,12 @@ fn check_reader(name: &str) -> Result<(), CliError> {
 
 /// Imports each results folder of `args.paths` into the store under the rules of `rules` and
 /// prints `{"runs": n, "records": n}` for each.
-async fn run_folders(cli: &Cli, args: &IngestArgs, rules: &Path) -> Result<Exit, CliError> {
+async fn run_folders(cli: &Cli, args: &IngestArgs, rules: &Path) -> Result<Exit, OpError> {
     let (loaded, harness) = load_rules(rules)?;
     check_reader(harness.as_str()).map_err(|e| e.with_file(rules))?; // BORROW: explicit .as_str()
     let rules = loaded;
     let root = common::store_root("import", cli.store.as_deref()).await?;
-    let store = Store::init(root.as_path()).map_err(|e| CliError::failed("import", e))?; // BORROW: explicit .as_path()
+    let store = Store::init(root.as_path()).map_err(|e| OpError::failed("import", e))?; // BORROW: explicit .as_path()
     let factory: Box<ReaderFactory> = Box::new(|name| Registry::builtin().reader(name));
     for folder in &args.paths {
         let report = import(
@@ -210,7 +211,7 @@ async fn run_folders(cli: &Cli, args: &IngestArgs, rules: &Path) -> Result<Exit,
             factory.as_ref(),
             &store,
         )
-        .map_err(|e| CliError::failed("import", e))?;
+        .map_err(|e| OpError::failed("import", e))?;
         write_record(
             "import",
             &mut std::io::stdout().lock(),
@@ -228,13 +229,13 @@ async fn run_folders(cli: &Cli, args: &IngestArgs, rules: &Path) -> Result<Exit,
 }
 
 /// Ingests each raw trace directory of `args.paths` and prints one line summed over them.
-async fn run_traces(cli: &Cli, args: &IngestArgs) -> Result<Exit, CliError> {
+async fn run_traces(cli: &Cli, args: &IngestArgs) -> Result<Exit, OpError> {
     let registry = Registry::builtin();
     for name in &registry.names() {
         check_reader(name.as_str())?; // BORROW: explicit .as_str()
     }
     let root = common::store_root("ingest", cli.store.as_deref()).await?;
-    let store = Store::init(root.as_path()).map_err(|e| CliError::failed("ingest", e))?; // BORROW: explicit .as_path()
+    let store = Store::init(root.as_path()).map_err(|e| OpError::failed("ingest", e))?; // BORROW: explicit .as_path()
     let (mut created, mut existing) = (0_u64, 0_u64);
     let mut skipped: Vec<IngestSkipped> = Vec::new();
     for path in &args.paths {
@@ -255,9 +256,9 @@ async fn run_traces(cli: &Cli, args: &IngestArgs) -> Result<Exit, CliError> {
                     | RawIngestError::Unreadable { .. }
                     | RawIngestError::RulesRequired { .. }
             ) {
-                CliError::refused_by(error).with_file(path.as_path()) // BORROW: explicit .as_path()
+                OpError::refused_by(error).with_file(path.as_path()) // BORROW: explicit .as_path()
             } else {
-                CliError::failed("ingest", error)
+                OpError::failed("ingest", error)
             }
         })?;
         created = created.saturating_add(report.created);
@@ -290,10 +291,10 @@ async fn run_traces(cli: &Cli, args: &IngestArgs) -> Result<Exit, CliError> {
 /// once per path.
 ///
 /// # Errors
-/// Returns [`CliError::Refused`] for a rules file that cannot be read or does not hold, naming
+/// Returns [`OpError::Refused`] for a rules file that cannot be read or does not hold, naming
 /// the field, and for a harness without a reader; a coded refusal for a path that holds no stream
-/// or cannot be read; and [`CliError::Failed`] when the store or the ingest fails.
-pub async fn run(cli: &Cli, args: &IngestArgs) -> Result<Exit, CliError> {
+/// or cannot be read; and [`OpError::Failed`] when the store or the ingest fails.
+pub async fn run(cli: &Cli, args: &IngestArgs) -> Result<Exit, OpError> {
     match args.rules.as_deref() {
         Some(rules) => run_folders(cli, args, rules).await,
         None => run_traces(cli, args).await,

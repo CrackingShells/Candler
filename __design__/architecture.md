@@ -1413,7 +1413,9 @@ The rules every wire type of the `schemas@` line follows.
 Outcome record · raw frames · normalised trace (header, session, event records)
 · workspace tree (`run-tree/1`) · child record · evaluator messages (`describe` result, `evaluate`
 params, notifications, and the request side: method names, `{reported}` and `-32800`) · plug-in manifest · suite file · run manifest · job record, event envelope
-and event payloads · experiment file. All are generated from `candler-schemas`.
+and event payloads · experiment file · the records of the operations (`job-started/1`,
+`kill-report/1`, `resolution-report/1`, `evaluate-report/1`). All are generated from
+`candler-schemas`.
 
 ## Analysis statistics
 
@@ -1722,7 +1724,7 @@ The registry is `docs/contract/codes.toml`, hand-written and append-only: a rele
 renamed or removed, which makes stability checkable. It is the oracle of the tests that read the
 codes, so no test takes its expectation from the code it checks. Every other error that reaches the
 CLI carries the fallback code `candler.internal`, side `candler`, and is listed in the registry's
-`[internal]` allowlist; `CliError::failed` keeps its bound, and `CliError::refused_by` takes a
+`[internal]` allowlist; `OpError::failed` keeps its bound, and `OpError::refused_by` takes a
 `Refusal`. Exit codes stay 0, 1 and 2.
 
 ### Contract pages

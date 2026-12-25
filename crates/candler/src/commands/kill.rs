@@ -4,6 +4,7 @@
 //! record is read against the operating system again and every signal passes the process guard.
 //! A job whose supervisor is gone, or still has not ended the job after the grace, is recovered.
 
+use candler_core::ops::error::OpError;
 use std::error::Error;
 use std::io::{self, BufRead, IsTerminal as _, Write};
 use std::path::Path;
@@ -22,7 +23,7 @@ use std::sync::Arc;
 
 use super::ps::{describe_recovery, end_text};
 use super::refusal::CliRefusal;
-use super::{CliError, Exit, common};
+use super::{Exit, common};
 
 /// The arguments of `candler kill`.
 #[derive(Debug, clap::Args)]
@@ -178,7 +179,7 @@ pub async fn stop_job(store: &StoreLayout, id: &JobId) -> Result<String, NotStop
 }
 
 /// The ids to stop: the named job, or the name of every directory under `jobs/`.
-fn targets(args: &Args, jobs: &std::path::Path) -> Result<Vec<String>, CliError> {
+fn targets(args: &Args, jobs: &std::path::Path) -> Result<Vec<String>, OpError> {
     if let Some(id) = &args.id {
         return Ok(vec![id.to_string()]);
     }
@@ -190,7 +191,7 @@ fn targets(args: &Args, jobs: &std::path::Path) -> Result<Vec<String>, CliError>
             .collect::<Vec<_>>(),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
         Err(error) => {
-            return Err(CliError::Failed {
+            return Err(OpError::Failed {
                 verb: "kill",
                 source: Box::new(error),
             });
@@ -203,7 +204,7 @@ fn targets(args: &Args, jobs: &std::path::Path) -> Result<Vec<String>, CliError>
 /// Stops the jobs `args` names after a confirmation, writing what it did to `out`.
 ///
 /// # Errors
-/// [`CliError::Refused`] when the confirmation is not given, [`CliError::Failed`] when a job
+/// [`OpError::Refused`] when the confirmation is not given, [`OpError::Failed`] when a job
 /// could not be stopped.
 pub async fn kill(
     args: &Args,
@@ -212,8 +213,8 @@ pub async fn kill(
     input: &mut dyn BufRead,
     // TRAIT_OBJECT: the output is stdout, or a buffer in tests
     out: &mut dyn Write,
-) -> Result<(), CliError> {
-    let fail = |error: io::Error| CliError::Failed {
+) -> Result<(), OpError> {
+    let fail = |error: io::Error| OpError::Failed {
         verb: "kill",
         source: Box::new(error),
     };
@@ -223,13 +224,13 @@ pub async fn kill(
         // Off a terminal the question cannot be answered, so the verb is refused before any line
         // of the prompt is emitted.
         if !io::stdin().is_terminal() {
-            return Err(CliError::refused_by(CliRefusal::KillNotConfirmed));
+            return Err(OpError::refused_by(CliRefusal::KillNotConfirmed));
         }
         writeln!(out, "would stop: {}", names.join(" ")).map_err(fail)?;
         write!(out, "stop them? [y/N] ").map_err(fail)?;
         out.flush().map_err(fail)?;
         if !confirm(input) {
-            return Err(CliError::refused_by(CliRefusal::KillNotConfirmed));
+            return Err(OpError::refused_by(CliRefusal::KillNotConfirmed));
         }
     }
     let store = StoreLayout::new(&root);
@@ -251,7 +252,7 @@ pub async fn kill(
     }
     match first {
         None => Ok(()),
-        Some(first) => Err(CliError::Failed {
+        Some(first) => Err(OpError::Failed {
             verb: "kill",
             // TRAIT_OBJECT: the failures of different crates travel as one type
             source: Box::new(KillFailed {
@@ -269,8 +270,8 @@ pub async fn kill(
 /// Runs the verb.
 ///
 /// # Errors
-/// [`CliError`] when the confirmation is refused or a job could not be stopped.
-pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
+/// [`OpError`] when the confirmation is refused or a job could not be stopped.
+pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
     let stdin = io::stdin();
     let mut input = stdin.lock();
     let mut stdout = io::stdout().lock();

@@ -13,6 +13,8 @@
 //! nothing to the store, so the setting `request.inputs` that `run` adds from the experiment's
 //! declared inputs is not part of what it prints.
 
+use candler_core::ops::error::OpError;
+use candler_core::ops::refusal::OpRefusal;
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -33,9 +35,8 @@ use candler_schemas::primitives::{FieldPath, RunKey};
 use candler_schemas::values::{SourceEntry, ValueSource};
 
 use super::preflight::{check_factors, foreground, request_settings, requested_harness};
-use super::refusal::CliRefusal;
 use super::term::Paint;
-use super::{CliError, Exit, OutputArgs, common};
+use super::{Exit, OutputArgs, common};
 use crate::drivers::Registry;
 
 /// The arguments of `candler resolve`.
@@ -179,9 +180,9 @@ pub fn render_values(resolution: &Resolution, paint: Paint) -> Vec<String> {
 }
 
 /// The experiment file at `path`.
-fn read_experiment(path: &Path) -> Result<ExperimentFile, CliError> {
+fn read_experiment(path: &Path) -> Result<ExperimentFile, OpError> {
     let text = std::fs::read_to_string(path).map_err(|e| {
-        CliError::refused_by(CliRefusal::ExperimentUnreadable {
+        OpError::refused_by(OpRefusal::ExperimentUnreadable {
             path: path.display().to_string(),
             detail: e.to_string(),
         })
@@ -189,14 +190,10 @@ fn read_experiment(path: &Path) -> Result<ExperimentFile, CliError> {
     })?;
     ExperimentFile::from_toml_str(text.as_str()) // BORROW: .as_str() views the text as a `&str`
         .map_err(|e| {
-            CliError::refused_by(e)
+            OpError::refused_by(e)
                 .led_by(format!("{} is not an experiment: ", path.display()))
                 .with_file(path)
         })
-}
-
-fn failed_here(error: impl std::error::Error + Send + Sync + 'static) -> CliError {
-    CliError::failed("resolve", error)
 }
 
 /// Prints the failures, one line each.
@@ -204,7 +201,7 @@ fn print_failures(
     failures: &[Failure],
     text: bool,
     out: &mut dyn std::io::Write, // TRAIT_OBJECT: stdout, or a buffer
-) -> Result<(), CliError> {
+) -> Result<(), OpError> {
     let paint = Paint::detect();
     let written = if text {
         failures
@@ -217,16 +214,16 @@ fn print_failures(
             .collect();
         writeln!(out, "{}", serde_json::json!({ "failures": list }))
     };
-    written.map_err(failed_here)
+    written.map_err(|e| OpError::failed("resolve", e))
 }
 
 /// Resolves the experiment and prints what its settings come to.
 ///
 /// # Errors
-/// [`CliError::Refused`] or [`CliError::Coded`] when the file or a `--set` is refused, and the
+/// [`OpError::Refused`] or [`OpError::Coded`] when the file or a `--set` is refused, and the
 /// failure of the preflight (the exit is 2) when a check fails or `plugins.dirs` names something
 /// that is not a directory; every failure is printed before the exit.
-pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
+pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
     let Args {
         experiment,
         fields,
@@ -234,7 +231,7 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
     } = args;
     let text = output.text();
     let cwd = std::env::current_dir()
-        .map_err(|e| CliError::refused(format!("no working directory: {e}")))?;
+        .map_err(|e| OpError::refused(format!("no working directory: {e}")))?;
     let file = read_experiment(&experiment)?;
     check_factors(&file)?;
     let experiment_dir = cwd
@@ -242,14 +239,18 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
         .parent()
         .map_or_else(|| cwd.clone(), Path::to_path_buf); // BORROW: the directory is owned
     let root = common::store_root("resolve", store).await?;
-    let config = Arc::new(Config::load(&cwd, &ConfigEnv::from_process()).map_err(failed_here)?);
+    let config = Arc::new(
+        Config::load(&cwd, &ConfigEnv::from_process())
+            .map_err(|e| OpError::failed("resolve", e))?,
+    );
     let mut input = request_settings(&file, experiment_dir.as_path(), &fields, &cwd)?;
     if let Some(explicit) = store {
-        let path: candler_schemas::primitives::FieldPath =
-            "store.root".parse().map_err(failed_here)?;
+        let path: candler_schemas::primitives::FieldPath = "store.root"
+            .parse()
+            .map_err(|e| OpError::failed("resolve", e))?;
         input = input
             .explicit_path(&config, path, explicit)
-            .map_err(failed_here)?;
+            .map_err(|e| OpError::failed("resolve", e))?;
     }
     let driver = Registry::builtin().driver(&requested_harness(&input)?)?;
     // `resolve` declares no input, so there is no ground truth to check
@@ -268,7 +269,7 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
     let pins = Arc::clone(&services.pins);
     let resolver = register_secret_step(services.resolver, file.secrets().to_vec(), present)
         .and_then(|resolver| register_gateway_step(resolver, supervisor))
-        .map_err(failed_here)?;
+        .map_err(|e| OpError::failed("resolve", e))?;
 
     let mut failures = plugin_dir_failures(&config);
     let mut summary = None;
@@ -279,15 +280,15 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
             failures.extend(render_failures(&reports, &errors));
             summary = Some(ResolveError::Preflight { reports, errors });
         }
-        Err(other) => return Err(CliError::refused_by(other)),
+        Err(other) => return Err(OpError::refused_by(other)),
     }
 
     let mut stdout = std::io::stdout().lock();
     if !failures.is_empty() {
         print_failures(&failures, text, &mut stdout)?;
         return Err(match summary {
-            Some(error) => CliError::refused_by(error),
-            None => CliError::refused(format!(
+            Some(error) => OpError::refused_by(error),
+            None => OpError::refused(format!(
                 "{} check(s) failed; see the lines above",
                 failures.len()
             )),
@@ -297,7 +298,7 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
         return Ok(Exit::Success);
     };
     let planned = Levels::from(each.as_slice()).with_store(&pins);
-    check_cells(&file, planned, driver.as_ref()).map_err(CliError::refused_by)?;
+    check_cells(&file, planned, driver.as_ref()).map_err(OpError::refused_by)?;
     // the settings are the same under every tuple; the values shown are the first tuple's
     let Some(first) = each.first() else {
         return Ok(Exit::Success);
@@ -305,11 +306,12 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
     let resolution = &first.resolution;
     if text {
         for line in render_values(resolution, Paint::detect()) {
-            writeln!(stdout, "{line}").map_err(failed_here)?;
+            writeln!(stdout, "{line}").map_err(|e| OpError::failed("resolve", e))?;
         }
     } else {
-        let document = serde_json::to_string_pretty(resolution).map_err(failed_here)?;
-        writeln!(stdout, "{document}").map_err(failed_here)?;
+        let document =
+            serde_json::to_string_pretty(resolution).map_err(|e| OpError::failed("resolve", e))?;
+        writeln!(stdout, "{document}").map_err(|e| OpError::failed("resolve", e))?;
     }
     Ok(Exit::Success)
 }

@@ -13,6 +13,7 @@
 //! run, so two files that declare the same values count the same runs. A skipped line is
 //! `<path>\tskipped\t<reason>`.
 
+use candler_core::ops::error::OpError;
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -25,7 +26,7 @@ use candler_schemas::primitives::FieldPath;
 use serde_json::Value;
 
 use super::term::Paint;
-use super::{CliError, Exit, OutputArgs, common, write_record};
+use super::{Exit, OutputArgs, common, write_record};
 use candler_schemas::listing::{ExperimentList, ListedExperiment};
 
 /// The directory of a project that holds its experiments.
@@ -215,12 +216,12 @@ fn listed(listing: &Listing) -> ListedExperiment {
 /// Lists the experiments of the project and of the paths given.
 ///
 /// # Errors
-/// [`CliError::Failed`] when the configuration is unreadable or the output cannot be written.
-pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
+/// [`OpError::Failed`] when the configuration is unreadable or the output cannot be written.
+pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
     let cwd = std::env::current_dir()
-        .map_err(|e| CliError::refused(format!("no working directory: {e}")))?;
+        .map_err(|e| OpError::refused(format!("no working directory: {e}")))?;
     let config =
-        Config::load(&cwd, &ConfigEnv::from_process()).map_err(|e| CliError::failed("ls", e))?;
+        Config::load(&cwd, &ConfigEnv::from_process()).map_err(|e| OpError::failed("ls", e))?;
     let project_root = config
         .project
         .as_ref()
@@ -246,7 +247,7 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
         let paint = Paint::detect();
         for entry in &record.experiments {
             if let Some(line) = line_of(entry, paint) {
-                writeln!(stdout, "{line}").map_err(|e| CliError::failed("ls", e))?;
+                writeln!(stdout, "{line}").map_err(|e| OpError::failed("ls", e))?;
             }
         }
     } else {

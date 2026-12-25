@@ -6,6 +6,7 @@
 //! store comes from [`STORE_ENV`], which the launcher sets; without it the store is found from
 //! the working directory as `ps` finds it.
 
+use candler_core::ops::error::OpError;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
@@ -26,7 +27,7 @@ use candler_core::store::Store;
 use candler_schemas::primitives::JobId;
 
 use super::run::STORE_ENV;
-use super::{CliError, Exit, common};
+use super::{Exit, common};
 use crate::drivers::Registry;
 
 /// The build identity's reader, shared with `build.rs` and its guard. The build side of the file
@@ -61,16 +62,8 @@ fn eval_infra() -> EvalInfra {
     }
 }
 
-/// Why the supervisor of a job failed, as the error of the verb.
-fn failed(error: impl std::error::Error + Send + Sync + 'static) -> CliError {
-    CliError::Failed {
-        verb: "supervise",
-        source: Box::new(error),
-    }
-}
-
 /// The store root: the launcher's, or else the one `--store` or the working directory names.
-async fn root(store: Option<&Path>) -> Result<PathBuf, CliError> {
+async fn root(store: Option<&Path>) -> Result<PathBuf, OpError> {
     match std::env::var_os(STORE_ENV) {
         Some(root) => Ok(PathBuf::from(root)),
         None => common::store_root("supervise", store).await,
@@ -78,18 +71,23 @@ async fn root(store: Option<&Path>) -> Result<PathBuf, CliError> {
 }
 
 /// The bytes of the spec on standard input, once their digest is the one `job.json` records.
-fn spec_bytes(dir: &JobDir) -> Result<Vec<u8>, CliError> {
+fn spec_bytes(dir: &JobDir) -> Result<Vec<u8>, OpError> {
     let mut bytes = Vec::new();
-    std::io::stdin().read_to_end(&mut bytes).map_err(failed)?;
-    let record = dir.record().map_err(failed)?;
-    let digest = spec_digest(bytes.as_slice()).map_err(failed)?; // BORROW: explicit .as_slice()
+    std::io::stdin()
+        .read_to_end(&mut bytes)
+        .map_err(|e| OpError::failed("supervise", e))?;
+    let record = dir.record().map_err(|e| OpError::failed("supervise", e))?;
+    let digest = spec_digest(bytes.as_slice()).map_err(|e| OpError::failed("supervise", e))?; // BORROW: explicit .as_slice()
     if &digest != record.spec_digest() {
-        return Err(failed(RuntimeError::SpecDigest {
-            detail: format!(
-                "the spec's digest is {digest}, the job records {}",
-                record.spec_digest()
-            ),
-        }));
+        return Err(OpError::failed(
+            "supervise",
+            RuntimeError::SpecDigest {
+                detail: format!(
+                    "the spec's digest is {digest}, the job records {}",
+                    record.spec_digest()
+                ),
+            },
+        ));
     }
     Ok(bytes)
 }
@@ -98,32 +96,40 @@ fn spec_bytes(dir: &JobDir) -> Result<Vec<u8>, CliError> {
 /// names: the orchestration of a run, or the evaluation of an evaluate job.
 ///
 /// # Errors
-/// [`CliError::Failed`] when the spec is refused, the store or the job's directory cannot be
+/// [`OpError::Failed`] when the spec is refused, the store or the job's directory cannot be
 /// opened, or the supervisor fails; the exit is 2.
-pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
-    let job: JobId = args.job.parse().map_err(failed)?;
-    let store = Store::open(root(store).await?.as_path()).map_err(failed)?;
-    let dir = JobDir::open(store.layout(), &job).map_err(failed)?;
+pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
+    let job: JobId = args
+        .job
+        .parse()
+        .map_err(|e| OpError::failed("supervise", e))?;
+    let store =
+        Store::open(root(store).await?.as_path()).map_err(|e| OpError::failed("supervise", e))?;
+    let dir = JobDir::open(store.layout(), &job).map_err(|e| OpError::failed("supervise", e))?;
     let bytes = spec_bytes(&dir)?;
-    let file: JobSpecFile = serde_json::from_slice(bytes.as_slice()).map_err(failed)?; // BORROW: explicit .as_slice()
-    dir.set_supervisor(own_identity().map_err(failed)?)
-        .map_err(failed)?;
+    let file: JobSpecFile =
+        serde_json::from_slice(bytes.as_slice()).map_err(|e| OpError::failed("supervise", e))?; // BORROW: explicit .as_slice()
+    dir.set_supervisor(own_identity().map_err(|e| OpError::failed("supervise", e))?)
+        .map_err(|e| OpError::failed("supervise", e))?;
     match file {
         JobSpecFile::Run(_) => {
             // The digest was checked above; the reader checks it again and keeps `spec.json`.
-            let spec = read_spec(dir.path(), std::io::Cursor::new(bytes)).map_err(failed)?;
+            let spec = read_spec(dir.path(), std::io::Cursor::new(bytes))
+                .map_err(|e| OpError::failed("supervise", e))?;
             run_job(store, job, spec).await
         }
         JobSpecFile::Evaluate(spec) => {
             let entry = EvaluateEntry { store, job, spec };
-            supervise_evaluate(entry).await.map_err(failed)?;
+            supervise_evaluate(entry)
+                .await
+                .map_err(|e| OpError::failed("supervise", e))?;
             Ok(Exit::Success)
         }
     }
 }
 
 /// The name of the harness of the job's cells: the `harness` value of its resolution.
-fn harness_of(spec: &JobSpec) -> Result<String, CliError> {
+fn harness_of(spec: &JobSpec) -> Result<String, OpError> {
     spec.resolutions
         .first()
         .into_iter()
@@ -133,7 +139,7 @@ fn harness_of(spec: &JobSpec) -> Result<String, CliError> {
         .and_then(|value| value.as_value().get("name"))
         .and_then(serde_json::Value::as_str)
         .map(str::to_owned) // BORROW: the caller owns the name
-        .ok_or_else(|| CliError::refused("the job's resolution names no harness"))
+        .ok_or_else(|| OpError::refused("the job's resolution names no harness"))
 }
 
 /// The build contexts the session controls of the job's harness need, or why they cannot be had.
@@ -144,7 +150,7 @@ fn control_contexts(rt: &Runtime, spec: &JobSpec) -> Result<ControlContexts, Str
         .map_err(|e| e.to_string())?;
     let base = driver.base_image();
     let assets = build_contexts(rt.store().layout().root(), base.context)
-        .map_err(|e| CliError::failed("run", e).to_string())?;
+        .map_err(|e| OpError::failed("run", e).to_string())?;
     Ok(ControlContexts {
         base: assets.images.base_context,
         base_build_args: base.build_args,
@@ -186,7 +192,7 @@ fn upstream_ca_of<E: std::fmt::Display>(
 
 /// Runs a run job through the orchestration, with the driver and skill layout of the harness its
 /// cells name.
-async fn run_job(store: Store, job: JobId, spec: JobSpec) -> Result<Exit, CliError> {
+async fn run_job(store: Store, job: JobId, spec: JobSpec) -> Result<Exit, OpError> {
     let driver = Registry::builtin().driver(&harness_of(&spec)?)?;
     let entry = JobEntry {
         store,
@@ -198,7 +204,9 @@ async fn run_job(store: Store, job: JobId, spec: JobSpec) -> Result<Exit, CliErr
         },
     };
     let body: JobBody = orchestrate_here;
-    supervise_entry(entry, body).await.map_err(failed)?;
+    supervise_entry(entry, body)
+        .await
+        .map_err(|e| OpError::failed("supervise", e))?;
     Ok(Exit::Success)
 }
 

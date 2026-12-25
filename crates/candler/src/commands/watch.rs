@@ -1,6 +1,7 @@
 //! `candler watch`: follows the events of a job, one JSON document per line by default, or the
 //! progress of the job with `--live` or `--format text`.
 
+use candler_core::ops::error::OpError;
 use std::collections::BTreeSet;
 use std::io::{self, IsTerminal as _, Write};
 use std::path::Path;
@@ -16,7 +17,7 @@ use candler_schemas::execution::EventPayload;
 use candler_schemas::primitives::{JobId, RunKey};
 
 use super::term::Paint;
-use super::{CliError, Exit, OutputArgs, common};
+use super::{Exit, OutputArgs, common};
 
 /// How often the log is read for new events.
 const POLL: Duration = Duration::from_millis(200);
@@ -86,13 +87,6 @@ enum Mode {
     Live { progress: Progress, terminal: bool },
 }
 
-fn failed(error: impl std::error::Error + Send + Sync + 'static) -> CliError {
-    CliError::Failed {
-        verb: "watch",
-        source: Box::new(error),
-    }
-}
-
 /// Prints the events after `pos`, moves `pos` past them and says whether one of them ended the
 /// job. A closed output ends the printing without an error.
 fn print_from(
@@ -100,28 +94,28 @@ fn print_from(
     pos: &mut TailPos,
     out: &mut dyn Write, // TRAIT_OBJECT: the output is stdout, or a buffer in tests
     mode: &mut Mode,
-) -> Result<(bool, bool), CliError> {
+) -> Result<(bool, bool), OpError> {
     let tail = events.tail(*pos).map_err(|error| {
         if let JobError::Corrupt { offset, .. } = &error {
-            CliError::Failed {
+            OpError::Failed {
                 verb: "watch",
                 source: format!("the event log has a line that is not an event at byte {offset}")
                     .into(),
             }
         } else {
-            failed(error)
+            OpError::failed("watch", error)
         }
     })?;
     let mut ended = false;
     for envelope in &tail.events {
         if let Mode::Json = mode {
-            let line = serde_json::to_string(envelope).map_err(failed)?;
+            let line = serde_json::to_string(envelope).map_err(|e| OpError::failed("watch", e))?;
             match writeln!(out, "{line}").and_then(|()| out.flush()) {
                 Ok(()) => {}
                 Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
                     return Ok((ended, true));
                 }
-                Err(error) => return Err(failed(error)),
+                Err(error) => return Err(OpError::failed("watch", error)),
             }
         } else if let Mode::Live { progress, .. } = mode {
             progress.see(envelope.run(), envelope.event());
@@ -147,7 +141,7 @@ fn print_from(
                 Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
                     return Ok((ended, true));
                 }
-                Err(error) => return Err(failed(error)),
+                Err(error) => return Err(OpError::failed("watch", error)),
             }
             progress.shown = Some(line);
         }
@@ -159,7 +153,7 @@ fn print_from(
 /// recovered, the output closes, or `stop` is set.
 ///
 /// # Errors
-/// [`CliError::Failed`] when the log cannot be read or holds a line that is not an event.
+/// [`OpError::Failed`] when the log cannot be read or holds a line that is not an event.
 // TRAIT_OBJECT: the output is stdout, or a buffer in tests
 pub async fn follow(
     args: &Args,
@@ -167,7 +161,7 @@ pub async fn follow(
     out: &mut dyn Write,
     stop: &AtomicBool,
     terminal: bool,
-) -> Result<(), CliError> {
+) -> Result<(), OpError> {
     let mut mode = if args.live || args.output.text() {
         Mode::Live {
             progress: Progress::default(),
@@ -177,19 +171,20 @@ pub async fn follow(
         Mode::Json
     };
     let root = common::store_root("watch", store).await?;
-    let dir = JobDir::open(&StoreLayout::new(&root), &args.id).map_err(failed)?;
-    let events = JobEvents::open(&dir).map_err(failed)?;
+    let dir = JobDir::open(&StoreLayout::new(&root), &args.id)
+        .map_err(|e| OpError::failed("watch", e))?;
+    let events = JobEvents::open(&dir).map_err(|e| OpError::failed("watch", e))?;
     let mut pos = TailPos(0);
     loop {
         let (ended, closed) = print_from(&events, &mut pos, out, &mut mode)?;
         if ended || closed || stop.load(Ordering::Relaxed) {
             return Ok(());
         }
-        match lost::classify(&dir).map_err(failed)? {
+        match lost::classify(&dir).map_err(|e| OpError::failed("watch", e))? {
             JobLiveness::Running => {}
             JobLiveness::Lost => {
                 if let Err(reason) = recover_job_dir(&dir).await {
-                    return Err(CliError::Failed {
+                    return Err(OpError::Failed {
                         verb: "watch",
                         source: format!("the job is lost and recover failed: {reason}").into(),
                     });
@@ -209,8 +204,8 @@ pub async fn follow(
 /// Runs the verb.
 ///
 /// # Errors
-/// [`CliError`] when the events cannot be followed.
-pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, CliError> {
+/// [`OpError`] when the events cannot be followed.
+pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
     let mut stdout = io::stdout().lock();
     let terminal = io::stdout().is_terminal();
     follow(&args, store, &mut stdout, &AtomicBool::new(false), terminal).await?;

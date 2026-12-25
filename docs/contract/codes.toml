@@ -831,90 +831,92 @@ variant = "Unsupported"
 
 [cli]
 
-[cli."config.no_store"]
-side = "config"
-enum = "CliRefusal"
-variant = "NoStore"
-
-[cli."config.retired_setting"]
-side = "config"
-enum = "CliRefusal"
-variant = "RetiredSetting"
-
-[cli."experiment.unknown_request_key"]
-side = "experiment"
-enum = "CliRefusal"
-variant = "UnknownRequestKey"
-
-[cli."experiment.unknown_harness"]
-side = "experiment"
-enum = "CliRefusal"
-variant = "UnknownHarness"
-
-[cli."experiment.unknown_path"]
-side = "experiment"
-enum = "CliRefusal"
-variant = "UnknownFieldPath"
-
-[cli."config.import_rules_invalid"]
-side = "config"
-enum = "CliRefusal"
-variant = "RulesInvalid"
-
-[cli."config.no_plugin_dirs"]
-side = "config"
-enum = "CliRefusal"
-variant = "NoPluginDirs"
-
-[cli."config.no_evaluator_slots"]
-side = "config"
-enum = "CliRefusal"
-variant = "NoEvaluatorSlots"
-
-[cli."config.experiment_unreadable"]
-side = "config"
-enum = "CliRefusal"
-variant = "ExperimentUnreadable"
-
 [cli."config.kill_not_confirmed"]
 side = "config"
 enum = "CliRefusal"
 variant = "KillNotConfirmed"
 
-[cli."config.inspect_target_invalid"]
-side = "config"
-enum = "CliRefusal"
-variant = "InspectTargetInvalid"
-
-[cli."config.no_such_run"]
-side = "config"
-enum = "CliRefusal"
-variant = "NoSuchRun"
-
-[cli."config.ambiguous_run"]
-side = "config"
-enum = "CliRefusal"
-variant = "AmbiguousRun"
-
-[cli."config.run_directory_invalid"]
-side = "config"
-enum = "CliRefusal"
-variant = "RunDirectoryInvalid"
-
-[cli."config.evaluator_invalid"]
-side = "config"
-enum = "CliRefusal"
-variant = "EvaluatorInvalid"
-
-[cli."config.nothing_compared"]
-side = "config"
-enum = "CliRefusal"
-variant = "NothingCompared"
-
 [cli."cli.usage_invalid"]
 side = "config"
 enum = "CliRefusal"
 variant = "UsageInvalid"
+
+[ops]
+
+[ops."config.no_store"]
+side = "config"
+enum = "OpRefusal"
+variant = "NoStore"
+
+[ops."config.retired_setting"]
+side = "config"
+enum = "OpRefusal"
+variant = "RetiredSetting"
+
+[ops."experiment.unknown_request_key"]
+side = "experiment"
+enum = "OpRefusal"
+variant = "UnknownRequestKey"
+
+[ops."experiment.unknown_harness"]
+side = "experiment"
+enum = "OpRefusal"
+variant = "UnknownHarness"
+
+[ops."experiment.unknown_path"]
+side = "experiment"
+enum = "OpRefusal"
+variant = "UnknownFieldPath"
+
+[ops."config.import_rules_invalid"]
+side = "config"
+enum = "OpRefusal"
+variant = "RulesInvalid"
+
+[ops."config.no_plugin_dirs"]
+side = "config"
+enum = "OpRefusal"
+variant = "NoPluginDirs"
+
+[ops."config.no_evaluator_slots"]
+side = "config"
+enum = "OpRefusal"
+variant = "NoEvaluatorSlots"
+
+[ops."config.experiment_unreadable"]
+side = "config"
+enum = "OpRefusal"
+variant = "ExperimentUnreadable"
+
+[ops."config.inspect_target_invalid"]
+side = "config"
+enum = "OpRefusal"
+variant = "InspectTargetInvalid"
+
+[ops."config.no_such_run"]
+side = "config"
+enum = "OpRefusal"
+variant = "NoSuchRun"
+
+[ops."config.ambiguous_run"]
+side = "config"
+enum = "OpRefusal"
+variant = "AmbiguousRun"
+
+[ops."config.run_directory_invalid"]
+side = "config"
+enum = "OpRefusal"
+variant = "RunDirectoryInvalid"
+
+[ops."config.evaluator_invalid"]
+side = "config"
+enum = "OpRefusal"
+variant = "EvaluatorInvalid"
+
+[ops."config.nothing_compared"]
+side = "config"
+enum = "OpRefusal"
+variant = "NothingCompared"
 
 [jobs]
 
@@ -1614,18 +1616,18 @@ reason = "trace files are written by Candler's readers"
 enum = "RefusalError"
 reason = "it refuses a code, a pointer or a record that Candler itself built wrongly"
 
-[internal."candler::commands::CliError::Refused"]
-enum = "CliError"
+[internal."candler_core::ops::error::OpError::Refused"]
+enum = "OpError"
 variant = "Refused"
 reason = "a refusal not yet given a code by the verb that raises it; it reports as candler.internal until that verb converts it"
 
-[internal."candler::commands::CliError::Failed"]
-enum = "CliError"
+[internal."candler_core::ops::error::OpError::Failed"]
+enum = "OpError"
 variant = "Failed"
 reason = "the envelope of a verb's failure; the record's code is that of the refusal found in its cause chain, and candler.internal when the chain holds none"
 
-[internal."candler::commands::CliError::Runtime"]
-enum = "CliError"
+[internal."candler_core::ops::error::OpError::Runtime"]
+enum = "OpError"
 variant = "Runtime"
 reason = "the process could not run the verb at all, which is a fault of the machine and not of an input"
 
@@ -1633,7 +1635,7 @@ reason = "the process could not run the verb at all, which is a fault of the mac
 enum = "BuildError"
 reason = "a shipped driver or reader that cannot be built is a fault of the binary's own constants, not an input of the author"
 
-[internal."candler::commands::evaluate::JobRefusal"]
+[internal."candler_core::ops::error::JobRefusal"]
 enum = "JobRefusal"
 reason = "the carrier of a refusal the evaluate job recorded in refusal.json; it reports the record's own code, side and pointer and codes nothing of its own"
 

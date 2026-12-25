@@ -2,6 +2,8 @@
 //! without and with the evaluation's preflight steps, and the event sink the supervisor reports
 //! to.
 
+use candler_core::ops::error::OpError;
+use candler_core::ops::refusal::OpRefusal;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -13,8 +15,6 @@ use candler_core::resolve::preflight::Resolver;
 use candler_core::store::Store;
 use candler_schemas::primitives::{FieldPath, NameVersion};
 
-use super::CliError;
-use super::refusal::CliRefusal;
 use crate::Cli;
 
 use candler_core::evaluation::registry::{Registry, register_evaluation_steps};
@@ -28,15 +28,15 @@ const STORE_ROOT: &str = "store.root";
 /// The configuration found from the working directory and the process environment.
 ///
 /// # Errors
-/// Returns [`CliError::Runtime`] when the working directory is unknown and [`CliError::Failed`]
+/// Returns [`OpError::Runtime`] when the working directory is unknown and [`OpError::Failed`]
 /// when a configuration file is unreadable.
-pub fn load_config(verb: &'static str) -> Result<Arc<Config>, CliError> {
-    let cwd = std::env::current_dir().map_err(|e| CliError::Runtime {
+pub fn load_config(verb: &'static str) -> Result<Arc<Config>, OpError> {
+    let cwd = std::env::current_dir().map_err(|e| OpError::Runtime {
         detail: format!("cannot read the working directory: {e}"),
     })?;
     Config::load(cwd.as_path(), &ConfigEnv::from_process())
         .map(Arc::new)
-        .map_err(|e| CliError::failed(verb, e))
+        .map_err(|e| OpError::failed(verb, e))
 }
 
 /// A resolver with no preflight step.
@@ -49,17 +49,17 @@ pub fn plain_resolver(config: &Arc<Config>) -> Resolver {
 /// one.
 ///
 /// # Errors
-/// Returns [`CliError::Failed`] when a step cannot be registered.
+/// Returns [`OpError::Failed`] when a step cannot be registered.
 pub fn evaluation_resolver(
     verb: &'static str,
     config: &Arc<Config>,
     registry: &Registry,
     env_root: &Path,
     supervisor: &Arc<Supervisor>,
-) -> Result<Resolver, CliError> {
+) -> Result<Resolver, OpError> {
     let mut resolver = plain_resolver(config);
     resolver = register_evaluation_steps(resolver, registry, env_root, supervisor)
-        .map_err(|e| CliError::failed(verb, e))?;
+        .map_err(|e| OpError::failed(verb, e))?;
     Ok(resolver)
 }
 
@@ -67,32 +67,32 @@ pub fn evaluation_resolver(
 /// explicit store root when given.
 ///
 /// # Errors
-/// Returns [`CliError::Failed`] when the values cannot be layered or a step fails.
+/// Returns [`OpError::Failed`] when the values cannot be layered or a step fails.
 pub async fn resolve(
     verb: &'static str,
     explicit: Option<&Path>,
     config: &Config,
     resolver: &Resolver,
-) -> Result<Resolution, CliError> {
+) -> Result<Resolution, OpError> {
     let mut input = ResolveInput::new(Vec::new());
     if let Some(store) = explicit {
-        let path: FieldPath = STORE_ROOT.parse().map_err(|e| CliError::failed(verb, e))?;
+        let path: FieldPath = STORE_ROOT.parse().map_err(|e| OpError::failed(verb, e))?;
         input = input
             .explicit_path(config, path, store)
-            .map_err(|e| CliError::failed(verb, e))?;
+            .map_err(|e| OpError::failed(verb, e))?;
     }
     resolver
         .resolve(input)
         .await
-        .map_err(|e| CliError::failed(verb, e))
+        .map_err(|e| OpError::failed(verb, e))
 }
 
 /// The store root a resolution settled on.
 ///
 /// # Errors
-/// Returns [`CliError::Refused`] when neither `--store`, `CANDLER_STORE` nor the configuration
+/// Returns [`OpError::Refused`] when neither `--store`, `CANDLER_STORE` nor the configuration
 /// names one.
-pub fn resolved_root(resolution: &Resolution) -> Result<PathBuf, CliError> {
+pub fn resolved_root(resolution: &Resolution) -> Result<PathBuf, OpError> {
     resolution
         .settings
         .iter()
@@ -101,7 +101,7 @@ pub fn resolved_root(resolution: &Resolution) -> Result<PathBuf, CliError> {
         .and_then(|entry| entry.value())
         .and_then(|value| value.as_value().as_str())
         .map(PathBuf::from)
-        .ok_or_else(|| CliError::refused_by(CliRefusal::NoStore))
+        .ok_or_else(|| OpError::refused_by(OpRefusal::NoStore))
 }
 
 /// The root of the store every verb uses: `explicit` (`--store` or `CANDLER_STORE`), else the
@@ -109,7 +109,7 @@ pub fn resolved_root(resolution: &Resolution) -> Result<PathBuf, CliError> {
 ///
 /// # Errors
 /// Returns the errors of [`load_config`], [`resolve`] and [`resolved_root`].
-pub async fn store_root(verb: &'static str, explicit: Option<&Path>) -> Result<PathBuf, CliError> {
+pub async fn store_root(verb: &'static str, explicit: Option<&Path>) -> Result<PathBuf, OpError> {
     let config = load_config(verb)?;
     let resolver = plain_resolver(&config);
     let resolution = resolve(verb, explicit, &config, &resolver).await?;
@@ -120,27 +120,27 @@ pub async fn store_root(verb: &'static str, explicit: Option<&Path>) -> Result<P
 ///
 /// # Errors
 /// Returns the errors of [`store_root`] and the store's own.
-pub async fn open_store(verb: &'static str, cli: &Cli) -> Result<Store, CliError> {
+pub async fn open_store(verb: &'static str, cli: &Cli) -> Result<Store, OpError> {
     let root = store_root(verb, cli.store.as_deref()).await?;
     // BORROW: explicit .as_path()
-    Store::open(root.as_path()).map_err(|e| CliError::failed(verb, e))
+    Store::open(root.as_path()).map_err(|e| OpError::failed(verb, e))
 }
 
 /// The selection over every outcome record the store holds.
 ///
 /// # Errors
-/// Returns [`CliError::Failed`] when the store cannot be read.
-pub fn read_selection(verb: &'static str, store: &Store) -> Result<Selection, CliError> {
+/// Returns [`OpError::Failed`] when the store cannot be read.
+pub fn read_selection(verb: &'static str, store: &Store) -> Result<Selection, OpError> {
     let mut records = Vec::new();
-    for entry in store.runs().map_err(|e| CliError::failed(verb, e))? {
+    for entry in store.runs().map_err(|e| OpError::failed(verb, e))? {
         for file in store
             .outcome_files(&entry.key)
-            .map_err(|e| CliError::failed(verb, e))?
+            .map_err(|e| OpError::failed(verb, e))?
         {
             records.extend(
                 store
                     .read_outcomes(&file)
-                    .map_err(|e| CliError::failed(verb, e))?,
+                    .map_err(|e| OpError::failed(verb, e))?,
             );
         }
     }
@@ -154,27 +154,27 @@ pub fn read_selection(verb: &'static str, store: &Store) -> Result<Selection, Cl
 /// the last two is [`choose_evaluator`], the one `analyze` makes.
 ///
 /// # Errors
-/// [`CliError::Coded`] for a `name@version` that does not parse and for the refusals of
+/// [`OpError::Coded`] for a `name@version` that does not parse and for the refusals of
 /// [`choose_evaluator`]: no outcomes, several evaluators and no request, a version no
 /// evaluator holds, and a version several evaluators hold.
 pub fn evaluator_of(
     selection: &Selection,
     flag: &'static str,
     requested: Option<&str>,
-) -> Result<NameVersion, CliError> {
+) -> Result<NameVersion, OpError> {
     if let Some(text) = requested.filter(|text| text.contains('@')) {
         return named_evaluator(flag, text);
     }
     choose_evaluator(selection, requested)
-        .map_err(|e| CliError::refused_by(e).led_by(format!("{flag}: ")))
+        .map_err(|e| OpError::refused_by(e).led_by(format!("{flag}: ")))
 }
 
 /// Refuses `text` when it holds an `@` and is not a `name@version`, as [`evaluator_of`] would, so
 /// that the refusal comes before the store is read; any other text passes.
 ///
 /// # Errors
-/// [`CliError::Coded`] for a `name@version` that does not parse.
-pub fn check_evaluator_text(flag: &'static str, text: &str) -> Result<(), CliError> {
+/// [`OpError::Coded`] for a `name@version` that does not parse.
+pub fn check_evaluator_text(flag: &'static str, text: &str) -> Result<(), OpError> {
     if text.contains('@') {
         named_evaluator(flag, text).map(drop)
     } else {
@@ -183,9 +183,9 @@ pub fn check_evaluator_text(flag: &'static str, text: &str) -> Result<(), CliErr
 }
 
 /// The evaluator `text` names, written as `name@version`.
-fn named_evaluator(flag: &'static str, text: &str) -> Result<NameVersion, CliError> {
+fn named_evaluator(flag: &'static str, text: &str) -> Result<NameVersion, OpError> {
     text.parse::<NameVersion>().map_err(|e| {
-        CliError::refused_by(CliRefusal::EvaluatorInvalid {
+        OpError::refused_by(OpRefusal::EvaluatorInvalid {
             flag: flag.to_owned(), // BORROW: the refusal owns the flag
             text: text.to_owned(), // BORROW: the refusal owns the text
             detail: e.to_string(),
