@@ -18,5 +18,6 @@ pub mod context;
 pub mod diff;
 pub mod error;
 pub mod inspect;
+pub mod list_jobs;
 pub mod refusal;
 pub mod show;

@@ -11,6 +11,7 @@ use candler_core::ops::analyze::{AnalyzeOptions, analyze};
 use candler_core::ops::context::Context;
 use candler_core::ops::diff::{DiffOptions, diff};
 use candler_core::ops::inspect::{Inspected, inspect};
+use candler_core::ops::list_jobs::list_jobs;
 use candler_core::ops::show::{rates, show};
 use candler_core::store::Store;
 use candler_core::store::outcome::OutcomeWriter;
@@ -247,4 +248,40 @@ async fn inspect_prints_the_record_of_the_operation() {
             Inspected::Job(record) => assert_prints(home, &root, &args, &record),
         }
     }
+}
+
+/// Guards: what `candler ps` prints is the record the `list_jobs` operation returns, and where a
+/// row failed the operation returns that record with a failure, whose refusal is the one the verb
+/// ends on with exit 2.
+/// Oracle: the operation's record and the record of its failure, serialised.
+/// Bite: an operation that returns no failure for a failed row, or a verb that changes the rows.
+#[tokio::test]
+async fn ps_prints_the_record_of_the_operation() {
+    let temp = tempfile::tempdir().expect("a temp dir");
+    let home = temp.path();
+    let root = home.join("store");
+    Store::init(&root).expect("a store");
+    fs::create_dir_all(root.join("jobs/not-a-job")).expect("a stray directory");
+
+    let outcome = list_jobs(&context(home, &root))
+        .await
+        .expect("the operation");
+    let failure = outcome.error.expect("the row failed").record();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_candler"))
+        .current_dir(home)
+        .env_remove("CANDLER_STORE")
+        .arg("--store")
+        .arg(&root)
+        .arg("ps")
+        .output()
+        .expect("the binary runs");
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let printed: Value = serde_json::from_slice(&out.stdout).expect("one JSON document");
+    assert_eq!(
+        printed,
+        serde_json::to_value(&outcome.record).expect("the record serialises")
+    );
+    let refusal = String::from_utf8_lossy(&out.stderr);
+    assert!(refusal.contains(failure.message()), "{refusal}");
 }

@@ -20,7 +20,7 @@ use crate::isolation::gateway::ChildRecorder;
 use crate::store::layout::StoreLayout;
 
 /// The file that holds the job's [`JobRecord`].
-const RECORD_FILE: &str = "job.json";
+pub(super) const RECORD_FILE: &str = "job.json";
 /// The directory of the records of the processes and containers the job started.
 const CHILDREN_DIR: &str = "children";
 /// The directory of the records of the control calls the job made.
