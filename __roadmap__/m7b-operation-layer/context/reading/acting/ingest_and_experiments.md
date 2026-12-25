@@ -3,16 +3,16 @@
 **Goal**: A library caller ingests traces or a results folder, and lists experiment files with their stored runs
 **Estimate**: Sonnet, $3 with its review, cap $6. At the cap, stop, commit what is green, and list what is left in the leaf report. Builds use the target dir the campaign README names; the lead removes it at the merge.
 **Pre-conditions**:
-- [ ] `../experiment_request.md` and `../stored_results.md` are `done`
-- [ ] `[cmd]` `git merge-base --is-ancestor refactor/m7b-operation-layer HEAD` succeeds in the leaf's worktree
+- [x] `../experiment_request.md` and `../stored_results.md` are `done`
+- [x] `[cmd]` `git merge-base --is-ancestor refactor/m7b-operation-layer HEAD` succeeds in the leaf's worktree
 **Success Gates**:
-- ⬜ `[run]` `guard_ingest`, `guard_cli_refusal` and the `o2_ls_` guards pass with their files unedited, the `import` alias included
-- ⬜ `[run]` The JSON of `ingest` and `ls` equals the operation's record
-- ⬜ `[static]` Nothing is duplicated: for each new item in the diff, the report gives the search that shows no equivalent existed
-- ⬜ `[static]` Nothing is left over: the old items are gone, with no forwarding wrapper, unused item or type of one trivial use, and each commit is a finished step with no fix-up of an earlier one
-- ⬜ `[static]` Nothing got slower: no added pass over the store, the log or the process table, and no new blocking call in async code
-- ⬜ `[static]` It sits in its fixed home: the rules file in `candler_core::import::rules`; the walk and run matching in `experiment`. `ops/` holds no logic, and no general-purpose module appears
-- ⬜ `[static]` The next agent can build on it: `api_boundary` finds no reader of a rules file or of the store in the binary; what they need is there, and the report names what to call
+- ✅ `[run]` `guard_ingest`, `guard_cli_refusal` and the `o2_ls_` guards pass with their files unedited, the `import` alias included
+- ✅ `[run]` The JSON of `ingest` and `ls` equals the operation's record
+- ✅ `[static]` Nothing is duplicated: for each new item in the diff, the report gives the search that shows no equivalent existed
+- ✅ `[static]` Nothing is left over: the old items are gone, with no forwarding wrapper, unused item or type of one trivial use, and each commit is a finished step with no fix-up of an earlier one
+- ✅ `[static]` Nothing got slower: no added pass over the store, the log or the process table, and no new blocking call in async code
+- ✅ `[static]` It sits in its fixed home: the rules file in `candler_core::import::rules`; the walk and run matching in `experiment`. `ops/` holds no logic, and no general-purpose module appears
+- ✅ `[static]` The next agent can build on it: `api_boundary` finds no reader of a rules file or of the store in the binary; what they need is there, and the report names what to call
 **References**: [Campaign](../../../README.md) — the homes table, the text every implementer is told, the common step contract; [Architecture §CLI surface over the jobs](../../../../../__design__/architecture.md) — `ingest` and `ls`; [Architecture §Operation API](../../../../../__design__/architecture.md) — `ingest` runs in the caller
 
 ## Step 1: Move the rules file

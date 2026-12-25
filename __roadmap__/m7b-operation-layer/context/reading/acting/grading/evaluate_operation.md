@@ -20,6 +20,7 @@
 **Goal**: Every refusal and environment build comes before any job exists.
 **Implementation Logic**:
 `runs_of_job` and the preparation move into `prepare`; `start` uses the one launch. The binary installs its Ctrl-C handler between the two.
+The binary waits with `ops::wait` raced against Ctrl-C and stops the job with `ops::kill`: `jobs::follow::wait`, `launch` and `stop_job` lose their last caller outside the core. A wait dropped by Ctrl-C forgets how many processes a recovery stopped; the next wait recovers again, so only that number can be missing from the text of a lost job.
 **Deliverables**: `crates/candler-core/src/ops/evaluate.rs` (`prepare`, `start`)
 **Consistency Checks**: `! git grep -nE 'fn runs_of_job' -- crates/candler/src && RUSTC_WRAPPER=sccache cargo nextest run -p candler -E 'test(/e1_ctrl_c|e4_|e5_/)'` (expected: PASS)
 **Commit**: `refactor(evaluation): prepare and start an evaluation in the core`

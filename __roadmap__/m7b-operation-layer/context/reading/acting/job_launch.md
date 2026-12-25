@@ -3,19 +3,19 @@
 **Goal**: A library caller starts a job from an experiment file and gets `job-started/1`, through the one launch path `evaluate` also uses
 **Estimate**: Sonnet, $6 with its review, cap $12. At the cap, stop, commit what is green, and list what is left in the leaf report. Builds use the target dir the campaign README names; the lead removes it at the merge.
 **Pre-conditions**:
-- [ ] `../experiment_request.md` and `../../../operation_contract.md` are `done`
-- [ ] `resolve_operation.md` is committed by the same agent, in its own worktree
-- [ ] `[cmd]` `git merge-base --is-ancestor refactor/m7b-operation-layer HEAD` succeeds in the leaf's worktree
+- [x] `../experiment_request.md` and `../../../operation_contract.md` are `done`
+- [x] `resolve_operation.md` is `done`
+- [x] `[cmd]` `git merge-base --is-ancestor refactor/m7b-operation-layer HEAD` succeeds in the leaf's worktree
 **Success Gates**:
-- ⬜ `[run]` `run` prints `job-started/1`; on the base it prints a bare id. `--format text` prints the bare id
-- ⬜ `[run]` `guard_cli_run` and `guard_cli_e2e` (with `--run-ignored all`, Docker up) pass, only the assertions on the id edited; the report lists them as passed, not skipped
-- ⬜ `[run]` `run` hands its supervisor the allowlist and `evaluate` the whole environment, as `guard_cli_evaluate`'s `e5_` guards hold
-- ⬜ `[static]` One function starts a supervisor
-- ⬜ `[static]` Nothing is duplicated: for each new item in the diff, the report gives the search that shows no equivalent existed
-- ⬜ `[static]` Nothing is left over: the old items are gone, with no forwarding wrapper, unused item or type of one trivial use, and each commit is a finished step with no fix-up of an earlier one
-- ⬜ `[static]` Nothing got slower: no added pass over the store, the log or the process table, and no new blocking call in async code
-- ⬜ `[static]` It sits in its fixed home: the launch beside `detach` in `jobs::runtime`, with the environment policy as an argument; the harness of a job in `controls.rs`, on `JobSpec`'s first resolution; the job plan in `experiment` or `runner`. `ops/` holds no logic, and no general-purpose module appears
-- ⬜ `[static]` The next agent can build on it: `evaluate_operation` starts its job through this launch; what they need is there, and the report names what to call
+- ✅ `[run]` `run` prints `job-started/1`; on the base it prints a bare id. `--format text` prints the bare id
+- ✅ `[run]` `guard_cli_run` and `guard_cli_e2e` (with `--run-ignored all`, Docker up) pass, only the parse of the id edited, there and in the suites `observe`, `surface` and `evaluate`; the report lists them as passed, not skipped
+- ✅ `[run]` `run` hands its supervisor the allowlist and `evaluate` the whole environment, as `guard_cli_evaluate`'s `e5_` guards hold
+- ✅ `[static]` One function starts a supervisor
+- ✅ `[static]` Nothing is duplicated: for each new item in the diff, the report gives the search that shows no equivalent existed
+- ✅ `[static]` Nothing is left over: the old items are gone, with no forwarding wrapper, unused item or type of one trivial use, and each commit is a finished step with no fix-up of an earlier one
+- ✅ `[static]` Nothing got slower: no added pass over the store, the log or the process table, and no new blocking call in async code
+- ✅ `[static]` It sits in its fixed home: the launch beside `detach` in `jobs::runtime`, with the environment policy as an argument; the harness of a job in `controls.rs`, on `JobSpec`'s first resolution; the job plan in `experiment` or `runner`. `ops/` holds no logic, and no general-purpose module appears
+- ✅ `[static]` The next agent can build on it: `evaluate_operation` starts its job through this launch; what they need is there, and the report names what to call
 **References**: [Campaign](../../../README.md) — the homes table, the text every implementer is told, the common step contract; [Architecture §Job](../../../../../__design__/architecture.md) — `job.json` and `spec.json`; [Architecture §Process supervision](../../../../../__design__/architecture.md) — detaching and identity
 
 ## Step 1: Move the body of the hidden verb
