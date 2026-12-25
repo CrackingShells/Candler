@@ -103,6 +103,7 @@ fn caller() {
         match case.as_str() {
             "stop" => stops_its_job(&world).await,
             "wait" => waits_for_its_job(&world).await,
+            "list" => lists_its_job(&world).await,
             "others" => leaves_other_children(&world).await,
             "lingering" => answers_before_the_exit(&world).await,
             other => panic!("no such case: {other}"),
@@ -258,6 +259,15 @@ async fn waits_for_its_job(world: &Path) {
     assert!(collected(&supervisor), "the supervisor is a zombie");
 }
 
+async fn lists_its_job(world: &Path) {
+    let (_dir, supervisor) = start_job(world);
+    rustix::process::kill_process(pid_of(&supervisor), Signal::TERM).expect("the signal");
+    await_exit(&supervisor);
+    let listed = list_jobs(&context(world)).await.expect("the jobs");
+    assert!(listed.error.is_none(), "{:?}", listed.error);
+    assert!(collected(&supervisor), "the supervisor is a zombie");
+}
+
 async fn leaves_other_children(world: &Path) {
     let spawn = || Held(Command::new("true").spawn().expect("a child"));
     let (mut named, mut unnamed) = (spawn(), spawn());
@@ -329,6 +339,16 @@ fn a_caller_that_starts_and_stops_a_job_keeps_no_zombie() {
 #[test]
 fn a_caller_that_waits_for_its_job_keeps_no_zombie() {
     in_a_caller("wait");
+}
+
+/// Guards: a long-lived caller that only lists its jobs keeps no zombie.
+///
+/// Oracle: `waitpid` on a supervisor that had exited, unwaited, before the jobs were listed.
+///
+/// Bite: the listing collects nothing.
+#[test]
+fn a_caller_that_lists_its_jobs_keeps_no_zombie() {
+    in_a_caller("list");
 }
 
 /// Guards: only the process whose id and start `job.json` records is collected.
