@@ -3,9 +3,11 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use candler_schemas::listing::{CellRate, Rates as RatesRecord, ShowCounts, ShowCountsTag};
 use candler_schemas::outcome::{Role, Status};
 use candler_schemas::primitives::{Digest, NameVersion};
 use serde::{Serialize, Serializer};
+use serde_json::json;
 
 use super::select::Selection;
 
@@ -107,20 +109,45 @@ pub fn rates(selection: &Selection, evaluator: &NameVersion) -> BTreeMap<CellKey
     cells
 }
 
-/// The rates as the TOML document `show --rates` prints: one `[cell."<cell hex>"]` table per
-/// cell in key order, each with `gate = [num, den]` and `quality = [num, den]`, one blank line
-/// between tables and one trailing newline. An empty map gives an empty document.
+/// The record of the rates per cell of one evaluator version ([`rates`]).
 #[must_use]
-pub fn rates_toml(cells: &BTreeMap<CellKey, Rates>) -> String {
-    let tables: Vec<String> = cells
-        .iter()
-        .map(|(cell, rate)| {
-            let (gate_num, gate_den) = rate.gate();
-            let (quality_num, quality_den) = rate.quality();
-            format!(
-                "[cell.\"{cell}\"]\ngate = [{gate_num}, {gate_den}]\nquality = [{quality_num}, {quality_den}]\n"
-            )
-        })
-        .collect();
-    tables.join("\n")
+pub(crate) fn rates_record(selection: &Selection, evaluator: &NameVersion) -> RatesRecord {
+    RatesRecord::new(
+        rates(selection, evaluator)
+            .iter()
+            .map(|(cell, rate)| {
+                let held = CellRate {
+                    gate: json!(rate.gate()),
+                    quality: json!(rate.quality()),
+                };
+                (cell.to_string(), held)
+            })
+            .collect(),
+    )
+}
+
+/// The current outcomes counted per evaluator and status: those of `evaluator` when one is given,
+/// every evaluator's otherwise.
+#[must_use]
+pub(crate) fn show_counts(selection: &Selection, evaluator: Option<&NameVersion>) -> ShowCounts {
+    let mut counts: BTreeMap<String, BTreeMap<String, u64>> = BTreeMap::new();
+    for record in selection
+        .current()
+        .filter(|record| evaluator.is_none_or(|wanted| record.evaluator() == wanted))
+    {
+        let status = serde_json::to_value(record.status())
+            .ok()
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .unwrap_or_default();
+        let slot = counts
+            .entry(record.evaluator().to_string())
+            .or_default()
+            .entry(status)
+            .or_insert(0);
+        *slot = slot.saturating_add(1);
+    }
+    ShowCounts {
+        schema: ShowCountsTag,
+        counts,
+    }
 }

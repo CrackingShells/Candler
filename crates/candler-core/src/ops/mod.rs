@@ -17,3 +17,4 @@ pub mod context;
 pub mod error;
 pub mod inspect;
 pub mod refusal;
+pub mod show;

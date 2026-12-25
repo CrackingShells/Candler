@@ -9,10 +9,13 @@ use std::process::Command;
 use candler_core::jobs::dir::JobDir;
 use candler_core::ops::context::Context;
 use candler_core::ops::inspect::{Inspected, inspect};
+use candler_core::ops::show::{rates, show};
 use candler_core::store::Store;
+use candler_core::store::outcome::OutcomeWriter;
 use candler_schemas::execution::JobRecord;
-use candler_schemas::primitives::JobId;
-use candler_test_core::fixtures::ids::digest_text;
+use candler_schemas::outcome::OutcomeRecord;
+use candler_schemas::primitives::{JobId, NameVersion};
+use candler_test_core::fixtures::ids::{digest_text, request};
 use candler_test_core::fixtures::manifest::{CellSpec, RunSpec};
 use candler_test_core::fixtures::store::seal;
 use serde::Serialize;
@@ -45,6 +48,78 @@ fn assert_prints<T: Serialize>(home: &Path, store: &Path, args: &[&str], record:
     let printed: Value = serde_json::from_slice(&out.stdout).expect("one JSON document");
     let returned = serde_json::to_value(record).expect("the record serialises");
     assert_eq!(printed, returned, "{args:?}");
+}
+
+/// A store with two cells that differ in `plan.a`, one run each, and the outcomes of one gate
+/// expectation under two evaluator versions: the second version turns the first cell's pass into
+/// a fail.
+fn graded_store(root: &Path) {
+    let store = Store::init(root).expect("a store");
+    for (plan_a, statuses) in [(1, ["pass", "fail"]), (2, ["fail", "fail"])] {
+        let manifest = RunSpec::new(CellSpec::of(&[("plan.a", json!(plan_a))])).manifest();
+        let run = manifest.run().clone(); // BORROW: the key is used after the manifest moves
+        seal(&store, &manifest);
+        for ((n, version), status) in [(1, "eval@1.0.0"), (2, "eval@2.0.0")]
+            .into_iter()
+            .zip(statuses)
+        {
+            let evaluator: NameVersion = version.parse().expect("name@version");
+            let id = request(n);
+            let record: OutcomeRecord = serde_json::from_value(json!({
+                "run": {"cell": run.cell().to_string(), "replicate": run.replicate(), "attempt": run.attempt()},
+                "expectation_id": "G1",
+                "role": "gate",
+                "evaluator": version,
+                "instruments": [],
+                "suite_entry_digest": digest_text('1'),
+                "context_digest": digest_text('2'),
+                "request_id": id.to_string(),
+                "status": status,
+                "weight": {"num": u32::from(status == "pass"), "den": 1},
+                "evidence": [{"note": "seen"}],
+            }))
+            .expect("an outcome record");
+            let mut writer =
+                OutcomeWriter::create(&store, &run, &evaluator, &id).expect("a writer");
+            writer.append(&record).expect("the record appends");
+            writer.commit().expect("the outcomes commit");
+        }
+    }
+}
+
+/// Guards: what `candler show` prints is the record the `show` operation returns, for every
+/// evaluator and for one.
+/// Oracle: the operation's record, serialised.
+/// Bite: a verb that changes a field before it prints, or passes the evaluator on wrongly.
+#[tokio::test]
+async fn show_prints_the_record_of_the_operation() {
+    let temp = tempfile::tempdir().expect("a temp dir");
+    let home = temp.path();
+    let root = home.join("store");
+    graded_store(&root);
+    let context = context(home, &root);
+
+    let every = show(&context, None).await.expect("the operation");
+    assert_prints(home, &root, &["show"], &every);
+    let one = show(&context, Some("2.0.0")).await.expect("the operation");
+    assert_prints(home, &root, &["show", "--evaluator", "2.0.0"], &one);
+}
+
+/// Guards: what `candler show --rates` prints is the record the `rates` operation returns.
+/// Oracle: the operation's record, serialised.
+/// Bite: a verb that changes a rate before it prints, or takes the other evaluator.
+#[tokio::test]
+async fn rates_prints_the_record_of_the_operation() {
+    let temp = tempfile::tempdir().expect("a temp dir");
+    let home = temp.path();
+    let root = home.join("store");
+    graded_store(&root);
+
+    let record = rates(&context(home, &root), Some("eval@1.0.0"))
+        .await
+        .expect("the operation");
+    let args = ["show", "--rates", "--evaluator", "eval@1.0.0"];
+    assert_prints(home, &root, &args, &record);
 }
 
 /// Guards: what `candler inspect` prints for a run and for a job is the record the `inspect`
