@@ -3,16 +3,16 @@
 **Goal**: An experiment file and its overrides are read and checked once, in the core, for every verb
 **Estimate**: Sonnet, $5 with its review, cap $10. At the cap, stop, commit what is green, and list what is left in the leaf report. Builds use the target dir the campaign README names; the lead removes it at the merge.
 **Pre-conditions**:
-- [ ] `../caller_context.md` is `done`
-- [ ] `[cmd]` `git merge-base --is-ancestor refactor/m7b-operation-layer HEAD` succeeds in the leaf's worktree
+- [x] `../caller_context.md` is `done`
+- [x] `[cmd]` `git merge-base --is-ancestor refactor/m7b-operation-layer HEAD` succeeds in the leaf's worktree
 **Success Gates**:
-- ⬜ `[run]` `guard_cli_run`, `guard_cli_refusal` and `guard_analyze` pass with their files unedited: each verb keeps its refusal, and the first problem reported stays the first
-- ⬜ `[static]` One reader of an experiment file and one `--set` parser; `preflight.rs` is gone
-- ⬜ `[static]` Nothing is duplicated: for each new item in the diff, the report gives the search that shows no equivalent existed
-- ⬜ `[static]` Nothing is left over: the old items are gone, with no forwarding wrapper, unused item or type of one trivial use, and each commit is a finished step with no fix-up of an earlier one
-- ⬜ `[static]` Nothing got slower: no added pass over the store, the log or the process table, and no new blocking call in async code
-- ⬜ `[static]` It sits in its fixed home: the reader and its checks in `candler_core::experiment`; `parse_field` in the binary. `ops/` holds no logic, and no general-purpose module appears
-- ⬜ `[static]` The next agent can build on it: `resolve_operation`, `job_launch` and `ingest_and_experiments` call the reader and the request settings; what they need is there, and the report names what to call
+- ✅ `[run]` `guard_cli_run`, `guard_cli_refusal` and `guard_analyze` pass with their files unedited: each verb keeps its refusal, and the first problem reported stays the first
+- ✅ `[static]` One reader of an experiment file and one `--set` parser; `preflight.rs` is gone
+- ✅ `[static]` Nothing is duplicated: for each new item in the diff, the report gives the search that shows no equivalent existed
+- ✅ `[static]` Nothing is left over: the old items are gone, with no forwarding wrapper, unused item or type of one trivial use, and each commit is a finished step with no fix-up of an earlier one
+- ✅ `[static]` Nothing got slower: no added pass over the store, the log or the process table, and no new blocking call in async code
+- ✅ `[static]` It sits in its fixed home: the reader and its checks in `candler_core::experiment`; `parse_field` in the binary. `ops/` holds no logic, and no general-purpose module appears
+- ✅ `[static]` The next agent can build on it: `resolve_operation`, `job_launch` and `ingest_and_experiments` call the reader and the request settings; what they need is there, and the report names what to call
 **References**: [Campaign](../../README.md) — the homes table, the text every implementer is told, the common step contract; [Architecture §Experiment file](../../../../__design__/architecture.md) — tables, paths and references; [Architecture §Refusals](../../../../__design__/architecture.md) — file and pointer of a refusal
 
 ## Step 1: One reader

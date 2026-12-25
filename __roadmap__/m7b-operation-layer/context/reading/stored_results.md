@@ -3,16 +3,16 @@
 **Goal**: `show`, `rates`, `diff` and `analyze` are operations a library caller runs on a store
 **Estimate**: Sonnet, $3 with its review, cap $6. At the cap, stop, commit what is green, and list what is left in the leaf report. Builds use the target dir the campaign README names; the lead removes it at the merge.
 **Pre-conditions**:
-- [ ] `../caller_context.md` is `done`
-- [ ] `[cmd]` `git merge-base --is-ancestor refactor/m7b-operation-layer HEAD` succeeds in the leaf's worktree
+- [x] `../caller_context.md` is `done`
+- [x] `[cmd]` `git merge-base --is-ancestor refactor/m7b-operation-layer HEAD` succeeds in the leaf's worktree
 **Success Gates**:
-- ⬜ `[run]` `guard_cli`, `guard_analyze`, `guard_analyze_golden` and `guard_cli_surface` pass with their files unedited
-- ⬜ `[run]` For each of the four, the verb's JSON equals the operation's record; `diff` still exits 1 on a change
-- ⬜ `[static]` Nothing is duplicated: for each new item in the diff, the report gives the search that shows no equivalent existed
-- ⬜ `[static]` Nothing is left over: the old items are gone, with no forwarding wrapper, unused item or type of one trivial use, and each commit is a finished step with no fix-up of an earlier one
-- ⬜ `[static]` Nothing got slower: no added pass over the store, the log or the process table, and no new blocking call in async code
-- ⬜ `[static]` It sits in its fixed home: record building beside `evaluation::selection` and `analysis::report`; CSV, TOML and text in the binary. `ops/` holds no logic, and no general-purpose module appears
-- ⬜ `[static]` The next agent can build on it: `ingest_and_experiments` follows the same shape; `api_boundary` finds no builder of these records in the binary; what they need is there, and the report names what to call
+- ✅ `[run]` `guard_cli`, `guard_analyze`, `guard_analyze_golden` and `guard_cli_surface` pass with their files unedited
+- ✅ `[run]` For each of the four, the verb's JSON equals the operation's record; `diff` still exits 1 on a change
+- ✅ `[static]` Nothing is duplicated: for each new item in the diff, the report gives the search that shows no equivalent existed
+- ✅ `[static]` Nothing is left over: the old items are gone, with no forwarding wrapper, unused item or type of one trivial use, and each commit is a finished step with no fix-up of an earlier one
+- ✅ `[static]` Nothing got slower: no added pass over the store, the log or the process table, and no new blocking call in async code
+- ✅ `[static]` It sits in its fixed home: record building beside `evaluation::selection` and `analysis::report`; CSV, TOML and text in the binary. `ops/` holds no logic, and no general-purpose module appears
+- ✅ `[static]` The next agent can build on it: `ingest_and_experiments` follows the same shape; `api_boundary` finds no builder of these records in the binary; what they need is there, and the report names what to call
 **References**: [Campaign](../../README.md) — the homes table, the text every implementer is told, the common step contract; [Architecture §Operation API](../../../../__design__/architecture.md) — `analyze`, `show` and `diff`; [Architecture §Analysis statistics](../../../../__design__/architecture.md) — what the report holds
 
 ## Step 1: Move show and rates

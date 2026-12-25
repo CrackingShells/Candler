@@ -15,10 +15,10 @@ The core resolves, starts and stops, and ingests, for every verb.
 ## Status
 ```mermaid
 graph TD
-    resolve_operation[Resolve operation]:::planned
+    resolve_operation[Resolve operation]:::inprogress
     job_launch[Job launch]:::planned
-    job_stopping[Job stopping]:::planned
-    ingest_and_experiments[Ingest and experiments]:::planned
+    job_stopping[Job stopping]:::inprogress
+    ingest_and_experiments[Ingest and experiments]:::inprogress
     grading[Grading]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -30,10 +30,10 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `resolve_operation.md` | 📄 Leaf Task | ⬜ Planned |
+| `resolve_operation.md` | 📄 Leaf Task | 🔄 In Progress |
 | `job_launch.md` | 📄 Leaf Task | ⬜ Planned |
-| `job_stopping.md` | 📄 Leaf Task | ⬜ Planned |
-| `ingest_and_experiments.md` | 📄 Leaf Task | ⬜ Planned |
+| `job_stopping.md` | 📄 Leaf Task | 🔄 In Progress |
+| `ingest_and_experiments.md` | 📄 Leaf Task | 🔄 In Progress |
 | `grading/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log

@@ -3,17 +3,17 @@
 **Goal**: A library caller lists the jobs of a store, follows one and waits for its end through the same code the verbs use
 **Estimate**: Sonnet, $4 with its review, cap $8. At the cap, stop, commit what is green, and list what is left in the leaf report. Builds use the target dir the campaign README names; the lead removes it at the merge.
 **Pre-conditions**:
-- [ ] `../caller_context.md` and `../../pinned_behaviours.md` are `done`
-- [ ] `[cmd]` `git merge-base --is-ancestor refactor/m7b-operation-layer HEAD` succeeds in the leaf's worktree
+- [x] `../caller_context.md` and `../../pinned_behaviours.md` are `done`
+- [x] `[cmd]` `git merge-base --is-ancestor refactor/m7b-operation-layer HEAD` succeeds in the leaf's worktree
 **Success Gates**:
-- ⬜ `[run]` `guard_cli_observe` and `guard_cli_evaluate` pass with their files unedited, the pinned guards included
-- ⬜ `[run]` `ps`: the operation returns the record and the failure where the verb prints and exits 2
-- ⬜ `[static]` One fold over the event log, one job listing, one wording of a job's state, one follow-and-recover loop
-- ⬜ `[static]` Nothing is duplicated: for each new item in the diff, the report gives the search that shows no equivalent existed
-- ⬜ `[static]` Nothing is left over: the old items are gone, with no forwarding wrapper, unused item or type of one trivial use, and each commit is a finished step with no fix-up of an earlier one
-- ⬜ `[static]` Nothing got slower: no added pass over the store, the log or the process table, and no new blocking call in async code
-- ⬜ `[static]` It sits in its fixed home: the fold beside `JobEvents`; the listing on the store layout, built on `visible_names` as `Store::runs` is; the state wording and the wait in `jobs`. `ops/` holds no logic, and no general-purpose module appears
-- ⬜ `[static]` The next agent can build on it: `job_stopping` uses the listing and the wording; `evaluate_operation` uses `wait`; what they need is there, and the report names what to call
+- ✅ `[run]` `guard_cli_observe` and `guard_cli_evaluate` pass with their files unedited, the pinned guards included
+- ✅ `[run]` `ps`: the operation returns the record and the failure where the verb prints and exits 2
+- ✅ `[static]` One fold over the event log, one job listing, one wording of a job's state, one follow-and-recover loop
+- ✅ `[static]` Nothing is duplicated: for each new item in the diff, the report gives the search that shows no equivalent existed
+- ✅ `[static]` Nothing is left over: the old items are gone, with no forwarding wrapper, unused item or type of one trivial use, and each commit is a finished step with no fix-up of an earlier one
+- ✅ `[static]` Nothing got slower: no added pass over the store, the log or the process table, and no new blocking call in async code
+- ✅ `[static]` It sits in its fixed home: the fold beside `JobEvents`; the listing on the store layout, built on `visible_names` as `Store::runs` is; the state wording and the wait in `jobs`. `ops/` holds no logic, and no general-purpose module appears
+- ✅ `[static]` The next agent can build on it: `job_stopping` uses the listing and the wording; `evaluate_operation` uses `wait`; what they need is there, and the report names what to call
 **References**: [Campaign](../../README.md) — the homes table, the text every implementer is told, the common step contract; [Architecture §Job](../../../../__design__/architecture.md) — `job.json`, the event log and its ends; [Architecture §CLI surface over the jobs](../../../../__design__/architecture.md) — what `ps` and `watch` print
 
 ## Step 1: One fold over the event log

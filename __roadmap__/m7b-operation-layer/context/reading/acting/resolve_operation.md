@@ -15,7 +15,15 @@
 - ⬜ `[static]` The next agent can build on it: `job_launch`, by the same agent, reuses the way a request becomes a resolution; what they need is there, and the report names what to call
 **References**: [Campaign](../../../README.md) — the homes table, the text every implementer is told, the common step contract; [Architecture §Operation API](../../../../../__design__/architecture.md) — preflight and value sources; [CONTRIBUTING §Bumps](../../../../../CONTRIBUTING.md) — the `!` and its migration text
 
-## Step 1: Move the operation
+## Step 1: Name the verb that failed
+**Goal**: A failure of `resolve` says `resolve`.
+**Implementation Logic**:
+`foreground` and `json_of` take the verb from their caller; today both say `run`, so `resolve` reports that `run` failed.
+**Deliverables**: `crates/candler-core/src/resolve/foreground.rs`, `crates/candler-core/src/experiment/request.rs`
+**Consistency Checks**: `! git grep -nE 'failed\("run"' -- crates/candler-core/src/resolve crates/candler-core/src/experiment` (expected: PASS)
+**Commit**: `fix(resolve): name resolve in its own failures`
+
+## Step 2: Move the operation
 **Goal**: Values and failures come from the core; the output is still today's.
 **Implementation Logic**:
 The binary's own failure type goes; the record's `ResolutionFailure` replaces it. `render_failures`, `plugin_dir_failures` and the run of the resolver move; text rendering stays. `resolve` returns an `Outcome`. The first problem reported today stays the first.
@@ -23,7 +31,7 @@ The binary's own failure type goes; the record's `ResolutionFailure` replaces it
 **Consistency Checks**: `! git grep -nE 'fn (plugin_dir_failures|render_failures)' -- crates/candler/src && RUSTC_WRAPPER=sccache cargo nextest run -p candler -E 'test(/^guard_cli_observe::o1_/)'` (expected: PASS)
 **Commit**: `refactor(resolve): resolve a request in the core`
 
-## Step 2: Print the record
+## Step 3: Print the record
 **Goal**: The document says what it is.
 **Implementation Logic**:
 The verb prints `resolution-report/1`. The body states the migration: the same values under the record, or `--format text`.
