@@ -9,10 +9,12 @@
 
 use candler_core::ops::error::OpError;
 use candler_core::ops::refusal::OpRefusal;
+use std::future;
 use std::io::Write as _;
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use candler_core::evaluation::engine::{EvaluateError, RunSelection};
 use candler_core::evaluation::registry::{
@@ -20,7 +22,7 @@ use candler_core::evaluation::registry::{
 };
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::events::{JobEvents, Progress, TailPos};
-use candler_core::jobs::lost::{self, JobLiveness};
+use candler_core::jobs::follow::{POLL, WaitError, Waited, wait};
 use candler_core::jobs::model::{EvaluateSpec, JobSpecFile};
 use candler_core::jobs::runtime::TEARDOWN_BOUND;
 use candler_core::jobs::runtime::detach::{DetachArgs, detach};
@@ -28,7 +30,6 @@ use candler_core::jobs::runtime::evaluate::REPORT_FILE;
 use candler_core::jobs::runtime::launch::{mint_job_id, own_identity, spec_digest};
 use candler_core::jobs::runtime::reap::reap_one;
 use candler_core::jobs::runtime::refusal::REFUSAL_FILE;
-use candler_core::jobs::runtime::session::recover_job_dir;
 use candler_core::resolve::preflight::Resolver;
 use candler_core::resolve::store_root::{resolve_with_store, resolved_root};
 use candler_core::store::Store;
@@ -43,9 +44,6 @@ use tokio::signal::unix::{Signal, SignalKind, signal};
 use super::run::STORE_ENV;
 use super::{Exit, context, kill};
 use crate::Cli;
-
-/// How often the job's log is looked at while the command waits.
-const POLL: Duration = Duration::from_millis(200);
 
 /// How often the supervisor is looked at for a zombie while a stop is under way.
 const REAP_POLL: Duration = Duration::from_millis(50);
@@ -88,16 +86,6 @@ fn job_failure(dir: &JobDir, id: &JobId, recovered: Option<u32>) -> OpError {
         Some(record) => OpError::job_failed(record, text),
         None => failed_with(text),
     }
-}
-
-/// How the job the command waited for ended, and whether Ctrl-C reached the command meanwhile.
-struct Followed {
-    /// How the job ended.
-    end: JobEnd,
-    /// Whether Ctrl-C reached the command while it waited.
-    interrupted: bool,
-    /// How many processes the recovery of a lost job stopped, when the job was found lost.
-    recovered: Option<u32>,
 }
 
 /// A failure of the verb that has no error type of its own, described by `detail`.
@@ -156,75 +144,69 @@ fn log_lines(dir: &JobDir) -> Option<String> {
     (!kept.is_empty()).then(|| kept.join("; "))
 }
 
-/// Waits for the job to end: looks at its log and lock every [`POLL`], recovers a job found lost,
-/// and, when Ctrl-C comes, stops the job through `kill`'s path and waits for its end for at most
-/// [`TEARDOWN_BOUND`].
-async fn follow(
+/// Completes at the next Ctrl-C, and until then collects the supervisor every [`POLL`].
+async fn ctrl_c(sigint: &mut Signal, supervisor: Option<u32>) {
+    loop {
+        reap_supervisor(supervisor);
+        tokio::select! {
+            // EXPLICIT: a closed stream only ends the wait for Ctrl-C
+            _ = sigint.recv() => return,
+            () = tokio::time::sleep(POLL) => {}
+        }
+    }
+}
+
+/// Waits for the job to end, recovering it when it is found lost, and says whether Ctrl-C reached
+/// the command meanwhile. Ctrl-C stops the job through `kill`'s path, and the wait for its end
+/// then lasts at most [`TEARDOWN_BOUND`].
+async fn await_end(
     layout: &StoreLayout,
     id: &JobId,
     supervisor: Option<u32>,
     sigint: &mut Signal,
-) -> Result<Followed, OpError> {
+) -> Result<(Waited, bool), OpError> {
     let dir = JobDir::open(layout, id).map_err(|e| OpError::failed("evaluate", e))?;
-    let mut interrupted = false;
+    let fail = |error: WaitError| error.of_verb("evaluate");
     let mut recovered = None;
-    let mut stopping: Option<(Instant, Option<String>)> = None;
-    loop {
-        reap_supervisor(supervisor);
-        match lost::classify(&dir).map_err(|e| OpError::failed("evaluate", e))? {
-            JobLiveness::Ended(end) => {
-                return Ok(Followed {
-                    end,
-                    interrupted,
-                    recovered,
-                });
-            }
-            JobLiveness::Lost => {
-                let report = recover_job_dir(&dir).await.map_err(|reason| {
-                    failed_with(format!("the job is lost and recover failed: {reason}"))
-                })?;
-                recovered = Some(report.processes);
-                if let JobLiveness::Ended(end) =
-                    lost::classify(&dir).map_err(|e| OpError::failed("evaluate", e))?
-                {
-                    return Ok(Followed {
-                        end,
-                        interrupted,
-                        recovered,
-                    });
-                }
-            }
-            JobLiveness::Running | _ => {}
-        }
-        if let Some((limit, reason)) = &stopping
-            && Instant::now() >= *limit
-        {
-            let why = reason.as_deref().unwrap_or("the job did not end in time");
-            return Err(failed_with(format!(
-                "job {id} was told to stop and has not ended: {why}"
-            )));
-        }
+    let first = wait(&dir, &mut recovered, ctrl_c(sigint, supervisor))
+        .await
+        .map_err(fail)?;
+    if let ControlFlow::Continue(waited) = first {
+        return Ok((waited, false));
+    }
+    // A second Ctrl-C ends the wait at once; the job stays stopped by the first.
+    let stop = kill::stop_job(layout, id);
+    tokio::pin!(stop);
+    let reason = loop {
         tokio::select! {
-            got = sigint.recv() => {
-                // EXPLICIT: a closed stream only ends the wait for Ctrl-C
-                let _ = got;
-                if interrupted {
-                    return Err(interrupted_again(id));
-                }
-                interrupted = true;
-                // A second Ctrl-C ends the wait at once; the job stays stopped by the first.
-                let stop = kill::stop_job(layout, id);
-                tokio::pin!(stop);
-                let reason = loop {
-                    tokio::select! {
-                        stopped = &mut stop => break stopped.err().map(|error| error.to_string()),
-                        _ = sigint.recv() => return Err(interrupted_again(id)),
-                        () = tokio::time::sleep(REAP_POLL) => reap_supervisor(supervisor),
-                    }
-                };
-                stopping = Some((Instant::now() + TEARDOWN_BOUND, reason));
+            stopped = &mut stop => break stopped.err().map(|error| error.to_string()),
+            _ = sigint.recv() => return Err(interrupted_again(id)),
+            () = tokio::time::sleep(REAP_POLL) => reap_supervisor(supervisor),
+        }
+    };
+    // Whether a second Ctrl-C, not the bound, ends the wait for the stopped job.
+    let bound = tokio::time::sleep(TEARDOWN_BOUND);
+    let second = async {
+        tokio::select! {
+            () = ctrl_c(sigint, supervisor) => true,
+            () = bound => false,
+        }
+    };
+    match wait(&dir, &mut recovered, second).await.map_err(fail)? {
+        ControlFlow::Continue(waited) => Ok((waited, true)),
+        ControlFlow::Break(true) => Err(interrupted_again(id)),
+        ControlFlow::Break(false) => {
+            // One more look: the job may have ended as the bound ran out.
+            let last = wait(&dir, &mut recovered, future::ready(()))
+                .await
+                .map_err(fail)?;
+            if let ControlFlow::Continue(waited) = last {
+                return Ok((waited, true));
             }
-            () = tokio::time::sleep(POLL) => {}
+            let why = reason.as_deref().unwrap_or("the job did not end in time");
+            Err(failed_with(format!(
+                "job {id} was told to stop and has not ended: {why}"
+            )))
         }
     }
 }
@@ -367,15 +349,16 @@ pub async fn run(cli: &Cli, args: &EvaluateArgs) -> Result<Exit, OpError> {
     let supervisor = launched.map_err(|e| OpError::failed("evaluate", e))?.pid;
     eprintln!("{id}");
 
-    let followed = follow(store.layout(), &id, Some(supervisor), &mut sigint).await?;
-    match followed.end {
+    let (waited, interrupted) =
+        await_end(store.layout(), &id, Some(supervisor), &mut sigint).await?;
+    match waited.end {
         JobEnd::Completed => print_report(&dir),
-        JobEnd::Killed if followed.interrupted => Err(OpError::Runtime {
+        JobEnd::Killed if interrupted => Err(OpError::Runtime {
             detail: "`evaluate` was cancelled".to_owned(), // BORROW: the error owns its text
         }),
         JobEnd::Killed => Err(OpError::Runtime {
             detail: "`evaluate` was killed".to_owned(), // BORROW: the error owns its text
         }),
-        JobEnd::Failed | JobEnd::BudgetStop | _ => Err(job_failure(&dir, &id, followed.recovered)),
+        JobEnd::Failed | JobEnd::BudgetStop | _ => Err(job_failure(&dir, &id, waited.recovered)),
     }
 }

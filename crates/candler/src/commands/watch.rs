@@ -1,25 +1,17 @@
 //! `candler watch`: follows the events of a job, one JSON document per line by default, or the
 //! progress of the job with `--live` or `--format text`.
 
-use candler_core::ops::error::OpError;
 use std::io::{self, IsTerminal as _, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
-use candler_core::jobs::dir::{JobDir, JobError};
-use candler_core::jobs::events::{JobEvents, Progress, TailPos};
-use candler_core::jobs::lost::{self, JobLiveness};
-use candler_core::jobs::runtime::session::recover_job_dir;
-use candler_core::store::layout::StoreLayout;
-use candler_schemas::execution::EventPayload;
+use candler_core::jobs::events::Progress;
+use candler_core::ops::error::OpError;
+use candler_core::ops::events::events;
+use candler_schemas::execution::{Envelope, EventPayload};
 use candler_schemas::primitives::JobId;
 
 use super::term::Paint;
 use super::{Exit, OutputArgs, context};
-
-/// How often the log is read for new events.
-const POLL: Duration = Duration::from_millis(200);
 
 /// The arguments of `candler watch`.
 #[derive(Debug, clap::Args)]
@@ -60,132 +52,79 @@ enum Mode {
     },
 }
 
-/// Prints the events after `pos`, moves `pos` past them and says whether one of them ended the
-/// job. A closed output ends the printing without an error.
-fn print_from(
-    events: &JobEvents,
-    pos: &mut TailPos,
-    out: &mut dyn Write, // TRAIT_OBJECT: the output is stdout, or a buffer in tests
-    mode: &mut Mode,
-) -> Result<(bool, bool), OpError> {
-    let tail = events.tail(*pos).map_err(|error| {
-        if let JobError::Corrupt { offset, .. } = &error {
-            OpError::Failed {
-                verb: "watch",
-                source: format!("the event log has a line that is not an event at byte {offset}")
-                    .into(),
-            }
-        } else {
-            OpError::failed("watch", error)
-        }
-    })?;
-    let mut ended = false;
-    for envelope in &tail.events {
-        if let Mode::Json = mode {
-            let line = serde_json::to_string(envelope).map_err(|e| OpError::failed("watch", e))?;
-            match writeln!(out, "{line}").and_then(|()| out.flush()) {
-                Ok(()) => {}
-                Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
-                    return Ok((ended, true));
+/// Prints a batch of events and says whether the output is still open. A closed output ends the
+/// printing without an error.
+// TRAIT_OBJECT: the output is stdout, or a buffer in tests
+fn print(batch: &[Envelope], out: &mut dyn Write, mode: &mut Mode) -> Result<bool, OpError> {
+    let written = match mode {
+        Mode::Json => {
+            for envelope in batch {
+                let line =
+                    serde_json::to_string(envelope).map_err(|e| OpError::failed("watch", e))?;
+                if let Err(error) = writeln!(out, "{line}").and_then(|()| out.flush()) {
+                    return closed(error);
                 }
-                Err(error) => return Err(OpError::failed("watch", error)),
             }
-        } else if let Mode::Live { progress, .. } = mode {
-            progress.see(envelope);
+            Ok(())
         }
-        ended |= matches!(envelope.event(), EventPayload::JobEnded { .. });
-    }
-    *pos = tail.next;
-    if let Mode::Live {
-        progress,
-        shown,
-        terminal,
-    } = mode
-        && !tail.events.is_empty()
-    {
-        let line = progress_line(progress);
-        if shown.as_deref() != Some(line.as_str()) {
+        Mode::Live {
+            progress,
+            shown,
+            terminal,
+        } => {
+            progress.extend(batch);
+            let line = progress_line(progress);
+            if shown.as_deref() == Some(line.as_str()) {
+                return Ok(true);
+            }
             let written = if *terminal {
                 // A terminal gets one line, rewritten in place and ended once the job has.
+                let ended = batch
+                    .iter()
+                    .any(|envelope| matches!(envelope.event(), EventPayload::JobEnded { .. }));
                 let paint = Paint::detect();
                 write!(out, "{}", paint.rewrite(&line))
                     .and_then(|()| if ended { writeln!(out) } else { Ok(()) })
             } else {
                 writeln!(out, "{line}")
             };
-            match written.and_then(|()| out.flush()) {
-                Ok(()) => {}
-                Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
-                    return Ok((ended, true));
-                }
-                Err(error) => return Err(OpError::failed("watch", error)),
-            }
             *shown = Some(line);
+            written.and_then(|()| out.flush())
         }
-    }
-    Ok((ended, false))
-}
-
-/// Prints the events of the job as they are appended, until it ends, is found lost and is
-/// recovered, the output closes, or `stop` is set.
-///
-/// # Errors
-/// [`OpError::Failed`] when the log cannot be read or holds a line that is not an event.
-// TRAIT_OBJECT: the output is stdout, or a buffer in tests
-pub async fn follow(
-    args: &Args,
-    store: Option<&Path>,
-    out: &mut dyn Write,
-    stop: &AtomicBool,
-    terminal: bool,
-) -> Result<(), OpError> {
-    let mut mode = if args.live || args.output.text() {
-        Mode::Live {
-            progress: Progress::default(),
-            shown: None,
-            terminal,
-        }
-    } else {
-        Mode::Json
     };
-    let root = context("watch", store)?.store_root("watch").await?;
-    let dir = JobDir::open(&StoreLayout::new(&root), &args.id)
-        .map_err(|e| OpError::failed("watch", e))?;
-    let events = JobEvents::open(&dir).map_err(|e| OpError::failed("watch", e))?;
-    let mut pos = TailPos(0);
-    loop {
-        let (ended, closed) = print_from(&events, &mut pos, out, &mut mode)?;
-        if ended || closed || stop.load(Ordering::Relaxed) {
-            return Ok(());
-        }
-        match lost::classify(&dir).map_err(|e| OpError::failed("watch", e))? {
-            JobLiveness::Running => {}
-            JobLiveness::Lost => {
-                if let Err(reason) = recover_job_dir(&dir).await {
-                    return Err(OpError::Failed {
-                        verb: "watch",
-                        source: format!("the job is lost and recover failed: {reason}").into(),
-                    });
-                }
-                print_from(&events, &mut pos, out, &mut mode)?;
-                return Ok(());
-            }
-            JobLiveness::Ended(_) | _ => {
-                print_from(&events, &mut pos, out, &mut mode)?;
-                return Ok(());
-            }
-        }
-        tokio::time::sleep(POLL).await;
+    written.map_or_else(closed, |()| Ok(true))
+}
+
+/// What a failed write means: a closed output says so, anything else is the verb's failure.
+fn closed(error: io::Error) -> Result<bool, OpError> {
+    if error.kind() == io::ErrorKind::BrokenPipe {
+        Ok(false)
+    } else {
+        Err(OpError::failed("watch", error))
     }
 }
 
-/// Runs the verb.
+/// Runs the verb: prints the events of the job as they are appended, until it ends, is found lost
+/// and is recovered, or the output closes.
 ///
 /// # Errors
 /// [`OpError`] when the events cannot be followed.
 pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
     let mut stdout = io::stdout().lock();
-    let terminal = io::stdout().is_terminal();
-    follow(&args, store, &mut stdout, &AtomicBool::new(false), terminal).await?;
+    let mut mode = if args.live || args.output.text() {
+        Mode::Live {
+            progress: Progress::default(),
+            shown: None,
+            terminal: io::stdout().is_terminal(),
+        }
+    } else {
+        Mode::Json
+    };
+    let mut events = events(&context("watch", store)?, &args.id, true).await?;
+    while let Some(batch) = events.next().await? {
+        if !print(&batch, &mut stdout, &mut mode)? {
+            break;
+        }
+    }
     Ok(Exit::Success)
 }

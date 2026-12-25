@@ -7,15 +7,19 @@ use std::path::Path;
 use std::process::Command;
 
 use candler_core::jobs::dir::JobDir;
+use candler_core::jobs::events::JobEvents;
 use candler_core::ops::analyze::{AnalyzeOptions, analyze};
 use candler_core::ops::context::Context;
 use candler_core::ops::diff::{DiffOptions, diff};
+use candler_core::ops::events::events;
 use candler_core::ops::inspect::{Inspected, inspect};
 use candler_core::ops::list_jobs::list_jobs;
 use candler_core::ops::show::{rates, show};
+use candler_core::ops::wait::wait;
 use candler_core::store::Store;
 use candler_core::store::outcome::OutcomeWriter;
-use candler_schemas::execution::JobRecord;
+use candler_core::supervise::EventSink;
+use candler_schemas::execution::{EventPayload, JobEnd, JobRecord};
 use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{JobId, NameVersion};
 use candler_test_core::fixtures::ids::{digest_text, request};
@@ -284,4 +288,43 @@ async fn ps_prints_the_record_of_the_operation() {
     );
     let refusal = String::from_utf8_lossy(&out.stderr);
     assert!(refusal.contains(failure.message()), "{refusal}");
+}
+
+/// Guards: the envelopes `events` yields for a job are the lines `candler watch` prints for it,
+/// and `wait` returns the end its log holds, unrecovered.
+/// Oracle: the operation's envelopes, serialised, and the reason of the end logged here.
+/// Bite: a follower that drops or repeats an envelope, or a `wait` that reports a recovery of a
+/// job that ended by itself.
+#[tokio::test]
+async fn watch_prints_the_events_of_the_operation() {
+    let temp = tempfile::tempdir().expect("a temp dir");
+    let home = temp.path();
+    let root = home.join("store");
+    let store = Store::init(&root).expect("a store");
+    let id = "018f2b3c-4d5e-7a6b-8c7d-000000000002";
+    let job: JobId = id.parse().expect("a job id");
+    let record: JobRecord = serde_json::from_value(json!({
+        "schema": "job-record/1",
+        "id": id,
+        "supervisor": {"pid": 4242, "start": {"kind": "unavailable"}},
+        "spec_digest": digest_text('b'),
+        "state": "running",
+    }))
+    .expect("a job record");
+    let dir = JobDir::create(store.layout(), job.clone(), &record).expect("the job directory");
+    JobEvents::open(&dir)
+        .expect("the log")
+        .emit(None, EventPayload::job_ended(JobEnd::Completed));
+
+    let context = context(home, &root);
+    let mut followed = events(&context, &job, true).await.expect("the operation");
+    let mut yielded = Vec::new();
+    while let Some(batch) = followed.next().await.expect("a batch") {
+        yielded.extend(batch);
+    }
+    assert_eq!(yielded.len(), 1);
+    assert_prints(home, &root, &["watch", id], &yielded.first());
+
+    let waited = wait(&context, &job).await.expect("the operation");
+    assert_eq!((waited.end, waited.recovered), (JobEnd::Completed, None));
 }
