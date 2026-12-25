@@ -9,7 +9,6 @@
 
 use candler_core::ops::error::OpError;
 use candler_core::ops::refusal::OpRefusal;
-use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,7 +19,7 @@ use candler_core::evaluation::registry::{
     Registry, default_env_root, discover_manifests, register_evaluation_steps,
 };
 use candler_core::jobs::dir::JobDir;
-use candler_core::jobs::events::{JobEvents, TailPos};
+use candler_core::jobs::events::{JobEvents, Progress, TailPos};
 use candler_core::jobs::lost::{self, JobLiveness};
 use candler_core::jobs::model::{EvaluateSpec, JobSpecFile};
 use candler_core::jobs::runtime::TEARDOWN_BOUND;
@@ -35,8 +34,8 @@ use candler_core::resolve::store_root::{resolve_with_store, resolved_root};
 use candler_core::store::Store;
 use candler_core::store::layout::StoreLayout;
 use candler_core::supervise::Supervisor;
-use candler_schemas::execution::{EventPayload, JobEnd, JobRecord, JobState};
-use candler_schemas::primitives::{JobId, RunKey};
+use candler_schemas::execution::{JobEnd, JobRecord, JobState};
+use candler_schemas::primitives::JobId;
 use candler_schemas::refusal::RefusalRecord;
 use serde_json::Value;
 use tokio::signal::unix::{Signal, SignalKind, signal};
@@ -115,18 +114,16 @@ fn runs_of_job(layout: &StoreLayout, id: &JobId) -> Result<RunSelection, OpError
     let tail = JobEvents::open(&dir)
         .and_then(|events| events.tail(TailPos(0)))
         .map_err(|e| OpError::failed("evaluate", e))?;
-    let keys: BTreeSet<RunKey> = tail
-        .events
-        .iter()
-        .filter(|envelope| matches!(envelope.event(), EventPayload::RunStarted { .. }))
-        .filter_map(|envelope| envelope.run().cloned()) // BORROW: the set owns its keys
-        .collect();
-    if keys.is_empty() {
+    let mut progress = Progress::default();
+    progress.extend(&tail.events);
+    if progress.started().is_empty() {
         return Err(OpError::Refused {
             reason: format!("job {id} started no run, so there is nothing to grade"),
         });
     }
-    Ok(RunSelection::Keys(keys.into_iter().collect()))
+    Ok(RunSelection::Keys(
+        progress.started().iter().cloned().collect(), // BORROW: the selection owns its keys
+    ))
 }
 
 /// The variables the supervisor is started with: the caller's whole environment, so that the

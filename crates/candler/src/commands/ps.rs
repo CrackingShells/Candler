@@ -6,21 +6,19 @@
 //! the launcher is still waiting for it, or it never began and nothing of it needs recovering.
 
 use candler_core::ops::error::OpError;
-use std::collections::BTreeSet;
 use std::error::Error;
 use std::io::{self, Write};
 use std::path::Path;
 
 use candler_core::jobs::dir::JobDir;
-use candler_core::jobs::events::{JobEvents, TailPos};
+use candler_core::jobs::events::{JobEvents, Progress, TailPos};
 use candler_core::jobs::lost::{self, JobLiveness, RecoverOutcome, RecoverReport, end_text};
 use candler_core::jobs::model::JobSpecFile;
 use candler_core::jobs::runtime::detach::START_DEADLINE;
 use candler_core::jobs::runtime::session::{SPEC_FILE, recover_job_dir};
 use candler_core::runner::plan::experiment_of;
 use candler_core::store::layout::StoreLayout;
-use candler_schemas::execution::EventPayload;
-use candler_schemas::primitives::{JobId, RunKey};
+use candler_schemas::primitives::JobId;
 
 use super::{Exit, OutputArgs, context, write_record};
 use candler_schemas::listing::{JobList, JobRow};
@@ -126,32 +124,6 @@ pub fn describe_recovery(report: &RecoverReport) -> (String, bool) {
     }
 }
 
-/// How many runs the log shows ended and started.
-fn progress_of(dir: &JobDir) -> String {
-    let Ok(events) = JobEvents::open(dir) else {
-        return "?".to_owned(); // BORROW: the row owns its text
-    };
-    let Ok(tail) = events.tail(TailPos(0)) else {
-        return "?".to_owned(); // BORROW: the row owns its text
-    };
-    let mut started: BTreeSet<RunKey> = BTreeSet::new();
-    let mut ended: BTreeSet<RunKey> = BTreeSet::new();
-    for envelope in &tail.events {
-        let Some(run) = envelope.run() else {
-            continue;
-        };
-        if matches!(envelope.event(), EventPayload::RunStarted { .. }) {
-            started.insert(run.clone()); // BORROW: the set owns its keys
-        } else if matches!(
-            envelope.event(),
-            EventPayload::RunEnded { .. } | EventPayload::RunFailed { .. }
-        ) {
-            ended.insert(run.clone()); // BORROW: the set owns its keys
-        }
-    }
-    format!("{}/{}", ended.len(), started.len())
-}
-
 /// Whether the job of `dir` is younger than the launcher's wait for its supervisor and has not
 /// logged `job.started`: the launcher may still be waiting, so nothing touches the job.
 fn is_starting(dir: &JobDir) -> bool {
@@ -212,7 +184,17 @@ async fn row_of(store: &StoreLayout, name: &str, path: &Path) -> (Row, Option<Ca
         id: id.to_string(),
         spec: record.spec_digest().to_string(),
         state,
-        progress: progress_of(&dir),
+        // The runs the log shows ended and started.
+        progress: JobEvents::open(&dir)
+            .and_then(|events| events.tail(TailPos(0)))
+            .map_or_else(
+                |_| "?".to_owned(), // BORROW: the row owns its text
+                |tail| {
+                    let mut progress = Progress::default();
+                    progress.extend(&tail.events);
+                    format!("{}/{}", progress.ended().len(), progress.started().len())
+                },
+            ),
         what: what_of(&dir),
         failed,
     };

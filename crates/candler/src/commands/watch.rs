@@ -2,19 +2,18 @@
 //! progress of the job with `--live` or `--format text`.
 
 use candler_core::ops::error::OpError;
-use std::collections::BTreeSet;
 use std::io::{self, IsTerminal as _, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use candler_core::jobs::dir::{JobDir, JobError};
-use candler_core::jobs::events::{JobEvents, TailPos};
+use candler_core::jobs::events::{JobEvents, Progress, TailPos};
 use candler_core::jobs::lost::{self, JobLiveness};
 use candler_core::jobs::runtime::session::recover_job_dir;
 use candler_core::store::layout::StoreLayout;
 use candler_schemas::execution::EventPayload;
-use candler_schemas::primitives::{JobId, RunKey};
+use candler_schemas::primitives::JobId;
 
 use super::term::Paint;
 use super::{Exit, OutputArgs, context};
@@ -35,48 +34,18 @@ pub struct Args {
     pub output: OutputArgs,
 }
 
-/// What the events seen so far say of the job's progress.
-#[derive(Debug, Default)]
-struct Progress {
-    started: BTreeSet<RunKey>,
-    ended: BTreeSet<RunKey>,
-    outcomes: u32,
-    planned: Option<u32>,
-    shown: Option<String>,
-}
-
-impl Progress {
-    /// Counts one event.
-    fn see(&mut self, run: Option<&RunKey>, event: &EventPayload) {
-        if let EventPayload::EvaluationPlanned { outcomes, .. } = event {
-            self.planned = Some(*outcomes);
-        } else if matches!(event, EventPayload::EvaluationOutcome { .. }) {
-            self.outcomes = self.outcomes.saturating_add(1);
-        } else if let Some(run) = run {
-            if matches!(event, EventPayload::RunStarted { .. }) {
-                self.started.insert(run.clone()); // BORROW: the set owns its keys
-            } else if matches!(
-                event,
-                EventPayload::RunEnded { .. } | EventPayload::RunFailed { .. }
-            ) {
-                self.ended.insert(run.clone()); // BORROW: the set owns its keys
-            }
-        }
-    }
-
-    /// The progress line: `progress runs <ended>/<started> outcomes <n>`, with `/<planned>` after
-    /// the count when the job planned its outcomes.
-    fn line(&self) -> String {
-        let outcomes = self.planned.map_or_else(
-            || self.outcomes.to_string(),
-            |planned| format!("{}/{planned}", self.outcomes),
-        );
-        format!(
-            "progress runs {}/{} outcomes {outcomes}",
-            self.ended.len(),
-            self.started.len()
-        )
-    }
+/// The progress line: `progress runs <ended>/<started> outcomes <n>`, with `/<planned>` after the
+/// count when the job planned its outcomes.
+fn progress_line(progress: &Progress) -> String {
+    let outcomes = progress.planned().map_or_else(
+        || progress.outcomes().to_string(),
+        |planned| format!("{}/{planned}", progress.outcomes()),
+    );
+    format!(
+        "progress runs {}/{} outcomes {outcomes}",
+        progress.ended().len(),
+        progress.started().len()
+    )
 }
 
 /// How the events are shown.
@@ -84,7 +53,11 @@ enum Mode {
     /// One JSON document per line.
     Json,
     /// The progress line, redrawn on a terminal.
-    Live { progress: Progress, terminal: bool },
+    Live {
+        progress: Progress,
+        shown: Option<String>,
+        terminal: bool,
+    },
 }
 
 /// Prints the events after `pos`, moves `pos` past them and says whether one of them ended the
@@ -118,16 +91,20 @@ fn print_from(
                 Err(error) => return Err(OpError::failed("watch", error)),
             }
         } else if let Mode::Live { progress, .. } = mode {
-            progress.see(envelope.run(), envelope.event());
+            progress.see(envelope);
         }
         ended |= matches!(envelope.event(), EventPayload::JobEnded { .. });
     }
     *pos = tail.next;
-    if let Mode::Live { progress, terminal } = mode
+    if let Mode::Live {
+        progress,
+        shown,
+        terminal,
+    } = mode
         && !tail.events.is_empty()
     {
-        let line = progress.line();
-        if progress.shown.as_deref() != Some(line.as_str()) {
+        let line = progress_line(progress);
+        if shown.as_deref() != Some(line.as_str()) {
             let written = if *terminal {
                 // A terminal gets one line, rewritten in place and ended once the job has.
                 let paint = Paint::detect();
@@ -143,7 +120,7 @@ fn print_from(
                 }
                 Err(error) => return Err(OpError::failed("watch", error)),
             }
-            progress.shown = Some(line);
+            *shown = Some(line);
         }
     }
     Ok((ended, false))
@@ -165,6 +142,7 @@ pub async fn follow(
     let mut mode = if args.live || args.output.text() {
         Mode::Live {
             progress: Progress::default(),
+            shown: None,
             terminal,
         }
     } else {

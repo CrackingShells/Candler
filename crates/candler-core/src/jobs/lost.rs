@@ -14,7 +14,7 @@ use candler_schemas::trace::EndedBy;
 use futures::future::BoxFuture;
 
 use super::dir::{JobDir, JobError};
-use super::events::{JobEvents, TailPos};
+use super::events::{JobEvents, Progress, TailPos};
 use super::lock::{JobLock, LockState};
 use super::view::{ChildEntry, JobView};
 use crate::isolation::container::guard::LostProof;
@@ -388,14 +388,8 @@ fn seal_runs(
     report: &mut RecoverReport,
 ) -> Result<(), RecoverError> {
     let store = store_of(dir)?;
-    let mut ended = BTreeSet::new();
-    for envelope in &events.tail(TailPos(0))?.events {
-        if let (Some(run), EventPayload::RunEnded { .. } | EventPayload::RunFailed { .. }) =
-            (envelope.run(), envelope.event())
-        {
-            ended.insert(run.clone()); // BORROW: the set owns its keys
-        }
-    }
+    let mut progress = Progress::default();
+    progress.extend(&events.tail(TailPos(0))?.events);
     for entry in store.runs()? {
         let Ok(manifest) = store.read_manifest(&entry.key) else {
             report.unreadable.push(store.layout().manifest(&entry.key));
@@ -413,7 +407,7 @@ fn seal_runs(
             report.runs_sealed += 1;
             payload = Some(EventPayload::run_ended(EndedBy::Interrupted, None));
         }
-        if ended.contains(&entry.key) {
+        if progress.ended().contains(&entry.key) {
             continue;
         }
         let payload = payload.unwrap_or_else(|| sealed_end(&manifest));
