@@ -2,6 +2,7 @@
 #![cfg(test)]
 
 use std::fs;
+use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -14,6 +15,9 @@ use candler_core::supervise::EventSink as _;
 use candler_schemas::execution::{EventPayload, JobRecord, JobState, SupervisorIdentity};
 use candler_schemas::primitives::{Digest, JobId};
 use candler_schemas::process::ProcessStart;
+use candler_test_std::wait::{HANG, until};
+use rustix::fs::{Mode, OFlags};
+use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 
 /// The id of the lost job the test makes: a lowercase hyphenated `UUIDv7`.
 const JOB: &str = "01890000-0000-7000-8000-000000000003";
@@ -61,20 +65,23 @@ fn world() -> PathBuf {
     root
 }
 
-/// Runs the real binary on the world with stdin closed.
-fn candler(root: &Path, args: &[&str]) -> Output {
-    let store = root.join("store");
-    Command::new(env!("CARGO_BIN_EXE_candler"))
+/// The real binary with `args` on the world's store, the fake client first on the path.
+fn command(root: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_candler"));
+    command
         .args(args)
         .arg("--store")
-        .arg(&store)
+        .arg(root.join("store"))
         .env(
             "PATH",
             format!("{}:/usr/bin:/bin", root.join("bin").display()),
-        )
-        .stdin(Stdio::null())
-        .output()
-        .unwrap()
+        );
+    command
+}
+
+/// Runs the real binary on the world with stdin closed.
+fn candler(root: &Path, args: &[&str]) -> Output {
+    command(root, args).stdin(Stdio::null()).output().unwrap()
 }
 
 /// What the fake client was asked, one call per line.
@@ -241,4 +248,105 @@ fn a_job_verb_finds_the_store_named_by_the_env_or_a_leading_flag() {
             "{how}: kill did not find the store: {log:?}"
         );
     }
+}
+
+/// Guards: `candler kill --all` over two jobs, one of which it cannot stop, stops the other, says
+/// what became of each and exits 2 naming the one left.
+///
+/// Oracle: the two ids the test made (a job directory with no record, and the lost job of the
+/// world) and the exit status of a refusal.
+///
+/// Bite: `kill` returns at the first job it cannot stop, so that the other has no line.
+#[test]
+fn kill_reports_every_job_then_exits_two() {
+    let root = world();
+    // It sorts before the lost job, so that a kill that stops at it never reaches the other.
+    let stuck = "01890000-0000-7000-8000-000000000002";
+    fs::create_dir_all(root.join("store").join("jobs").join(stuck)).unwrap();
+    let out = candler(&root, &["kill", "--all", "-y"]);
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 2, "{stdout}{stderr}");
+    assert!(
+        lines[0].starts_with(&format!("{stuck}: not stopped: ")),
+        "{stdout}"
+    );
+    assert!(
+        lines[1].starts_with(&format!("{JOB}: recovered")),
+        "{stdout}"
+    );
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains(&format!("1 job(s) not stopped: {stuck}")),
+        "{stderr}"
+    );
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// Runs `candler kill <job>` on the world with a pseudo-terminal on stdin, on which `answer` is
+/// typed before the command starts: the terminal holds the line until the command reads it.
+fn kill_typing(root: &Path, answer: &str) -> Output {
+    let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+    grantpt(&master).unwrap();
+    unlockpt(&master).unwrap();
+    let name = ptsname(&master, Vec::new()).unwrap();
+    let terminal = rustix::fs::open(&name, OFlags::RDWR | OFlags::NOCTTY, Mode::empty()).unwrap();
+    let mut keyboard = fs::File::from(master);
+    keyboard.write_all(answer.as_bytes()).unwrap();
+    let mut child = command(root, &["kill", JOB])
+        .stdin(Stdio::from(terminal))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    until("kill to end once answered", HANG, || {
+        child.try_wait().unwrap().is_some()
+    });
+    child.wait_with_output().unwrap()
+}
+
+/// Whether the log of the world's job holds its end.
+fn job_ended(root: &Path) -> bool {
+    let dir = JobDir::open(
+        &StoreLayout::new(&root.join("store")),
+        &JOB.parse().unwrap(),
+    )
+    .unwrap();
+    fs::read_to_string(dir.path().join("events.jsonl"))
+        .unwrap()
+        .contains("job.ended")
+}
+
+/// Guards: B42 — at a terminal and without `-y`, `candler kill <job>` names what it would stop,
+/// asks, and obeys: `n` leaves the job as it was and exits 2, `y` stops it and exits 0.
+///
+/// Oracle: the text of the question, on whichever stream it is written; the job's log, which holds
+/// no `job.ended` until the job is stopped; and the fake client's call log.
+///
+/// Bite: the confirmation answers yes whatever is typed (the job is stopped on `n`).
+#[test]
+fn kill_at_a_terminal_asks_and_obeys() {
+    let root = world();
+    let asked = |out: &Output| {
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(said.contains(&format!("would stop: {JOB}")), "{said}");
+        assert!(said.contains("stop them? [y/N]"), "{said}");
+    };
+
+    let out = kill_typing(&root, "n\n");
+    asked(&out);
+    assert!(!job_ended(&root), "`n` stopped the job");
+    assert_eq!(calls(&root), "", "`n` made a docker call");
+    assert_eq!(out.status.code(), Some(2));
+
+    let out = kill_typing(&root, "y\n");
+    asked(&out);
+    assert!(job_ended(&root), "`y` did not stop the job");
+    assert_eq!(out.status.code(), Some(0));
+    fs::remove_dir_all(&root).unwrap();
 }
