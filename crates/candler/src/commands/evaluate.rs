@@ -7,31 +7,22 @@
 //! prints the job's id on stderr and waits for the job to end, so that the report goes to stdout
 //! as the one document of the call. Ctrl-C stops the job through the guarded `kill` path.
 
-use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::follow::Waited;
 use candler_core::jobs::runtime::TEARDOWN_BOUND;
-use candler_core::jobs::runtime::evaluate::REPORT_FILE;
-use candler_core::jobs::runtime::refusal::REFUSAL_FILE;
 use candler_core::ops::context::Context;
 use candler_core::ops::error::OpError;
-use candler_core::ops::evaluate::{prepare, start};
+use candler_core::ops::evaluate::{prepare, report, start};
 use candler_core::ops::kill::kill;
 use candler_core::ops::wait::wait;
-use candler_core::store::layout::StoreLayout;
 use candler_schemas::execution::JobEnd;
-use candler_schemas::listing::KillRow;
+use candler_schemas::listing::{EvaluateReport, KillRow};
 use candler_schemas::primitives::JobId;
-use candler_schemas::refusal::RefusalRecord;
-use serde_json::Value;
 use std::io::Write as _;
 use std::path::PathBuf;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use super::{Exit, context};
 use crate::Cli;
-
-/// How many of the last lines of the supervisor's log a failed job's error carries.
-const LOG_LINES: usize = 5;
 
 /// The arguments of `candler evaluate`.
 #[derive(Debug, clap::Args)]
@@ -49,51 +40,12 @@ pub struct EvaluateArgs {
     pub runs: Option<String>,
 }
 
-/// The error of a job that ended without a report: the job's recorded refusal when it left one,
-/// else the text alone.
-fn job_failure(dir: &JobDir, id: &JobId, recovered: Option<u32>) -> OpError {
-    let text = recovered.map_or_else(
-        || format!("job {id} ended without a report: {}", log_tail(dir)),
-        |processes| {
-            let lost = format!(
-                "job {id} ended without a report: it was lost, its supervisor died; recovery stopped {processes} process(es) and ended it failed"
-            );
-            log_lines(dir).map_or(lost.clone(), |lines| format!("{lost}; {lines}")) // BORROW: both arms own the text
-        },
-    );
-    let record = std::fs::read(dir.path().join(REFUSAL_FILE))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<RefusalRecord>(bytes.as_slice()).ok()); // BORROW: explicit .as_slice()
-    match record {
-        Some(record) => OpError::job_failed(record, text),
-        None => failed_with(text),
-    }
-}
-
 /// A failure of the verb that has no error type of its own, described by `detail`.
 fn failed_with(detail: String) -> OpError {
     OpError::Failed {
         verb: "evaluate",
         source: detail.into(),
     }
-}
-
-/// The last lines of the supervisor's log of the job in `dir`, on one line, or the words that say
-/// it holds none.
-fn log_tail(dir: &JobDir) -> String {
-    log_lines(dir).unwrap_or_else(|| "its supervisor.log is empty".to_owned()) // BORROW: the text is a literal
-}
-
-/// The last lines of the supervisor's log of the job in `dir`, on one line, if it holds any.
-fn log_lines(dir: &JobDir) -> Option<String> {
-    let text = std::fs::read_to_string(dir.path().join("supervisor.log")).unwrap_or_default();
-    let lines: Vec<&str> = text
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .collect();
-    let from = lines.len().saturating_sub(LOG_LINES);
-    let kept = lines.get(from..).unwrap_or_default();
-    (!kept.is_empty()).then(|| kept.join("; "))
 }
 
 /// The failure of the wait as this verb's own.
@@ -153,27 +105,14 @@ fn interrupted_again(id: &JobId) -> OpError {
     }
 }
 
-/// Prints the report of the finished job and decides the exit by its failed requests.
-fn print_report(dir: &JobDir) -> Result<Exit, OpError> {
-    let text = std::fs::read_to_string(dir.path().join(REPORT_FILE)).map_err(|error| {
-        failed_with(format!(
-            "the job completed without a readable report: {error}"
-        ))
-    })?;
-    let document: Value = serde_json::from_str(text.as_str()) // BORROW: explicit .as_str()
-        .map_err(|e| OpError::failed("evaluate", e))?;
-    writeln!(std::io::stdout(), "{document}").map_err(|e| OpError::failed("evaluate", e))?;
-    let count = document
-        .get("failed_requests")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
-    if count == 0 {
-        Ok(Exit::Success)
-    } else {
-        Err(OpError::Runtime {
-            detail: format!("`evaluate`: {count} request(s) failed"),
-        })
+/// Prints the report as the document the job wrote: the record without its marker and its job.
+fn print_document(record: &EvaluateReport) -> Result<(), OpError> {
+    let mut document = serde_json::to_value(record).map_err(|e| OpError::failed("evaluate", e))?;
+    if let Some(fields) = document.as_object_mut() {
+        // EXPLICIT: the two fields the record adds
+        let _ = (fields.remove("schema"), fields.remove("job"));
     }
+    writeln!(std::io::stdout(), "{document}").map_err(|e| OpError::failed("evaluate", e))
 }
 
 /// Starts an evaluate job over the selected runs, waits for it and prints its report.
@@ -193,17 +132,12 @@ pub async fn run(cli: &Cli, args: &EvaluateArgs) -> Result<Exit, OpError> {
     eprintln!("{id}");
 
     let (waited, interrupted) = await_end(&ctx, &id, &mut sigint).await?;
-    let root = ctx.store_root("evaluate").await?;
-    let dir =
-        JobDir::open(&StoreLayout::new(&root), &id).map_err(|e| OpError::failed("evaluate", e))?;
-    match waited.end {
-        JobEnd::Completed => print_report(&dir),
-        JobEnd::Killed if interrupted => Err(OpError::Runtime {
+    if interrupted && waited.end == JobEnd::Killed {
+        return Err(OpError::Runtime {
             detail: "`evaluate` was cancelled".to_owned(), // BORROW: the error owns its text
-        }),
-        JobEnd::Killed => Err(OpError::Runtime {
-            detail: "`evaluate` was killed".to_owned(), // BORROW: the error owns its text
-        }),
-        JobEnd::Failed | JobEnd::BudgetStop | _ => Err(job_failure(&dir, &id, waited.recovered)),
+        });
     }
+    let outcome = report(&ctx, &id, waited).await?;
+    print_document(&outcome.record)?;
+    outcome.error.map_or(Ok(Exit::Success), Err)
 }
