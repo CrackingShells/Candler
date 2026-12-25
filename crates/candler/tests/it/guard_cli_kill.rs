@@ -232,8 +232,7 @@ fn candler_naming(root: &Path, how: &str, args: &[&str]) -> Output {
 /// store lists the lost job's labelled containers; one that did not lists nothing, since the
 /// working directory and the state home name no store.
 ///
-/// Bite: `kill` calls `common::store_root("kill", None)`, as `run` did before A36 (recorded in
-/// the M2a rulings).
+/// Bite: `kill` opens the store without the root its caller gave (`Context::store`).
 #[test]
 fn a_job_verb_finds_the_store_named_by_the_env_or_a_leading_flag() {
     for how in ["env", "flag before the verb"] {
