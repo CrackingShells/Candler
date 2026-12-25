@@ -1029,3 +1029,31 @@ fn o3_ps_shows_the_suite_of_an_evaluate_job() {
         assert_eq!(row[4], what);
     }
 }
+
+/// Guards: O3 — `candler ps` over a store with a job it cannot read and a job it can prints a row
+/// for each, then exits 2.
+///
+/// Oracle: the two ids the test made (a job directory with no record, and a job written by the
+/// job's own sink) and the exit status of a refusal.
+///
+/// Bite: `ps` returns at the first row that fails (the readable job has no row), or exits 0.
+#[test]
+fn o3_ps_prints_every_row_then_exits_two() {
+    let scratch = TempDir::new().unwrap();
+    let store = scratch.path().join("store");
+    // The unreadable job sorts first, so that a listing that stops at it shows no other.
+    let unreadable = "01890000-0000-7000-8000-0000000000d1";
+    let readable = "01890000-0000-7000-8000-0000000000d2";
+    job_in(&store, readable, None);
+    fs::create_dir_all(store.join("jobs").join(unreadable)).unwrap();
+
+    let out = candler(&store, &["ps", "--format", "text"], &[]);
+    let stdout = text(&out.stdout);
+    let rows: Vec<Vec<&str>> = stdout.lines().map(|l| l.split('\t').collect()).collect();
+    assert_eq!(rows.len(), 2, "{stdout}{}", text(&out.stderr));
+    assert_eq!(rows[0][0], unreadable);
+    assert!(rows[0][2].starts_with("unreadable "), "{stdout}");
+    assert_eq!(rows[1][0], readable);
+    assert_eq!(rows[1][2], "ended (completed)");
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out.stderr));
+}

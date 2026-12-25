@@ -242,3 +242,37 @@ fn a_job_verb_finds_the_store_named_by_the_env_or_a_leading_flag() {
         );
     }
 }
+
+/// Guards: `candler kill --all` over two jobs, one of which it cannot stop, stops the other, says
+/// what became of each and exits 2 naming the one left.
+///
+/// Oracle: the two ids the test made (a job directory with no record, and the lost job of the
+/// world) and the exit status of a refusal.
+///
+/// Bite: `kill` returns at the first job it cannot stop, so that the other has no line.
+#[test]
+fn kill_reports_every_job_then_exits_two() {
+    let root = world();
+    // It sorts before the lost job, so that a kill that stops at it never reaches the other.
+    let stuck = "01890000-0000-7000-8000-000000000002";
+    fs::create_dir_all(root.join("store").join("jobs").join(stuck)).unwrap();
+    let out = candler(&root, &["kill", "--all", "-y"]);
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 2, "{stdout}{stderr}");
+    assert!(
+        lines[0].starts_with(&format!("{stuck}: not stopped: ")),
+        "{stdout}"
+    );
+    assert!(
+        lines[1].starts_with(&format!("{JOB}: recovered")),
+        "{stdout}"
+    );
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains(&format!("1 job(s) not stopped: {stuck}")),
+        "{stderr}"
+    );
+    fs::remove_dir_all(&root).unwrap();
+}
