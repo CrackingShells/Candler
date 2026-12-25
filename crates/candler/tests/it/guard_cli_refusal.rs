@@ -482,7 +482,7 @@ fn r2_ingest_refusals_print_as_records_naming_the_file() {
     }
 }
 
-/// Guards: R2 — a refusal the verb carries as it is (`CliError::Coded`) answers with the side of
+/// Guards: R2 — a refusal the verb carries as it is (`OpError::Coded`) answers with the side of
 /// the error it wraps, not the side its wrapper was written with: a `--set` integer that no JSON
 /// number holds exactly is `canonical.integer_out_of_range`, side `experiment`, as the registry
 /// says, though the resolver wraps it as the configuration's.
@@ -891,7 +891,7 @@ fn candler_in_home(home: &std::path::Path, args: &[&str]) -> Output {
 /// first still reads `refused: the equivalence file is not valid: ...`.
 /// Oracle: the files the test wrote or left missing, and the codes and side the contract's
 /// `codes.toml` gives `EquivalenceError::Parse` and `Io`.
-/// Bite: the load failure flattened back to `CliError::refused(format!(..))` prints
+/// Bite: the load failure flattened back to `OpError::refused(format!(..))` prints
 /// `candler.internal` for both.
 #[test]
 fn r2_a_bad_equivalence_file_is_refused_with_its_code() {

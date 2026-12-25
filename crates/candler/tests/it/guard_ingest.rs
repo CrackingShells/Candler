@@ -519,7 +519,7 @@ fn i1_a_nested_outputs_directory_does_not_make_a_results_folder() {
 /// invalid (...)`.
 /// Oracle: the fixture rules file with that one pointer changed by the test, and the code and side
 /// the contract's `codes.toml` gives `ImportError::Rules`.
-/// Bite: the rules error flattened back to `CliError::refused(String)` prints `candler.internal`.
+/// Bite: the rules error flattened back to `OpError::refused(String)` prints `candler.internal`.
 #[test]
 fn i1_a_rules_file_with_an_invalid_rule_is_refused_with_its_code() {
     let dir = TempDir::new().expect("a directory");
@@ -566,7 +566,7 @@ fn i1_a_rules_file_with_an_invalid_rule_is_refused_with_its_code() {
 /// reads `refused: rules file: TOML parse error ...` naming `entry_params`.
 /// Oracle: the fixture rules file with that one line removed by the test, and the code and side
 /// the coordinator's ruling gives a rules file that does not parse.
-/// Bite: the parse error returned to `CliError::refused(format!(..))` prints `candler.internal`.
+/// Bite: the parse error returned to `OpError::refused(format!(..))` prints `candler.internal`.
 #[test]
 fn i1_a_rules_file_that_does_not_parse_is_refused_with_its_code() {
     let dir = TempDir::new().expect("a directory");

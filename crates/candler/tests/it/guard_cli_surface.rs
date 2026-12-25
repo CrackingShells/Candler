@@ -1212,7 +1212,7 @@ const SITES: &[Site] = &[
 /// message is clap's text.
 /// Oracle: the codes written in `docs/contract/codes.toml` by hand for these sites, and the
 /// store the row builds.
-/// Bite: a site back to `CliError::refused(String)`, which prints `candler.internal` with side
+/// Bite: a site back to `OpError::refused(String)`, which prints `candler.internal` with side
 /// `candler`.
 #[test]
 fn u6_each_caller_mistake_carries_a_code() {

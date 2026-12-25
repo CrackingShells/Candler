@@ -79,8 +79,8 @@ fn authoritative_trace(
 /// Writes one row: the label and each driver's cell.
 ///
 /// # Errors
-/// [`CliError`](crate::commands::CliError) of the registry, when no registered driver has the
-/// name; no registered driver fails a cell.
+/// The reason in words, when no registered driver has the name or a cell has no wording; no
+/// registered driver fails a cell.
 fn write_row(
     out: &mut String,
     label: &str,

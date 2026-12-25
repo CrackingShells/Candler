@@ -1217,7 +1217,7 @@ fn e1_a_run_graded_twice_counts_once_for_every_reader() {
 /// Oracle: records written by hand from the contract, and the job directories of the store, which
 /// no row adds to.
 ///
-/// Bite: the refusals raised as `CliError::Refused` (the code is `candler.internal`, the side
+/// Bite: the refusals raised as `OpError::Refused` (the code is `candler.internal`, the side
 /// `candler`).
 #[test]
 fn r2_a_configuration_evaluate_cannot_use_is_a_config_record() {
