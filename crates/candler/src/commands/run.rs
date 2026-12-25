@@ -31,7 +31,7 @@ use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::model::JobSpec;
 use candler_core::jobs::orchestrate::session::EnvSecrets;
 use candler_core::jobs::runtime::detach::{DetachArgs, detach};
-use candler_core::jobs::runtime::launch::{mint_job_id, own_identity, spec_digest};
+use candler_core::jobs::runtime::launch::{STORE_ENV, mint_job_id, own_identity, spec_digest};
 use candler_core::resolve::config::{Config, ConfigEnv};
 use candler_core::resolve::foreground::foreground;
 use candler_core::resolve::layers::{FileValues, ResolveInput};
@@ -47,11 +47,6 @@ use candler_schemas::primitives::FieldPath;
 
 use super::{Exit, context, parse_field};
 use crate::drivers;
-
-/// The environment variable that tells the supervisor which store the launcher used. The
-/// supervisor is started with a cleared environment, and the launcher found the store from its
-/// working directory, so the root travels in this variable rather than being found again.
-pub const STORE_ENV: &str = "CANDLER_STORE_ROOT";
 
 /// The variables of the launcher the supervisor is given, besides the secrets the experiment
 /// declares and [`STORE_ENV`].

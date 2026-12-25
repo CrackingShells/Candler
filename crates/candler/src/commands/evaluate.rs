@@ -26,7 +26,7 @@ use candler_core::jobs::model::{EvaluateSpec, JobSpecFile};
 use candler_core::jobs::runtime::TEARDOWN_BOUND;
 use candler_core::jobs::runtime::detach::{DetachArgs, detach};
 use candler_core::jobs::runtime::evaluate::REPORT_FILE;
-use candler_core::jobs::runtime::launch::{mint_job_id, own_identity, spec_digest};
+use candler_core::jobs::runtime::launch::{STORE_ENV, mint_job_id, own_identity, spec_digest};
 use candler_core::jobs::runtime::refusal::REFUSAL_FILE;
 use candler_core::jobs::stop::stop_job;
 use candler_core::resolve::preflight::Resolver;
@@ -40,7 +40,6 @@ use candler_schemas::refusal::RefusalRecord;
 use serde_json::Value;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
-use super::run::STORE_ENV;
 use super::{Exit, context};
 use crate::Cli;
 

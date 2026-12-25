@@ -11,6 +11,11 @@ use sha2::Digest as _;
 use super::RuntimeError;
 use crate::supervise::platform::process_start;
 
+/// The variable that tells a job's supervisor which store the launcher used. The launcher found
+/// the store from its working directory, so the root travels in this variable rather than being
+/// found again.
+pub const STORE_ENV: &str = "CANDLER_STORE_ROOT";
+
 /// Numbers the ids one process mints.
 static MINTED: AtomicU64 = AtomicU64::new(0);
 
