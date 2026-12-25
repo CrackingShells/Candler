@@ -9,10 +9,14 @@
 //! [`evaluate::start`] start. Any of them can fail with an [`error::OpError`], and
 //! [`error::OpError::record`] is the `refusal/1` record of that error, the one a surface prints or
 //! returns. A failure names its operation by the verb of the command line: that of
-//! [`list_jobs::list_jobs`] says `ps`, and that of [`events::events`] says `watch`.
+//! [`list_jobs::list_jobs`] says `ps`, and that of [`events::events`] says `watch`. No verb is
+//! [`wait::wait`] alone, so its failures say `wait`.
 //!
 //! Every operation takes a [`context::Context`]. One whose work can be partly done when it fails
 //! answers with a [`context::Outcome`].
+//!
+//! Operations read and write the store on the thread that polls them, and importing or analysing
+//! a large store takes minutes. A caller that serves requests runs those off its request loop.
 //!
 //! A caller builds the context once and passes it to each call:
 //!
