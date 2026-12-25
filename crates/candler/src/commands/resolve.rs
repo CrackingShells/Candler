@@ -1,7 +1,7 @@
 //! `candler resolve`: resolves an experiment and prints every value with its source.
 //!
 //! The work is the operation's ([`candler_core::ops::resolve`]); this file reads the arguments
-//! and prints: the document, or one line per value or per failure.
+//! and prints: the record, or one line per value or per failure.
 
 use candler_core::experiment::request::ExperimentRequest;
 use candler_core::ops::context::Outcome;
@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::term::Paint;
-use super::{Exit, OutputArgs, context, parse_field};
+use super::{Exit, OutputArgs, context, parse_field, write_record};
 
 /// The arguments of `candler resolve`.
 #[derive(Debug, clap::Args)]
@@ -92,8 +92,7 @@ pub fn render_values(
         .collect()
 }
 
-/// Prints the report: one line per value or per failure under `text`, else the document, without
-/// its `schema` field.
+/// Prints the report: the record, or under `text` one line per value or per failure.
 fn print_report(
     report: &ResolutionReport,
     text: bool,
@@ -116,16 +115,7 @@ fn print_report(
             .try_for_each(|line| writeln!(out, "{line}"))
             .map_err(failed),
         ResolutionReport::Failed { .. } | ResolutionReport::Resolved { .. } | _ => {
-            let mut document =
-                serde_json::to_value(report).map_err(|e| OpError::failed("resolve", e))?;
-            if let Some(fields) = document.as_object_mut() {
-                fields.remove("schema");
-            }
-            if matches!(report, ResolutionReport::Resolved { .. }) {
-                writeln!(out, "{document:#}").map_err(failed)
-            } else {
-                writeln!(out, "{document}").map_err(failed)
-            }
+            write_record("resolve", out, report)
         }
     }
 }
