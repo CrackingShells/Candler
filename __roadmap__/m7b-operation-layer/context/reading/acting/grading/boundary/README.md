@@ -15,7 +15,7 @@ The binary stays thin, by a guard.
 ## Status
 ```mermaid
 graph TD
-    api_boundary[API boundary]:::planned
+    api_boundary[API boundary]:::done
     surface[Surface]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -27,7 +27,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `api_boundary.md` | 📄 Leaf Task | ⬜ Planned |
+| `api_boundary.md` | 📄 Leaf Task | ✅ Done |
 | `surface/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
