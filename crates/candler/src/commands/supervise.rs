@@ -27,8 +27,8 @@ use candler_core::store::Store;
 use candler_schemas::primitives::JobId;
 
 use super::run::STORE_ENV;
-use super::{Exit, common};
-use crate::drivers::Registry;
+use super::{Exit, context};
+use crate::drivers;
 
 /// The build identity's reader, shared with `build.rs` and its guard. The build side of the file
 /// is not used here.
@@ -47,7 +47,7 @@ pub struct Args {
 
 /// The build of the evaluation infrastructure this binary is, as `build.rs` proved it. A field
 /// the build could not prove is unrecorded.
-fn eval_infra() -> EvalInfra {
+pub(super) fn eval_infra() -> EvalInfra {
     let recorded = read_recorded(
         option_env!("CANDLER_BUILT_TAG"),
         option_env!("CANDLER_BUILT_COMMITS_AHEAD"),
@@ -66,7 +66,7 @@ fn eval_infra() -> EvalInfra {
 async fn root(store: Option<&Path>) -> Result<PathBuf, OpError> {
     match std::env::var_os(STORE_ENV) {
         Some(root) => Ok(PathBuf::from(root)),
-        None => common::store_root("supervise", store).await,
+        None => context("supervise", store)?.store_root("supervise").await,
     }
 }
 
@@ -145,9 +145,9 @@ fn harness_of(spec: &JobSpec) -> Result<String, OpError> {
 /// The build contexts the session controls of the job's harness need, or why they cannot be had.
 fn control_contexts(rt: &Runtime, spec: &JobSpec) -> Result<ControlContexts, String> {
     let name = harness_of(spec).map_err(|e| e.to_string())?;
-    let driver = Registry::builtin()
+    let driver = drivers::builtin()
         .driver(&name)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| OpError::refused_by(e).to_string())?;
     let base = driver.base_image();
     let assets = build_contexts(rt.store().layout().root(), base.context)
         .map_err(|e| OpError::failed("run", e).to_string())?;
@@ -193,7 +193,9 @@ fn upstream_ca_of<E: std::fmt::Display>(
 /// Runs a run job through the orchestration, with the driver and skill layout of the harness its
 /// cells name.
 async fn run_job(store: Store, job: JobId, spec: JobSpec) -> Result<Exit, OpError> {
-    let driver = Registry::builtin().driver(&harness_of(&spec)?)?;
+    let driver = drivers::builtin()
+        .driver(&harness_of(&spec)?)
+        .map_err(OpError::refused_by)?;
     let entry = JobEntry {
         store,
         job,

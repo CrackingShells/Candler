@@ -2,6 +2,7 @@
 //! differ in one declared factor, as the `analysis-report/1` record, or as text or CSV rendered
 //! from it. It reads the store and never writes it.
 
+use candler_core::evaluation::selection::select::read_selection;
 use candler_core::ops::error::OpError;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -16,7 +17,7 @@ use candler_schemas::analysis::{AnalysisReport, Entry, Reading};
 use candler_schemas::execution::{ExperimentFile, TreatmentEntry};
 use serde_json::Value;
 
-use super::{Exit, common, write_record};
+use super::{Exit, context, write_record};
 use crate::Cli;
 
 /// How many characters of an experiment digest a line of text shows.
@@ -84,8 +85,10 @@ pub enum Table {
 /// Returns [`OpError::Refused`] for the refusals of [`ReportError`] and [`OpError::Failed`]
 /// when the store cannot be read or the report cannot be computed.
 pub async fn run(cli: &Cli, args: &AnalyzeArgs) -> Result<Exit, OpError> {
-    let store = common::open_store(VERB, cli).await?;
-    let selection = common::read_selection(VERB, &store)?;
+    let store = context(VERB, cli.store.as_deref())?
+        .open_store(VERB)
+        .await?;
+    let selection = read_selection(&store).map_err(|e| OpError::failed(VERB, e))?;
     let evaluator = choose_evaluator(&selection, args.evaluator.as_deref()).map_err(refused)?;
     let file_treatments = args
         .experiment

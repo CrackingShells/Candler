@@ -47,8 +47,8 @@ use super::preflight::{
     check_factors, foreground, json_of, path_of, refuse_plan, refused, request_settings,
     requested_harness,
 };
-use super::{Exit, common};
-use crate::drivers::Registry;
+use super::{Exit, context};
+use crate::drivers;
 
 /// The environment variable that tells the supervisor which store the launcher used. The
 /// supervisor is started with a cleared environment, and the launcher found the store from its
@@ -173,7 +173,7 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
         .join(&experiment)
         .parent()
         .map_or_else(|| cwd.clone(), Path::to_path_buf); // BORROW: the directory is owned
-    let root = common::store_root("run", store).await?;
+    let root = context("run", store)?.store_root("run").await?;
     let store = Store::init(&root).map_err(|e| OpError::failed("run", e))?;
     let config = Arc::new(
         Config::load(&cwd, &ConfigEnv::from_process()).map_err(|e| OpError::failed("run", e))?,
@@ -182,7 +182,9 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
     let declared = resolve_inputs(&store, file.inputs(), experiment_dir.as_path())
         .map_err(OpError::refused_by)?;
     let input = with_declared_inputs(settings, &declared)?;
-    let driver = Registry::builtin().driver(&requested_harness(&input)?)?;
+    let driver = drivers::builtin()
+        .driver(&requested_harness(&input)?)
+        .map_err(OpError::refused_by)?;
     let truth = GroundTruth::from_inputs(declared.files.as_slice()); // BORROW: explicit .as_slice()
     let services = foreground(Arc::clone(&config), &root, &driver, truth.clone())?; // BORROW: the scan of the cells' references reads it too
     ensure_sidecar(&services.cli, services.gateway_context).await?;

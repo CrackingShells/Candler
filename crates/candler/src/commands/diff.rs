@@ -1,6 +1,8 @@
 //! `candler diff`: the outcomes of two evaluator versions, compared.
 
+use candler_core::analysis::report::{check_evaluator_text, evaluator_of};
 use candler_core::evaluation::selection::diff::{Equivalence, diff};
+use candler_core::evaluation::selection::select::read_selection;
 use candler_core::ops::error::OpError;
 use candler_core::ops::refusal::OpRefusal;
 use candler_schemas::listing::{
@@ -8,7 +10,7 @@ use candler_schemas::listing::{
 };
 use std::path::PathBuf;
 
-use super::{Exit, OutputArgs, common, write_record};
+use super::{Exit, OutputArgs, context, write_record};
 use crate::Cli;
 
 /// The arguments of `candler diff`.
@@ -37,17 +39,19 @@ pub struct DiffArgs {
 /// does not name one evaluator of the store, for a refused equivalence file and when nothing was
 /// compared, and [`OpError::Failed`] when the store cannot be read.
 pub async fn run(cli: &Cli, args: &DiffArgs) -> Result<Exit, OpError> {
-    common::check_evaluator_text("--from", args.from.as_str())?; // BORROW: explicit .as_str()
-    common::check_evaluator_text("--to", args.to.as_str())?; // BORROW: explicit .as_str()
+    check_evaluator_text("--from", args.from.as_str()).map_err(OpError::refused_by)?; // BORROW: explicit .as_str()
+    check_evaluator_text("--to", args.to.as_str()).map_err(OpError::refused_by)?; // BORROW: explicit .as_str()
     let equivalence = args
         .equivalence
         .as_deref()
         .map(|path| Equivalence::load(path).map_err(|e| OpError::refused_by(e).with_file(path)))
         .transpose()?;
-    let store = common::open_store("diff", cli).await?;
-    let selection = common::read_selection("diff", &store)?;
-    let from = common::evaluator_of(&selection, "--from", Some(args.from.as_str()))?; // BORROW: explicit .as_str()
-    let to = common::evaluator_of(&selection, "--to", Some(args.to.as_str()))?; // BORROW: explicit .as_str()
+    let store = context("diff", cli.store.as_deref())?
+        .open_store("diff")
+        .await?;
+    let selection = read_selection(&store).map_err(|e| OpError::failed("diff", e))?;
+    let from = evaluator_of(&selection, "--from", Some(args.from.as_str()))?; // BORROW: explicit .as_str()
+    let to = evaluator_of(&selection, "--to", Some(args.to.as_str()))?; // BORROW: explicit .as_str()
     let report = diff(
         &selection.for_evaluator(&from),
         &selection.for_evaluator(&to),

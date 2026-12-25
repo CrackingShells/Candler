@@ -14,8 +14,8 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::supervise::Discard;
 use crate::test_support::docker_fakes::{AllowlistDriver, CleanupDestroyer};
-use crate::test_support::events::Silent;
 use candler_core::experiment::inputs::resolve_inputs;
 use candler_core::frames::FrameReader;
 use candler_core::isolation::container::DockerIsolation;
@@ -244,7 +244,7 @@ async fn experiment_environment_serves_live_mcp_tools() {
 
     // The image chain, through the core.
     let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/docker");
-    let sink: Arc<dyn EventSink> = Arc::new(Silent);
+    let sink: Arc<dyn EventSink> = Arc::new(Discard);
     let sup = Arc::new(Supervisor::new(Arc::clone(&sink))); // BORROW: the client shares the sink
     let env = ClientEnv::from_process();
     let cli = DockerCli::new(Arc::clone(&sup), env.clone(), root.join("control"))

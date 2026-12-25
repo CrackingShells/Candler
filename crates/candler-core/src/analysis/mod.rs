@@ -10,6 +10,8 @@ pub(crate) mod cmh;
 pub mod error;
 pub(crate) mod exact_strata;
 pub(crate) mod holm;
+#[cfg(unix)]
+pub(crate) mod inspect;
 pub(crate) mod midp;
 pub(crate) mod newcombe;
 pub(crate) mod permutation;

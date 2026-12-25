@@ -4,7 +4,8 @@
 //! `python/candler-evaluator` under `uv run --frozen`; every expected value is a literal or comes
 //! from the independent Python vectors.
 
-use crate::test_support::events::{Recorder, Silent};
+use crate::supervise::Discard;
+use crate::test_support::events::Recorder;
 use crate::test_support::mini_store::mini_into;
 use crate::test_support::sealed_run::seal_with_inputs;
 
@@ -53,7 +54,7 @@ async fn evaluate(
     cancel: watch::Receiver<bool>,
 ) -> Result<EvaluateReport, EvaluateError> {
     // TRAIT_OBJECT: the engine takes its sink as a trait object
-    evaluate_reporting(request, supervisor, cancel, Arc::new(Silent)).await
+    evaluate_reporting(request, supervisor, cancel, Arc::new(Discard)).await
 }
 
 /// The root of the repository.

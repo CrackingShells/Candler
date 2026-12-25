@@ -13,16 +13,16 @@ use std::path::Path;
 
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::events::{JobEvents, TailPos};
-use candler_core::jobs::lost::{self, JobLiveness, RecoverOutcome, RecoverReport};
+use candler_core::jobs::lost::{self, JobLiveness, RecoverOutcome, RecoverReport, end_text};
 use candler_core::jobs::model::JobSpecFile;
 use candler_core::jobs::runtime::detach::START_DEADLINE;
 use candler_core::jobs::runtime::session::{SPEC_FILE, recover_job_dir};
 use candler_core::runner::plan::experiment_of;
 use candler_core::store::layout::StoreLayout;
-use candler_schemas::execution::{EventPayload, JobEnd};
+use candler_schemas::execution::EventPayload;
 use candler_schemas::primitives::{JobId, RunKey};
 
-use super::{Exit, OutputArgs, common, write_record};
+use super::{Exit, OutputArgs, context, write_record};
 use candler_schemas::listing::{JobList, JobRow};
 
 /// The arguments of `candler ps`.
@@ -152,19 +152,6 @@ fn progress_of(dir: &JobDir) -> String {
     format!("{}/{}", ended.len(), started.len())
 }
 
-/// The state column of a job that ended with `end`.
-#[must_use]
-pub fn end_text(end: JobEnd) -> String {
-    let word = match end {
-        JobEnd::Completed => "completed",
-        JobEnd::BudgetStop => "budget_stop",
-        JobEnd::Killed => "killed",
-        JobEnd::Failed => "failed",
-        _ => "unknown",
-    };
-    format!("ended ({word})")
-}
-
 /// Whether the job of `dir` is younger than the launcher's wait for its supervisor and has not
 /// logged `job.started`: the launcher may still be waiting, so nothing touches the job.
 fn is_starting(dir: &JobDir) -> bool {
@@ -243,7 +230,7 @@ pub async fn render(
     text: bool,
     out: &mut dyn Write,
 ) -> Result<Option<RowFailed>, OpError> {
-    let root = common::store_root("ps", store).await?;
+    let root = context("ps", store)?.store_root("ps").await?;
     let store = StoreLayout::new(&root);
     let jobs = root.join("jobs");
     let fail = |error: io::Error| OpError::Failed {

@@ -13,7 +13,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use super::docker_fakes::ProbingIsolation;
-use super::events::Silent;
 use candler_core::isolation::container::DockerIsolation;
 use candler_core::isolation::container::sweeper::ContainerSweeper;
 use candler_core::isolation::docker::{ClientEnv, DockerCli, DockerError};
@@ -38,6 +37,7 @@ use candler_core::resolve::reference::PinStore;
 use candler_core::runner::Runtime;
 use candler_core::runner::evidence::provenance::EvalInfra;
 use candler_core::store::Store;
+use candler_core::supervise::Discard;
 use candler_core::supervise::spawn::SpawnRequest;
 use candler_core::supervise::stop::Exit;
 use candler_core::supervise::{EventSink, Supervisor};
@@ -596,7 +596,7 @@ impl Rig {
     /// and no isolation, no gateway and no cell until the job sets them.
     pub fn runtime(&self) -> Runtime {
         // TRAIT_OBJECT: the supervisor and the runs take their sink as a trait object
-        self.runtime_with_sink(Arc::new(Silent))
+        self.runtime_with_sink(Arc::new(Discard))
     }
 
     /// The runtime of the job, whose supervisor and runs report to `sink`.

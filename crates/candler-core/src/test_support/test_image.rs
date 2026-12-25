@@ -13,11 +13,11 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 
-use super::events::Silent;
 use candler_core::isolation::docker::{ClientEnv, DockerCli};
 use candler_core::isolation::driver::DockerDriver as _;
 use candler_core::isolation::image::context_digest;
 use candler_core::isolation::model::{BuildRequest, ImageId, ImageRef, Labels};
+use candler_core::supervise::Discard;
 use candler_core::supervise::{EventSink, Supervisor};
 
 /// The build context of the test agent: busybox with `nc`, `wget` and `sh`.
@@ -71,7 +71,7 @@ pub fn test_image_as(context: &Path, tag: Option<&str>) -> (ImageId, Built) {
         str::to_owned, // BORROW: the request owns its tag
     );
     let records = tempfile::tempdir().expect("a record directory");
-    let sink: Arc<dyn EventSink> = Arc::new(Silent);
+    let sink: Arc<dyn EventSink> = Arc::new(Discard);
     let cli = DockerCli::new(
         Arc::new(Supervisor::new(sink)),
         ClientEnv::from_process(),

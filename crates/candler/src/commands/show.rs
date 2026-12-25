@@ -1,5 +1,7 @@
 //! `candler show`: stored outcomes, or their rates.
 
+use candler_core::analysis::report::{check_evaluator_text, evaluator_of};
+use candler_core::evaluation::selection::select::read_selection;
 use candler_core::ops::error::OpError;
 use std::collections::BTreeMap;
 
@@ -7,7 +9,7 @@ use candler_core::evaluation::selection::rates::{rates, rates_toml};
 use candler_schemas::listing::{CellRate, Rates, ShowCounts, ShowCountsTag};
 use serde_json::json;
 
-use super::{Exit, common};
+use super::{Exit, context};
 use crate::Cli;
 
 /// The arguments of `candler show`.
@@ -47,12 +49,14 @@ pub enum ShowFormat {
 pub async fn run(cli: &Cli, args: &ShowArgs) -> Result<Exit, OpError> {
     let requested = args.evaluator.as_deref();
     if let Some(text) = requested {
-        common::check_evaluator_text("--evaluator", text)?;
+        check_evaluator_text("--evaluator", text).map_err(OpError::refused_by)?;
     }
-    let store = common::open_store("show", cli).await?;
-    let selection = common::read_selection("show", &store)?;
+    let store = context("show", cli.store.as_deref())?
+        .open_store("show")
+        .await?;
+    let selection = read_selection(&store).map_err(|e| OpError::failed("show", e))?;
     let evaluator = if args.rates || requested.is_some() {
-        Some(common::evaluator_of(&selection, "--evaluator", requested)?)
+        Some(evaluator_of(&selection, "--evaluator", requested)?)
     } else {
         None
     };

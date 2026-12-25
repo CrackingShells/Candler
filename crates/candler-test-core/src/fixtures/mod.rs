@@ -36,4 +36,3 @@ pub mod start;
 pub mod store;
 #[path = "../../../candler-core/src/test_support/template.rs"]
 pub mod template;
-pub use crate::fakes::events;

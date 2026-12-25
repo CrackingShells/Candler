@@ -1,7 +1,6 @@
 //! Helpers shared by the core's guard binaries.
-// One source with the core's own unit tests; it names the test-core fakes and ids through `super`,
-// so the two re-exports below stand where `test_support` has the sources.
-pub use candler_test_core::fakes::events;
+// One source with the core's own unit tests; it names the test-core ids through `super`, so the
+// re-export below stands where `test_support` has the source.
 pub use candler_test_core::fixtures::ids;
 pub use candler_test_core::fixtures::manifest;
 pub use candler_test_core::fixtures::store as store_fixtures;

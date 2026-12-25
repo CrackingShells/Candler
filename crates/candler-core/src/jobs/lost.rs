@@ -77,6 +77,36 @@ pub fn classify(dir: &JobDir) -> Result<JobLiveness, JobError> {
     })
 }
 
+/// The words of a job that ended with `end`.
+#[must_use]
+pub fn end_text(end: JobEnd) -> String {
+    let word = match end {
+        JobEnd::Completed => "completed",
+        JobEnd::BudgetStop => "budget_stop",
+        JobEnd::Killed => "killed",
+        JobEnd::Failed => "failed",
+        _ => "unknown",
+    };
+    format!("ended ({word})")
+}
+
+/// The state of the job of `dir`, worded, without recovering a lost one. A job whose supervisor
+/// has not created its lock is `starting`: probing would create the lock, and reading a state
+/// writes nothing.
+///
+/// # Errors
+/// [`JobError`] when the lock cannot be probed or the log cannot be read.
+pub(crate) fn state_word(dir: &JobDir) -> Result<String, JobError> {
+    if !dir.path().join("lock").exists() {
+        return Ok(String::from("starting"));
+    }
+    Ok(match classify(dir)? {
+        JobLiveness::Running => String::from("running"),
+        JobLiveness::Ended(end) => end_text(end),
+        JobLiveness::Lost => String::from("lost"),
+    })
+}
+
 /// How long a recovery waits after the first signal before it escalates.
 const GRACE: Duration = Duration::from_secs(10);
 

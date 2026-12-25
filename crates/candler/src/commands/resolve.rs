@@ -29,15 +29,15 @@ use candler_core::resolve::steps::gateway::register_gateway_step;
 use candler_core::resolve::steps::secrets::register_secret_step;
 use candler_core::runner::plan::{Levels, check_cells};
 use candler_core::runner::references::resolve_each;
-use candler_core::supervise::{EventSink, Supervisor};
-use candler_schemas::execution::{EventPayload, ExperimentFile};
-use candler_schemas::primitives::{FieldPath, RunKey};
+use candler_core::supervise::{Discard, EventSink, Supervisor};
+use candler_schemas::execution::ExperimentFile;
+use candler_schemas::primitives::FieldPath;
 use candler_schemas::values::{SourceEntry, ValueSource};
 
 use super::preflight::{check_factors, foreground, request_settings, requested_harness};
 use super::term::Paint;
-use super::{Exit, OutputArgs, common};
-use crate::drivers::Registry;
+use super::{Exit, OutputArgs, context};
+use crate::drivers;
 
 /// The arguments of `candler resolve`.
 #[derive(Debug, clap::Args)]
@@ -59,13 +59,6 @@ fn parse_field(text: &str) -> Result<(FieldPath, String), String> {
     };
     let path = FieldPath::from_str(path).map_err(|e| e.to_string())?;
     Ok((path, value.to_owned())) // BORROW: the argument owns its value
-}
-
-/// An event sink that drops what it is given: a resolution belongs to no job.
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
 }
 
 /// One failure of the verb: the check id and what was found.
@@ -238,7 +231,7 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
         .join(&experiment)
         .parent()
         .map_or_else(|| cwd.clone(), Path::to_path_buf); // BORROW: the directory is owned
-    let root = common::store_root("resolve", store).await?;
+    let root = context("resolve", store)?.store_root("resolve").await?;
     let config = Arc::new(
         Config::load(&cwd, &ConfigEnv::from_process())
             .map_err(|e| OpError::failed("resolve", e))?,
@@ -252,7 +245,9 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
             .explicit_path(&config, path, explicit)
             .map_err(|e| OpError::failed("resolve", e))?;
     }
-    let driver = Registry::builtin().driver(&requested_harness(&input)?)?;
+    let driver = drivers::builtin()
+        .driver(&requested_harness(&input)?)
+        .map_err(OpError::refused_by)?;
     // `resolve` declares no input, so there is no ground truth to check
     let services = foreground(
         Arc::clone(&config),
@@ -262,7 +257,7 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
     )?;
     let supervisor = {
         // TRAIT_OBJECT: the check belongs to no job and reports no event
-        let sink: Arc<dyn EventSink> = Arc::new(Silent);
+        let sink: Arc<dyn EventSink> = Arc::new(Discard);
         Arc::new(Supervisor::new(sink))
     };
     let present = EnvSecrets::new(file.secrets()).present();

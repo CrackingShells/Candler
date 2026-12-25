@@ -1,4 +1,4 @@
-//! The verbs of the `candler` binary, one file each, and what they share in [`common`].
+//! The verbs of the `candler` binary, one file each, and what they share.
 
 pub mod analyze;
 pub mod common;
@@ -18,7 +18,32 @@ pub mod supervise;
 pub mod term;
 pub mod watch;
 
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use candler_core::ops::context::Context;
 use candler_core::ops::error::OpError;
+
+use crate::drivers;
+
+/// What this binary supplies to the core: its working directory, the `store` the command line
+/// names, its drivers, itself as the supervisor, its build and a sink on stderr.
+///
+/// # Errors
+/// [`OpError::Runtime`] when the working directory is unknown and [`OpError::Failed`] for `verb`
+/// when the running executable is.
+pub fn context(verb: &'static str, store: Option<&Path>) -> Result<Context, OpError> {
+    let cwd = std::env::current_dir().map_err(|e| OpError::Runtime {
+        detail: format!("cannot read the working directory: {e}"),
+    })?;
+    let exe = std::env::current_exe().map_err(|e| OpError::failed(verb, e))?;
+    let mut context = Context::new(cwd, drivers::builtin().clone(), exe);
+    context.store = store.map(PathBuf::from);
+    context.eval_infra = supervise::eval_infra();
+    // TRAIT_OBJECT: the core takes any sink
+    context.sink = Arc::new(common::StderrSink);
+    Ok(context)
+}
 
 /// The rendering a data verb prints when asked, in place of its JSON record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
