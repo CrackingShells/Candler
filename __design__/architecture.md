@@ -1724,7 +1724,7 @@ The registry is `docs/contract/codes.toml`, hand-written and append-only: a rele
 renamed or removed, which makes stability checkable. It is the oracle of the tests that read the
 codes, so no test takes its expectation from the code it checks. Every other error that reaches the
 CLI carries the fallback code `candler.internal`, side `candler`, and is listed in the registry's
-`[internal]` allowlist; `CliError::failed` keeps its bound, and `CliError::refused_by` takes a
+`[internal]` allowlist; `OpError::failed` keeps its bound, and `OpError::refused_by` takes a
 `Refusal`. Exit codes stay 0, 1 and 2.
 
 ### Contract pages

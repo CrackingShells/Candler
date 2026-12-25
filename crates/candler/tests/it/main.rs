@@ -19,29 +19,35 @@ mod drivers;
     reason = "the registry only builds the refusal it never reads here"
 )]
 mod commands {
-    /// A refusal of a command.
-    #[derive(Debug)]
-    pub struct CliError;
-
-    impl CliError {
-        /// The error of a refusal.
-        pub fn refused_by(_: refusal::CliRefusal) -> Self {
-            Self
-        }
-    }
-
     /// The binary's refusals.
     pub mod refusal {
+        use candler_schemas::refusal::{Refusal, RefusalCode, Side};
+
         /// A refusal of the binary.
-        #[derive(Debug)]
+        #[derive(Debug, thiserror::Error)]
         pub enum CliRefusal {
             /// A harness that no driver answers to.
+            #[error("`{name}` is none of: {registered}")]
             UnknownHarness {
                 /// The name asked for.
                 name: String,
                 /// The names registered.
                 registered: String,
             },
+        }
+
+        impl Refusal for CliRefusal {
+            fn code(&self) -> RefusalCode {
+                RefusalCode::from_checked("experiment.unknown_harness")
+            }
+
+            fn side(&self) -> Side {
+                Side::Experiment
+            }
+
+            fn path(&self) -> Option<String> {
+                None
+            }
         }
     }
 }

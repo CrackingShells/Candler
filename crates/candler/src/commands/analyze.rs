@@ -2,6 +2,7 @@
 //! differ in one declared factor, as the `analysis-report/1` record, or as text or CSV rendered
 //! from it. It reads the store and never writes it.
 
+use candler_core::ops::error::OpError;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -15,7 +16,7 @@ use candler_schemas::analysis::{AnalysisReport, Entry, Reading};
 use candler_schemas::execution::{ExperimentFile, TreatmentEntry};
 use serde_json::Value;
 
-use super::{CliError, Exit, common, write_record};
+use super::{Exit, common, write_record};
 use crate::Cli;
 
 /// How many characters of an experiment digest a line of text shows.
@@ -80,9 +81,9 @@ pub enum Table {
 /// Prints the report of one evaluator.
 ///
 /// # Errors
-/// Returns [`CliError::Refused`] for the refusals of [`ReportError`] and [`CliError::Failed`]
+/// Returns [`OpError::Refused`] for the refusals of [`ReportError`] and [`OpError::Failed`]
 /// when the store cannot be read or the report cannot be computed.
-pub async fn run(cli: &Cli, args: &AnalyzeArgs) -> Result<Exit, CliError> {
+pub async fn run(cli: &Cli, args: &AnalyzeArgs) -> Result<Exit, OpError> {
     let store = common::open_store(VERB, cli).await?;
     let selection = common::read_selection(VERB, &store)?;
     let evaluator = choose_evaluator(&selection, args.evaluator.as_deref()).map_err(refused)?;
@@ -93,7 +94,7 @@ pub async fn run(cli: &Cli, args: &AnalyzeArgs) -> Result<Exit, CliError> {
         .transpose()?;
     let mut runs = Vec::new();
     let mut unsealed = Vec::new();
-    for entry in store.runs().map_err(|e| CliError::failed(VERB, e))? {
+    for entry in store.runs().map_err(|e| OpError::failed(VERB, e))? {
         if !entry.done {
             // An unsealed run is counted apart; its experiment is known when its manifest is.
             unsealed.push(Unsealed {
@@ -107,7 +108,7 @@ pub async fn run(cli: &Cli, args: &AnalyzeArgs) -> Result<Exit, CliError> {
         }
         let manifest = store
             .read_manifest(&entry.key)
-            .map_err(|e| CliError::failed(VERB, e))?;
+            .map_err(|e| OpError::failed(VERB, e))?;
         runs.push(RunView {
             facts: RunFacts::new(entry.key, manifest.integrity().clone()), // BORROW: the view owns its integrity
             manifest,
@@ -120,8 +121,8 @@ pub async fn run(cli: &Cli, args: &AnalyzeArgs) -> Result<Exit, CliError> {
         runs,
         unsealed,
     })
-    .map_err(|e| CliError::failed(VERB, e))?;
-    let record = analysis_report(&report).map_err(|e| CliError::failed(VERB, e))?;
+    .map_err(|e| OpError::failed(VERB, e))?;
+    let record = analysis_report(&report).map_err(|e| OpError::failed(VERB, e))?;
     match args.format {
         None => write_record(VERB, &mut std::io::stdout().lock(), &record)?,
         Some(Format::Text) => print!("{}", render_text(&record)),
@@ -131,13 +132,13 @@ pub async fn run(cli: &Cli, args: &AnalyzeArgs) -> Result<Exit, CliError> {
 }
 
 /// A refusal of the report as the command line states it.
-fn refused(error: ReportError) -> CliError {
-    CliError::refused_by(error)
+fn refused(error: ReportError) -> OpError {
+    OpError::refused_by(error)
 }
 
 /// The treatment record each cell of the experiment file would give a run: what a stored record is
 /// compared with.
-fn experiment_treatments(file: &std::path::Path) -> Result<Vec<Vec<TreatmentEntry>>, CliError> {
+fn experiment_treatments(file: &std::path::Path) -> Result<Vec<Vec<TreatmentEntry>>, OpError> {
     let unreadable = |detail: String| {
         refused(ReportError::ExperimentUnreadable {
             file: file.display().to_string(),
@@ -237,7 +238,7 @@ fn reading_name(reading: Reading) -> String {
         .unwrap_or_default()
 }
 
-fn comparisons_csv(report: &AnalysisReport) -> Result<String, CliError> {
+fn comparisons_csv(report: &AnalysisReport) -> Result<String, OpError> {
     let mut text = row(&strings(&[
         "a",
         "b",
@@ -337,7 +338,7 @@ fn comparisons_csv(report: &AnalysisReport) -> Result<String, CliError> {
                     number(tested.homogeneity_p),
                     json_text(
                         &serde_json::to_value(&tested.per_block)
-                            .map_err(|e| CliError::failed(VERB, e))?,
+                            .map_err(|e| OpError::failed(VERB, e))?,
                     ),
                 ],
                 Entry::Omitted(_) | _ => vec![String::new(); 9],
@@ -366,7 +367,7 @@ fn summary_csv(report: &AnalysisReport) -> String {
     text
 }
 
-fn runs_csv(report: &AnalysisReport) -> Result<String, CliError> {
+fn runs_csv(report: &AnalysisReport) -> Result<String, OpError> {
     let comparable: BTreeSet<&String> = report
         .runs
         .iter()
@@ -383,7 +384,7 @@ fn runs_csv(report: &AnalysisReport) -> Result<String, CliError> {
     let mut text = row(header.as_slice());
     for held in &report.runs {
         let integrity =
-            serde_json::to_value(&held.integrity).map_err(|e| CliError::failed(VERB, e))?;
+            serde_json::to_value(&held.integrity).map_err(|e| OpError::failed(VERB, e))?;
         let mut fields = vec![held.run.clone(), held.cell.clone(), json_text(&integrity)]; // BORROW: the row owns its text
         fields.extend(comparable.iter().map(|path| {
             held.comparable
@@ -408,8 +409,8 @@ fn strings(names: &[&str]) -> Vec<String> {
 /// One table of the report as CSV: the header first, then a row per line, each ended `\r\n`.
 ///
 /// # Errors
-/// Returns [`CliError::Failed`] when a stored value cannot be written as JSON.
-pub fn render_csv(report: &AnalysisReport, table: Table) -> Result<String, CliError> {
+/// Returns [`OpError::Failed`] when a stored value cannot be written as JSON.
+pub fn render_csv(report: &AnalysisReport, table: Table) -> Result<String, OpError> {
     match table {
         Table::Arms => Ok(arms_csv(report)),
         Table::Comparisons => comparisons_csv(report),

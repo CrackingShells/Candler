@@ -2,6 +2,7 @@
 //! settings an experiment file and `--set` ask for, and the resolver composed on the services of
 //! a foreground check. The verbs that resolve an experiment share them.
 
+use candler_core::ops::error::OpError;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -28,7 +29,6 @@ use candler_schemas::primitives::{FieldPath, RunKey};
 use candler_schemas::refusal::pointer_of;
 use candler_schemas::values::JsonValue;
 
-use super::CliError;
 use super::refusal::{CliRefusal, FieldLocation, REQUEST_KEYS};
 use candler_harness::driver::HarnessDriver;
 use candler_harness::spec::AgentSetting;
@@ -43,17 +43,9 @@ impl EventSink for Silent {
     fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
 }
 
-/// Why a step of the verb failed, as the error of the verb.
-pub(crate) fn failed(error: impl std::error::Error + Send + Sync + 'static) -> CliError {
-    CliError::Failed {
-        verb: "run",
-        source: Box::new(error),
-    }
-}
-
 /// A refusal of the request.
-pub(crate) fn refused(reason: impl Into<String>) -> CliError {
-    CliError::Refused {
+pub(crate) fn refused(reason: impl Into<String>) -> OpError {
+    OpError::Refused {
         reason: reason.into(),
     }
 }
@@ -73,30 +65,30 @@ pub fn compose_resolver(
 }
 
 /// The value `text` stands for: JSON when it parses as JSON, else the text itself.
-fn value_of(text: &str) -> Result<JsonValue, CliError> {
+fn value_of(text: &str) -> Result<JsonValue, OpError> {
     let json = serde_json::from_str::<serde_json::Value>(text)
         .unwrap_or_else(|_| serde_json::Value::String(text.to_owned())); // BORROW: the value owns its text
-    JsonValue::new(json).map_err(CliError::refused_by)
+    JsonValue::new(json).map_err(OpError::refused_by)
 }
 
-pub(crate) fn json_of<T: serde::Serialize>(value: &T) -> Result<JsonValue, CliError> {
-    let json = serde_json::to_value(value).map_err(failed)?;
-    JsonValue::new(json).map_err(CliError::refused_by)
+pub(crate) fn json_of<T: serde::Serialize>(value: &T) -> Result<JsonValue, OpError> {
+    let json = serde_json::to_value(value).map_err(|e| OpError::failed("run", e))?;
+    JsonValue::new(json).map_err(OpError::refused_by)
 }
 
-pub(crate) fn path_of(text: &str) -> Result<FieldPath, CliError> {
-    FieldPath::from_str(text).map_err(CliError::refused_by)
+pub(crate) fn path_of(text: &str) -> Result<FieldPath, OpError> {
+    FieldPath::from_str(text).map_err(OpError::refused_by)
 }
 
 /// The refusal of a plan, placed where the experiment file writes the fault when it can be told:
 /// a setting a factor varies is placed at the `path` of that factor.
-pub(crate) fn refuse_plan(error: PlanError, file: &ExperimentFile) -> CliError {
+pub(crate) fn refuse_plan(error: PlanError, file: &ExperimentFile) -> OpError {
     let pointer = if let PlanError::SettingAsFactor { path } = &error {
         factor_pointer(file, path.as_str())
     } else {
         None
     };
-    let refused = CliError::refused_by(error);
+    let refused = OpError::refused_by(error);
     match pointer {
         Some(pointer) => refused.with_pointer(pointer),
         None => refused,
@@ -121,8 +113,8 @@ fn factor_pointer(file: &ExperimentFile, setting: &str) -> Option<String> {
 /// resolution at this point is not a refusal of the file.
 ///
 /// # Errors
-/// [`CliError::Coded`] with [`PlanError::SettingAsFactor`] when a factor varies a setting.
-pub(crate) fn check_factors(file: &ExperimentFile) -> Result<(), CliError> {
+/// [`OpError::Coded`] with [`PlanError::SettingAsFactor`] when a factor varies a setting.
+pub(crate) fn check_factors(file: &ExperimentFile) -> Result<(), OpError> {
     // Only a setting factor is refused here; every other error the empty resolution gives, such as
     // a treatment level it does not resolve, is the plan's to report once the levels are resolved.
     if let Err(error @ PlanError::SettingAsFactor { .. }) =
@@ -134,7 +126,7 @@ pub(crate) fn check_factors(file: &ExperimentFile) -> Result<(), CliError> {
 }
 
 /// Refuses a `--set` path under `request` that is not one of the request settings, or below one.
-fn check_request_key(path: &FieldPath) -> Result<(), CliError> {
+fn check_request_key(path: &FieldPath) -> Result<(), OpError> {
     let mut segments = path.segments();
     let under_request = segments.next() == Some("request") && segments.next().is_some();
     let known = REQUEST_KEYS.iter().any(|key| {
@@ -142,7 +134,7 @@ fn check_request_key(path: &FieldPath) -> Result<(), CliError> {
             .is_ok_and(|known| path.starts_with(&known))
     });
     if under_request && !known {
-        return Err(CliError::refused_by(CliRefusal::UnknownRequestKey {
+        return Err(OpError::refused_by(CliRefusal::UnknownRequestKey {
             path: path.to_string(),
         }));
     }
@@ -150,11 +142,11 @@ fn check_request_key(path: &FieldPath) -> Result<(), CliError> {
 }
 
 /// Refuses a path that no path class of the surface knows, naming it and where it was written.
-fn check_known(path: &FieldPath, location: FieldLocation) -> Result<(), CliError> {
+fn check_known(path: &FieldPath, location: FieldLocation) -> Result<(), OpError> {
     if candler_core::resolve::layers::is_known_path(path) {
         return Ok(());
     }
-    Err(CliError::refused_by(CliRefusal::UnknownFieldPath {
+    Err(OpError::refused_by(CliRefusal::UnknownFieldPath {
         path: path.to_string(),
         location,
     }))
@@ -180,7 +172,7 @@ fn leaves(
 
 /// Refuses an experiment file that writes a path no path class knows: a key of `[fixed]`, the
 /// `path` of a factor, or a leaf of a table level.
-fn check_file_paths(file: &ExperimentFile) -> Result<(), CliError> {
+fn check_file_paths(file: &ExperimentFile) -> Result<(), OpError> {
     for path in file.fixed().keys() {
         check_known(path, FieldLocation::Fixed)?;
     }
@@ -209,16 +201,17 @@ fn check_file_paths(file: &ExperimentFile) -> Result<(), CliError> {
 
 /// Refuses the `--set` paths that name a retired setting, a key under `request` that no request
 /// setting has, or a path no path class knows.
-fn check_set_paths(fields: &[(FieldPath, String)]) -> Result<(), CliError> {
+fn check_set_paths(fields: &[(FieldPath, String)]) -> Result<(), OpError> {
     for (path, text) in fields {
         if let Some(form) = retired_treatment_form(path) {
             let held = serde_json::from_str::<serde_json::Value>(text).ok();
-            return Err(CliError::refused_by(
-                ExecutionError::treatment_form_retired(form, held.as_ref()),
-            ));
+            return Err(OpError::refused_by(ExecutionError::treatment_form_retired(
+                form,
+                held.as_ref(),
+            )));
         }
         if path.as_str() == RETIRED_TREATMENT_SOURCE {
-            return Err(CliError::refused_by(CliRefusal::RetiredSetting {
+            return Err(OpError::refused_by(CliRefusal::RetiredSetting {
                 path: RETIRED_TREATMENT_SOURCE.to_owned(), // BORROW: the refusal owns its path
             }));
         }
@@ -229,16 +222,14 @@ fn check_set_paths(fields: &[(FieldPath, String)]) -> Result<(), CliError> {
 }
 
 /// Refuses the first of `paths` that names `env`, which only the `[env]` table sets.
-fn check_env_source<'a>(paths: impl IntoIterator<Item = &'a FieldPath>) -> Result<(), CliError> {
+fn check_env_source<'a>(paths: impl IntoIterator<Item = &'a FieldPath>) -> Result<(), OpError> {
     paths
         .into_iter()
         .find(|path| EnvRefusal::is_env_path(path))
         .map_or(Ok(()), |path| {
-            Err(CliError::refused_by(ResolveError::Env(
-                EnvRefusal::Source {
-                    path: path.to_string(),
-                },
-            )))
+            Err(OpError::refused_by(ResolveError::Env(EnvRefusal::Source {
+                path: path.to_string(),
+            })))
         })
 }
 
@@ -249,14 +240,14 @@ fn check_env_source<'a>(paths: impl IntoIterator<Item = &'a FieldPath>) -> Resul
 /// when `--set` gives it; so is the `source` of a reference that `--set` gives.
 ///
 /// # Errors
-/// [`CliError::Coded`] when a value cannot be written as a setting, when `--set` names a retired
+/// [`OpError::Coded`] when a value cannot be written as a setting, when `--set` names a retired
 /// setting of the treatment, or when it names a key under `request` that no request setting has.
 pub fn request_settings(
     file: &ExperimentFile,
     experiment_dir: &Path,
     fields: &[(FieldPath, String)],
     cwd: &Path,
-) -> Result<ResolveInput, CliError> {
+) -> Result<ResolveInput, OpError> {
     check_env_source(
         file.fixed()
             .keys()
@@ -274,7 +265,7 @@ pub fn request_settings(
     values.insert(path_of(paths::REQUEST_HARNESS)?, json_of(file.harness())?);
     let file_values = FileValues::new(values.into_iter().collect())
         .relative_to(experiment_dir)
-        .map_err(CliError::refused_by)?;
+        .map_err(OpError::refused_by)?;
     let mut input = ResolveInput::new(file.secrets().iter().map(ToString::to_string).collect())
         .file(file_values);
     check_file_paths(file)?;
@@ -285,7 +276,7 @@ pub fn request_settings(
             // BORROW: .clone() gives the file values their own path
             let given = FileValues::new(vec![(path.clone(), value.clone())])
                 .relative_to(cwd)
-                .map_err(CliError::refused_by)?;
+                .map_err(OpError::refused_by)?;
             if let Some((_, resolved)) = given.values.into_iter().next() {
                 value = resolved;
             }
@@ -308,8 +299,8 @@ pub(crate) struct Foreground {
 /// request.harness` replaces it (an object with a `name`, or the name itself).
 ///
 /// # Errors
-/// [`CliError::Refused`] when the request names no harness or a name that is not text.
-pub(crate) fn requested_harness(input: &ResolveInput) -> Result<String, CliError> {
+/// [`OpError::Refused`] when the request names no harness or a name that is not text.
+pub(crate) fn requested_harness(input: &ResolveInput) -> Result<String, OpError> {
     let whole = path_of(paths::REQUEST_HARNESS)?;
     let from_value = |value: &JsonValue| match value.as_value() {
         serde_json::Value::String(name) => Some(name.clone()), // BORROW: the caller owns the name
@@ -341,22 +332,24 @@ pub(crate) fn requested_harness(input: &ResolveInput) -> Result<String, CliError
 /// image.
 ///
 /// # Errors
-/// [`CliError`] when the assets cannot be written, the control directory cannot be made, or the
+/// [`OpError`] when the assets cannot be written, the control directory cannot be made, or the
 /// docker client cannot be built.
 pub(crate) fn foreground(
     config: Arc<Config>,
     root: &Path,
     driver: &Arc<dyn HarnessDriver>,
     truth: GroundTruth,
-) -> Result<Foreground, CliError> {
-    let assets = build_contexts(root, driver.base_image().context).map_err(failed)?;
+) -> Result<Foreground, OpError> {
+    let assets =
+        build_contexts(root, driver.base_image().context).map_err(|e| OpError::failed("run", e))?;
     let control = layout::control_dir(root);
-    std::fs::create_dir_all(&control).map_err(failed)?;
+    std::fs::create_dir_all(&control).map_err(|e| OpError::failed("run", e))?;
     // TRAIT_OBJECT: the foreground checks belong to no job and report no event
     let sink: Arc<dyn EventSink> = Arc::new(Silent);
     let supervisor = Arc::new(Supervisor::new(sink));
     let env = ClientEnv::from_process();
-    let cli = DockerCli::new(Arc::clone(&supervisor), env.clone(), control).map_err(failed)?; // BORROW: the client owns its env
+    let cli = DockerCli::new(Arc::clone(&supervisor), env.clone(), control)
+        .map_err(|e| OpError::failed("run", e))?; // BORROW: the client owns its env
     let driver = Arc::clone(driver);
     let images = DockerImageService::new(
         Arc::clone(&supervisor),
@@ -372,7 +365,8 @@ pub(crate) fn foreground(
         harness_supported: driver.supported(),
         session_capable: !driver.answer(AgentSetting::SessionMode).is_refused(),
     };
-    let resolver = compose_resolver(config, &services, truth).map_err(failed)?;
+    let resolver =
+        compose_resolver(config, &services, truth).map_err(|e| OpError::failed("run", e))?;
     Ok(Foreground {
         cli,
         pins: Arc::clone(&services.pins),
@@ -393,7 +387,7 @@ mod tests {
         ExperimentFile::from_toml_str(&text).expect("an experiment file")
     }
 
-    fn settings(file: &ExperimentFile, set: &[&str]) -> Result<ResolveInput, CliError> {
+    fn settings(file: &ExperimentFile, set: &[&str]) -> Result<ResolveInput, OpError> {
         let fields: Vec<(FieldPath, String)> = set
             .iter()
             .map(|text| {

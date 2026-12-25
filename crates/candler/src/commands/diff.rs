@@ -1,13 +1,14 @@
 //! `candler diff`: the outcomes of two evaluator versions, compared.
 
 use candler_core::evaluation::selection::diff::{Equivalence, diff};
+use candler_core::ops::error::OpError;
 use candler_schemas::listing::{
     DiffChange, DiffEquivalence, DiffReport, DiffReportTag, DiffUncompared,
 };
 use std::path::PathBuf;
 
 use super::refusal::CliRefusal;
-use super::{CliError, Exit, OutputArgs, common, write_record};
+use super::{Exit, OutputArgs, common, write_record};
 use crate::Cli;
 
 /// The arguments of `candler diff`.
@@ -32,16 +33,16 @@ pub struct DiffArgs {
 /// Compares the two versions and prints the report.
 ///
 /// # Errors
-/// Returns [`CliError::Coded`] for an evaluator that is not `name@version`, for a bare version that
+/// Returns [`OpError::Coded`] for an evaluator that is not `name@version`, for a bare version that
 /// does not name one evaluator of the store, for a refused equivalence file and when nothing was
-/// compared, and [`CliError::Failed`] when the store cannot be read.
-pub async fn run(cli: &Cli, args: &DiffArgs) -> Result<Exit, CliError> {
+/// compared, and [`OpError::Failed`] when the store cannot be read.
+pub async fn run(cli: &Cli, args: &DiffArgs) -> Result<Exit, OpError> {
     common::check_evaluator_text("--from", args.from.as_str())?; // BORROW: explicit .as_str()
     common::check_evaluator_text("--to", args.to.as_str())?; // BORROW: explicit .as_str()
     let equivalence = args
         .equivalence
         .as_deref()
-        .map(|path| Equivalence::load(path).map_err(|e| CliError::refused_by(e).with_file(path)))
+        .map(|path| Equivalence::load(path).map_err(|e| OpError::refused_by(e).with_file(path)))
         .transpose()?;
     let store = common::open_store("diff", cli).await?;
     let selection = common::read_selection("diff", &store)?;
@@ -53,7 +54,7 @@ pub async fn run(cli: &Cli, args: &DiffArgs) -> Result<Exit, CliError> {
         equivalence.as_ref(),
     );
     if report.compared == 0 {
-        return Err(CliError::refused_by(CliRefusal::NothingCompared {
+        return Err(OpError::refused_by(CliRefusal::NothingCompared {
             from: from.to_string(),
             to: to.to_string(),
         }));
@@ -76,11 +77,11 @@ pub async fn run(cli: &Cli, args: &DiffArgs) -> Result<Exit, CliError> {
 /// The record of the core's report.
 fn record_of(
     report: &candler_core::evaluation::selection::diff::DiffReport,
-) -> Result<DiffReport, CliError> {
+) -> Result<DiffReport, OpError> {
     let mut changes = Vec::new();
     for change in &report.changes {
         let class = serde_json::to_value(change.class)
-            .map_err(|e| CliError::failed("diff", e))?
+            .map_err(|e| OpError::failed("diff", e))?
             .as_str()
             .unwrap_or_default()
             .to_owned();
@@ -88,8 +89,8 @@ fn record_of(
             class,
             run: change.run.to_string(),
             expectation: change.expectation.to_string(),
-            from: serde_json::to_value(&change.from).map_err(|e| CliError::failed("diff", e))?,
-            to: serde_json::to_value(&change.to).map_err(|e| CliError::failed("diff", e))?,
+            from: serde_json::to_value(&change.from).map_err(|e| OpError::failed("diff", e))?,
+            to: serde_json::to_value(&change.to).map_err(|e| OpError::failed("diff", e))?,
         });
     }
     Ok(DiffReport {

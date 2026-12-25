@@ -6,12 +6,9 @@
 //! <message>` when text is asked for, and otherwise as one `refusal/1` record whose code, side and
 //! path come from the refusal the error carries or holds in its chain of causes.
 
-use std::error::Error;
-
-use candler_schemas::refusal::{Refusal, RefusalCode, RefusalRecord, Side, pointer_of};
+use candler_core::ops::error::OpError;
+use candler_schemas::refusal::{Refusal, RefusalRecord, Side, pointer_of};
 use candler_schemas::refusal_table;
-
-use super::{Carried, CliError};
 
 /// A refusal of the command line or the environment of the binary.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -143,37 +140,6 @@ pub enum CliRefusal {
 
 /// The three forms a target of `inspect` takes, as the refusals list them.
 pub(crate) const FORMS: &str = "a run directory (`<store>/runs/<key>`), a prefix of a run key (at least 6 characters), or a job id";
-
-/// The refusal a failed evaluate job recorded in its directory, kept whole so that the command
-/// prints it with the job's own code, side and path. It prints as the text it was made with.
-#[derive(Debug)]
-pub struct JobRefusal {
-    /// The record the supervisor wrote.
-    record: RefusalRecord,
-    /// The text of the failure, as the command has always worded it.
-    text: String,
-}
-
-impl std::fmt::Display for JobRefusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.text.as_str()) // BORROW: explicit .as_str()
-    }
-}
-
-impl std::error::Error for JobRefusal {}
-
-impl JobRefusal {
-    /// The refusal `record` of a failed job, worded as `text`.
-    #[must_use]
-    pub const fn new(record: RefusalRecord, text: String) -> Self {
-        Self { record, text }
-    }
-
-    /// The record the supervisor wrote.
-    pub const fn record<'a>(&'a self) -> &'a RefusalRecord {
-        &self.record
-    }
-}
 
 /// Where an experiment's dotted path was written.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -368,141 +334,6 @@ refusal_table! {
     ),
 }
 
-/// The path of an error that names no place in a document.
-fn cli_error_path(error: &CliError) -> Option<String> {
-    match error {
-        CliError::Coded {
-            refusal, pointer, ..
-        } => pointer.clone().or_else(|| Refusal::path(refusal)), // BORROW: the path is owned text
-        CliError::Refused { .. } | CliError::Failed { .. } | CliError::Runtime { .. } => None,
-    }
-}
-
-refusal_table! {
-    CliError, path = cli_error_path;
-    Refused { .. } => row(
-        "candler.internal",
-        Side::Candler,
-        "A refusal that the verb that raises it has not given a code yet.",
-        "-",
-    ),
-    Failed { .. } => row(
-        "candler.internal",
-        Side::Candler,
-        "A verb failed; the record carries the code of the refusal found in the chain of causes, and this one when the chain holds none.",
-        "-",
-    ),
-    Runtime { .. } => row(
-        "candler.internal",
-        Side::Candler,
-        "The process could not run the verb at all.",
-        "-",
-    ),
-    Coded { refusal, .. } => delegate(refusal, Side::Config),
-}
-
-impl Refusal for Box<dyn Carried> {
-    fn code(&self) -> RefusalCode {
-        (**self).code()
-    }
-
-    fn side(&self) -> Side {
-        (**self).side()
-    }
-
-    fn path(&self) -> Option<String> {
-        (**self).path()
-    }
-}
-
-/// The rows of the binary's own coded errors.
-#[cfg(test)]
-#[must_use]
-pub fn catalog() -> Vec<candler_schemas::refusal::CatalogRow> {
-    use candler_schemas::refusal::{CatalogRow, Catalogued};
-
-    let tables: [&'static [CatalogRow]; 2] = [
-        <CliRefusal as Catalogued>::rows(),
-        <CliError as Catalogued>::rows(),
-    ];
-    tables
-        .iter()
-        .flat_map(|rows| rows.iter().copied())
-        .collect()
-}
-
-/// The messages of the causes of `error`, outermost first, without the links that only place
-/// the error.
-fn causes_of(error: &CliError) -> Vec<String> {
-    let mut causes = Vec::new();
-    let mut source = match error {
-        CliError::Coded { refusal, .. } => refusal.source(),
-        CliError::Refused { .. } | CliError::Failed { .. } | CliError::Runtime { .. } => {
-            error.source()
-        }
-    };
-    while let Some(cause) = source {
-        causes.push(cause.to_string());
-        source = cause.source();
-    }
-    causes
-}
-
-/// The refusal an error carries or holds in its chain of causes, if any.
-fn refusal_of(error: &CliError) -> Option<&dyn Refusal> {
-    match error {
-        // The carried refusal may wrap another error: the walk answers with the wrapped error's
-        // own side, where the carried error's own `side` is the one its table was written with.
-        CliError::Coded { refusal, .. } => {
-            let carried: &(dyn Error + 'static) = &**refusal;
-            Some(candler_core::refusal::find(carried).unwrap_or(&**refusal))
-        }
-        CliError::Failed { source, .. } => candler_core::refusal::find(source.as_ref()),
-        CliError::Refused { .. } | CliError::Runtime { .. } => None,
-    }
-}
-
-/// The `refusal/1` record of `error`.
-fn record_of(error: &CliError) -> RefusalRecord {
-    // A failed evaluate job's own record crossed the process boundary as a file: it is printed as
-    // written, with the message and the causes of the place that raised it.
-    if let CliError::Failed { source, .. } = error
-        && let Some(job) = source.downcast_ref::<JobRefusal>()
-    {
-        return job.record().clone(); // BORROW: the caller owns the record it prints
-    }
-    let message = error.to_string();
-    let record = match refusal_of(error) {
-        Some(found) => RefusalRecord::new(found.code(), found.side(), message),
-        None => RefusalRecord::new(
-            RefusalCode::from_checked(INTERNAL_CODE),
-            Side::Candler,
-            message,
-        ),
-    };
-    let record = record.with_causes(causes_of(error));
-    let pointer = match error {
-        CliError::Coded { pointer, .. } => pointer
-            .clone()
-            .or_else(|| refusal_of(error).and_then(Refusal::path)),
-        CliError::Failed { .. } => refusal_of(error).and_then(Refusal::path),
-        CliError::Refused { .. } | CliError::Runtime { .. } => None,
-    };
-    if let Some(pointer) = pointer {
-        return record.clone().at_path(pointer).unwrap_or(record);
-    }
-    if let CliError::Coded {
-        file: Some(file), ..
-    } = error
-    {
-        return record
-            .clone()
-            .in_file(file.display().to_string())
-            .unwrap_or(record);
-    }
-    record
-}
-
 /// The `refusal/1` record, on one line, of a command line the parser refused, with the parser's own
 /// text as the message.
 #[must_use]
@@ -518,29 +349,26 @@ pub fn usage_record(message: &str) -> String {
     serde_json::to_string(&record).unwrap_or_else(|_| format!("candler: {message}"))
 }
 
-/// The fallback code of an error that is not an author's.
-const INTERNAL_CODE: &str = "candler.internal";
-
 /// What `candler` prints on stderr for `error`: one `refusal/1` record on one line, or
 /// `candler: <message>` when `text` is set.
 #[must_use]
-pub fn render(error: &CliError, text: bool) -> String {
+pub fn render(error: &OpError, text: bool) -> String {
     if text {
         format!("candler: {error}")
     } else {
-        serde_json::to_string(&record_of(error)).unwrap_or_else(|_| format!("candler: {error}"))
+        serde_json::to_string(&error.record()).unwrap_or_else(|_| format!("candler: {error}"))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use candler_schemas::refusal::Side;
+    use candler_schemas::refusal::Catalogued as _;
 
-    use super::catalog;
+    use super::CliRefusal;
 
-    /// Guards: R1 — every row of the binary's own refusals equals its row in `codes.toml`: a coded
-    /// variant has its row in `[cli]` with the same code, side, enum and variant, a variant with the
-    /// fallback code has its `[internal]` row, and every `[cli]` row is raised by a variant.
+    /// Guards: R1 — every row of the binary's own refusals equals its row in `[cli]` of
+    /// `codes.toml`, with the same code, side, enum and variant, and every `[cli]` row is raised
+    /// by a variant.
     ///
     /// Oracle: `docs/contract/codes.toml`, read and never generated from the code.
     ///
@@ -552,27 +380,9 @@ mod tests {
             .parse::<toml::Table>()
             .unwrap();
         let cli = table["cli"].as_table().unwrap();
-        let internal = table["internal"].as_table().unwrap();
         let mut raised = Vec::new();
-        for row in catalog() {
+        for row in CliRefusal::rows() {
             let who = format!("{}::{}", row.enum_name, row.variant);
-            if row.delegates {
-                assert!(row.code.is_empty(), "{who}: a delegating row owns no code");
-                continue;
-            }
-            if row.code == "candler.internal" {
-                assert_eq!(row.side, Side::Candler, "{who}");
-                assert!(
-                    internal
-                        .values()
-                        .any(|entry| entry["enum"].as_str() == Some(row.enum_name)
-                            && entry
-                                .get("variant")
-                                .is_none_or(|v| v.as_str() == Some(row.variant))),
-                    "{who} has the fallback code and no [internal] row"
-                );
-                continue;
-            }
             let registered = cli
                 .get(row.code)
                 .unwrap_or_else(|| panic!("{who}: code {} is not in [cli]", row.code));

@@ -1074,6 +1074,27 @@ fn wrapped_cases() -> Vec<Wrapped> {
             Box::new(ImportError::Format(format())),
             "import.value_invalid",
         ),
+        // The operations'.
+        case(
+            "OpError",
+            "Coded",
+            Box::new(candler_core::ops::error::OpError::refused_by(
+                candler_core::resolve::config::ConfigError::Read {
+                    file: "candler.toml".into(),
+                    source: std::io::Error::from(std::io::ErrorKind::NotFound),
+                },
+            )),
+            "config.file_unreadable",
+        ),
+        case(
+            "OpError",
+            "JobFailed",
+            Box::new(candler_core::ops::error::OpError::job_failed(
+                candler_core::refusal::fallback("the job failed".to_owned()),
+                "job ended without a report".to_owned(),
+            )),
+            "candler.internal",
+        ),
     ]
 }
 

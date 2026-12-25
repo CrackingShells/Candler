@@ -6,6 +6,7 @@
 //! id and a prefix of a run key are looked up in the store the other verbs use. The store is
 //! opened read-only, and a lost job is shown as lost, never recovered.
 
+use candler_core::ops::error::OpError;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write as _;
@@ -27,7 +28,7 @@ use candler_schemas::primitives::{JobId, RunKey};
 use serde_json::Value;
 
 use super::refusal::{CliRefusal, FORMS};
-use super::{CliError, Exit, OutputArgs, common, ps, write_record};
+use super::{Exit, OutputArgs, common, ps, write_record};
 use crate::Cli;
 
 /// How many candidates an ambiguous key prefix lists.
@@ -80,14 +81,14 @@ fn looks_like_key_prefix(text: &str) -> bool {
 }
 
 /// The run a directory holds, with the store two levels up.
-fn run_directory(path: &Path) -> Result<Target, CliError> {
+fn run_directory(path: &Path) -> Result<Target, OpError> {
     let fail = |detail: String| {
-        CliError::refused_by(CliRefusal::RunDirectoryInvalid {
+        OpError::refused_by(CliRefusal::RunDirectoryInvalid {
             path: path.display().to_string(),
             detail,
         })
     };
-    let dir = fs::canonicalize(path).map_err(|e| CliError::failed("inspect", e))?;
+    let dir = fs::canonicalize(path).map_err(|e| OpError::failed("inspect", e))?;
     let key = dir
         .file_name()
         .and_then(std::ffi::OsStr::to_str)
@@ -112,10 +113,10 @@ fn run_directory(path: &Path) -> Result<Target, CliError> {
 /// the store whose key starts with it.
 ///
 /// # Errors
-/// Returns [`CliError::Coded`] for a target that matches none of the three forms, for a prefix
+/// Returns [`OpError::Coded`] for a target that matches none of the three forms, for a prefix
 /// that names no run or more than one, and for a run directory that no store holds, and
-/// [`CliError::Failed`] when the store cannot be opened or read.
-pub async fn resolve_target(cli: &Cli, target: &str) -> Result<Target, CliError> {
+/// [`OpError::Failed`] when the store cannot be opened or read.
+pub async fn resolve_target(cli: &Cli, target: &str) -> Result<Target, OpError> {
     let path = Path::new(target);
     if path.join("manifest.json").is_file() {
         return run_directory(path);
@@ -123,7 +124,7 @@ pub async fn resolve_target(cli: &Cli, target: &str) -> Result<Target, CliError>
     let job = JobId::from_str(target).ok();
     let prefix = looks_like_key_prefix(target);
     if job.is_none() && !prefix {
-        return Err(CliError::refused_by(CliRefusal::InspectTargetInvalid {
+        return Err(OpError::refused_by(CliRefusal::InspectTargetInvalid {
             target: target.to_owned(), // BORROW: the refusal owns the target
         }));
     }
@@ -134,19 +135,19 @@ pub async fn resolve_target(cli: &Cli, target: &str) -> Result<Target, CliError>
         return Ok(Target::Job { store, id });
     }
     if !prefix {
-        return Err(CliError::refused(format!(
+        return Err(OpError::refused(format!(
             "no job `{target}` in the store; a target is {FORMS}"
         )));
     }
     let matches: Vec<RunKey> = store
         .runs()
-        .map_err(|e| CliError::failed("inspect", e))?
+        .map_err(|e| OpError::failed("inspect", e))?
         .into_iter()
         .map(|entry| entry.key)
         .filter(|key| key.to_string().starts_with(target))
         .collect();
     match matches.as_slice() {
-        [] => Err(CliError::refused_by(CliRefusal::NoSuchRun {
+        [] => Err(OpError::refused_by(CliRefusal::NoSuchRun {
             target: target.to_owned(), // BORROW: the refusal owns the target
         })),
         [only] => Ok(Target::Run {
@@ -165,7 +166,7 @@ pub async fn resolve_target(cli: &Cli, target: &str) -> Result<Target, CliError>
             } else {
                 String::new()
             };
-            Err(CliError::refused_by(CliRefusal::AmbiguousRun {
+            Err(OpError::refused_by(CliRefusal::AmbiguousRun {
                 target: target.to_owned(), // BORROW: the refusal owns the target
                 count: many.len(),
                 listed: listed.join(", "),
@@ -176,24 +177,24 @@ pub async fn resolve_target(cli: &Cli, target: &str) -> Result<Target, CliError>
 }
 
 /// The outcome records of the run `key`, every request of every evaluator.
-fn records_of(store: &Store, key: &RunKey) -> Result<Vec<OutcomeRecord>, CliError> {
+fn records_of(store: &Store, key: &RunKey) -> Result<Vec<OutcomeRecord>, OpError> {
     let mut records = Vec::new();
     for file in store
         .outcome_files(key)
-        .map_err(|e| CliError::failed("inspect", e))?
+        .map_err(|e| OpError::failed("inspect", e))?
     {
         records.extend(
             store
                 .read_outcomes(&file)
-                .map_err(|e| CliError::failed("inspect", e))?,
+                .map_err(|e| OpError::failed("inspect", e))?,
         );
     }
     Ok(records)
 }
 
 /// The outcome record as `inspect` shows it.
-fn outcome_of(record: &OutcomeRecord) -> Result<InspectOutcome, CliError> {
-    let whole = serde_json::to_value(record).map_err(|e| CliError::failed("inspect", e))?;
+fn outcome_of(record: &OutcomeRecord) -> Result<InspectOutcome, OpError> {
+    let whole = serde_json::to_value(record).map_err(|e| OpError::failed("inspect", e))?;
     let field = |name: &str| whole.get(name).cloned(); // BORROW: the record owns its copy
     Ok(InspectOutcome {
         evaluator: field("evaluator"),
@@ -231,12 +232,12 @@ fn values_under(whole: &Value, root: &str) -> BTreeMap<String, Value> {
 /// provenance and the other values it measured, and its outcomes with their evidence.
 ///
 /// # Errors
-/// Returns [`CliError::Failed`] when the manifest or an outcome file cannot be read.
-pub fn render_run(store: &Store, key: &RunKey) -> Result<InspectRun, CliError> {
+/// Returns [`OpError::Failed`] when the manifest or an outcome file cannot be read.
+pub fn render_run(store: &Store, key: &RunKey) -> Result<InspectRun, OpError> {
     let manifest = store
         .read_manifest(key)
-        .map_err(|e| CliError::failed("inspect", e))?;
-    let whole = serde_json::to_value(&manifest).map_err(|e| CliError::failed("inspect", e))?;
+        .map_err(|e| OpError::failed("inspect", e))?;
+    let whole = serde_json::to_value(&manifest).map_err(|e| OpError::failed("inspect", e))?;
     let field = |name: &str| whole.get(name).cloned(); // BORROW: the record owns its copy
     let mut provenance = BTreeMap::new();
     let mut measured = BTreeMap::new();
@@ -296,7 +297,7 @@ pub fn render_run(store: &Store, key: &RunKey) -> Result<InspectRun, CliError> {
 }
 
 /// How many current outcomes of `key` have each status.
-fn status_counts(store: &Store, key: &RunKey) -> Result<BTreeMap<String, u64>, CliError> {
+fn status_counts(store: &Store, key: &RunKey) -> Result<BTreeMap<String, u64>, OpError> {
     let mut counts: BTreeMap<String, u64> =
         ["pass", "fail", "blocked", "not_measured", "not_applicable"]
             .iter()
@@ -305,7 +306,7 @@ fn status_counts(store: &Store, key: &RunKey) -> Result<BTreeMap<String, u64>, C
     let selection = select(records_of(store, key)?);
     for record in selection.current() {
         let status =
-            serde_json::to_value(record.status()).map_err(|e| CliError::failed("inspect", e))?;
+            serde_json::to_value(record.status()).map_err(|e| OpError::failed("inspect", e))?;
         if let Some(count) = status.as_str().and_then(|text| counts.get_mut(text)) {
             *count = count.saturating_add(1);
         }
@@ -316,11 +317,11 @@ fn status_counts(store: &Store, key: &RunKey) -> Result<BTreeMap<String, u64>, C
 /// The state of the job of `dir`, as `ps` words it, without recovering a lost one. A job whose
 /// supervisor has not created its lock is `starting`: probing would create the lock, and a
 /// reading verb writes nothing.
-fn job_state(dir: &JobDir) -> Result<String, CliError> {
+fn job_state(dir: &JobDir) -> Result<String, OpError> {
     if !dir.path().join("lock").exists() {
         return Ok(String::from("starting"));
     }
-    let liveness = classify(dir).map_err(|e| CliError::failed("inspect", e))?;
+    let liveness = classify(dir).map_err(|e| OpError::failed("inspect", e))?;
     Ok(match liveness {
         JobLiveness::Running => String::from("running"),
         JobLiveness::Ended(end) => ps::end_text(end),
@@ -332,14 +333,14 @@ fn job_state(dir: &JobDir) -> Result<String, CliError> {
 /// The record of the job `id`: its state and the runs whose manifest names it.
 ///
 /// # Errors
-/// Returns [`CliError::Failed`] when the job record, the runs or their outcomes cannot be read.
-pub fn render_job(store: &Store, id: &JobId) -> Result<InspectJob, CliError> {
-    let dir = JobDir::open(store.layout(), id).map_err(|e| CliError::failed("inspect", e))?;
-    let record = dir.record().map_err(|e| CliError::failed("inspect", e))?;
+/// Returns [`OpError::Failed`] when the job record, the runs or their outcomes cannot be read.
+pub fn render_job(store: &Store, id: &JobId) -> Result<InspectJob, OpError> {
+    let dir = JobDir::open(store.layout(), id).map_err(|e| OpError::failed("inspect", e))?;
+    let record = dir.record().map_err(|e| OpError::failed("inspect", e))?;
     let state = job_state(&dir)?;
     let mut runs = Vec::new();
     let mut sealed = Vec::new();
-    for entry in store.runs().map_err(|e| CliError::failed("inspect", e))? {
+    for entry in store.runs().map_err(|e| OpError::failed("inspect", e))? {
         // EXPLICIT: a run whose manifest cannot be read names no job
         let Ok(manifest) = store.read_manifest(&entry.key) else {
             continue;
@@ -348,7 +349,7 @@ pub fn render_job(store: &Store, id: &JobId) -> Result<InspectJob, CliError> {
             continue;
         }
         let integrity = serde_json::to_value(manifest.integrity())
-            .map_err(|e| CliError::failed("inspect", e))?;
+            .map_err(|e| OpError::failed("inspect", e))?;
         runs.push(InspectJobRun {
             key: entry.key.to_string(),
             integrity,
@@ -420,29 +421,29 @@ fn text_of_job(job: &InspectJob) -> String {
 ///
 /// # Errors
 /// Returns [`ReportError::NoStoredTrace`] when the run has no stored trace and
-/// [`CliError::Failed`] when the stored file cannot be read as a trace.
+/// [`OpError::Failed`] when the stored file cannot be read as a trace.
 fn transcript_lines(
     store: &Store,
     key: &RunKey,
     target: &str,
     form: TranscriptForm,
-) -> Result<Vec<String>, CliError> {
+) -> Result<Vec<String>, OpError> {
     if !store.layout().trace(key).is_file() {
-        return Err(CliError::refused_by(ReportError::NoStoredTrace {
+        return Err(OpError::refused_by(ReportError::NoStoredTrace {
             target: target.to_owned(), // BORROW: the refusal owns the text
         }));
     }
     let trace = store
         .read_trace(key)
-        .map_err(|e| CliError::failed("inspect", e))?;
-    render_transcript(&trace, form).map_err(|e| CliError::failed("inspect", e))
+        .map_err(|e| OpError::failed("inspect", e))?;
+    render_transcript(&trace, form).map_err(|e| OpError::failed("inspect", e))
 }
 
 /// Prints what the store holds of the run, or the job, that the target names.
 ///
 /// # Errors
 /// Returns the errors of [`resolve_target`], [`render_run`] and [`render_job`].
-pub async fn run(cli: &Cli, args: &InspectArgs) -> Result<Exit, CliError> {
+pub async fn run(cli: &Cli, args: &InspectArgs) -> Result<Exit, OpError> {
     let mut stdout = std::io::stdout().lock();
     match resolve_target(cli, args.target.as_str()).await? {
         // BORROW: explicit .as_str()
@@ -454,11 +455,11 @@ pub async fn run(cli: &Cli, args: &InspectArgs) -> Result<Exit, CliError> {
             };
             let lines = transcript_lines(&store, &key, args.target.as_str(), form)?;
             for line in lines {
-                writeln!(stdout, "{line}").map_err(|e| CliError::failed("inspect", e))?;
+                writeln!(stdout, "{line}").map_err(|e| OpError::failed("inspect", e))?;
             }
         }
         Target::Job { .. } if args.transcript => {
-            return Err(CliError::refused_by(ReportError::NoStoredTrace {
+            return Err(OpError::refused_by(ReportError::NoStoredTrace {
                 target: args.target.clone(), // BORROW: the refusal owns the text
             }));
         }
