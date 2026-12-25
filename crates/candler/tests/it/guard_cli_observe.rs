@@ -44,6 +44,7 @@ use candler_core::supervise::EventSink as _;
 use candler_schemas::execution::{
     EventPayload, ExperimentFile, JobEnd, JobRecord, JobState, SupervisorIdentity,
 };
+use candler_schemas::listing::ResolutionReport;
 use candler_schemas::primitives::{Digest, JobId};
 use candler_schemas::process::ProcessStart;
 use candler_test_core::fixtures::manifest::CellSpec;
@@ -883,6 +884,14 @@ fn o3_ps_shows_the_experiment_or_the_suite() {
     let models = Models::start(TOKEN);
     let out = resolve(&world, &models.url(), &[], Some(TOKEN));
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert!(
+        matches!(
+            serde_json::from_slice(&out.stdout),
+            Ok(ResolutionReport::Resolved { .. })
+        ),
+        "a resolution report: {}",
+        text(&out.stdout)
+    );
     let resolution: Resolution = serde_json::from_slice(&out.stdout).unwrap();
     let file =
         ExperimentFile::from_toml_str(&fs::read_to_string(&world.experiment).unwrap()).unwrap();

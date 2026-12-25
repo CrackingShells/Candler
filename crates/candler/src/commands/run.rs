@@ -150,7 +150,13 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
     let config = Arc::new(
         Config::load(&cwd, &ConfigEnv::from_process()).map_err(|e| OpError::failed("run", e))?,
     );
-    let settings = request_settings(&file, experiment_dir.as_path(), &request.overrides, &cwd)?;
+    let settings = request_settings(
+        "run",
+        &file,
+        experiment_dir.as_path(),
+        &request.overrides,
+        &cwd,
+    )?;
     let declared = resolve_inputs(&store, file.inputs(), experiment_dir.as_path())
         .map_err(OpError::refused_by)?;
     let input = with_declared_inputs(settings, &declared)?;
@@ -158,7 +164,7 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
         .driver(&requested_harness(&input)?)
         .map_err(OpError::refused_by)?;
     let truth = GroundTruth::from_inputs(declared.files.as_slice()); // BORROW: explicit .as_slice()
-    let services = foreground(Arc::clone(&config), &root, &driver, truth.clone())?; // BORROW: the scan of the cells' references reads it too
+    let services = foreground("run", Arc::clone(&config), &root, &driver, truth.clone())?; // BORROW: the scan of the cells' references reads it too
     ensure_sidecar(&services.cli, services.gateway_context).await?;
     let resolved = resolve_each(&file, experiment_dir.as_path(), &services.resolver, &input)
         .await
@@ -184,7 +190,7 @@ fn with_declared_inputs(
     if declared.agent.is_empty() {
         return Ok(input);
     }
-    let value = json_of(&declared.agent)?;
+    let value = json_of("run", &declared.agent)?;
     let path = path_of(paths::REQUEST_INPUTS)?;
     match input.file.as_mut() {
         Some(file) => file.values.push((path, value)),

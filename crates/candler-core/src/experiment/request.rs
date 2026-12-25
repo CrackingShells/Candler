@@ -232,9 +232,9 @@ fn value_of(text: &str) -> Result<JsonValue, OpError> {
 /// `value` as the value of a setting.
 ///
 /// # Errors
-/// [`OpError`] when it cannot be written as one.
-pub fn json_of<T: serde::Serialize>(value: &T) -> Result<JsonValue, OpError> {
-    let json = serde_json::to_value(value).map_err(|e| OpError::failed("run", e))?;
+/// [`OpError`] when it cannot be written as one; a failure to serialise names the caller's `verb`.
+pub fn json_of<T: serde::Serialize>(verb: &'static str, value: &T) -> Result<JsonValue, OpError> {
+    let json = serde_json::to_value(value).map_err(|e| OpError::failed(verb, e))?;
     JsonValue::new(json).map_err(OpError::refused_by)
 }
 
@@ -255,8 +255,9 @@ pub fn path_of(text: &str) -> Result<FieldPath, OpError> {
 /// # Errors
 /// [`OpError::Coded`] when a value cannot be written as a setting, when the file or an override
 /// names a path no setting has or a retired setting of the treatment, or when `env` is named
-/// outside the `[env]` table.
+/// outside the `[env]` table. A failure to serialise names the caller's `verb`.
 pub fn request_settings(
+    verb: &'static str,
     file: &ExperimentFile,
     experiment_dir: &Path,
     fields: &[(FieldPath, String)],
@@ -274,9 +275,12 @@ pub fn request_settings(
         .map(|(path, value)| (path.clone(), value.clone())) // BORROW: the input owns its paths and values
         .collect();
     if !file.env().is_empty() {
-        values.insert(path_of(paths::ENV)?, json_of(file.env())?);
+        values.insert(path_of(paths::ENV)?, json_of(verb, file.env())?);
     }
-    values.insert(path_of(paths::REQUEST_HARNESS)?, json_of(file.harness())?);
+    values.insert(
+        path_of(paths::REQUEST_HARNESS)?,
+        json_of(verb, file.harness())?,
+    );
     let file_values = FileValues::new(values.into_iter().collect())
         .relative_to(experiment_dir)
         .map_err(OpError::refused_by)?;
@@ -358,7 +362,13 @@ mod tests {
                 (path.parse().expect("a field path"), value.to_owned())
             })
             .collect();
-        request_settings(file, Path::new("/work"), &fields, Path::new("/work"))
+        request_settings(
+            "resolve",
+            file,
+            Path::new("/work"),
+            &fields,
+            Path::new("/work"),
+        )
     }
 
     /// Guards: an experiment file without an `env` table gives the resolution no `env` value, so
@@ -440,6 +450,7 @@ x = \"y\"
             "{\"source\": \"shared\"}".to_owned(),
         )];
         let input = request_settings(
+            "resolve",
             &fixed,
             Path::new("/work/study"),
             &fields,

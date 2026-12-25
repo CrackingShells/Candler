@@ -6,6 +6,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+use candler_core::experiment::request::ExperimentRequest;
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::events::JobEvents;
 use candler_core::ops::analyze::{AnalyzeOptions, analyze};
@@ -14,6 +15,7 @@ use candler_core::ops::diff::{DiffOptions, diff};
 use candler_core::ops::events::events;
 use candler_core::ops::inspect::{Inspected, inspect};
 use candler_core::ops::list_jobs::list_jobs;
+use candler_core::ops::resolve::resolve;
 use candler_core::ops::show::{rates, show};
 use candler_core::ops::wait::wait;
 use candler_core::store::Store;
@@ -29,6 +31,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::drivers;
+use crate::support::cli_run;
 
 /// The context of a library caller that names `store` and works in `home`.
 fn context(home: &Path, store: &Path) -> Context {
@@ -327,4 +330,95 @@ async fn watch_prints_the_events_of_the_operation() {
 
     let waited = wait(&context, &job).await.expect("the operation");
     assert_eq!((waited.end, waited.recovered), (JobEnd::Completed, None));
+}
+
+/// The variable that gives [`resolve_library_child`] the file it writes its record to.
+const RECORD_TO: &str = "CANDLER_TEST_RESOLVE_RECORD_TO";
+
+/// The variable that names the secret of the parity row's experiment.
+const PARITY_SECRET: &str = "PARITY_SECRET";
+
+/// The values the parity row of `resolve` sets over the world's experiment.
+const RESOLVE_SETS: [(&str, &str); 2] = [
+    ("isolation.build.lock", "env.lock"),
+    ("model.token_secret", PARITY_SECRET),
+];
+
+/// The re-exec entry of [`resolve_prints_the_record_of_the_operation`], which runs the operation
+/// under the environment of its parent's choosing; it guards nothing itself and does nothing
+/// unless [`RECORD_TO`] is set.
+///
+/// Guards: none (re-exec entry).
+/// Oracle: none.
+/// Bite: none.
+#[tokio::test]
+async fn resolve_library_child() {
+    let Some(to) = std::env::var_os(RECORD_TO) else {
+        return;
+    };
+    let cwd = std::env::current_dir().expect("a working directory");
+    let store = cwd.join("parity-store");
+    let request = ExperimentRequest {
+        experiment: std::env::var_os("CANDLER_TEST_EXPERIMENT")
+            .expect("the experiment")
+            .into(),
+        overrides: RESOLVE_SETS
+            .iter()
+            .map(|(path, value)| (path.parse().expect("a path"), (*value).to_owned()))
+            .collect(),
+    };
+    let outcome = resolve(&context(&cwd, &store), &request)
+        .await
+        .expect("a record");
+    let record = serde_json::to_vec(&outcome.record).expect("the record serialises");
+    fs::write(to, record).expect("the record writes");
+}
+
+/// Guards: `resolve` prints the record of the operation, here the one of a resolution whose
+/// checks fail, and exits 2.
+///
+/// Oracle: the record `candler_core::ops::resolve::resolve` returns in a process with the
+/// environment of the binary: the fake docker of a world, without the experiment's secret.
+///
+/// Bite: print the failures without the record around them; print failures of the binary's own.
+#[test]
+fn resolve_prints_the_record_of_the_operation() {
+    let world = cli_run::world();
+    let store = world.work.join("parity-store");
+    let returned = world.root.join("record.json");
+    let env = |command: &mut Command| {
+        command
+            .current_dir(&world.work)
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", world.bin.display()))
+            .env("HOME", world.root.join("home"))
+            .env("XDG_STATE_HOME", &world.state);
+    };
+    let mut binary = Command::new(env!("CARGO_BIN_EXE_candler"));
+    binary
+        .arg("resolve")
+        .arg(&world.experiment)
+        .arg("--store")
+        .arg(&store);
+    for (path, value) in RESOLVE_SETS {
+        binary.arg("--set").arg(format!("{path}={value}"));
+    }
+    env(&mut binary);
+    let out = binary.output().expect("the binary runs");
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+
+    let mut child = Command::new(std::env::current_exe().expect("this test binary"));
+    child.args(["--exact", "guard_op_parity::resolve_library_child"]);
+    env(&mut child);
+    child
+        .env(RECORD_TO, &returned)
+        .env("CANDLER_TEST_EXPERIMENT", &world.experiment);
+    let ran = child.output().expect("the child runs");
+    assert!(ran.status.success(), "{ran:?}");
+
+    let printed: Value = serde_json::from_slice(&out.stdout).expect("one JSON document");
+    let record: Value = serde_json::from_slice(&fs::read(&returned).expect("the record"))
+        .expect("the record parses");
+    assert_eq!(printed, record);
+    world.remove();
 }

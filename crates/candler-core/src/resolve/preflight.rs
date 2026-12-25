@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use candler_schemas::distinct::first_clash;
+use candler_schemas::listing::ResolutionFailure;
 use candler_schemas::primitives::{FieldPath, FormatError, NameToken};
 use candler_schemas::values::{JsonValue, ResolvedValue, SourceEntry, ValuesError};
 use futures::future::BoxFuture;
@@ -162,6 +163,30 @@ pub struct StepError {
     pub step: NameToken,
     /// The error it returned.
     pub error: PreflightError,
+}
+
+/// The failures of a resolution: every failed check and every step error, not the five that the
+/// error's own text names.
+pub(crate) fn every_failure(
+    reports: &[StepReport],
+    errors: &[StepError],
+) -> Vec<ResolutionFailure> {
+    let mut found = Vec::new();
+    for report in reports {
+        for check in report.checks.iter().filter(|check| !check.passed) {
+            found.push(ResolutionFailure {
+                id: format!("{}.{}", report.step.name(), check.name.name()),
+                explanation: check.explanation.clone(), // BORROW: the failure owns its text
+            });
+        }
+    }
+    for error in errors {
+        found.push(ResolutionFailure {
+            id: format!("{}.error", error.step.name()),
+            explanation: error.error.to_string(),
+        });
+    }
+    found
 }
 
 /// A check that runs during resolution, derives values and reports.
