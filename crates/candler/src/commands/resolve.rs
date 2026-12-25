@@ -32,7 +32,7 @@ use candler_core::supervise::{Discard, EventSink, Supervisor};
 use candler_schemas::primitives::FieldPath;
 use candler_schemas::values::{SourceEntry, ValueSource};
 
-use super::preflight::{check_factors, foreground, request_settings, requested_harness};
+use super::preflight::{foreground, request_settings, requested_harness};
 use super::term::Paint;
 use super::{Exit, OutputArgs, context, parse_field};
 use crate::drivers;
@@ -202,7 +202,6 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
         overrides: fields,
     };
     let (file, experiment_dir) = request.read(&cwd)?;
-    check_factors(&file)?;
     let root = context("resolve", store)?.store_root("resolve").await?;
     let config = Arc::new(
         Config::load(&cwd, &ConfigEnv::from_process())

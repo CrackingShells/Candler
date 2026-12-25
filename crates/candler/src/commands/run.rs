@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use candler_core::experiment::inputs::{ResolvedInputs, resolve_inputs};
-use candler_core::experiment::request::ExperimentRequest;
+use candler_core::experiment::request::{ExperimentRequest, refuse_plan};
 use candler_core::isolation::docker::DockerCli;
 use candler_core::isolation::driver::DockerDriver as _;
 use candler_core::isolation::image::sidecar_tag;
@@ -43,8 +43,7 @@ use candler_schemas::execution::{ExperimentFile, JobRecord, JobState};
 use candler_schemas::primitives::FieldPath;
 
 use super::preflight::{
-    check_factors, foreground, json_of, path_of, refuse_plan, refused, request_settings,
-    requested_harness,
+    foreground, json_of, path_of, refused, request_settings, requested_harness,
 };
 use super::{Exit, context, parse_field};
 use crate::drivers;
@@ -145,7 +144,6 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
         overrides: fields,
     };
     let (file, experiment_dir) = request.read(&cwd)?;
-    check_factors(&file)?;
     let root = context("run", store)?.store_root("run").await?;
     let store = Store::init(&root).map_err(|e| OpError::failed("run", e))?;
     let config = Arc::new(

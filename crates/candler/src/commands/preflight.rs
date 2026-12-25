@@ -3,38 +3,30 @@
 //! a foreground check. The verbs that resolve an experiment share them.
 
 use candler_core::ops::error::OpError;
-use candler_core::ops::refusal::{FieldLocation, OpRefusal};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
 
+use candler_core::experiment::request::{check_env_source, check_file_paths, check_set_paths};
 use candler_core::isolation::assets::build_contexts;
 use candler_core::isolation::docker::{ClientEnv, DockerCli};
 use candler_core::isolation::image::DockerImageService;
 use candler_core::isolation::layout;
 use candler_core::resolve::config::Config;
-use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput};
+use candler_core::resolve::layers::{FileValues, ResolveInput};
 use candler_core::resolve::preflight::{ResolveError, Resolver};
 use candler_core::resolve::reference::PinStore;
-use candler_core::resolve::steps::env::EnvRefusal;
 use candler_core::resolve::steps::ground_truth::{GroundTruth, GroundTruthStep};
 use candler_core::resolve::steps::{ExecutionServices, register_execution_steps};
-use candler_core::runner::plan::{PlanError, experiment_of};
 use candler_core::supervise::{Discard, EventSink, Supervisor};
 use candler_schemas::execution::paths;
-use candler_schemas::execution::{
-    ExecutionError, ExperimentFile, Level, retired_treatment_form, takes_reference,
-};
+use candler_schemas::execution::{ExperimentFile, takes_reference};
 use candler_schemas::primitives::FieldPath;
-use candler_schemas::refusal::pointer_of;
 use candler_schemas::values::JsonValue;
 
 use candler_harness::driver::HarnessDriver;
 use candler_harness::spec::AgentSetting;
-
-/// The path of the setting the `source` of a reference replaces; `--set` refuses it by name.
-const RETIRED_TREATMENT_SOURCE: &str = concat!("request.", "treatment_source");
 
 /// A refusal of the request.
 pub(crate) fn refused(reason: impl Into<String>) -> OpError {
@@ -73,161 +65,6 @@ pub(crate) fn path_of(text: &str) -> Result<FieldPath, OpError> {
     FieldPath::from_str(text).map_err(OpError::refused_by)
 }
 
-/// The refusal of a plan, placed where the experiment file writes the fault when it can be told:
-/// a setting a factor varies is placed at the `path` of that factor.
-pub(crate) fn refuse_plan(error: PlanError, file: &ExperimentFile) -> OpError {
-    let pointer = if let PlanError::SettingAsFactor { path } = &error {
-        factor_pointer(file, path.as_str())
-    } else {
-        None
-    };
-    let refused = OpError::refused_by(error);
-    match pointer {
-        Some(pointer) => refused.with_pointer(pointer),
-        None => refused,
-    }
-}
-
-/// The pointer to the `path` of the factor that holds the setting `setting`: the factor whose path
-/// is the setting's or one of its ancestors.
-fn factor_pointer(file: &ExperimentFile, setting: &str) -> Option<String> {
-    let setting = setting.parse::<FieldPath>().ok()?;
-    let index = file
-        .factors()
-        .iter()
-        .position(|factor| setting.starts_with(&factor.path))?;
-    Some(pointer_of(["factors", index.to_string().as_str(), "path"]))
-}
-
-/// Refuses an experiment that has a factor over a setting, before anything is resolved: the same
-/// refusal the plan makes, reached without the resolution it would need, so that nothing has been
-/// built for an experiment that cannot run. The treatment, `request.treatment`, is the one setting
-/// admitted as a factor: its levels are resolved one by one before the plan, so a level without a
-/// resolution at this point is not a refusal of the file.
-///
-/// # Errors
-/// [`OpError::Coded`] with [`PlanError::SettingAsFactor`] when a factor varies a setting.
-pub(crate) fn check_factors(file: &ExperimentFile) -> Result<(), OpError> {
-    // Only a setting factor is refused here; every other error the empty resolution gives, such as
-    // a treatment level it does not resolve, is the plan's to report once the levels are resolved.
-    if let Err(error @ PlanError::SettingAsFactor { .. }) =
-        experiment_of(file, &Resolution::default())
-    {
-        return Err(refuse_plan(error, file));
-    }
-    Ok(())
-}
-
-/// Refuses a `--set` path under `request` that is not one of the request settings, or below one.
-fn check_request_key(path: &FieldPath) -> Result<(), OpError> {
-    let mut segments = path.segments();
-    let under_request = segments.next() == Some("request") && segments.next().is_some();
-    let known = candler_core::resolve::paths::request_keys::<2>()
-        .iter()
-        .any(|key| {
-            key.parse::<FieldPath>()
-                .is_ok_and(|known| path.starts_with(&known))
-        });
-    if under_request && !known {
-        return Err(OpError::refused_by(OpRefusal::UnknownRequestKey {
-            path: path.to_string(),
-        }));
-    }
-    Ok(())
-}
-
-/// Refuses a path that no path class of the surface knows, naming it and where it was written.
-fn check_known(path: &FieldPath, location: FieldLocation) -> Result<(), OpError> {
-    if candler_core::resolve::layers::is_known_path(path) {
-        return Ok(());
-    }
-    Err(OpError::refused_by(OpRefusal::UnknownFieldPath {
-        path: path.to_string(),
-        location,
-    }))
-}
-
-/// The leaves of a table level, each as the keys that lead to it from the table: a leaf is any
-/// value that is not a table.
-fn leaves(
-    table: &serde_json::Map<String, serde_json::Value>,
-    keys: &mut Vec<String>,
-    out: &mut Vec<Vec<String>>,
-) {
-    for (key, value) in table {
-        keys.push(key.clone()); // BORROW: the walk owns the keys it has passed
-        if let serde_json::Value::Object(inner) = value {
-            leaves(inner, keys, out);
-        } else {
-            out.push(keys.clone()); // BORROW: the list owns its keys
-        }
-        keys.pop();
-    }
-}
-
-/// Refuses an experiment file that writes a path no path class knows: a key of `[fixed]`, the
-/// `path` of a factor, or a leaf of a table level.
-fn check_file_paths(file: &ExperimentFile) -> Result<(), OpError> {
-    for path in file.fixed().keys() {
-        check_known(path, FieldLocation::Fixed)?;
-    }
-    for (index, factor) in file.factors().iter().enumerate() {
-        for (level_index, level) in factor.levels.iter().enumerate() {
-            if let Level::Fill(table) = level {
-                let mut found = Vec::new();
-                leaves(table, &mut Vec::new(), &mut found);
-                for keys in found {
-                    let text = format!("{}.{}", factor.path, keys.join("."));
-                    if let Ok(path) = text.parse::<FieldPath>() {
-                        let location = FieldLocation::Factor {
-                            index,
-                            leaf: Some((level_index, keys)),
-                        };
-                        check_known(&path, location)?;
-                    }
-                }
-            } else {
-                check_known(&factor.path, FieldLocation::Factor { index, leaf: None })?;
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Refuses the `--set` paths that name a retired setting, a key under `request` that no request
-/// setting has, or a path no path class knows.
-fn check_set_paths(fields: &[(FieldPath, String)]) -> Result<(), OpError> {
-    for (path, text) in fields {
-        if let Some(form) = retired_treatment_form(path) {
-            let held = serde_json::from_str::<serde_json::Value>(text).ok();
-            return Err(OpError::refused_by(ExecutionError::treatment_form_retired(
-                form,
-                held.as_ref(),
-            )));
-        }
-        if path.as_str() == RETIRED_TREATMENT_SOURCE {
-            return Err(OpError::refused_by(OpRefusal::RetiredSetting {
-                path: RETIRED_TREATMENT_SOURCE.to_owned(), // BORROW: the refusal owns its path
-            }));
-        }
-        check_request_key(path)?;
-        check_known(path, FieldLocation::Set)?;
-    }
-    Ok(())
-}
-
-/// Refuses the first of `paths` that names `env`, which only the `[env]` table sets.
-fn check_env_source<'a>(paths: impl IntoIterator<Item = &'a FieldPath>) -> Result<(), OpError> {
-    paths
-        .into_iter()
-        .find(|path| EnvRefusal::is_env_path(path))
-        .map_or(Ok(()), |path| {
-            Err(OpError::refused_by(ResolveError::Env(EnvRefusal::Source {
-                path: path.to_string(),
-            })))
-        })
-}
-
 /// What the experiment file and the command line ask for, as the input of a resolution: the
 /// file's fixed values, the setting `request.harness` it names, and the arguments of `--set` as
 /// explicit values. A location setting (the build requirements, lock, Dockerfile and context) is
@@ -263,7 +100,7 @@ pub fn request_settings(
         .map_err(OpError::refused_by)?;
     let mut input = ResolveInput::new(file.secrets().iter().map(ToString::to_string).collect())
         .file(file_values);
-    check_file_paths(file)?;
+    check_file_paths(file).map_err(OpError::refused_by)?;
     check_set_paths(fields)?;
     for (path, text) in fields {
         let mut value = value_of(text)?;
