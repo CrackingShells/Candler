@@ -22,15 +22,15 @@ use super::error::OpError;
 #[non_exhaustive]
 pub struct Context {
     /// The working directory, an absolute path: relative paths given to an operation are relative
-    /// to it, and the project configuration is found from it. Used by every operation that reads a path, a
-    /// configuration or a store.
+    /// to it, the project configuration is found from it, and a job's supervisor starts in it.
+    /// Used by every operation that reads a path, a configuration or a store.
     pub cwd: PathBuf,
     /// The store the caller names (`--store` or `CANDLER_STORE`), which wins over the
     /// configuration's `store.root`. Used by every operation that opens a store.
     pub store: Option<PathBuf>,
     /// The harness drivers the caller ships. Used by the operations that resolve, run or ingest.
     pub harnesses: Harnesses,
-    /// The executable that answers `supervise --job <id>`. Used by the operations that start a
+    /// The executable that answers `supervise --job <id>`, an absolute path. Used by the operations that start a
     /// job: running and evaluating.
     pub supervisor_exe: PathBuf,
     /// Which build of the evaluation infrastructure the caller is. Used by the operation that

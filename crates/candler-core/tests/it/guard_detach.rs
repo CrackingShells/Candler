@@ -54,6 +54,7 @@ fn detach_script(n: u32, lines: Option<&[EventPayload]>) -> Result<(), RuntimeEr
     fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).expect("a mode");
     detach(DetachArgs {
         exe,
+        cwd: scratch.path().to_path_buf(),
         job_dir: dir.path().to_path_buf(),
         spec: Vec::new(),
         env: vec![

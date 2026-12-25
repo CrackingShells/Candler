@@ -79,7 +79,6 @@ pub async fn run(
         &driver,
     )?;
     let env = SupervisorEnv::Declared(file.secrets());
-    let exe = context.supervisor_exe.clone(); // BORROW: the launch owns its path
-    let (_, started) = launch(VERB, store.layout(), &spec, exe, env).await?;
+    let (_, started) = launch(VERB, context, store.layout(), &spec, env).await?;
     Ok(JobStarted::new(started.job))
 }

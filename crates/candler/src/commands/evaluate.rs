@@ -277,7 +277,7 @@ pub async fn run(cli: &Cli, args: &EvaluateArgs) -> Result<Exit, OpError> {
     let mut sigint = signal(SignalKind::interrupt()).map_err(|e| OpError::failed("evaluate", e))?;
     let spec = JobSpecFile::Evaluate(spec);
     let env = SupervisorEnv::Inherited;
-    let (dir, started) = launch("evaluate", store.layout(), &spec, ctx.supervisor_exe, env).await?;
+    let (dir, started) = launch("evaluate", &ctx, store.layout(), &spec, env).await?;
     let id = started.job;
     eprintln!("{id}");
 

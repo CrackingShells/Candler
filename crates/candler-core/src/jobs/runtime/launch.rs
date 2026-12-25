@@ -1,7 +1,6 @@
 //! Starting a job: its id, the digest of its spec, the record of its directory and the
 //! environment of its supervisor, which [`detach`] then starts.
 
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -13,6 +12,7 @@ use sha2::Digest as _;
 use super::RuntimeError;
 use super::detach::{DetachArgs, DetachedJob, detach};
 use crate::jobs::dir::JobDir;
+use crate::ops::context::Context;
 use crate::ops::error::OpError;
 use crate::store::layout::StoreLayout;
 use crate::supervise::platform::process_start;
@@ -88,8 +88,8 @@ fn mint_job_id() -> Result<JobId, RuntimeError> {
         .map_err(|e| fail(e.to_string()))
 }
 
-/// Writes the directory of a new job in `store` for `spec`, and starts `exe` as its supervisor
-/// with the environment `env` names. Returns once the supervisor holds the job's lock, never
+/// Writes the directory of a new job in `store` for `spec`, and starts [`Context::supervisor_exe`]
+/// as its supervisor, in [`Context::cwd`] and with the environment `env` names. Returns once the supervisor holds the job's lock, never
 /// waiting for the job.
 ///
 /// # Errors
@@ -98,9 +98,9 @@ fn mint_job_id() -> Result<JobId, RuntimeError> {
 /// [`OpError::Runtime`] when the task that starts it is lost.
 pub async fn launch<T: Serialize>(
     verb: &'static str,
+    context: &Context,
     store: &StoreLayout,
     spec: &T,
-    exe: PathBuf,
     env: SupervisorEnv<'_>,
 ) -> Result<(JobDir, DetachedJob), OpError> {
     let bytes = serde_json::to_vec(spec).map_err(|e| OpError::failed(verb, e))?;
@@ -115,8 +115,9 @@ pub async fn launch<T: Serialize>(
         .map_err(|e| OpError::failed(verb, e))?;
     let dir = JobDir::create(store, id, &record).map_err(|e| OpError::failed(verb, e))?;
     let args = DetachArgs {
-        exe,
-        job_dir: dir.path().to_path_buf(), // BORROW: the args own their path
+        exe: context.supervisor_exe.clone(), // BORROW: the args own their path
+        cwd: context.cwd.clone(),            // BORROW: the args own their path
+        job_dir: dir.path().to_path_buf(),   // BORROW: the args own their path
         spec: bytes,
         env: supervisor_env(env, store),
     };
@@ -181,5 +182,45 @@ mod allowlist_tests {
             ENV_ALLOWLIST.contains(&"XDG_CONFIG_HOME"),
             "the supervisor would read another configuration than the launcher's"
         );
+    }
+}
+
+#[cfg(test)]
+mod working_directory_tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use super::{SupervisorEnv, launch};
+    use crate::ops::context::Context;
+    use crate::runner::harnesses::Harnesses;
+    use crate::store::layout::StoreLayout;
+
+    /// Guards: a supervisor finds the project configuration from its working directory, so it
+    /// starts in the caller's [`Context::cwd`], which need not be the caller's process's.
+    ///
+    /// Oracle: the working directory a script started as the supervisor prints with `pwd -P`,
+    /// against the directory the context names.
+    ///
+    /// Bite: `current_dir` removed from `detach` (the script prints this crate's directory).
+    #[tokio::test]
+    async fn the_supervisor_starts_in_the_callers_working_directory() {
+        let scratch = tempfile::tempdir().expect("a scratch directory");
+        let root = scratch.path().canonicalize().expect("a real path");
+        let work = root.join("work");
+        fs::create_dir(&work).expect("a working directory");
+        fs::create_dir_all(root.join("store/jobs")).expect("a store");
+        let exe = root.join("supervisor.sh");
+        let script = "#!/bin/sh\npwd -P > \"$CANDLER_STORE_ROOT/started-in\"\n";
+        fs::write(&exe, script).expect("a script");
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).expect("a mode");
+
+        let context = Context::new(work.clone(), Harnesses::new([]), exe);
+        let store = StoreLayout::new(&root.join("store"));
+        // the script takes no lock, so the launch itself is refused
+        let started = launch("run", &context, &store, &(), SupervisorEnv::Declared(&[])).await;
+        assert!(started.is_err(), "a script that takes no lock was started");
+
+        let printed = fs::read_to_string(root.join("store/started-in")).expect("the directory");
+        assert_eq!(printed.trim_end(), work.display().to_string());
     }
 }

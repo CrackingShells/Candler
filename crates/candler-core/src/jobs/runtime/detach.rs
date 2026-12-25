@@ -26,6 +26,8 @@ const POLL: Duration = Duration::from_millis(20);
 pub struct DetachArgs {
     /// The binary that runs the hidden verb `supervise --job <id>`.
     pub exe: PathBuf,
+    /// The working directory the supervisor starts in.
+    pub cwd: PathBuf,
     /// The directory of the job, named by its id.
     pub job_dir: PathBuf,
     /// The bytes of the job's spec, written to the supervisor's stdin.
@@ -60,6 +62,7 @@ fn fail(detail: &impl ToString) -> RuntimeError {
 pub fn detach(args: DetachArgs) -> Result<DetachedJob, RuntimeError> {
     let DetachArgs {
         exe,
+        cwd,
         job_dir,
         spec,
         env,
@@ -82,6 +85,7 @@ pub fn detach(args: DetachArgs) -> Result<DetachedJob, RuntimeError> {
         .arg("--job")
         // BORROW: .as_str() names the job on the command line
         .arg(job.as_str())
+        .current_dir(cwd)
         .env_clear()
         .envs(env.iter().map(|(name, value)| (name, value)))
         .stdin(Stdio::piped())

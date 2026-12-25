@@ -101,10 +101,7 @@ pub async fn resolve(
         Err(other) => return Err(OpError::refused_by(other)),
     };
     if !failures.is_empty() {
-        let error = OpError::refused(format!(
-            "{} check(s) failed; see the lines above",
-            failures.len()
-        ));
+        let error = OpError::refused(format!("{} check(s) failed", failures.len()));
         return Ok(failed(failures, error));
     }
     let planned = Levels::from(each.as_slice()).with_store(&pins);
