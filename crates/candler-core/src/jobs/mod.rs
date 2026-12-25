@@ -15,6 +15,7 @@ pub mod orchestrate;
 pub(crate) mod refusal;
 pub mod runtime;
 pub mod slots;
+pub mod stop;
 pub mod view;
 
 pub use self::runtime::supervise_entry;

@@ -30,6 +30,7 @@ use candler_core::jobs::runtime::evaluate::REPORT_FILE;
 use candler_core::jobs::runtime::launch::{mint_job_id, own_identity, spec_digest};
 use candler_core::jobs::runtime::reap::reap_one;
 use candler_core::jobs::runtime::refusal::REFUSAL_FILE;
+use candler_core::jobs::stop::stop_job;
 use candler_core::resolve::preflight::Resolver;
 use candler_core::resolve::store_root::{resolve_with_store, resolved_root};
 use candler_core::store::Store;
@@ -42,7 +43,7 @@ use serde_json::Value;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use super::run::STORE_ENV;
-use super::{Exit, context, kill};
+use super::{Exit, context};
 use crate::Cli;
 
 /// How often the supervisor is looked at for a zombie while a stop is under way.
@@ -175,7 +176,7 @@ async fn await_end(
         return Ok((waited, false));
     }
     // A second Ctrl-C ends the wait at once; the job stays stopped by the first.
-    let stop = kill::stop_job(layout, id);
+    let stop = stop_job(layout, id);
     tokio::pin!(stop);
     let reason = loop {
         tokio::select! {

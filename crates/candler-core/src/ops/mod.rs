@@ -23,6 +23,7 @@ pub mod error;
 pub mod events;
 pub mod ingest;
 pub mod inspect;
+pub mod kill;
 pub mod list_experiments;
 pub mod list_jobs;
 pub mod refusal;
