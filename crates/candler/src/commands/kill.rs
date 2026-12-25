@@ -11,7 +11,7 @@ use candler_schemas::listing::{KillReport, KillRow};
 use candler_schemas::primitives::JobId;
 
 use super::refusal::CliRefusal;
-use super::{Exit, context};
+use super::{Exit, context, write_record};
 
 /// The arguments of `candler kill`.
 #[derive(Debug, clap::Args)]
@@ -81,7 +81,7 @@ fn confirmed(
     names: &[String],
     // TRAIT_OBJECT: the input is stdin, or a buffer in tests
     input: &mut dyn BufRead,
-    // TRAIT_OBJECT: the prompt is stdout, or a buffer in tests
+    // TRAIT_OBJECT: the prompt is stderr, or a buffer in tests
     prompt: &mut dyn Write,
 ) -> Result<(), OpError> {
     let fail = |e: io::Error| OpError::failed("kill", e);
@@ -107,10 +107,14 @@ pub async fn run(args: Args, store: Option<&Path>) -> Result<Exit, OpError> {
     let context = context("kill", store)?;
     let names = kill_targets(&context, args.id.as_ref()).await?;
     if !args.yes {
-        confirmed(&names, &mut io::stdin().lock(), &mut io::stdout().lock())?;
+        confirmed(&names, &mut io::stdin().lock(), &mut io::stderr().lock())?;
     }
     let Outcome { record, error } = kill(&context, &names).await?;
     let mut stdout = io::stdout().lock();
-    render_text(&record, &mut stdout).map_err(|e| OpError::failed("kill", e))?;
+    if args.output.text() {
+        render_text(&record, &mut stdout).map_err(|e| OpError::failed("kill", e))?;
+    } else {
+        write_record("kill", &mut stdout, &record)?;
+    }
     error.map_or(Ok(Exit::Success), Err)
 }

@@ -15,6 +15,7 @@ use candler_core::ops::diff::{DiffOptions, diff};
 use candler_core::ops::events::events;
 use candler_core::ops::ingest::ingest;
 use candler_core::ops::inspect::{Inspected, inspect};
+use candler_core::ops::kill::{kill, kill_targets};
 use candler_core::ops::list_experiments::list_experiments;
 use candler_core::ops::list_jobs::list_jobs;
 use candler_core::ops::resolve::resolve;
@@ -591,5 +592,47 @@ async fn a_relative_path_is_read_under_the_working_directory_of_the_context() {
             [ListedExperiment::Experiment { cells: 2, .. }]
         ),
         "{record:?}"
+    );
+}
+
+/// Guards: the JSON `candler kill` prints is the record of the stop, with the rows of a stop that
+/// left a job behind.
+///
+/// Oracle: the record `kill` returns on the same store, which holds a job that had ended, left
+/// alone by both calls, and a job directory with no record, which neither can stop.
+///
+/// Bite: the verb prints its text lines for the default format.
+#[tokio::test]
+async fn kill_prints_the_record_of_the_operation() {
+    let world = tempfile::tempdir().expect("a directory");
+    let store = world.path().join("store");
+    let layout = Store::init(&store).expect("a store").layout().clone(); // BORROW: the layout outlives the store
+    let job: JobId = "01890000-0000-7000-8000-000000000061"
+        .parse()
+        .expect("a job id");
+    let record: JobRecord = serde_json::from_value(json!({
+        "schema": "job-record/1",
+        "id": job.to_string(),
+        "supervisor": {"pid": 4242, "start": {"kind": "unavailable"}},
+        "spec_digest": digest_text('0'),
+        "state": "ended",
+    }))
+    .expect("a job record");
+    let dir = JobDir::create(&layout, job, &record).expect("a job directory");
+    let log = JobEvents::open(&dir).expect("the log");
+    log.emit(None, EventPayload::job_started());
+    log.emit(None, EventPayload::job_ended(JobEnd::Completed));
+    fs::create_dir(store.join("jobs/01890000-0000-7000-8000-000000000062")).expect("a directory");
+    let context = context(world.path(), &store);
+    let targets = kill_targets(&context, None).await.expect("the targets");
+    let outcome = kill(&context, &targets).await.expect("the stop");
+    assert_eq!(outcome.record.jobs.len(), 2);
+    assert!(outcome.error.is_some());
+    assert_prints_exiting(
+        2,
+        world.path(),
+        &store,
+        &["kill", "--all", "-y"],
+        &outcome.record,
     );
 }

@@ -28,6 +28,7 @@ mod kill_live {
     use candler_core::store::Store;
     use candler_harness_claude_code::driver::ClaudeCodeDriver;
     use candler_schemas::execution::{EventPayload, ExperimentFile, JobEnd, JobRecord};
+    use candler_schemas::listing::{KillReport, KillRow};
     use candler_schemas::primitives::JobId;
     use candler_test_std::lock::is_held;
     use candler_test_std::start::{Start, of};
@@ -477,15 +478,15 @@ exit 1
                 .expect("stderr text");
         }
         assert_eq!(exit.code(), Some(0), "stdout: {out}\nstderr: {err}");
-        for rig in &rigs {
-            let line = format!("{}: ended (killed)", rig.id);
-            assert_eq!(
-                out.lines().filter(|l| *l == line).count(),
-                1,
-                "no single `{line}` line: {out}"
-            );
-        }
-        assert_eq!(out.lines().count(), rigs.len(), "{out}");
+        let report: KillReport = serde_json::from_str(&out).expect("a kill report");
+        let stopped: Vec<KillRow> = rigs
+            .iter()
+            .map(|rig| KillRow::Stopped {
+                id: rig.id.to_string(),
+                end: JobEnd::Killed,
+            })
+            .collect();
+        assert_eq!(report.jobs, stopped, "{out}");
 
         // Each supervisor ended by itself, through its teardown: a normal exit, not a SIGKILL.
         for ((slot, held), rig) in statuses.iter().zip(held.iter_mut()).zip(&rigs) {

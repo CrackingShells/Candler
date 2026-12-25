@@ -13,6 +13,7 @@ use candler_core::store::Store;
 use candler_core::store::layout::StoreLayout;
 use candler_core::supervise::EventSink as _;
 use candler_schemas::execution::{EventPayload, JobRecord, JobState, SupervisorIdentity};
+use candler_schemas::listing::{KillReport, KillRow};
 use candler_schemas::primitives::{Digest, JobId};
 use candler_schemas::process::ProcessStart;
 use candler_test_std::wait::{HANG, until};
@@ -266,16 +267,15 @@ fn kill_reports_every_job_then_exits_two() {
     let out = candler(&root, &["kill", "--all", "-y"]);
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
-    let lines: Vec<&str> = stdout.lines().collect();
-    assert_eq!(lines.len(), 2, "{stdout}{stderr}");
-    assert!(
-        lines[0].starts_with(&format!("{stuck}: not stopped: ")),
-        "{stdout}"
-    );
-    assert!(
-        lines[1].starts_with(&format!("{JOB}: recovered")),
-        "{stdout}"
-    );
+    let report: KillReport = serde_json::from_str(&stdout).expect("a kill report");
+    let [
+        KillRow::NotStopped { id: left, .. },
+        KillRow::Recovered { id: taken, .. },
+    ] = report.jobs.as_slice()
+    else {
+        panic!("{stdout}{stderr}");
+    };
+    assert_eq!((left.as_str(), taken.as_str()), (stuck, JOB));
     assert_eq!(out.status.code(), Some(2), "{stderr}");
     assert!(
         stderr.contains(&format!("1 job(s) not stopped: {stuck}")),
@@ -319,9 +319,11 @@ fn job_ended(root: &Path) -> bool {
 }
 
 /// Guards: B42 — at a terminal and without `-y`, `candler kill <job>` names what it would stop,
-/// asks, and obeys: `n` leaves the job as it was and exits 2, `y` stops it and exits 0.
+/// asks, and obeys: `n` leaves the job as it was and exits 2, `y` stops it and exits 0. The
+/// question is on stderr, and stdout holds the record alone.
 ///
-/// Oracle: the text of the question, on whichever stream it is written; the job's log, which holds
+/// Oracle: the text of the question; stdout, empty on a refusal and one `kill-report/1` after a
+/// stop; the job's log, which holds
 /// no `job.ended` until the job is stopped; and the fake client's call log.
 ///
 /// Bite: the confirmation answers yes whatever is typed (the job is stopped on `n`).
@@ -329,11 +331,7 @@ fn job_ended(root: &Path) -> bool {
 fn kill_at_a_terminal_asks_and_obeys() {
     let root = world();
     let asked = |out: &Output| {
-        let said = format!(
-            "{}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
+        let said = String::from_utf8_lossy(&out.stderr);
         assert!(said.contains(&format!("would stop: {JOB}")), "{said}");
         assert!(said.contains("stop them? [y/N]"), "{said}");
     };
@@ -343,10 +341,12 @@ fn kill_at_a_terminal_asks_and_obeys() {
     assert!(!job_ended(&root), "`n` stopped the job");
     assert_eq!(calls(&root), "", "`n` made a docker call");
     assert_eq!(out.status.code(), Some(2));
+    assert_eq!(out.stdout, b"", "a refused kill wrote on stdout");
 
     let out = kill_typing(&root, "y\n");
     asked(&out);
     assert!(job_ended(&root), "`y` did not stop the job");
+    serde_json::from_slice::<KillReport>(&out.stdout).expect("stdout is one kill report");
     assert_eq!(out.status.code(), Some(0));
     fs::remove_dir_all(&root).unwrap();
 }
