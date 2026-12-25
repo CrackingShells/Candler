@@ -20,6 +20,7 @@ pub mod analyze;
 pub mod context;
 pub mod diff;
 pub mod error;
+pub mod evaluate;
 pub mod events;
 pub mod ingest;
 pub mod inspect;
