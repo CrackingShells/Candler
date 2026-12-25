@@ -1,6 +1,8 @@
 //! What an experiment file says, its inputs and its budget, and what a caller asks of one.
 
 pub mod inputs;
+#[cfg(unix)]
+pub(crate) mod listing;
 pub(crate) mod refusal;
 #[cfg(unix)]
 pub mod request;
@@ -16,7 +18,7 @@ use candler_schemas::execution::{ExecutionError, ExperimentFile};
 /// # Errors
 /// The outer error when the file cannot be read, the inner one when what was read is not an
 /// experiment.
-pub fn read(path: &Path) -> std::io::Result<Result<ExperimentFile, ExecutionError>> {
+pub(crate) fn read(path: &Path) -> std::io::Result<Result<ExperimentFile, ExecutionError>> {
     let text = std::fs::read_to_string(path)?;
     Ok(ExperimentFile::from_toml_str(&text))
 }

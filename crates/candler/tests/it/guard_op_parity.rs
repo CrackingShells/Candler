@@ -15,6 +15,7 @@ use candler_core::ops::diff::{DiffOptions, diff};
 use candler_core::ops::events::events;
 use candler_core::ops::ingest::ingest;
 use candler_core::ops::inspect::{Inspected, inspect};
+use candler_core::ops::list_experiments::list_experiments;
 use candler_core::ops::list_jobs::list_jobs;
 use candler_core::ops::resolve::resolve;
 use candler_core::ops::show::{rates, show};
@@ -23,6 +24,7 @@ use candler_core::store::Store;
 use candler_core::store::outcome::OutcomeWriter;
 use candler_core::supervise::EventSink;
 use candler_schemas::execution::{EventPayload, JobEnd, JobRecord};
+use candler_schemas::listing::ListedExperiment;
 use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{JobId, NameVersion};
 use candler_test_core::fixtures::ids::{digest_text, request};
@@ -529,4 +531,65 @@ async fn ingest_prints_the_record_of_the_operation() {
             report,
         );
     }
+}
+
+/// A copy, at `to`, of an experiment file of the `ls` fixtures.
+fn put_experiment(to: &Path) {
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/observe/ls/experiments/a.toml");
+    fs::create_dir_all(to.parent().expect("a directory")).expect("the directory");
+    fs::copy(fixture, to).expect("the fixture copies");
+}
+
+/// Guards: the JSON of `ls` is the list of the operation.
+/// Oracle: the operation's record, which names the fixture experiment and a file that is none.
+/// Bite: a verb that lists with a walk of its own, or prints another store, differs from it.
+#[tokio::test]
+async fn ls_prints_the_record_of_the_operation() {
+    let dir = tempfile::tempdir().expect("a directory");
+    // The record names absolute paths, and the binary's working directory is a resolved one.
+    let home = fs::canonicalize(dir.path()).expect("the directory resolves");
+    let store = home.join("store");
+    Store::init(&store).expect("a store");
+    put_experiment(&home.join("experiments/a.toml"));
+    fs::write(home.join("experiments/notes.toml"), "note = 1\n").expect("another file");
+
+    let record = list_experiments(&context(&home, &store), &[])
+        .await
+        .expect("the operation");
+
+    assert_eq!(record.experiments.len(), 2, "{record:?}");
+    assert_prints(&home, &store, &["ls"], &record);
+}
+
+/// Guards: an operation opens a relative path under the context's working directory, which is not
+/// the process's: an experiment file, a rules file and a results folder.
+/// Oracle: a directory that only the context names, which holds the three; the fixture experiment
+/// declares 2 cells and the mini-corpus 6 runs.
+/// Bite: a path opened as given finds nothing: the entry is skipped, or the call refused.
+#[tokio::test]
+async fn a_relative_path_is_read_under_the_working_directory_of_the_context() {
+    let home = tempfile::tempdir().expect("a directory");
+    let (corpus, rules) = mini_corpus();
+    put_experiment(&home.path().join("elsewhere.toml"));
+    fs::copy(rules, home.path().join("rules.toml")).expect("the rules copy");
+    std::os::unix::fs::symlink(corpus, home.path().join("results")).expect("a link");
+    let context = context(home.path(), &home.path().join("store"));
+
+    let outcome = ingest(&context, &["results".into()], Some(Path::new("rules.toml")))
+        .await
+        .expect("the rules file reads");
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    assert_eq!(outcome.record[0].runs, 6);
+
+    let record = list_experiments(&context, &["elsewhere.toml".into()])
+        .await
+        .expect("the operation");
+    assert!(
+        matches!(
+            record.experiments.as_slice(),
+            [ListedExperiment::Experiment { cells: 2, .. }]
+        ),
+        "{record:?}"
+    );
 }
