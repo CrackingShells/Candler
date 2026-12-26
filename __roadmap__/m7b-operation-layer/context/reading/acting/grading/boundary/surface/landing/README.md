@@ -15,7 +15,7 @@ The operation layer is on `main`, released.
 ## Status
 ```mermaid
 graph TD
-    land_operations[Land the operation layer]:::planned
+    land_operations[Land the operation layer]:::inprogress
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
     classDef planned    fill:#374151,color:#e5e7eb
@@ -26,7 +26,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `land_operations.md` | 📄 Leaf Task | ⬜ Planned |
+| `land_operations.md` | 📄 Leaf Task | 🔄 In Progress |
 
 ## Amendment Log
 | ID | Date | Source | Nodes Added | Rationale |
