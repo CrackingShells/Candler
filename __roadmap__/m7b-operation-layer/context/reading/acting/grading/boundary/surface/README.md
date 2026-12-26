@@ -15,7 +15,7 @@ The core exposes what a consumer needs.
 ## Status
 ```mermaid
 graph TD
-    public_surface[Public surface]:::planned
+    public_surface[Public surface]:::done
     landing[Landing]:::planned
     classDef done       fill:#166534,color:#bbf7d0
     classDef inprogress fill:#854d0e,color:#fef08a
@@ -27,7 +27,7 @@ graph TD
 ## Nodes
 | Node | Type | Status |
 |:-----|:-----|:-------|
-| `public_surface.md` | 📄 Leaf Task | ⬜ Planned |
+| `public_surface.md` | 📄 Leaf Task | ✅ Done |
 | `landing/` | 📁 Directory | ⬜ Planned |
 
 ## Amendment Log
