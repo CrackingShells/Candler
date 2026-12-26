@@ -23,8 +23,7 @@ impl Labels {
         Self(BTreeMap::new())
     }
 
-    /// Sets the label `key` to `value`, replacing an earlier value: how a consumer labels the image
-    /// a [`BuildRequest`] builds.
+    /// Sets the label `key` to `value`, replacing an earlier value.
     #[must_use]
     pub fn with(mut self, key: &str, value: &str) -> Self {
         self.0.insert(key.to_owned(), value.to_owned());
@@ -49,7 +48,7 @@ impl Labels {
 /// `candler-<first 12 hex digits of the job id>-net`, or its egress network
 /// `candler-<first 12 hex digits of the job id>-egress`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct NetworkName(String);
+pub(crate) struct NetworkName(String);
 
 impl NetworkName {
     /// The network of `job`.
@@ -131,15 +130,15 @@ impl NetworkName {
 
 /// The id of an image as docker reports it, `sha256:<hex>`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ImageId(pub String);
+pub(crate) struct ImageId(pub String);
 
 /// The digest of one layer of an image.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct LayerDigest(pub String);
+pub(crate) struct LayerDigest(pub String);
 
 /// What docker says about an image.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ImageInfo {
+pub(crate) struct ImageInfo {
     /// The image id.
     pub id: ImageId,
     /// The layers, base first.
@@ -158,7 +157,7 @@ impl ImageInfo {
 
 /// An image a run may start containers from, and the version of the harness inside it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ImageRef {
+pub(crate) struct ImageRef {
     /// The image id.
     pub id: ImageId,
     /// The version the harness's version probe reports inside the image, when it has been read.
@@ -214,7 +213,7 @@ pub struct ContainerSweep {
 /// maps onto it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum SweepScope {
+pub(crate) enum SweepScope {
     /// The containers of one run.
     Run(RunKey),
     /// The containers of the job that is running.
@@ -237,7 +236,7 @@ impl SweepScope {
 
 /// The state block of an inspected container.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InspectState {
+pub(crate) struct InspectState {
     /// The docker status word.
     pub status: String,
     /// Whether the container is running.
@@ -276,7 +275,7 @@ impl InspectState {
 
 /// What `docker inspect` says about a container.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Inspect {
+pub(crate) struct Inspect {
     /// The container id.
     pub id: ContainerId,
     /// The id of the image the container runs.
@@ -311,7 +310,7 @@ impl Inspect {
 
 /// What `docker network inspect` says about a network.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NetworkInfo {
+pub(crate) struct NetworkInfo {
     /// The network name.
     pub name: NetworkName,
     /// Whether the network is internal.
@@ -322,7 +321,7 @@ pub struct NetworkInfo {
 
 /// A label selector for `docker ps` and `docker network ls`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LabelSel {
+pub(crate) struct LabelSel {
     /// The label key.
     pub key: String,
     /// The value it must have.
@@ -331,7 +330,7 @@ pub struct LabelSel {
 
 /// A request to build an image.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BuildRequest {
+pub(crate) struct BuildRequest {
     /// The build context directory.
     pub context: PathBuf,
     /// The tag the built image gets (`docker build -t`).
@@ -344,7 +343,7 @@ pub struct BuildRequest {
 
 /// The resource limits of a container.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Limits {
+pub(crate) struct Limits {
     /// The process limit.
     pub pids_limit: u32,
     /// The memory limit, in docker's own notation.
@@ -356,9 +355,10 @@ pub struct Limits {
 /// Which user the container runs as.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum UserSpec {
+pub(crate) enum UserSpec {
     /// The image's own user.
     Engine,
+    #[cfg_attr(not(test), expect(dead_code, reason = "only test builds construct it"))]
     /// The host user and group.
     Host {
         /// The user id.
@@ -370,7 +370,7 @@ pub enum UserSpec {
 
 /// What a run's container is made of, decided before it starts.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ContainerPlan {
+pub(crate) struct ContainerPlan {
     /// The image to start from.
     pub image: ImageRef,
     /// The labels the container gets.
@@ -416,7 +416,7 @@ pub struct ContainerPlan {
 
 /// What a run's container left behind: its final inspect, and what destroying it did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ContainerOutcome {
+pub(crate) struct ContainerOutcome {
     /// The inspect taken before the container was destroyed, when it could be taken.
     pub inspect: Option<Inspect>,
     /// What the destroy did.
@@ -425,7 +425,7 @@ pub struct ContainerOutcome {
 
 /// A running gateway: its container, where the agent reaches it and the token the agent sends.
 #[derive(Clone, PartialEq, Eq)]
-pub struct GatewayHandle {
+pub(crate) struct GatewayHandle {
     /// The gateway's container.
     pub container: ContainerRef,
     /// The base url the agent's container uses.

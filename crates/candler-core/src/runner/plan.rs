@@ -107,7 +107,6 @@ pub enum PlanMode {
 /// another digest than the fresh one, the group's lock is held with it and released with it.
 #[derive(Debug)]
 pub struct ExperimentLock {
-    path: PathBuf,
     // The descriptor holds the lock; dropping it releases it.
     _file: File,
     // The descriptor of the stored group's lock file, when the plan resumes such a group.
@@ -122,12 +121,6 @@ impl ExperimentLock {
             ..self
         }
     }
-
-    /// The lock file's path.
-    #[must_use]
-    pub fn path<'a>(&'a self) -> &'a Path {
-        self.path.as_path()
-    }
 }
 
 /// What planning decided.
@@ -136,6 +129,10 @@ pub struct PlanOutcome {
     /// The runs to start.
     pub plans: Vec<RunPlan>,
     /// The runs that were already sealed and are skipped.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read by the guards of the plan")
+    )]
     pub sealed: Vec<RunKey>,
     /// The experiment lock, held under [`PlanMode::Hold`] and `None` under [`PlanMode::Check`].
     pub lock: Option<ExperimentLock>,
@@ -362,7 +359,6 @@ fn lock_error(path: &Path, error: impl std::fmt::Display) -> PlanError {
 fn take_lock(path: &Path) -> Result<ExperimentLock, PlanError> {
     let file = lock_file(path)?;
     Ok(ExperimentLock {
-        path: path.to_path_buf(),
         _file: file,
         _group: None,
     })

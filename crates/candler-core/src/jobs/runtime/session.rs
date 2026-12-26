@@ -81,6 +81,10 @@ pub(crate) fn detach_session() -> Result<(), RuntimeError> {
 ///
 /// # Errors
 /// [`RuntimeError::Session`] when the system refuses.
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(clippy::unnecessary_wraps, reason = "Linux can refuse")
+)]
 pub fn become_subreaper() -> Result<(), RuntimeError> {
     #[cfg(target_os = "linux")]
     {

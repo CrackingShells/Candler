@@ -2,12 +2,12 @@
 
 pub mod egress;
 pub mod env;
-pub mod gateway;
+pub(crate) mod gateway;
 pub mod ground_truth;
-pub mod identity;
-pub mod image;
+pub(crate) mod identity;
+pub(crate) mod image;
 pub mod reference_pin;
-pub mod secrets;
+pub(crate) mod secrets;
 pub mod session;
 
 use std::sync::Arc;
@@ -20,12 +20,9 @@ use self::session::SessionModeStep;
 use super::preflight::{ResolveError, Resolver};
 use super::reference::PinStore;
 use crate::isolation::image::ImageService;
-use crate::supervise::Supervisor;
 
 /// What the image and harness steps need from the outside.
-pub struct ExecutionServices {
-    /// The supervisor that runs the version probes.
-    pub supervisor: Arc<Supervisor>,
+pub(crate) struct ExecutionServices {
     /// The plan's pins: one store, shared by every step that pins or reads a reference. The
     /// ground-truth step handed to [`register_execution_steps`] is made over the same store.
     pub pins: Arc<PinStore>,
@@ -69,7 +66,7 @@ pub(crate) fn register_reference_steps(
 ///
 /// # Errors
 /// [`ResolveError`] when a step name is already registered, or a step name is malformed.
-pub fn register_execution_steps(
+pub(crate) fn register_execution_steps(
     resolver: Resolver,
     services: &ExecutionServices,
     ground_truth: ground_truth::GroundTruthStep,

@@ -41,7 +41,7 @@ pub fn is_setting(path: &FieldPath) -> bool {
 /// ([`is_setting`]), a path a row of the table names, or an ancestor of one; a path below a typed
 /// root is refused on its own terms by another check.
 #[must_use]
-pub fn is_known_path(path: &candler_schemas::primitives::FieldPath) -> bool {
+pub(crate) fn is_known_path(path: &candler_schemas::primitives::FieldPath) -> bool {
     is_setting(path) || super::paths::reaches(path)
 }
 

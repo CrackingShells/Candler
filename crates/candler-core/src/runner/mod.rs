@@ -1,15 +1,15 @@
 //! Running one cell: planning the runs of a job, executing a run in its container and collecting
 //! the evidence the run leaves.
 //!
-//! A [`Runtime`] holds everything a run needs; the job supervisor builds one and hands a clone of
+//! A `Runtime` holds everything a run needs; the job supervisor builds one and hands a clone of
 //! its parts to each run.
 
 pub mod evidence;
-pub mod exec;
+pub(crate) mod exec;
 pub mod harnesses;
 mod order;
-pub mod plan;
-pub mod references;
+pub(crate) mod plan;
+pub(crate) mod references;
 pub(crate) mod refusal;
 
 use std::collections::BTreeMap;
@@ -45,7 +45,7 @@ pub(crate) use self::order::{run_order, seed_of};
 use self::plan::CellId;
 
 /// What a run needs from the job around it.
-pub struct Runtime {
+pub(crate) struct Runtime {
     /// The supervisor that spawns and stops the run's children.
     pub(crate) supervisor: Arc<Supervisor>,
     /// The store the run is written to.
@@ -97,7 +97,7 @@ pub(crate) struct JobGateway {
 
 /// Tokens and cost a run spent.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Usage {
+pub(crate) struct Usage {
     /// The tokens spent.
     pub tokens: u64,
     /// The cost in US dollars.
@@ -107,7 +107,7 @@ pub struct Usage {
 /// How a run came out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum RunStatus {
+pub(crate) enum RunStatus {
     /// The run finished and is measured.
     Measured,
     /// The run is invalid.
@@ -116,7 +116,7 @@ pub enum RunStatus {
 
 /// What a run did.
 #[derive(Debug, Clone, PartialEq)]
-pub struct RunOutcome {
+pub(crate) struct RunOutcome {
     /// The run.
     pub key: RunKey,
     /// Whether the run is measured or invalid.

@@ -184,7 +184,6 @@ async fn a_directory_as_it_stands_and_a_set_value_are_pinned() {
 async fn production(values: Vec<(&str, Value)>, cwd: &Path) -> Result<Resolution, ResolveError> {
     let pins = Arc::new(PinStore::new(supervisor()));
     let services = ExecutionServices {
-        supervisor: supervisor(),
         pins: Arc::clone(&pins),
         images: Arc::new(Recorder(Arc::default())),
         harness_supported: semver::VersionReq::STAR,

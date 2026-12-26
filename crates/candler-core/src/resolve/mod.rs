@@ -7,7 +7,7 @@ pub(crate) mod foreground;
 pub mod layers;
 pub mod paths;
 pub mod preflight;
-pub mod reference;
+pub(crate) mod reference;
 pub(crate) mod refusal;
 #[cfg(unix)]
 pub mod steps;

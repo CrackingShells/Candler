@@ -443,7 +443,7 @@ that finds none refuses, naming the three ways to give one.
 **Terminals.** `watch` prints event records by default, and `--live` draws progress.
 Colour is on only when stdout is a terminal and `NO_COLOR` is unset; there is no `--no-color`. The
 `candler-core` embeds the Docker build contexts (`crates/candler-core/assets/docker`) with
-`include_bytes!` and `isolation::assets::build_contexts` writes them below the store root, in a
+`include_bytes!` and a run writes them below the store root, in a
 directory keyed by their digest, so the binary and a library user run from any directory.
 
 Every data verb prints its record as JSON on stdout, and a refusal prints one `refusal/1` record

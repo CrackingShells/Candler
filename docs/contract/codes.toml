@@ -633,6 +633,7 @@ variant = "Upstream"
 side = "environment"
 enum = "ImageError"
 variant = "Unavailable"
+lifted = "An image that cannot be built is refused as `isolation.image_build_failed`."
 
 [isolation."isolation.image_build_failed"]
 side = "environment"

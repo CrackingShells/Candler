@@ -5,7 +5,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use crate::support::pins::layers;
 use candler_core::resolve::config::{Config, ConfigEnv, ConfigError, UserConfig};
 use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput, is_setting};
 use candler_core::resolve::preflight::{
@@ -771,4 +770,9 @@ fn reserved_env_names_are_refused() {
         vec![(fp("env"), table(&[("TOOL_MODE", "x")]))],
     ));
     assert!(layers(&config, allowed).is_ok());
+}
+
+/// Resolves `input` over `config` with no preflight step.
+fn layers(config: &Config, input: ResolveInput) -> Result<Resolution, ResolveError> {
+    futures::executor::block_on(Resolver::new(Arc::new(config.clone())).resolve(input))
 }
