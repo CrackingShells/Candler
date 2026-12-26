@@ -155,8 +155,6 @@ pub enum GatewaySignal {
     UpstreamStatus(u16),
     /// The upstream could not be reached.
     Unreachable,
-    /// The gateway's own probe failed.
-    ProbeFailed,
 }
 
 /// Writes a job's container record, `children/container-<cid12>.json`. The job directory

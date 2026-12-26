@@ -14,13 +14,16 @@ use candler_schemas::primitives::{ContainerId, JobId};
 use candler_schemas::process::{CHILD_RECORD_SCHEMA, ChildRecord};
 use serde_json::Value;
 
-use super::lost;
 use super::view::{ChildEntry, JobView, JobViewError};
 use crate::isolation::gateway::ChildRecorder;
 use crate::store::layout::StoreLayout;
 
 /// The file that holds the job's [`JobRecord`].
-const RECORD_FILE: &str = "job.json";
+pub(super) const RECORD_FILE: &str = "job.json";
+/// The file the supervisor's output goes to.
+pub(crate) const LOG_FILE: &str = "supervisor.log";
+/// How many of the last lines of [`LOG_FILE`] [`JobDir::log_lines`] gives.
+const LOG_LINES: usize = 5;
 /// The directory of the records of the processes and containers the job started.
 const CHILDREN_DIR: &str = "children";
 /// The directory of the records of the control calls the job made.
@@ -197,6 +200,19 @@ impl JobDir {
     #[must_use]
     pub fn path<'a>(&'a self) -> &'a Path {
         self.path.as_path()
+    }
+
+    /// The last lines of the supervisor's log, on one line, if it holds any.
+    #[must_use]
+    pub(crate) fn log_lines(&self) -> Option<String> {
+        let text = fs::read_to_string(self.path.join(LOG_FILE)).unwrap_or_default();
+        let lines: Vec<&str> = text
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .collect();
+        let from = lines.len().saturating_sub(LOG_LINES);
+        let kept = lines.get(from..).unwrap_or_default();
+        (!kept.is_empty()).then(|| kept.join("; "))
     }
 
     /// The directory of the process and container records, which a supervisor takes as its
@@ -397,28 +413,5 @@ impl JobView for JobDir {
             )
             | None => None,
         })
-    }
-
-    fn is_lost(&self, job: &JobId) -> Result<bool, JobViewError> {
-        let read = |e: JobError| JobViewError::Read {
-            detail: e.to_string(),
-        };
-        let other;
-        let dir = if job == &self.job {
-            self
-        } else {
-            // The directories of the jobs of a store sit side by side.
-            let Some(path) = self.path.parent().map(|jobs| jobs.join(job.as_str()))
-            // BORROW: explicit .as_str() instead of Deref coercion
-            else {
-                return Ok(false);
-            };
-            if !path.is_dir() {
-                return Ok(false);
-            }
-            other = Self::new(job.clone(), path); // BORROW: the directory owns its job id
-            &other
-        };
-        Ok(lost::classify(dir).map_err(read)? == lost::JobLiveness::Lost)
     }
 }

@@ -326,11 +326,11 @@ mod tests {
     use candler_schemas::primitives::RunKey;
 
     use super::*;
+    use crate::supervise::Discard;
     use crate::supervise::EventSink;
-    use crate::test_support::events::Silent;
 
     fn supervisor() -> Supervisor {
-        Supervisor::new(Arc::new(Silent))
+        Supervisor::new(Arc::new(Discard))
     }
 
     /// A repository with one commit holding `dir/a.txt` of `size` bytes.

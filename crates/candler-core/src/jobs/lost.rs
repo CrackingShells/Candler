@@ -13,9 +13,10 @@ use candler_schemas::process::ExitStatus;
 use candler_schemas::trace::EndedBy;
 use futures::future::BoxFuture;
 
-use super::dir::{JobDir, JobError};
-use super::events::{JobEvents, TailPos};
+use super::dir::{JobDir, JobError, RECORD_FILE};
+use super::events::{JobEvents, Progress, TailPos};
 use super::lock::{JobLock, LockState};
+use super::runtime::detach::START_DEADLINE;
 use super::view::{ChildEntry, JobView};
 use crate::isolation::container::guard::LostProof;
 use crate::isolation::container::sweeper::{ContainerSweeper, SweepError};
@@ -53,7 +54,7 @@ pub(crate) fn find_end(dir: &JobDir) -> Result<Option<JobEnd>, JobError> {
 ///
 /// # Errors
 /// [`JobError`] when the log cannot be read.
-pub fn has_started(dir: &JobDir) -> Result<bool, JobError> {
+pub(crate) fn has_started(dir: &JobDir) -> Result<bool, JobError> {
     let events = JobEvents::open(dir)?;
     let tail = events.tail(TailPos(0))?;
     Ok(tail
@@ -77,13 +78,57 @@ pub fn classify(dir: &JobDir) -> Result<JobLiveness, JobError> {
     })
 }
 
+impl JobLiveness {
+    /// The words for the state: `running`, `ended (<reason>)` or `lost`.
+    #[must_use]
+    pub fn word(self) -> String {
+        let end = match self {
+            Self::Running => return String::from("running"),
+            Self::Lost => return String::from("lost"),
+            Self::Ended(end) => end,
+        };
+        let reason = match end {
+            JobEnd::Completed => "completed",
+            JobEnd::BudgetStop => "budget_stop",
+            JobEnd::Killed => "killed",
+            JobEnd::Failed => "failed",
+            _ => "unknown",
+        };
+        format!("ended ({reason})")
+    }
+}
+
+/// Whether the job of `dir` is younger than the launcher's wait for its supervisor and has not
+/// logged `job.started`: the launcher may still be waiting, so nothing touches the job.
+pub(crate) fn is_starting(dir: &JobDir) -> bool {
+    let young = std::fs::metadata(dir.path().join(RECORD_FILE))
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|made| made.elapsed().ok())
+        .is_some_and(|age| age < START_DEADLINE);
+    young && matches!(has_started(dir), Ok(false))
+}
+
+/// The state of the job of `dir`, worded, without recovering a lost one. A job whose supervisor
+/// has not created its lock is `starting`: probing would create the lock, and reading a state
+/// writes nothing.
+///
+/// # Errors
+/// [`JobError`] when the lock cannot be probed or the log cannot be read.
+pub(crate) fn state_word(dir: &JobDir) -> Result<String, JobError> {
+    if !dir.path().join("lock").exists() {
+        return Ok(String::from("starting"));
+    }
+    Ok(classify(dir)?.word())
+}
+
 /// How long a recovery waits after the first signal before it escalates.
 const GRACE: Duration = Duration::from_secs(10);
 
 /// What a recovery found the job to be.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum RecoverOutcome {
+pub(crate) enum RecoverOutcome {
     /// The job was lost and has been recovered.
     #[default]
     Recovered,
@@ -101,7 +146,7 @@ pub enum RecoverOutcome {
 
 /// What a recovery did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RecoverReport {
+pub(crate) struct RecoverReport {
     /// How many processes it ended.
     pub processes: u32,
     /// How many containers it destroyed.
@@ -152,10 +197,30 @@ impl RecoverReport {
     }
 }
 
+/// What a recovery left, as the text a row or a message shows, and whether it is a failure.
+#[must_use]
+pub(crate) fn describe_recovery(report: &RecoverReport) -> (String, bool) {
+    match report.outcome {
+        RecoverOutcome::Incomplete => (
+            format!(
+                "lost: recovery incomplete: {} refused, sweep complete: {}",
+                report.refused.len(),
+                !report.unknown
+            ),
+            true,
+        ),
+        RecoverOutcome::Starting => (String::from("starting"), false),
+        RecoverOutcome::Recovered | RecoverOutcome::AlreadyEnded | RecoverOutcome::NotLost => {
+            (JobLiveness::Ended(JobEnd::Failed).word(), false)
+        }
+    }
+}
+
 /// Why a recovery failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
-pub enum RecoverError {
+pub(crate) enum RecoverError {
+    #[expect(dead_code, reason = "the refusal catalogue holds its internal row")]
     /// Recovery is not implemented.
     #[error("recovery is not available: {detail}")]
     Unavailable {
@@ -358,14 +423,8 @@ fn seal_runs(
     report: &mut RecoverReport,
 ) -> Result<(), RecoverError> {
     let store = store_of(dir)?;
-    let mut ended = BTreeSet::new();
-    for envelope in &events.tail(TailPos(0))?.events {
-        if let (Some(run), EventPayload::RunEnded { .. } | EventPayload::RunFailed { .. }) =
-            (envelope.run(), envelope.event())
-        {
-            ended.insert(run.clone()); // BORROW: the set owns its keys
-        }
-    }
+    let mut progress = Progress::default();
+    progress.extend(&events.tail(TailPos(0))?.events);
     for entry in store.runs()? {
         let Ok(manifest) = store.read_manifest(&entry.key) else {
             report.unreadable.push(store.layout().manifest(&entry.key));
@@ -383,7 +442,7 @@ fn seal_runs(
             report.runs_sealed += 1;
             payload = Some(EventPayload::run_ended(EndedBy::Interrupted, None));
         }
-        if ended.contains(&entry.key) {
+        if progress.ended().contains(&entry.key) {
             continue;
         }
         let payload = payload.unwrap_or_else(|| sealed_end(&manifest));

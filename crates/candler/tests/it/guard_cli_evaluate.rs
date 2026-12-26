@@ -5,15 +5,15 @@
 #![cfg(unix)]
 use candler_test_std::lock::is_held;
 use candler_test_std::start::{Start, of};
-use candler_test_std::wait::{poll, until};
+use candler_test_std::wait::{HANG, poll, until};
 
 use crate::support::cli_run;
 use crate::support::seam;
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::os::unix::fs::symlink;
-use std::os::unix::process::CommandExt as _;
+use std::os::unix::fs::{PermissionsExt as _, symlink};
+use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -23,6 +23,7 @@ use candler_core::jobs::events::{JobEvents, TailPos};
 use candler_core::jobs::runtime::TEARDOWN_BOUND;
 use candler_core::store::layout::StoreLayout;
 use candler_schemas::execution::{EventPayload, JobEnd};
+use candler_schemas::listing::{JobStarted, KillReport, KillRow};
 use candler_schemas::primitives::{JobId, RunKey};
 use serde_json::{Value, json};
 
@@ -44,7 +45,7 @@ fn helper() -> PathBuf {
 
 /// The directory of the `pool` plug-in below the world: its manifest, built from the engine
 /// fixture's template, and a link to the helper's project.
-fn pool_plugin(world: &World) -> PathBuf {
+pub(crate) fn pool_plugin(world: &World) -> PathBuf {
     let dir = world.root.join("plugin");
     fs::create_dir_all(&dir).unwrap();
     symlink(helper(), dir.join("env")).unwrap();
@@ -64,7 +65,7 @@ fn pool_plugin(world: &World) -> PathBuf {
 
 /// The fixture suite `name` with every `(token, text)` of `fills` replaced, written below the
 /// world; returns its path.
-fn suite_of(world: &World, name: &str, fills: &[(&str, String)]) -> PathBuf {
+pub(crate) fn suite_of(world: &World, name: &str, fills: &[(&str, String)]) -> PathBuf {
     let mut text = fs::read_to_string(engine_fixtures().join(name)).unwrap();
     for (token, fill) in fills {
         text = text.replace(token, fill);
@@ -78,7 +79,7 @@ fn suite_of(world: &World, name: &str, fills: &[(&str, String)]) -> PathBuf {
 
 /// A project directory below the world, with a `candler.toml` that lists `dirs` as the plug-in
 /// directories, as written; returns it.
-fn project(world: &World, name: &str, dirs: &[&str]) -> PathBuf {
+pub(crate) fn project(world: &World, name: &str, dirs: &[&str]) -> PathBuf {
     let dir = world.root.join(name);
     fs::create_dir_all(&dir).unwrap();
     let listed: Vec<String> = dirs.iter().map(|dir| format!("\"{dir}\"")).collect();
@@ -99,7 +100,7 @@ fn user_config(world: &World, text: &str) {
 
 /// A `candler` command over the world's store, run from `cwd`, with the environment of the world
 /// and nothing else of the caller's but the path to the interpreter's tools.
-fn candler(world: &World, cwd: &Path) -> Command {
+pub(crate) fn candler(world: &World, cwd: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_candler"));
     command
         .arg("--store")
@@ -115,7 +116,7 @@ fn candler(world: &World, cwd: &Path) -> Command {
 
 /// Runs a world up to a sealed run: the plug-in's environment built, one `candler run` finished.
 /// Returns the world and the id of the run job.
-fn sealed_world() -> (World, JobId) {
+pub(crate) fn sealed_world() -> (World, JobId) {
     let world = world();
     sync_environment(&world);
     let launched = world.launch();
@@ -343,8 +344,8 @@ fn e4_evaluate_with_no_plugin_option_grades_exactly_the_runs_just_run() {
 }
 
 /// Guards: E1 (the binary half) — `evaluate` prints the job's id on stderr and its report on
-/// stdout. The first line of stderr is a job id, stdout holds one JSON document with the four
-/// keys of the report and nothing else, the job's log holds one `evaluation.outcome` per record
+/// stdout. The first line of stderr is a job id, stdout holds one JSON document with the keys
+/// of `evaluate-report/1` and nothing else, the job's log holds one `evaluation.outcome` per record
 /// the store's outcome files hold and ends in `job.ended` with `completed`, and `candler ps`
 /// shows the job `ended (completed)`.
 ///
@@ -379,8 +380,17 @@ fn e1_evaluate_prints_the_job_id_on_stderr_and_the_report_on_stdout() {
     keys.sort_unstable();
     assert_eq!(
         keys,
-        ["counts", "failed_requests", "outcome_files", "request_ids"]
+        [
+            "counts",
+            "failed_requests",
+            "job",
+            "outcome_files",
+            "request_ids",
+            "schema"
+        ]
     );
+    assert_eq!(report["schema"], "evaluate-report/1");
+    assert_eq!(report["job"], id.to_string());
 
     let records: usize = outcome_files(&world)
         .iter()
@@ -435,44 +445,37 @@ fn evaluator_gone(pid: u32, start: &Start) -> bool {
     })
 }
 
+/// Sends `signal`, as the command-line `kill` names it, to `pid`.
+fn send(signal: &str, pid: u32) -> bool {
+    Command::new("kill")
+        .args([signal, &pid.to_string()])
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
 /// Sends SIGINT to `pid`, a process the test spawned and has not waited for, so that its id still
 /// names it: the command-line `kill` does what a Ctrl-C on the terminal does.
 fn interrupt(pid: u32) {
-    let sent = Command::new("kill")
-        .args(["-INT", &pid.to_string()])
-        .status()
-        .unwrap();
-    assert!(sent.success(), "SIGINT was sent to {pid}");
+    assert!(send("-INT", pid), "SIGINT was sent to {pid}");
 }
 
-/// Guards: E1 (the binary half) — Ctrl-C on the waiting `evaluate` stops the job through the
-/// guarded `kill` path and leaves it `killed`, with no process of it alive. The `interval` kind
-/// of the `pool` plug-in sleeps 60 seconds, so a request is in flight; the test starts
-/// `evaluate` as a child it owns, waits for the plug-in's `start` line, and sends SIGINT to the
-/// child as a terminal does.
-///
-/// Oracle: the command's exit status (2) within `TEARDOWN_BOUND`, its message (`cancelled`), the
-/// job's one `job.ended` (`killed`), the job's lock (free), and the evaluator's pid
-/// from the plug-in's own file, whose start time is no longer the one it had.
-///
-/// Bite: the job left running when the command exits (the lock stays held and no `job.ended` is
-/// written).
-#[test]
-fn e1_ctrl_c_ends_the_evaluate_job_killed() {
-    let (world, _) = sealed_world();
-    pool_plugin(&world);
+/// Starts `evaluate` over a suite whose request is in flight for 60 seconds, as a child the test
+/// owns, and returns once the plug-in wrote its `start` line: the child, the file of its standard
+/// error, and the evaluator's process id.
+fn evaluate_in_flight(world: &World) -> (std::process::Child, PathBuf, u32) {
+    pool_plugin(world);
     let marks = world.root.join("interval.log");
     let suite = suite_of(
-        &world,
+        world,
         "suite_pool_interval.toml",
         &[
             ("@FILE@", marks.display().to_string()),
             ("@SLEEP@", "60".to_owned()),
         ],
     );
-    let project = project(&world, "project", &["../plugin"]);
+    let project = project(world, "project", &["../plugin"]);
     let err_path = world.work.join("evaluate.err");
-    let mut child = candler(&world, &project)
+    let mut child = candler(world, &project)
         .arg("evaluate")
         .arg(&suite)
         .process_group(0)
@@ -496,7 +499,27 @@ fn e1_ctrl_c_ends_the_evaluate_job_killed() {
         .unwrap()
         .parse()
         .unwrap();
+    (child, err_path, evaluator)
+}
+
+/// Guards: E1 (the binary half) — Ctrl-C on the waiting `evaluate` stops the job through the
+/// guarded `kill` path and leaves it `killed`, with no process of it alive. The `interval` kind
+/// of the `pool` plug-in sleeps 60 seconds, so a request is in flight; the test starts
+/// `evaluate` as a child it owns, waits for the plug-in's `start` line, and sends SIGINT to the
+/// child as a terminal does.
+///
+/// Oracle: the command's exit status (2) within `TEARDOWN_BOUND`, its message (`cancelled`), the
+/// job's one `job.ended` (`killed`), the job's lock (free), and the evaluator's pid
+/// from the plug-in's own file, whose start time is no longer the one it had.
+///
+/// Bite: the job left running when the command exits (the lock stays held and no `job.ended` is
+/// written).
+#[test]
+fn e1_ctrl_c_ends_the_evaluate_job_killed() {
+    let (world, _) = sealed_world();
+    let (mut child, err_path, evaluator) = evaluate_in_flight(&world);
     let evaluator_start = of(evaluator);
+    let err = fs::read_to_string(&err_path).unwrap();
     let job: JobId = err.lines().next().unwrap().parse().unwrap();
     let dir = JobDir::open(&StoreLayout::new(&world.store()), &job).unwrap();
     assert!(is_held(dir.path()), "the job is running");
@@ -535,6 +558,43 @@ fn e1_ctrl_c_ends_the_evaluate_job_killed() {
         Duration::from_secs(30),
         || evaluator_gone(evaluator, &evaluator_start),
     );
+    world.remove();
+}
+
+/// Guards: E1 (the binary half) — `candler kill` on a job whose supervisor is alive stops it,
+/// prints its `kill-report/1`, and leaves no process of it.
+///
+/// Oracle: the report's one row written here, both exit statuses, the job's lock (free) and the
+/// evaluator's pid from the plug-in's own file.
+///
+/// Bite: `kill` reporting a live job as anything but stopped `killed`, or leaving it running.
+#[test]
+fn e1_kill_stops_a_live_evaluate_job_and_reports_it() {
+    let (world, _) = sealed_world();
+    let (mut child, err_path, evaluator) = evaluate_in_flight(&world);
+    let evaluator_start = of(evaluator);
+    let err = fs::read_to_string(&err_path).unwrap();
+    let job: JobId = err.lines().next().unwrap().parse().unwrap();
+    let dir = JobDir::open(&StoreLayout::new(&world.store()), &job).unwrap();
+    assert!(is_held(dir.path()), "the job is running");
+
+    let out = candler(&world, &world.work)
+        .args(["kill", job.as_str(), "-y", "--store"])
+        .arg(world.store())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", stderr_of(&out));
+    let report: KillReport = serde_json::from_slice(&out.stdout).unwrap();
+    let stopped = KillRow::Stopped {
+        id: job.as_str().to_owned(),
+        end: JobEnd::Killed,
+    };
+    assert_eq!(report.jobs, [stopped]);
+    assert!(!is_held(dir.path()), "the lock is free");
+    assert_eq!(child.wait().unwrap().code(), Some(2), "the waiting command");
+    until("the evaluator to be gone", Duration::from_secs(30), || {
+        evaluator_gone(evaluator, &evaluator_start)
+    });
     world.remove();
 }
 
@@ -592,22 +652,23 @@ fn sentinel_value() -> String {
     )
 }
 
-/// A plug-in of one kind that reports the value of `CANDLER_TEST_SENTINEL` in its evidence, set up
-/// beside `world` with a link to the helper's project. Returns the plug-in's directory and a suite
-/// that asks it once.
-fn env_plugin(world: &World) -> (PathBuf, PathBuf) {
+/// A plug-in of one kind, set up beside `world` with a link to the helper's project, and a suite
+/// that asks it once. `body` is the indented Python body of the kind's `check`, which has `os` in
+/// scope. Returns the plug-in's directory and the suite.
+fn one_kind_plugin(world: &World, body: &str) -> (PathBuf, PathBuf) {
     let dir = world.root.join("env-plugin");
     let kinds = dir.join("kinds");
     fs::create_dir_all(&kinds).unwrap();
     symlink(helper(), dir.join("env")).unwrap();
     fs::write(
         kinds.join("env_kind.py"),
-        "import os\n\nNAME = \"seam\"\nVERSION = \"0.1.0\"\n\
-         KIND_SPECS = {\"check\": {\"params_schema\": {\"type\": \"object\", \
-         \"additionalProperties\": False}}}\n\n\n\
-         def check(params, context, prior):\n    value = os.environ.get(\"CANDLER_TEST_SENTINEL\", \"unset\")\n    \
-         return {\"status\": \"pass\", \"evidence\": [{\"note\": value}]}\n\n\n\
-         KINDS = {\"check\": check}\n",
+        format!(
+            "import os\n\nNAME = \"seam\"\nVERSION = \"0.1.0\"\n\
+             KIND_SPECS = {{\"check\": {{\"params_schema\": {{\"type\": \"object\", \
+             \"additionalProperties\": False}}}}}}\n\n\n\
+             def check(params, context, prior):\n{body}\n\n\
+             KINDS = {{\"check\": check}}\n"
+        ),
     )
     .unwrap();
     fs::write(
@@ -644,7 +705,11 @@ fn env_plugin(world: &World) -> (PathBuf, PathBuf) {
 #[test]
 fn e5_a_variable_planted_in_the_caller_reaches_the_evaluator() {
     let (world, _) = sealed_world();
-    let (plugin, suite) = env_plugin(&world);
+    let (plugin, suite) = one_kind_plugin(
+        &world,
+        "    value = os.environ.get(\"CANDLER_TEST_SENTINEL\", \"unset\")\n    \
+         return {\"status\": \"pass\", \"evidence\": [{\"note\": value}]}",
+    );
     let project = project(&world, "project", &[plugin.to_str().unwrap()]);
     let value = sentinel_value();
     let out = candler(&world, &project)
@@ -722,10 +787,9 @@ fn e5_a_variable_planted_in_the_caller_does_not_reach_a_run_job() {
         .output()
         .unwrap();
     assert!(launched.status.success(), "{}", stderr_of(&launched));
-    let id: JobId = String::from_utf8_lossy(&launched.stdout)
-        .trim()
-        .parse()
-        .unwrap();
+    let id = serde_json::from_slice::<JobStarted>(&launched.stdout)
+        .unwrap()
+        .job;
     let mut seen_supervisor = false;
     let ended = poll(JOB_LIMIT, || {
         for environment in supervisor_environments() {
@@ -797,6 +861,100 @@ fn e5_the_callers_environment_is_written_nowhere() {
         Vec::<String>::new(),
         "the variable is in a file of the store"
     );
+    world.remove();
+}
+
+/// A process that may have been stopped, continued when this goes, so that no failed test leaves
+/// it stopped.
+struct Continued(u32);
+
+impl Drop for Continued {
+    fn drop(&mut self) {
+        send("-CONT", self.0);
+    }
+}
+
+/// Guards: E1 (the binary half) — a second Ctrl-C ends `evaluate` while the first one's stop is
+/// still under way, and the job is left being stopped. The evaluator stops the job's supervisor
+/// (SIGSTOP) when the stop reaches it, so the job cannot end until the test continues the
+/// supervisor.
+///
+/// Oracle: the command's exit status and message; while the supervisor is stopped, the job's lock
+/// (held) and log (no `job.ended`); after it is continued, the job's one `job.ended` (`killed`).
+///
+/// Bite: the second Ctrl-C not raced against the stop (the command does not end while the stop
+/// waits on the stopped supervisor).
+#[test]
+fn e1_a_second_ctrl_c_ends_the_command_and_leaves_the_job_being_stopped() {
+    let (world, _) = sealed_world();
+    let marks = world.root.join("marks");
+    fs::create_dir_all(&marks).unwrap();
+    // The loop also ends when the directory goes, so a failed test leaves no process behind.
+    let body = format!(
+        "    import signal, time\n\
+         \x20   def stopped(*_):\n\
+         \x20       os.kill(int(open({marks:?} + \"/supervisor\").read()), signal.SIGSTOP)\n\
+         \x20       open({marks:?} + \"/stopping\", \"w\").close()\n\
+         \x20   signal.signal(signal.SIGTERM, stopped)\n\
+         \x20   open({marks:?} + \"/started\", \"w\").close()\n\
+         \x20   while os.path.isdir({marks:?}):\n\
+         \x20       time.sleep(0.05)\n\
+         \x20   return {{\"status\": \"pass\"}}"
+    );
+    let (plugin, suite) = one_kind_plugin(&world, &body);
+    let project = project(&world, "project", &[plugin.to_str().unwrap()]);
+    let err_path = world.work.join("evaluate.err");
+    let mut child = candler(&world, &project)
+        .arg("evaluate")
+        .arg(&suite)
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(&err_path).unwrap())
+        .spawn()
+        .unwrap();
+    until("the request to be in flight", JOB_LIMIT, || {
+        marks.join("started").exists() || child.try_wait().unwrap().is_some()
+    });
+    let err = fs::read_to_string(&err_path).unwrap();
+    assert!(child.try_wait().unwrap().is_none(), "{err}");
+    let job: JobId = err.lines().next().unwrap().parse().unwrap();
+    let dir = JobDir::open(&StoreLayout::new(&world.store()), &job).unwrap();
+    let supervisor = dir.record().unwrap().supervisor().pid();
+    fs::write(marks.join("supervisor"), supervisor.to_string()).unwrap();
+    let continued = Continued(supervisor);
+
+    interrupt(child.id());
+    until("the stop to reach the evaluator", HANG, || {
+        marks.join("stopping").exists()
+    });
+    interrupt(child.id());
+    let mut status = None;
+    until("the command to end", HANG, || {
+        status = child.try_wait().unwrap();
+        status.is_some()
+    });
+    let err = fs::read_to_string(&err_path).unwrap();
+    assert_eq!(status.and_then(|status| status.code()), Some(2), "{err}");
+    assert!(err.contains("interrupted again"), "{err}");
+    assert!(is_held(dir.path()), "the supervisor still holds the job");
+    let ends = || -> Vec<JobEnd> {
+        events_of(&world, &job)
+            .into_iter()
+            .filter_map(|event| {
+                if let EventPayload::JobEnded { reason, .. } = event {
+                    Some(reason)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    };
+    assert_eq!(ends(), [], "the job has not ended");
+
+    drop(continued);
+    until("the job to end and free its lock", HANG, || {
+        !is_held(dir.path())
+    });
+    assert_eq!(ends(), [JobEnd::Killed]);
     world.remove();
 }
 
@@ -1105,7 +1263,7 @@ fn e1_a_run_graded_twice_counts_once_for_every_reader() {
 /// Oracle: records written by hand from the contract, and the job directories of the store, which
 /// no row adds to.
 ///
-/// Bite: the refusals raised as `CliError::Refused` (the code is `candler.internal`, the side
+/// Bite: the refusals raised as `OpError::Refused` (the code is `candler.internal`, the side
 /// `candler`).
 #[test]
 fn r2_a_configuration_evaluate_cannot_use_is_a_config_record() {
@@ -1226,5 +1384,96 @@ fn e1_evaluate_says_when_its_job_was_lost() {
         Duration::from_secs(30),
         || evaluator_gone(evaluator, &evaluator_start),
     );
+    world.remove();
+}
+
+/// Guards: E1 (the binary half) — a report in which a request failed is still printed: `evaluate`
+/// writes it on stdout as its one document and then exits 2, counting the failed requests. The
+/// plug-in's kind puts a file where the store's outcomes go, so that the outcome file of the one
+/// request cannot be published.
+///
+/// Oracle: the one sealed run and the one expectation the test made, so one failed request.
+///
+/// Bite: exit 0 whatever the report holds, or the failure returned before the report is written.
+#[test]
+fn e1_a_report_with_failed_requests_prints_then_exits_two() {
+    let (world, _) = sealed_world();
+    let outcomes = StoreLayout::new(&world.store()).outcomes_dir();
+    let (plugin, suite) = one_kind_plugin(
+        &world,
+        &format!("    open({outcomes:?}, \"w\").close()\n    return {{\"status\": \"pass\"}}"),
+    );
+    let project = project(&world, "project", &[plugin.to_str().unwrap()]);
+    let out = candler(&world, &project)
+        .arg("evaluate")
+        .arg(&suite)
+        .output()
+        .unwrap();
+    let stderr = stderr_of(&out);
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        report["failed_requests"].as_array().map(Vec::len),
+        Some(1),
+        "{report}\n{stderr}"
+    );
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("1 request(s) failed"), "{stderr}");
+    world.remove();
+}
+
+/// Guards: E1 (the binary half) — Ctrl-C while `evaluate` prepares, before its job exists, ends
+/// the command as the signal does by default, and no job directory is left. A `uv` first on the
+/// path marks that the preflight reached it and waits for the test's release, so that the signal
+/// is sent while the command is held there.
+///
+/// Oracle: the signal the command ended by, and the job directories of the store.
+///
+/// Bite: the Ctrl-C handler installed before the preflight (the command outlives the signal and
+/// ends by its own exit).
+#[test]
+fn e1_ctrl_c_before_the_job_leaves_no_job() {
+    let world = world();
+    pool_plugin(&world);
+    let suite = suite_of(&world, "suite_pool_ok.toml", &[]);
+    let project = project(&world, "project", &["../plugin"]);
+    let hold = world.root.join("hold");
+    fs::create_dir_all(&hold).unwrap();
+    let uv = hold.join("uv");
+    // The loop also ends when the directory goes, so a failed test leaves no process behind.
+    fs::write(
+        &uv,
+        "#!/bin/sh\nhere=\"${0%/*}\"\n: > \"$here/reached\"\n\
+         while [ -d \"$here\" ] && [ ! -e \"$here/release\" ]; do sleep 0.05; done\nexit 1\n",
+    )
+    .unwrap();
+    fs::set_permissions(&uv, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::var("PATH").unwrap();
+    let mut child = candler(&world, &project)
+        .env("PATH", format!("{}:{path}", hold.display()))
+        .arg("evaluate")
+        .arg(&suite)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    until("the preflight to reach uv", HANG, || {
+        hold.join("reached").exists() || child.try_wait().unwrap().is_some()
+    });
+    assert!(child.try_wait().unwrap().is_none(), "the command is held");
+
+    interrupt(child.id());
+    fs::write(hold.join("release"), "").unwrap();
+    let mut status = None;
+    until("the command to end", HANG, || {
+        status = child.try_wait().unwrap();
+        status.is_some()
+    });
+    assert_eq!(
+        status.and_then(|status| status.signal()),
+        Some(2),
+        "ended by SIGINT: {status:?}"
+    );
+    let jobs = fs::read_dir(world.store().join("jobs")).map_or(0, Iterator::count);
+    assert_eq!(jobs, 0, "no job directory is left");
     world.remove();
 }

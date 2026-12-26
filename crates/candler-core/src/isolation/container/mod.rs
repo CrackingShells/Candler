@@ -191,13 +191,8 @@ impl DockerIsolation {
         self
     }
 
-    /// The gateway the agent's containers reach the provider through.
-    #[must_use]
-    pub const fn gateway<'a>(&'a self) -> &'a GatewayHandle {
-        &self.gateway
-    }
-
     /// The read driver the isolation inspects through.
+    #[cfg(test)]
     #[must_use]
     pub fn docker(&self) -> Arc<dyn DockerDriver> {
         Arc::clone(&self.docker)

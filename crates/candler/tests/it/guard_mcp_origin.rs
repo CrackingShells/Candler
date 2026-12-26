@@ -18,7 +18,7 @@ use candler_schemas::raw::{FrameData, RawFrame, RawRef, StreamName};
 use candler_schemas::trace::SessionEvent;
 use serde_json::{Value, json};
 
-use crate::drivers::Registry;
+use crate::drivers;
 
 // TRAIT_OBJECT: a test returns any error its steps raise; the error is only printed
 type Res<T> = Result<T, Box<dyn Error>>;
@@ -67,7 +67,7 @@ fn claude_code() -> Res<Vec<SessionEvent>> {
         .split(|byte| *byte == b'\n')
         .filter(|line| !line.is_empty())
         .collect();
-    let driver = Registry::builtin()
+    let driver = drivers::builtin()
         .driver("claude-code")
         .map_err(|_| "no driver")?;
     let reader = driver.live_reader().ok_or("no live reader")?;
@@ -77,7 +77,7 @@ fn claude_code() -> Res<Vec<SessionEvent>> {
 /// `OpenCode`'s trace of the recorded export of a cell that declares the server `s`.
 fn opencode() -> Res<Vec<SessionEvent>> {
     let bytes = fixture("opencode_export.json")?;
-    let driver = Registry::builtin()
+    let driver = drivers::builtin()
         .driver("opencode")
         .map_err(|_| "no driver")?;
     let export: StreamName = "export".parse()?;

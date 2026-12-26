@@ -1,0 +1,287 @@
+{
+  "$defs": {
+    "FieldPath": {
+      "description": "A dotted path to a field: one or more segments joined by `.`, each a lowercase letter followed by lowercase letters, digits, `_` or `-`.",
+      "pattern": "^[a-z][a-z0-9_-]*(?:[.][a-z][a-z0-9_-]*)*(?![\\s\\S])",
+      "type": "string"
+    },
+    "NameToken": {
+      "description": "A name and a version token, `name@token`, split at the last `@`: the name is non-empty and holds neither `@` nor white space, and the token matches `[0-9A-Za-z.+-]+`.",
+      "pattern": "^[^@\\t\\n\\v\\f\\r\\x20\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+@[0-9A-Za-z.+-]+(?![\\s\\S])",
+      "type": "string"
+    },
+    "RelPath": {
+      "description": "A run-relative POSIX path: non-empty, with no leading `/`, no empty segment, no `.` or `..` segment, no NUL and no `\\`.",
+      "pattern": "^(?!\\.\\.?(?:/|(?![\\s\\S])))[^/\\\\\\x00]+(?:/(?!\\.\\.?(?:/|(?![\\s\\S])))[^/\\\\\\x00]+)*(?![\\s\\S])",
+      "type": "string"
+    },
+    "ResolutionFailure": {
+      "additionalProperties": false,
+      "description": "One failure of a [`ResolutionReport`].",
+      "properties": {
+        "explanation": {
+          "description": "What was checked and what was found.",
+          "type": "string"
+        },
+        "id": {
+          "description": "`<step>.<check>` for a check, `<step>.error` for a step that returned an error, or\n`plugins.dir_missing`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "explanation"
+      ],
+      "type": "object"
+    },
+    "ResolvedValue": {
+      "additionalProperties": false,
+      "description": "A value resolved for a field, written as an object with the string `path` and, unless the source system did not record it, the JSON `value`.",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/FieldPath",
+          "description": "The dotted path of the field the value belongs to."
+        },
+        "value": {
+          "$comment": "Integers lie within ±(2^53 - 1); JSON Schema cannot state this, and the Rust reader refuses a larger one.",
+          "description": "The resolved value; absent when the source system did not record one.",
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "array",
+            "object"
+          ]
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "SourceEntry": {
+      "additionalProperties": false,
+      "description": "The source of the value of one field, written as an object with the string `path` and the object `source`.",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/FieldPath",
+          "description": "The dotted path of the field."
+        },
+        "source": {
+          "$ref": "#/$defs/ValueSource",
+          "description": "Where the field's value came from."
+        }
+      },
+      "required": [
+        "path",
+        "source"
+      ],
+      "type": "object"
+    },
+    "ValueSource": {
+      "description": "Where a resolved value came from: an object whose `kind` names the source, with `step` and optionally `from` for `derived` and `file` for `imported`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "An argument given on the command line or in a request.",
+          "properties": {
+            "kind": {
+              "const": "explicit_argument",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The experiment or suite file.",
+          "properties": {
+            "kind": {
+              "const": "experiment_file",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The project configuration file.",
+          "properties": {
+            "kind": {
+              "const": "project_config",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The user configuration file.",
+          "properties": {
+            "kind": {
+              "const": "user_config",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A value a preflight step derived, under the key `step`, and the location it read under `from`.",
+          "properties": {
+            "from": {
+              "description": "The location the step read, as the experiment file wrote it; absent when the value has none.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "derived",
+              "type": "string"
+            },
+            "step": {
+              "$ref": "#/$defs/NameToken",
+              "description": "The preflight step that derived the value, as `name@token`."
+            }
+          },
+          "required": [
+            "kind",
+            "step"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The default the core ships.",
+          "properties": {
+            "kind": {
+              "const": "core_default",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A value read from a legacy run, under the key `file`.",
+          "properties": {
+            "file": {
+              "$ref": "#/$defs/RelPath",
+              "description": "The run-relative file the value was read from."
+            },
+            "kind": {
+              "const": "imported",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "file"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A value the source system did not record; it carries no value and nothing guesses one.",
+          "properties": {
+            "kind": {
+              "const": "unrecorded",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "urn:candler:schemas:resolution-report",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "additionalProperties": false,
+      "description": "Every check passed.",
+      "properties": {
+        "preflight": {
+          "description": "The report of every preflight step that ran, in registration order, as the core\ncomputed it: the `step`, the `derived` path and value pairs, the `origins` of those\nthat have one, and the `checks`, each with its `name`, `passed` and `explanation`.",
+          "items": true,
+          "type": "array"
+        },
+        "schema": {
+          "const": "resolution-report/1",
+          "description": "The version marker of the document: always `resolution-report/1`.",
+          "type": "string"
+        },
+        "settings": {
+          "description": "The resolved operational settings, sorted by path. They never reach a cell digest.",
+          "items": {
+            "$ref": "#/$defs/ResolvedValue"
+          },
+          "type": "array"
+        },
+        "sources": {
+          "description": "The source of every path of `values` and `settings`, sorted by path.",
+          "items": {
+            "$ref": "#/$defs/SourceEntry"
+          },
+          "type": "array"
+        },
+        "values": {
+          "description": "The resolved values, sorted by path. They can reach a cell digest.",
+          "items": {
+            "$ref": "#/$defs/ResolvedValue"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema",
+        "values",
+        "settings",
+        "sources",
+        "preflight"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Some check failed.",
+      "properties": {
+        "failures": {
+          "description": "Every failed check and step.",
+          "items": {
+            "$ref": "#/$defs/ResolutionFailure"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "const": "resolution-report/1",
+          "description": "The version marker of the document: always `resolution-report/1`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "failures"
+      ],
+      "type": "object"
+    }
+  ],
+  "description": "What an experiment resolves to, or why it does not: what `candler resolve` answers with.",
+  "title": "ResolutionReport"
+}

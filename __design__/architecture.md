@@ -250,16 +250,38 @@ Each word is defined here once. Later sections use it and point back.
 
 ## Operation API
 
-| Operation | Input | Output | Long-running? |
+`candler_core::ops` is what every surface calls; the binary reads arguments, renders and picks the
+exit code. Every operation takes a `Context` (the caller's working directory, store, harness
+drivers, supervisor executable, build and event sink). Every one that can fail does so with an
+`OpError`, whose `record()` is the `refusal/1` record below. Where the work can be partly done, the
+answer is an `Outcome`: the record and the failure that goes with it.
+
+| Operation | Input, besides the context | Record | Error when |
 |---|---|---|---|
-| `resolve` | experiment or suite + overrides | the resolved experiment, every value with its source; preflight results | no |
-| `run` | resolved experiment + budget | job id | yes (job) |
-| `ingest` | raw trace dirs or a legacy results folder | run keys | no: runs in the caller, repeats to the same store, safe to interrupt |
-| `evaluate` | suite + run selection | job id | yes (job) |
-| `analyze` | analysis spec + outcome selection | tables (JSON or CSV), intervals, tests | no |
-| `jobs` / `events` / `cancel` | job selection | job records, the event stream, cancellation | no |
-| `show` / `inspect` | run, cell or experiment selection | outcomes with evidence, provenance, integrity | no |
-| `diff` | two evaluator versions or two outcome sets | per-expectation changes | no |
+| `resolve` | experiment file + overrides (`ExperimentRequest`) | `resolution-report/1`, in an `Outcome` | the file, an override, the harness or a cell is refused; a check fails |
+| `run` | `ExperimentRequest`, `force` | `job-started/1` | resolution or planning refuses; docker, the store or the supervisor fails |
+| `evaluate::prepare` | suite file, job or run glob | none: a `PreparedEvaluation`, no job made | no plug-in, slot or store; the suite, a plug-in or the preflight fails |
+| `evaluate::start` | a `PreparedEvaluation` | `job-started/1` | the job's directory or supervisor fails |
+| `evaluate::report` | job id, the `Waited` of `wait` | `evaluate-report/1`, in an `Outcome` | the job was killed, failed or left no report; a request failed |
+| `wait` | job id | none: a `Waited`, how the job ended | no such job; its recovery fails |
+| `events` | job id, `follow` | none: `Events`, batches of the event envelopes | no such job; its log cannot be opened |
+| `list_jobs` | — | `job-list/1`, in an `Outcome` | `jobs/` cannot be listed; a job cannot be read or recovered |
+| `kill_targets` | a job id, or none for all | none: the job names | `jobs/` cannot be listed |
+| `kill` | those names | `kill-report/1`, in an `Outcome` | a job could not be stopped |
+| `ingest` | raw trace directories, or legacy results folders + rules file | `ingest-report/1`, one or one per folder, in an `Outcome` | the rules, a reader or a path is refused |
+| `analyze` | `AnalyzeOptions`: evaluator, experiment file | `analysis-report/1` | the evaluator cannot be chosen; the treatments disagree |
+| `diff` | `DiffOptions`: two evaluator versions, equivalence file | `diff-report/1` | a version or the equivalence file is refused; nothing was compared |
+| `show` | an evaluator, or none for all | `show-counts/1` | the evaluator is refused; the store cannot be read |
+| `rates` (in `show`) | an evaluator, or none when the store has one | `rates/1` | the evaluator cannot be chosen |
+| `inspect` | run directory, run key prefix or job id | `inspect-run/1` or `inspect-job/1` | the target names no run or job, or several |
+| `transcript` (in `inspect`) | the same target, a `TranscriptForm` | none: one line per trace event | the target is a job, or the run has no trace |
+| `list_experiments` | paths | `experiment-list/1` | the configuration cannot be read |
+| `supervise` | job id, the job's spec as a stream | none: returns when the job has ended | the spec is refused; the job's directory or supervisor fails |
+
+`run` and `evaluate::start` are the long-running ones: both start a detached supervisor and return
+its job's id. A library caller then calls `wait` or `events`, and `kill` to stop it. Ingestion runs
+in the caller, repeats to the same store and is safe to interrupt. `run` and `evaluate` need the
+`candler` executable (or one that calls `supervise`) as `Context::supervisor_exe`.
 
 **Resolution order (all surfaces):** explicit argument > experiment or suite file > project config
 > user config > derived value > core default. `resolve` reports each value's source and the
@@ -401,16 +423,16 @@ instructions.global.claude-code = { source = ".", path = "variants/AGENTS-b.md" 
 
 | Command | Does |
 |---|---|
-| `candler run <experiment> [--<field> <value> ...]` | Resolves (file first, CLI fields override), then starts a job; prints the job id |
+| `candler run <experiment> [--set PATH=VALUE ...] [--force]` | Resolves (file first, `--set` overrides), plans, then starts a job; prints `job-started/1`, or the job id under `--format text` |
 | `candler ls` | Lists experiment files under `<project root>/experiments/`, recursively, plus any path given; with no project, under `./experiments/`. A TOML file that does not parse as `experiment/1` is listed as skipped, with the reason |
 | `candler ps` | Lists jobs with id, experiment, state, progress |
-| `candler kill <id> \| --all` | Stops jobs; asks for confirmation unless `--yes` / `-y` |
+| `candler kill <id> \| --all` | Stops jobs and prints `kill-report/1`; asks for confirmation unless `--yes` / `-y`, and is refused off a terminal without it |
 | `candler watch <id> [--live]` | Follows a job's events: it prints event records by default; `--live` or `--format text` draws progress |
 | `candler ingest <path>...` | Turns raw harness trace directories (one run per stream; the registry's drivers recognise the stream and supply the reader) into runs; with `--rules <file>`, imports a legacy results folder under the import rules the TOML file states. It runs to completion in the caller, repeats to the same store and is safe to interrupt; `candler import` stays as a hidden alias for a results folder |
-| `candler resolve <experiment>` | Prints every resolved value with its source and runs the preflight; starts no job |
+| `candler resolve <experiment> [--set PATH=VALUE ...]` | Prints `resolution-report/1`: every value and setting with its source and the preflight results, or every failure; starts no job |
 | `candler inspect <run dir \| key prefix \| job id>` | Shows the run, or the job's runs, with outcomes, evidence, provenance and integrity, deriving the store from a run directory |
 | `candler analyze [--evaluator <name@version \| version>] [--experiment <file>] [--format json\|csv]` | Reports rates, Wilson intervals and pairwise tests (§Analysis statistics). It reads the experiment file `--experiment` names |
-| `candler evaluate <suite> [<job-id> \| --runs <glob>]` | Starts the evaluate job, prints its id on stderr, follows it and prints the report; Ctrl-C cancels it. With no selection it grades the runs with no complete outcome set for the suite's evaluator versions |
+| `candler evaluate <suite> [<job-id> \| --runs <glob>]` | Starts the evaluate job, prints its id on stderr, waits for it and prints `evaluate-report/1`; Ctrl-C stops the job. With no selection it grades the runs with no complete outcome set for the suite's evaluator versions |
 | `--format text` | On every verb: the text rendering of the output, and of a refusal on stderr (below); without it a data verb prints its JSON record and a refusal prints one `refusal/1` record |
 | `candler show`, `diff` | The other operations |
 
@@ -421,7 +443,7 @@ that finds none refuses, naming the three ways to give one.
 **Terminals.** `watch` prints event records by default, and `--live` draws progress.
 Colour is on only when stdout is a terminal and `NO_COLOR` is unset; there is no `--no-color`. The
 `candler-core` embeds the Docker build contexts (`crates/candler-core/assets/docker`) with
-`include_bytes!` and `isolation::assets::build_contexts` writes them below the store root, in a
+`include_bytes!` and a run writes them below the store root, in a
 directory keyed by their digest, so the binary and a library user run from any directory.
 
 Every data verb prints its record as JSON on stdout, and a refusal prints one `refusal/1` record
@@ -1413,7 +1435,9 @@ The rules every wire type of the `schemas@` line follows.
 Outcome record · raw frames · normalised trace (header, session, event records)
 · workspace tree (`run-tree/1`) · child record · evaluator messages (`describe` result, `evaluate`
 params, notifications, and the request side: method names, `{reported}` and `-32800`) · plug-in manifest · suite file · run manifest · job record, event envelope
-and event payloads · experiment file. All are generated from `candler-schemas`.
+and event payloads · experiment file · the records of the operations (`job-started/1`,
+`kill-report/1`, `resolution-report/1`, `evaluate-report/1`). All are generated from
+`candler-schemas`.
 
 ## Analysis statistics
 
@@ -1722,7 +1746,7 @@ The registry is `docs/contract/codes.toml`, hand-written and append-only: a rele
 renamed or removed, which makes stability checkable. It is the oracle of the tests that read the
 codes, so no test takes its expectation from the code it checks. Every other error that reaches the
 CLI carries the fallback code `candler.internal`, side `candler`, and is listed in the registry's
-`[internal]` allowlist; `CliError::failed` keeps its bound, and `CliError::refused_by` takes a
+`[internal]` allowlist; `OpError::failed` keeps its bound, and `OpError::refused_by` takes a
 `Refusal`. Exit codes stay 0, 1 and 2.
 
 ### Contract pages

@@ -177,11 +177,12 @@ class Smoke:
         (self.work / "experiment.toml").write_text(
             EXPERIMENT.format(secret=SECRET, endpoint=endpoint, model=MODEL)
         )
-        job = self.candler_out(
+        started = self.candler_out(
             "run", "experiment.toml",
             "--set", "isolation.build.lock=env.lock",
             "--set", f"model.token_secret={SECRET}",
         )
+        job = json.loads(started)["job"]
         self.candler_out("watch", job)
         return job
 

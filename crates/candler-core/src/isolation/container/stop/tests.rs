@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::supervise::Discard;
 use crate::test_support::docker_fakes::{FakeJobView, RecordingDestroyer, RecordingDocker};
-use crate::test_support::events::Silent;
 use crate::test_support::ids::run_key;
 use candler_core::isolation::EndFacts;
 use candler_core::isolation::container::guard::ContainerGuard;
@@ -85,7 +85,7 @@ async fn stop_run(answer: Daemon, deadline: bool) -> (Option<Ended>, Vec<String>
     let records = tempfile::tempdir().expect("a temp dir");
     let leave = records.path().join("leave");
     let log = records.path().join("caught");
-    let sink: Arc<dyn EventSink> = Arc::new(Silent);
+    let sink: Arc<dyn EventSink> = Arc::new(Discard);
     let supervisor = Supervisor::new(sink);
     let _cleanup = KillGroups::in_dir(records.path());
     let waits = "trap 'echo TERM >> \"$2\"; exit 143' TERM; : > \"$2.ready\"; while [ ! -e \"$1\" ]; do sleep 0.05; done";

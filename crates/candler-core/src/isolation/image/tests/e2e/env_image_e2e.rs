@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use crate::test_support::events::Silent;
+use crate::supervise::Discard;
 use candler_core::isolation::docker::{ClientEnv, DockerCli};
 use candler_core::isolation::image::{
     BuildSetting, DockerImageService, ImageAssets, ImageService, LockDigest, LockRequest,
@@ -184,7 +184,7 @@ impl World {
         let env_context = root.join("env-context");
         copy_files(&assets.join("env"), &env_context);
         // TRAIT_OBJECT: the supervisor takes its sink as a trait object
-        let sink: Arc<dyn EventSink> = Arc::new(Silent);
+        let sink: Arc<dyn EventSink> = Arc::new(Discard);
         let sup = Arc::new(Supervisor::new(sink));
         let env = ClientEnv::from_process();
         let cli = DockerCli::new(Arc::clone(&sup), env.clone(), root.join("control"))

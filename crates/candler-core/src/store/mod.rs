@@ -14,6 +14,8 @@ pub mod outcome;
 pub(crate) mod refusal;
 pub mod run;
 pub(crate) mod sync;
+#[cfg(unix)]
+pub(crate) mod target;
 
 use layout::StoreLayout;
 

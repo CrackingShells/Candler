@@ -14,6 +14,7 @@ the suite.
 | 03 | [03-knowledge_transfer_campaign1_v0.md](03-knowledge_transfer_campaign1_v0.md) | v0 | campaign 1 measured against R01, the remaining timing hits, spend per agent, the proposed interlude and campaign 2 |
 | 04 | [04-architecture_interlude_v0.md](04-architecture_interlude_v0.md) | v0 | the interlude design: three test crates named for their layer, the signal guard as a pure decision, per-seam verdicts, the S2/S3 seam, the baseline boundary map |
 | 05 | [05-architecture_pub_classification_v0.md](05-architecture_pub_classification_v0.md) | v0 | the second interlude: the API-or-internal criterion, the crate-internal test-support module, the `analysis` pilot, two decisions surfaced for their owner |
+| 06 | [06-findings_test_count_by_version_v0.md](06-findings_test_count_by_version_v0.md) | v0 | the number of tests at each release, what made it grow, and where a second cull would start |
 
 Leaf reports are in [leaves/](leaves/), seam and leaf reviews in [reviews/](reviews/).
 
@@ -45,4 +46,4 @@ Leaf reports are in [leaves/](leaves/), seam and leaf reviews in [reviews/](revi
 - The interlude landed on main by #95 (`6e3e8cc4`).
 - Open from the interlude: the `pub` items whose only users outside their crate are tests (`leaves/pub_inventory_v0.md`) are design input, not defects. The second interlude designed in 05 (roadmap `__roadmap__/test-suite-interlude-2/`) landed on branch `test/pub-classification`, not yet pushed. The criterion is in architecture.md "What a crate exposes". candler-core has a `cfg(test)` `test_support` module whose files are one source for the crate, its integration tests and candler-test-core. `analysis` is classified: 27 items private, 2 dead items deleted, 15 `Report` field types ruled internal and deferred (D1). Execution cost ≈ $8.9 against $29 estimated. The close report `leaves/pub_class_close_v0.md` measures the cost per row and shapes the later campaign (462 core rows, 16 harness rows, an `isolation` pilot, the `Report` opacity leaf with M7b).
 - The later classification campaign (roadmap `__roadmap__/pub-classification/`) is done on branch `test/pub-classification`, not yet pushed: every test-only `pub` row of candler-core and the harness crates has a verdict; candler-core's public declarations fall from 1,362 to 713 and 23 dead items are deleted; candler-core's real-Docker guards live in lib `tests::e2e` modules and the CI files list and run them; the harness crates no longer dev-depend on candler-core. Spend and the PR body: `leaves/pub_class_campaign_close_v0.md`.
-- Next: campaign 2 as proposed in 03.
+- Next: campaign 2 as proposed in 03; 06 counts what is still open and widens its scope.

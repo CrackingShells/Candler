@@ -471,10 +471,6 @@ impl JobView for FakeJobView {
     fn children(&self) -> Result<Vec<ChildEntry>, JobViewError> {
         Ok(self.children.clone())
     }
-
-    fn is_lost(&self, job: &JobId) -> Result<bool, JobViewError> {
-        Ok(self.lost.contains(job))
-    }
 }
 
 /// An [`Isolation`](candler_core::isolation::Isolation) that answers a start probe from a script

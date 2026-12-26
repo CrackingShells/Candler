@@ -471,7 +471,7 @@ mod kill_e2e {
             egress_name(&second_lost),
         ];
         shim.allow(&allowed);
-        let out = candler(&["kill", "--all", "-y"], &shim);
+        let out = candler(&["kill", "--all", "-y", "--format", "text"], &shim);
         let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
         let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
         assert_eq!(out.status.code(), Some(0), "{stdout}{stderr}");

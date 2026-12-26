@@ -101,7 +101,7 @@ fn d1_regenerating_the_pages_changes_nothing() {
             .expect("the page is rendered");
         settle(page.file, &generated);
     }
-    let registry = drivers::Registry::builtin();
+    let registry = drivers::builtin();
     let traits = render_driver_traits(&versions, existing("driver-traits.md").as_deref())
         .expect("the driver traits page is rendered");
     settle("driver-traits.md", &traits);

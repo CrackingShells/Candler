@@ -5,7 +5,7 @@ use std::str::FromStr as _;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::test_support::events::Silent;
+use crate::supervise::Discard;
 use candler_core::isolation::container::exec::collect_spec;
 use candler_core::isolation::container::mounts::{MountMode, MountSpec};
 use candler_core::isolation::container::run::{RunArgvError, build_start_request, create_argv};
@@ -348,7 +348,7 @@ async fn client_env_is_the_allowlist_on_every_spawn() {
     ]
     .map(|(name, value)| (name.to_owned(), value.to_owned()))
     .to_vec();
-    let sink: Arc<dyn EventSink> = Arc::new(Silent);
+    let sink: Arc<dyn EventSink> = Arc::new(Discard);
     let supervisor = Arc::new(Supervisor::new(sink));
     let cli = DockerCli::with_binary(
         Arc::clone(&supervisor),

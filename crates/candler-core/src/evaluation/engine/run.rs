@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use candler_schemas::evaluation::{EvaluateParams, Item};
 use candler_schemas::execution::EventPayload;
+use candler_schemas::listing::EvaluateFailure;
 use candler_schemas::outcome::{Instrument, OutcomeRecord, Status};
 use candler_schemas::primitives::{
     Digest, ExpectationId, Marker, Name, NameVersion, RequestId, RunKey,
@@ -120,7 +121,7 @@ pub(crate) struct RunOutput {
     /// The records published, per status.
     pub(crate) counts: BTreeMap<String, u64>,
     /// The requests that failed, each with why.
-    pub(crate) failed: Vec<super::FailedRequest>,
+    pub(crate) failed: Vec<EvaluateFailure>,
 }
 
 /// What one batch came to.
@@ -327,7 +328,7 @@ fn absorb(
             if let Some(deadline) = deadline {
                 out.request_deadlines.push((request.clone(), deadline)); // BORROW: the list owns the id
             }
-            out.failed.push(super::FailedRequest { request, refusal });
+            out.failed.push(EvaluateFailure { request, refusal });
         }
         BatchResult::Committed {
             request,

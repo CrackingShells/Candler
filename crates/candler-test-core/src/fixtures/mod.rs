@@ -1,7 +1,7 @@
 //! Fixtures shared by the guards of more than one crate: stored state built through Candler's
 //! producers ([`manifest`], [`store`]), the fabricated runs and outcome records of the analysis
-//! guards ([`analysis`]), the evaluator environment built once per lock digest
-//! ([`env`](mod@env), over [`template`]), and the ids the guards share ([`ids`]).
+//! guards ([`analysis`]), the templates built once per key ([`template`]), and the ids the guards
+//! share ([`ids`]).
 //!
 //! A builder only chooses inputs: every digest, source and stored file comes from the production
 //! code. A builder that cannot build what it was asked for panics with the input that failed, so a
@@ -18,8 +18,6 @@
 pub mod analysis;
 #[path = "../../../candler-core/src/test_support/digest.rs"]
 mod digest;
-#[path = "../../../candler-core/src/test_support/evaluator_env.rs"]
-pub mod env;
 #[path = "../../../candler-core/src/test_support/ids.rs"]
 pub mod ids;
 #[path = "../../../candler-core/src/test_support/manifest.rs"]
@@ -36,4 +34,3 @@ pub mod start;
 pub mod store;
 #[path = "../../../candler-core/src/test_support/template.rs"]
 pub mod template;
-pub use crate::fakes::events;

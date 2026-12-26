@@ -30,6 +30,7 @@ use candler_core::store::Store;
 use candler_core::store::layout::StoreLayout;
 use candler_core::store::outcome::OutcomeWriter;
 use candler_schemas::execution::RunManifest;
+use candler_schemas::listing::JobStarted;
 use candler_schemas::outcome::OutcomeRecord;
 use candler_schemas::primitives::{JobId, NameVersion, RequestId, RunKey};
 use candler_test_core::fixtures::ids::{digest_text, request};
@@ -234,7 +235,9 @@ impl Env {
             out.status,
             self.world.calls()
         );
-        let id: JobId = stdout.trim().parse().expect("a job id on stdout");
+        let id = serde_json::from_slice::<JobStarted>(&out.stdout)
+            .expect("the record of the started job")
+            .job;
         let dir = JobDir::open(&StoreLayout::new(&self.store()), &id).expect("the job");
         let events = dir.path().join("events.jsonl");
         let ended = poll(JOB_LIMIT, || {
@@ -709,7 +712,10 @@ fn row_ls(env: &Env) {
 
 fn row_ps(env: &Env) {
     let launched = env.run();
-    let id = text_of(&launched.stdout).trim().to_owned();
+    let id = serde_json::from_slice::<JobStarted>(&launched.stdout)
+        .expect("the record of the started job")
+        .job
+        .to_string();
     let out = succeeded(
         env.command(&["ps", "--format", "text"])
             .output()
@@ -1206,7 +1212,7 @@ const SITES: &[Site] = &[
 /// message is clap's text.
 /// Oracle: the codes written in `docs/contract/codes.toml` by hand for these sites, and the
 /// store the row builds.
-/// Bite: a site back to `CliError::refused(String)`, which prints `candler.internal` with side
+/// Bite: a site back to `OpError::refused(String)`, which prints `candler.internal` with side
 /// `candler`.
 #[test]
 fn u6_each_caller_mistake_carries_a_code() {

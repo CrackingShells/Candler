@@ -81,6 +81,10 @@ pub(crate) fn detach_session() -> Result<(), RuntimeError> {
 ///
 /// # Errors
 /// [`RuntimeError::Session`] when the system refuses.
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(clippy::unnecessary_wraps, reason = "Linux can refuse")
+)]
 pub fn become_subreaper() -> Result<(), RuntimeError> {
     #[cfg(target_os = "linux")]
     {
@@ -105,13 +109,12 @@ pub(crate) fn digest_of(bytes: &[u8]) -> Result<Digest, RuntimeError> {
     Ok(Digest::of_bytes(bytes))
 }
 
-/// Reads the job's spec from `stdin` to its end, checks the SHA-256 of those bytes against the
-/// digest in `<job_dir>/job.json`, and only then reads the bytes as a spec.
+/// The bytes of `stdin` to its end, once their SHA-256 is the digest `<job_dir>/job.json`
+/// records.
 ///
 /// # Errors
-/// [`RuntimeError::SpecDigest`] when `stdin` or `job.json` cannot be read, the digest differs,
-/// or the bytes are not a spec.
-pub fn read_spec(job_dir: &Path, mut stdin: impl Read) -> Result<JobSpec, RuntimeError> {
+/// [`RuntimeError::SpecDigest`] when `stdin` or `job.json` cannot be read or the digest differs.
+pub(crate) fn checked_bytes(job_dir: &Path, mut stdin: impl Read) -> Result<Vec<u8>, RuntimeError> {
     let refused = |detail: String| RuntimeError::SpecDigest { detail };
     let mut bytes = Vec::new();
     stdin
@@ -128,6 +131,18 @@ pub fn read_spec(job_dir: &Path, mut stdin: impl Read) -> Result<JobSpec, Runtim
             record.spec_digest()
         )));
     }
+    Ok(bytes)
+}
+
+/// Reads the job's spec from `stdin` to its end, checks the SHA-256 of those bytes against the
+/// digest in `<job_dir>/job.json`, and only then reads the bytes as a spec.
+///
+/// # Errors
+/// [`RuntimeError::SpecDigest`] when `stdin` or `job.json` cannot be read, the digest differs,
+/// or the bytes are not a spec.
+pub fn read_spec(job_dir: &Path, stdin: impl Read) -> Result<JobSpec, RuntimeError> {
+    let refused = |detail: String| RuntimeError::SpecDigest { detail };
+    let bytes = checked_bytes(job_dir, stdin)?;
     let spec = serde_json::from_slice(&bytes).map_err(|e| refused(e.to_string()))?;
     write_atomic(&job_dir.join(SPEC_FILE), &bytes).map_err(|e| refused(e.to_string()))?;
     Ok(spec)
@@ -158,7 +173,8 @@ where
     // TRAIT_OBJECT: the supervisor and the guard take their sink as a trait object
     let sink: Arc<dyn EventSink> = events;
     let sup = Arc::new(Supervisor::new(Arc::clone(&sink)));
-    if is_evaluate(dir) {
+    // A job whose spec is missing or does not read recovers over docker, as a `run` job does.
+    if matches!(kept_spec(dir), Some(JobSpecFile::Evaluate(_))) {
         // An evaluate job owns no container: nothing to list, so no docker client is built.
         return lost::recover(&sup, &NoContainers, dir)
             .await
@@ -181,13 +197,11 @@ where
         .map_err(|e| e.to_string())
 }
 
-/// Whether the spec of `dir` is that of an evaluate job. A job whose spec is missing or does not
-/// read is not: it recovers over docker, as a `run` job does.
-fn is_evaluate(dir: &JobDir) -> bool {
+/// The spec the job directory `dir` keeps, if it holds one that reads.
+pub(crate) fn kept_spec(dir: &JobDir) -> Option<JobSpecFile> {
     std::fs::read(dir.path().join(SPEC_FILE))
         .ok()
-        .and_then(|bytes| serde_json::from_slice::<JobSpecFile>(&bytes).ok())
-        .is_some_and(|file| matches!(file, JobSpecFile::Evaluate(_)))
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
 }
 
 /// The sweeper of a job that owns no container: it finds none.
@@ -262,16 +276,13 @@ pub async fn reap_lost_jobs(
     control: &JobControl,
 ) -> Vec<(JobId, Result<RecoverReport, String>)> {
     let layout = rt.store.layout();
-    let jobs = layout.root().join("jobs");
-    let Ok(listing) = std::fs::read_dir(&jobs) else {
+    let Ok(names) = layout.job_names() else {
         return Vec::new();
     };
-    let mut ids: Vec<JobId> = listing
-        .filter_map(Result::ok)
-        .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
-        .filter(|id| id != own)
-        .collect();
-    ids.sort();
+    let ids = names
+        .iter()
+        .filter_map(|name| name.parse::<JobId>().ok())
+        .filter(|id| id != own);
     let mut reports = Vec::new();
     for id in ids {
         if cancelled(control) {

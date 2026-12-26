@@ -10,12 +10,10 @@ use candler_schemas::execution::EventPayload;
 use candler_schemas::primitives::JobId;
 
 use super::RuntimeError;
-use crate::jobs::dir::JobDir;
+use crate::jobs::dir::{JobDir, LOG_FILE};
 use crate::jobs::events::{JobEvents, TailPos};
 use crate::jobs::lock::{JobLock, LockState};
 
-/// The file the supervisor's output goes to, in the job's directory.
-const LOG_FILE: &str = "supervisor.log";
 /// How long the launcher waits for the supervisor to take the job's lock.
 pub const START_DEADLINE: Duration = Duration::from_secs(10);
 /// The pause between two looks at the lock.
@@ -26,11 +24,13 @@ const POLL: Duration = Duration::from_millis(20);
 pub struct DetachArgs {
     /// The binary that runs the hidden verb `supervise --job <id>`.
     pub exe: PathBuf,
+    /// The working directory the supervisor starts in.
+    pub cwd: PathBuf,
     /// The directory of the job, named by its id.
     pub job_dir: PathBuf,
     /// The bytes of the job's spec, written to the supervisor's stdin.
     pub spec: Vec<u8>,
-    /// The environment the supervisor has, and nothing else: the caller's allowlist.
+    /// The environment the supervisor has, and nothing else.
     pub env: Vec<(String, String)>,
 }
 
@@ -60,6 +60,7 @@ fn fail(detail: &impl ToString) -> RuntimeError {
 pub fn detach(args: DetachArgs) -> Result<DetachedJob, RuntimeError> {
     let DetachArgs {
         exe,
+        cwd,
         job_dir,
         spec,
         env,
@@ -82,6 +83,7 @@ pub fn detach(args: DetachArgs) -> Result<DetachedJob, RuntimeError> {
         .arg("--job")
         // BORROW: .as_str() names the job on the command line
         .arg(job.as_str())
+        .current_dir(cwd)
         .env_clear()
         .envs(env.iter().map(|(name, value)| (name, value)))
         .stdin(Stdio::piped())

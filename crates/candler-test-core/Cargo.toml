@@ -1,6 +1,6 @@
 [package]
 name = "candler-test-core"
-description = "Fixtures and fakes built on candler-core, shared by the test suites of the workspace; a dev-dependency only"
+description = "Fixtures built on candler-core, shared by the test suites of the workspace; a dev-dependency only"
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
