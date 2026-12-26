@@ -1,4 +1,3 @@
-#![cfg(test)]
 //! Guards for `reference_pin@1`: a reference becomes its pin, and the source it was read from
 //! stays out of what the cell hashes.
 
@@ -6,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use crate::support::pins::{fp, js};
+use crate::test_support::pins::{fp, js};
 use candler_core::isolation::image::{
     BuildSetting, ImageError, ImageService, LockDigest, LockRequest,
 };
@@ -58,7 +57,7 @@ async fn resolve(
         values
             .into_iter()
             .map(|(p, v)| (fp(p), js(v)))
-            .chain([crate::support::pins::claude_code()])
+            .chain([crate::test_support::pins::claude_code()])
             .collect(),
     )
     .relative_to(cwd)
@@ -73,10 +72,10 @@ async fn resolve(
             input = input.explicit(path, value);
         }
     }
-    crate::support::pins::production(
+    crate::test_support::pins::production(
         config(cwd),
         &pins,
-        Arc::new(crate::support::pins::StubImages),
+        Arc::new(crate::test_support::pins::StubImages),
         GroundTruth::default(),
         false,
     )
@@ -185,13 +184,12 @@ async fn a_directory_as_it_stands_and_a_set_value_are_pinned() {
 async fn production(values: Vec<(&str, Value)>, cwd: &Path) -> Result<Resolution, ResolveError> {
     let pins = Arc::new(PinStore::new(supervisor()));
     let services = ExecutionServices {
-        supervisor: supervisor(),
         pins: Arc::clone(&pins),
         images: Arc::new(Recorder(Arc::default())),
         harness_supported: semver::VersionReq::STAR,
         session_capable: false,
     };
-    let truth = crate::support::pins::ground_truth(Digest::of_bytes(b"secret\n"));
+    let truth = crate::test_support::pins::ground_truth(Digest::of_bytes(b"secret\n"));
     let gate = GroundTruthStep::new(truth, pins).expect("a step");
     let file = FileValues::new(values.into_iter().map(|(p, v)| (fp(p), js(v))).collect())
         .relative_to(cwd)
@@ -307,21 +305,21 @@ async fn ground_truth_in_a_referenced_file_is_refused() {
     let dir = root.path().join("cfg");
     std::fs::create_dir_all(&dir).expect("a directory");
     std::fs::write(dir.join("AGENTS.md"), "secret\n").expect("a file");
-    let truth = crate::support::pins::ground_truth(Digest::of_bytes(b"secret\n"));
+    let truth = crate::test_support::pins::ground_truth(Digest::of_bytes(b"secret\n"));
     let pins = Arc::new(PinStore::new(supervisor()));
     let file = FileValues::new(vec![
         (
             fp("instructions.workspace"),
             js(json!({"source": "cfg", "path": "AGENTS.md"})),
         ),
-        crate::support::pins::claude_code(),
+        crate::test_support::pins::claude_code(),
     ])
     .relative_to(root.path())
     .expect("paths");
-    let refused = crate::support::pins::production(
+    let refused = crate::test_support::pins::production(
         config(root.path()),
         &pins,
-        Arc::new(crate::support::pins::StubImages),
+        Arc::new(crate::test_support::pins::StubImages),
         truth,
         false,
     )
@@ -388,17 +386,22 @@ async fn requirements(
         values
             .into_iter()
             .map(|(p, v)| (fp(p), js(v)))
-            .chain([crate::support::pins::claude_code()])
+            .chain([crate::test_support::pins::claude_code()])
             .collect(),
     )
     .relative_to(cwd)
     .expect("paths");
     // TRAIT_OBJECT: the image service is a recording fake
     let images = Arc::new(Recorder(Arc::clone(&asked)));
-    let outcome =
-        crate::support::pins::production(config(cwd), &pins, images, GroundTruth::default(), false)
-            .resolve(ResolveInput::new(Vec::new()).file(file))
-            .await;
+    let outcome = crate::test_support::pins::production(
+        config(cwd),
+        &pins,
+        images,
+        GroundTruth::default(),
+        false,
+    )
+    .resolve(ResolveInput::new(Vec::new()).file(file))
+    .await;
     let found = asked.lock().expect("the record").clone(); // BORROW: the caller owns the sources
     (outcome, found)
 }
@@ -498,17 +501,17 @@ async fn the_set_route_and_the_file_route_give_one_pin() {
 async fn ground_truth_reads_the_pin_the_pin_step_made() {
     let (root, one, _two) = two_checkouts();
     let pins = Arc::new(PinStore::new(supervisor()));
-    let truth = crate::support::pins::ground_truth(Digest::of_bytes(b"# skill\n"));
+    let truth = crate::test_support::pins::ground_truth(Digest::of_bytes(b"# skill\n"));
     let file = FileValues::new(vec![
         (fp("skills.demo"), js(skill(&one))),
-        crate::support::pins::claude_code(),
+        crate::test_support::pins::claude_code(),
     ])
     .relative_to(root.path())
     .expect("paths");
-    let refused = crate::support::pins::production(
+    let refused = crate::test_support::pins::production(
         config(root.path()),
         &pins,
-        Arc::new(crate::support::pins::StubImages),
+        Arc::new(crate::test_support::pins::StubImages),
         truth,
         false,
     )
@@ -645,7 +648,7 @@ async fn two_levels_with_a_ref_entry() -> (tempfile::TempDir, Vec<Resolved>, [St
     let asked = Arc::new(Mutex::new(Vec::new()));
     // TRAIT_OBJECT: the image service is a recording fake
     let images = Arc::new(Recorder(Arc::clone(&asked)));
-    let resolver = crate::support::pins::production(
+    let resolver = crate::test_support::pins::production(
         config(&dir),
         &pins,
         images,
@@ -656,7 +659,7 @@ async fn two_levels_with_a_ref_entry() -> (tempfile::TempDir, Vec<Resolved>, [St
         file.fixed()
             .iter()
             .map(|(path, value)| (path.clone(), value.clone())) // BORROW: the input owns its paths and values
-            .chain([crate::support::pins::claude_code()])
+            .chain([crate::test_support::pins::claude_code()])
             .collect(),
     )
     .relative_to(&dir)

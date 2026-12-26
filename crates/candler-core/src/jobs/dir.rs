@@ -14,7 +14,6 @@ use candler_schemas::primitives::{ContainerId, JobId};
 use candler_schemas::process::{CHILD_RECORD_SCHEMA, ChildRecord};
 use serde_json::Value;
 
-use super::lost;
 use super::view::{ChildEntry, JobView, JobViewError};
 use crate::isolation::gateway::ChildRecorder;
 use crate::store::layout::StoreLayout;
@@ -414,28 +413,5 @@ impl JobView for JobDir {
             )
             | None => None,
         })
-    }
-
-    fn is_lost(&self, job: &JobId) -> Result<bool, JobViewError> {
-        let read = |e: JobError| JobViewError::Read {
-            detail: e.to_string(),
-        };
-        let other;
-        let dir = if job == &self.job {
-            self
-        } else {
-            // The directories of the jobs of a store sit side by side.
-            let Some(path) = self.path.parent().map(|jobs| jobs.join(job.as_str()))
-            // BORROW: explicit .as_str() instead of Deref coercion
-            else {
-                return Ok(false);
-            };
-            if !path.is_dir() {
-                return Ok(false);
-            }
-            other = Self::new(job.clone(), path); // BORROW: the directory owns its job id
-            &other
-        };
-        Ok(lost::classify(dir).map_err(read)? == lost::JobLiveness::Lost)
     }
 }

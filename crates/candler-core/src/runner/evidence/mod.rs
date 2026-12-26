@@ -1,13 +1,13 @@
 //! The evidence a run leaves: its census, the leak check, its session measures and
 //! its tree.
 
-pub mod census;
-pub mod leak;
+pub(crate) mod census;
+pub(crate) mod leak;
 mod measure;
 pub mod provenance;
-pub mod run;
-pub mod session;
-pub mod tree;
+pub(crate) mod run;
+pub(crate) mod session;
+pub(crate) mod tree;
 
 use candler_schemas::execution::RunTree;
 use candler_schemas::primitives::Digest;
@@ -25,7 +25,7 @@ pub(crate) struct OutputDigest {
 
 /// A file the run was given and its digest.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct InputDigest {
+pub(crate) struct InputDigest {
     /// The path relative to the workspace.
     pub path: String,
     /// The digest of the content.

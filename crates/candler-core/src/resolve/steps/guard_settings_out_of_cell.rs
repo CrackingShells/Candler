@@ -1,14 +1,12 @@
-#![cfg(test)]
 //! Guards for the configuration surface (R01 §Agent environment and secrets): a setting an
 //! experiment file writes reaches the resolver as a setting and never the cell. Every experiment
 //! is planned through the route `candler run` takes: the file's `[fixed]` and `request.harness`
 //! are one file layer, resolved by the image step, then `plan_runs`.
 
-use crate::support;
-
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use crate::test_support::run_plan::{Facts, fresh_store, plan_ctx};
 use candler_core::isolation::image::{
     BuildSetting, ImageError, ImageService, LockDigest, LockRequest,
 };
@@ -24,7 +22,6 @@ use candler_schemas::primitives::{FieldPath, NameToken};
 use candler_schemas::values::JsonValue;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
-use support::run_plan::{Facts, fresh_store, plan_ctx};
 
 fn fp(text: &str) -> FieldPath {
     text.parse().expect("a field path")
@@ -150,9 +147,9 @@ async fn try_plan(file: &ExperimentFile, dir: &Path) -> Result<Planned, PlanErro
         .expect("absolute paths");
     // TRAIT_OBJECT: the image service is a recording fake
     let images = Arc::new(Recording(Arc::clone(&asked)));
-    let resolution = crate::support::pins::production(
+    let resolution = crate::test_support::pins::production(
         config,
-        &crate::support::pins::fresh_pins(),
+        &crate::test_support::pins::fresh_pins(),
         images,
         GroundTruth::default(),
         false,

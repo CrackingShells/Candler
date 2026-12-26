@@ -1,4 +1,3 @@
-#![cfg(test)]
 //! Guard: input that Candler once accepted and then ignored or misread is refused with a code and a
 //! pointer. One table, one row per case: an input, the refusal code and the pointer it must give.
 //!
@@ -8,7 +7,7 @@
 
 use std::error::Error;
 
-use crate::support::pins::layers;
+use crate::test_support::pins::layers;
 use candler_core::resolve::config::{Config, UserConfig};
 use candler_core::resolve::layers::{FileValues, Resolution, ResolveInput};
 use candler_core::runner::plan::{Force, PlanMode, plan_runs};
@@ -18,7 +17,7 @@ use candler_schemas::primitives::FieldPath;
 use candler_schemas::values::{JsonValue, ResolvedValue};
 use serde_json::{Value, json};
 
-use crate::support::run_plan::{Facts, experiment, fresh_store, plan_ctx, resolution};
+use crate::test_support::run_plan::{Facts, experiment, fresh_store, plan_ctx, resolution};
 
 /// What a refusal says: its code and its pointer.
 type Refused = (String, Option<String>);

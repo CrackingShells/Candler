@@ -104,6 +104,7 @@ fn kill_all_without_confirmation_makes_no_docker_call() {
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     assert_eq!(out.status.code(), Some(2), "{stderr}");
     assert!(stderr.contains("refused"), "{stderr}");
+    assert!(out.stdout.is_empty(), "a refused kill printed a record");
     assert_eq!(calls(&refused), "", "a refused kill made a docker call");
 
     let control = world();

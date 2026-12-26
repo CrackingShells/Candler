@@ -15,7 +15,7 @@ use super::runtime::reap::collect_supervisor;
 use super::runtime::session::recover_job_dir;
 
 /// How often a job is looked at while it is followed.
-pub const POLL: Duration = Duration::from_millis(200);
+pub(crate) const POLL: Duration = Duration::from_millis(200);
 
 /// Why a job could not be followed to its end.
 ///

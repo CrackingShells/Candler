@@ -23,7 +23,7 @@ use candler_core::jobs::events::{JobEvents, TailPos};
 use candler_core::jobs::runtime::TEARDOWN_BOUND;
 use candler_core::store::layout::StoreLayout;
 use candler_schemas::execution::{EventPayload, JobEnd};
-use candler_schemas::listing::JobStarted;
+use candler_schemas::listing::{JobStarted, KillReport, KillRow};
 use candler_schemas::primitives::{JobId, RunKey};
 use serde_json::{Value, json};
 
@@ -459,34 +459,23 @@ fn interrupt(pid: u32) {
     assert!(send("-INT", pid), "SIGINT was sent to {pid}");
 }
 
-/// Guards: E1 (the binary half) — Ctrl-C on the waiting `evaluate` stops the job through the
-/// guarded `kill` path and leaves it `killed`, with no process of it alive. The `interval` kind
-/// of the `pool` plug-in sleeps 60 seconds, so a request is in flight; the test starts
-/// `evaluate` as a child it owns, waits for the plug-in's `start` line, and sends SIGINT to the
-/// child as a terminal does.
-///
-/// Oracle: the command's exit status (2) within `TEARDOWN_BOUND`, its message (`cancelled`), the
-/// job's one `job.ended` (`killed`), the job's lock (free), and the evaluator's pid
-/// from the plug-in's own file, whose start time is no longer the one it had.
-///
-/// Bite: the job left running when the command exits (the lock stays held and no `job.ended` is
-/// written).
-#[test]
-fn e1_ctrl_c_ends_the_evaluate_job_killed() {
-    let (world, _) = sealed_world();
-    pool_plugin(&world);
+/// Starts `evaluate` over a suite whose request is in flight for 60 seconds, as a child the test
+/// owns, and returns once the plug-in wrote its `start` line: the child, the file of its standard
+/// error, and the evaluator's process id.
+fn evaluate_in_flight(world: &World) -> (std::process::Child, PathBuf, u32) {
+    pool_plugin(world);
     let marks = world.root.join("interval.log");
     let suite = suite_of(
-        &world,
+        world,
         "suite_pool_interval.toml",
         &[
             ("@FILE@", marks.display().to_string()),
             ("@SLEEP@", "60".to_owned()),
         ],
     );
-    let project = project(&world, "project", &["../plugin"]);
+    let project = project(world, "project", &["../plugin"]);
     let err_path = world.work.join("evaluate.err");
-    let mut child = candler(&world, &project)
+    let mut child = candler(world, &project)
         .arg("evaluate")
         .arg(&suite)
         .process_group(0)
@@ -510,7 +499,27 @@ fn e1_ctrl_c_ends_the_evaluate_job_killed() {
         .unwrap()
         .parse()
         .unwrap();
+    (child, err_path, evaluator)
+}
+
+/// Guards: E1 (the binary half) — Ctrl-C on the waiting `evaluate` stops the job through the
+/// guarded `kill` path and leaves it `killed`, with no process of it alive. The `interval` kind
+/// of the `pool` plug-in sleeps 60 seconds, so a request is in flight; the test starts
+/// `evaluate` as a child it owns, waits for the plug-in's `start` line, and sends SIGINT to the
+/// child as a terminal does.
+///
+/// Oracle: the command's exit status (2) within `TEARDOWN_BOUND`, its message (`cancelled`), the
+/// job's one `job.ended` (`killed`), the job's lock (free), and the evaluator's pid
+/// from the plug-in's own file, whose start time is no longer the one it had.
+///
+/// Bite: the job left running when the command exits (the lock stays held and no `job.ended` is
+/// written).
+#[test]
+fn e1_ctrl_c_ends_the_evaluate_job_killed() {
+    let (world, _) = sealed_world();
+    let (mut child, err_path, evaluator) = evaluate_in_flight(&world);
     let evaluator_start = of(evaluator);
+    let err = fs::read_to_string(&err_path).unwrap();
     let job: JobId = err.lines().next().unwrap().parse().unwrap();
     let dir = JobDir::open(&StoreLayout::new(&world.store()), &job).unwrap();
     assert!(is_held(dir.path()), "the job is running");
@@ -549,6 +558,43 @@ fn e1_ctrl_c_ends_the_evaluate_job_killed() {
         Duration::from_secs(30),
         || evaluator_gone(evaluator, &evaluator_start),
     );
+    world.remove();
+}
+
+/// Guards: E1 (the binary half) — `candler kill` on a job whose supervisor is alive stops it,
+/// prints its `kill-report/1`, and leaves no process of it.
+///
+/// Oracle: the report's one row written here, both exit statuses, the job's lock (free) and the
+/// evaluator's pid from the plug-in's own file.
+///
+/// Bite: `kill` reporting a live job as anything but stopped `killed`, or leaving it running.
+#[test]
+fn e1_kill_stops_a_live_evaluate_job_and_reports_it() {
+    let (world, _) = sealed_world();
+    let (mut child, err_path, evaluator) = evaluate_in_flight(&world);
+    let evaluator_start = of(evaluator);
+    let err = fs::read_to_string(&err_path).unwrap();
+    let job: JobId = err.lines().next().unwrap().parse().unwrap();
+    let dir = JobDir::open(&StoreLayout::new(&world.store()), &job).unwrap();
+    assert!(is_held(dir.path()), "the job is running");
+
+    let out = candler(&world, &world.work)
+        .args(["kill", job.as_str(), "-y", "--store"])
+        .arg(world.store())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", stderr_of(&out));
+    let report: KillReport = serde_json::from_slice(&out.stdout).unwrap();
+    let stopped = KillRow::Stopped {
+        id: job.as_str().to_owned(),
+        end: JobEnd::Killed,
+    };
+    assert_eq!(report.jobs, [stopped]);
+    assert!(!is_held(dir.path()), "the lock is free");
+    assert_eq!(child.wait().unwrap().code(), Some(2), "the waiting command");
+    until("the evaluator to be gone", Duration::from_secs(30), || {
+        evaluator_gone(evaluator, &evaluator_start)
+    });
     world.remove();
 }
 

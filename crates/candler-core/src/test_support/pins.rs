@@ -162,7 +162,6 @@ pub fn production(
     session_capable: bool,
 ) -> Resolver {
     let services = ExecutionServices {
-        supervisor: Arc::new(Supervisor::new(Arc::new(Discard))),
         pins: Arc::clone(pins),
         images,
         harness_supported: semver::VersionReq::STAR,

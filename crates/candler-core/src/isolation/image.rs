@@ -140,6 +140,7 @@ impl DockerImageService {
     ///
     /// # Errors
     /// [`ImageError::Build`] when the base sources cannot be read or the build fails.
+    #[cfg(test)]
     pub async fn base(&self) -> Result<ImageRef, ImageError> {
         let base = self.ensure_base().await?;
         Ok(ImageRef {
@@ -1050,12 +1051,6 @@ pub struct LockRequest {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ImageError {
-    /// The service is not implemented.
-    #[error("image service is not available: {detail}")]
-    Unavailable {
-        /// Which call.
-        detail: String,
-    },
     /// The build failed.
     #[error("image build failed: {detail}")]
     Build {

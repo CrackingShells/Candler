@@ -103,7 +103,6 @@ pub(crate) fn foreground(
     );
     let services = ExecutionServices {
         pins: Arc::new(PinStore::new(Arc::clone(&supervisor))),
-        supervisor,
         images: Arc::new(images),
         harness_supported: driver.supported(),
         session_capable: !driver.answer(AgentSetting::SessionMode).is_refused(),

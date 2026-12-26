@@ -1,4 +1,3 @@
-#![cfg(test)]
 //! Guards for the instruction texts and hooks of a cell: the experiment can vary them, the cell
 //! digest follows them, and the misuses are refused by name when the cells are planned.
 //!
@@ -22,7 +21,7 @@ use candler_schemas::refusal::Refusal;
 use candler_schemas::values::JsonValue;
 use serde_json::{Value, json};
 
-use crate::support;
+use crate::test_support as support;
 
 /// The experiment text with the factors `factors` (already TOML) and no `[fixed]` value.
 fn experiment_with(factors: &str) -> ExperimentFile {

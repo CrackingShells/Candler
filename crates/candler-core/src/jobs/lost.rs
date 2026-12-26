@@ -54,7 +54,7 @@ pub(crate) fn find_end(dir: &JobDir) -> Result<Option<JobEnd>, JobError> {
 ///
 /// # Errors
 /// [`JobError`] when the log cannot be read.
-pub fn has_started(dir: &JobDir) -> Result<bool, JobError> {
+pub(crate) fn has_started(dir: &JobDir) -> Result<bool, JobError> {
     let events = JobEvents::open(dir)?;
     let tail = events.tail(TailPos(0))?;
     Ok(tail
@@ -128,7 +128,7 @@ const GRACE: Duration = Duration::from_secs(10);
 /// What a recovery found the job to be.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum RecoverOutcome {
+pub(crate) enum RecoverOutcome {
     /// The job was lost and has been recovered.
     #[default]
     Recovered,
@@ -146,7 +146,7 @@ pub enum RecoverOutcome {
 
 /// What a recovery did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RecoverReport {
+pub(crate) struct RecoverReport {
     /// How many processes it ended.
     pub processes: u32,
     /// How many containers it destroyed.
@@ -199,7 +199,7 @@ impl RecoverReport {
 
 /// What a recovery left, as the text a row or a message shows, and whether it is a failure.
 #[must_use]
-pub fn describe_recovery(report: &RecoverReport) -> (String, bool) {
+pub(crate) fn describe_recovery(report: &RecoverReport) -> (String, bool) {
     match report.outcome {
         RecoverOutcome::Incomplete => (
             format!(
@@ -219,7 +219,8 @@ pub fn describe_recovery(report: &RecoverReport) -> (String, bool) {
 /// Why a recovery failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
-pub enum RecoverError {
+pub(crate) enum RecoverError {
+    #[expect(dead_code, reason = "the refusal catalogue holds its internal row")]
     /// Recovery is not implemented.
     #[error("recovery is not available: {detail}")]
     Unavailable {

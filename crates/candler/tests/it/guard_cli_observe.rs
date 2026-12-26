@@ -31,20 +31,15 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use candler_core::evaluation::engine::RunSelection;
 use candler_core::jobs::dir::JobDir;
 use candler_core::jobs::events::JobEvents;
-use candler_core::jobs::model::{EvaluateSpec, JobSpec};
-use candler_core::jobs::runtime::session::SPEC_FILE;
-use candler_core::resolve::layers::Resolution;
-use candler_core::runner::plan::experiment_of;
 use candler_core::store::Store;
 use candler_core::store::layout::StoreLayout;
 use candler_core::supervise::EventSink as _;
 use candler_schemas::execution::{
-    EventPayload, ExperimentFile, JobEnd, JobRecord, JobState, SupervisorIdentity,
+    EventPayload, JobEnd, JobRecord, JobState, RunManifest, SupervisorIdentity,
 };
-use candler_schemas::listing::{JobStarted, ResolutionReport};
+use candler_schemas::listing::JobStarted;
 use candler_schemas::primitives::{Digest, JobId};
 use candler_schemas::process::ProcessStart;
 use candler_test_core::fixtures::manifest::CellSpec;
@@ -873,55 +868,36 @@ fn o3_live_on_a_pipe_prints_plain_lines_and_no_escape_byte() {
 /// Guards: O3 — `candler ps` prints each row's four fields as before and a fifth, last, with no
 /// space in it: `experiment:` and the first 12 hex of the experiment digest for a job whose spec
 /// file is a run spec, and `-` for a job with no spec file or one that is not a spec. Oracle: job
-/// directories built by the test; the digest `experiment_of` gives for the spec it wrote, and the
+/// directories built by the test; the experiment digest a run of a launched job records, for the spec that job wrote, and the
 /// four earlier fields as hand-written text. The `suite:` form needs the evaluate arm of
 /// `JobSpecFile`, which `evaluate_body` adds, so it has no row here. Bite: a row with no fifth
 /// field; the four earlier fields moved.
 #[test]
 fn o3_ps_shows_the_experiment_or_the_suite() {
     let world = world();
-    world.set_source(Some("skills"));
-    let models = Models::start(TOKEN);
-    let out = resolve(&world, &models.url(), &[], Some(TOKEN));
-    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    assert!(
-        matches!(
-            serde_json::from_slice(&out.stdout),
-            Ok(ResolutionReport::Resolved { .. })
-        ),
-        "a resolution report: {}",
-        text(&out.stdout)
-    );
-    let resolution: Resolution = serde_json::from_slice(&out.stdout).unwrap();
-    let file =
-        ExperimentFile::from_toml_str(&fs::read_to_string(&world.experiment).unwrap()).unwrap();
-    let spec = JobSpec {
-        experiment: file.clone(),
-        resolutions: vec![candler_core::runner::references::Resolved {
-            tuple: Vec::new(),
-            resolution: resolution.clone(),
-        }],
-        plans: Vec::new(),
-        budget: file.budget().clone(),
-        force: false,
-        inputs: Vec::new(),
-        evaluation_inputs: Vec::new(),
-    };
-    let digest = experiment_of(&file, &resolution).unwrap();
-    let expected = format!("experiment:{}", &digest.hex()[..12]);
+    let (spec, log) = launched_job(&world);
+    let ended = poll(Duration::from_secs(90), || {
+        fs::read_to_string(&log).is_ok_and(|log| log.contains("job.ended"))
+    });
+    assert!(ended, "the launched job ends\n{}", world.calls());
+    let spec = fs::read(&spec).unwrap();
+    let run = fs::read_dir(world.store().join("runs"))
+        .unwrap()
+        .next()
+        .expect("a run")
+        .unwrap();
+    let manifest: RunManifest =
+        serde_json::from_slice(&fs::read(run.path().join("manifest.json")).unwrap()).unwrap();
+    let expected = format!("experiment:{}", &manifest.experiment().hex()[..12]);
 
     let store = world.root.join("jobs-store");
     let run_job = "01890000-0000-7000-8000-0000000000b1";
     let bad_job = "01890000-0000-7000-8000-0000000000b2";
     let none_job = "01890000-0000-7000-8000-0000000000b3";
     let dir = job_in(&store, run_job, None);
-    fs::write(
-        dir.path().join(SPEC_FILE),
-        serde_json::to_vec(&spec).unwrap(),
-    )
-    .unwrap();
+    fs::write(dir.path().join("spec.json"), &spec).unwrap();
     let dir = job_in(&store, bad_job, None);
-    fs::write(dir.path().join(SPEC_FILE), "not a spec").unwrap();
+    fs::write(dir.path().join("spec.json"), "not a spec").unwrap();
     job_in(&store, none_job, None);
 
     let out = candler(&store, &["ps", "--format", "text"], &[]);
@@ -943,8 +919,25 @@ fn o3_ps_shows_the_experiment_or_the_suite() {
         assert_eq!(row[3], "0/0");
         assert_eq!(row[4], what);
     }
-    drop(models);
     world.remove();
+}
+
+/// Starts a job of the world with `candler run` and returns once it has its `spec.json`: that
+/// file, and the job's event log.
+fn launched_job(world: &World) -> (PathBuf, PathBuf) {
+    let out = world.launch();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let id = serde_json::from_slice::<JobStarted>(&out.stdout)
+        .unwrap()
+        .job;
+    let dir = JobDir::open(&StoreLayout::new(&world.store()), &id).unwrap();
+    let spec = dir.path().join("spec.json");
+    until(
+        &format!("a spec.json in {}", dir.path().display()),
+        Duration::from_secs(60),
+        || spec.is_file(),
+    );
+    (spec, dir.path().join("events.jsonl"))
 }
 
 /// Guards: O3 — a job `candler run` starts keeps `spec.json` in its directory once it has started,
@@ -955,18 +948,7 @@ fn o3_ps_shows_the_experiment_or_the_suite() {
 #[test]
 fn o3_launched_job_spec_json_holds_no_secret_value() {
     let world = world();
-    let out = world.launch();
-    assert!(out.status.success(), "{}", text(&out.stderr));
-    let id = serde_json::from_slice::<JobStarted>(&out.stdout)
-        .unwrap()
-        .job;
-    let dir = JobDir::open(&StoreLayout::new(&world.store()), &id).unwrap();
-    let spec = dir.path().join(SPEC_FILE);
-    until(
-        &format!("a spec.json in {}", dir.path().display()),
-        Duration::from_secs(60),
-        || spec.is_file(),
-    );
+    let (spec, log) = launched_job(&world);
     let bytes = fs::read(&spec).unwrap();
     let body = text(&bytes);
     assert!(body.contains(SECRET_NAME), "the secret appears by name");
@@ -974,12 +956,16 @@ fn o3_launched_job_spec_json_holds_no_secret_value() {
         !body.contains("fixture-token-0123456789"),
         "a secret value is in spec.json"
     );
-    let parsed: Result<JobSpec, _> = serde_json::from_slice(&bytes);
-    assert!(parsed.is_ok(), "spec.json is the spec the launcher sent");
-    let events = dir.path().join("events.jsonl");
+    // `ps` shows `-` for a spec it cannot read.
+    let out = candler(&world.store(), &["ps", "--format", "text"], &[]);
+    assert!(
+        text(&out.stdout).contains("\texperiment:"),
+        "spec.json is the spec the launcher sent: {}",
+        text(&out.stdout)
+    );
     let ended = poll(Duration::from_secs(90), || {
-        fs::read_to_string(&events).is_ok_and(|log| log.contains("job.ended"))
-            && !is_held(dir.path())
+        fs::read_to_string(&log).is_ok_and(|log| log.contains("job.ended"))
+            && !is_held(log.parent().unwrap())
     });
     assert!(
         ended,
@@ -1001,13 +987,15 @@ fn o3_ps_shows_the_suite_of_an_evaluate_job() {
     let digest = format!("sha256:{}", "a".repeat(64))
         .parse::<Digest>()
         .unwrap();
-    let spec = |suite: &str| EvaluateSpec {
-        suite: suite.into(),
-        suite_digest: digest.clone(), // BORROW: each spec owns its digest
-        plugin_dirs: vec!["/plugins/pool".into()],
-        env_root: "/envs".into(),
-        selection: RunSelection::Glob("*".to_owned()),
-        request_deadline_secs: None,
+    let spec = |suite: &str| {
+        json!({
+            "suite": suite,
+            "suite_digest": digest,
+            "plugin_dirs": ["/plugins/pool"],
+            "env_root": "/envs",
+            "selection": {"Glob": "*"},
+            "request_deadline_secs": null,
+        })
     };
     let plain = "01890000-0000-7000-8000-0000000000c1";
     let spaced = "01890000-0000-7000-8000-0000000000c2";
@@ -1017,7 +1005,7 @@ fn o3_ps_shows_the_suite_of_an_evaluate_job() {
     ] {
         let dir = job_in(&store, id, None);
         fs::write(
-            dir.path().join(SPEC_FILE),
+            dir.path().join("spec.json"),
             serde_json::to_vec(&spec(suite)).unwrap(),
         )
         .unwrap();

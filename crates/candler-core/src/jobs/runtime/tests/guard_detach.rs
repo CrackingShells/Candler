@@ -1,4 +1,3 @@
-#![cfg(test)]
 #![cfg(unix)]
 //! Guards for the launcher's wait for a detached supervisor.
 
@@ -14,10 +13,8 @@ use candler_core::store::layout::StoreLayout;
 use candler_core::supervise::EventSink as _;
 use candler_schemas::execution::{EventPayload, JobEnd, JobState};
 
-use crate::support;
-
-use candler_test_core::fixtures::ids::job as job_id;
-use support::job_store::job_record;
+use crate::test_support::ids::job as job_id;
+use crate::test_support::job_store::job_record;
 
 /// A supervisor that is a shell script: it appends `lines` (the log of a job that began and
 /// ended at once) to the job's log, if there are any, and exits, never holding the lock a launcher

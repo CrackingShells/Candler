@@ -74,10 +74,6 @@ pub struct EvaluateSpec {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
 #[expect(
-    clippy::exhaustive_enums,
-    reason = "the binary matches every kind of job, and a new kind must fail its build"
-)]
-#[expect(
     clippy::large_enum_variant,
     reason = "a spec file holds one spec at a time, and `JobSpec` stays the plain struct its users take"
 )]
