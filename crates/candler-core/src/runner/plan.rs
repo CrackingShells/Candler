@@ -1580,4 +1580,10 @@ pub fn plan_runs<'a>(
 }
 
 #[cfg(test)]
+mod guard_agent_config;
+#[cfg(test)]
+mod guard_golden_design;
+#[cfg(test)]
+mod guard_silent_acceptance;
+#[cfg(test)]
 mod tests;

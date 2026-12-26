@@ -1,4 +1,3 @@
-#![cfg(test)]
 //! Guards for `isolation.build.context = "ref:<config path>/<subpath>"`: the experiment's own layer
 //! is built from `<subpath>` of the reference's checkout as the pinned commit holds it, the ground-truth
 //! refusal reads that same tree before any image is built, and the digest of the context follows
@@ -153,7 +152,7 @@ impl Repo {
 }
 
 fn truth(sha: &str) -> GroundTruth {
-    crate::support::pins::ground_truth(
+    crate::test_support::pins::ground_truth(
         Digest::from_str(&format!("sha256:{sha}")).expect("a digest"),
     )
 }
@@ -246,16 +245,16 @@ async fn resolve(
             fp("skills.cfg"),
             js(json!({"source": repo.root, "commit": commit})),
         ),
-        crate::support::pins::claude_code(),
+        crate::test_support::pins::claude_code(),
     ];
     let layer = FileValues::new(values)
         .relative_to(&repo.exp)
         .expect("absolute paths");
     // TRAIT_OBJECT: the image service is a fake
     let images = Arc::new(Fake(Arc::clone(&built)));
-    let outcome = crate::support::pins::production(
+    let outcome = crate::test_support::pins::production(
         config,
-        &crate::support::pins::fresh_pins(),
+        &crate::test_support::pins::fresh_pins(),
         images,
         truth,
         false,

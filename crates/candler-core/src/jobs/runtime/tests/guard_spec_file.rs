@@ -1,4 +1,3 @@
-#![cfg(test)]
 //! Guards for the spec file the evaluate supervisor keeps in the job directory.
 
 use std::fs;
@@ -13,10 +12,8 @@ use candler_core::jobs::runtime::session::SPEC_FILE;
 use candler_core::store::Store;
 use candler_schemas::execution::JobState;
 
-use crate::support;
-
-use candler_test_core::fixtures::ids::job as job_id;
-use support::job_store::job_record;
+use crate::test_support::ids::job as job_id;
+use crate::test_support::job_store::job_record;
 
 /// The variable that tells the evaluate re-exec entry which store and job to supervise.
 const ENV_EVAL: &str = "CANDLER_TEST_SPEC_FILE_EVAL";
@@ -90,7 +87,7 @@ fn o3_evaluate_spec_file_holds_no_secret_value() {
     command
         .args([
             "--exact",
-            "guard_spec_file::evaluate_spec_file_child",
+            "jobs::runtime::tests::guard_spec_file::evaluate_spec_file_child",
             "--nocapture",
             "--test-threads=1",
         ])

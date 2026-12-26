@@ -16,7 +16,6 @@ mod guard_cli;
 mod guard_cli_e2e;
 mod guard_cli_evaluate;
 mod guard_cli_kill;
-mod guard_cli_kill_live;
 mod guard_cli_observe;
 mod guard_cli_refusal;
 mod guard_cli_run;

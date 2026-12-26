@@ -1,4 +1,3 @@
-#![cfg(test)]
 //! Guards for the secrets step: one check per declared secret, and never a value.
 
 use std::collections::BTreeSet;

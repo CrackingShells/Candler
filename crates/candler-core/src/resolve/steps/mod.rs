@@ -87,3 +87,12 @@ pub fn register_execution_steps(
         .register(Box::new(session))? // TRAIT_OBJECT: steps of different types are registered side by side
         .register(Box::new(egress)) // TRAIT_OBJECT: steps of different types are registered side by side
 }
+
+#[cfg(test)]
+mod guard_ref_context;
+#[cfg(test)]
+mod guard_reference_pin;
+#[cfg(test)]
+mod guard_secrets_step;
+#[cfg(test)]
+mod guard_settings_out_of_cell;

@@ -1,11 +1,12 @@
-//! `candler kill` on running jobs: the supervisors are real, the signal is the CLI's own.
+//! `kill` on running jobs: the supervisors are real, and so is the signal, which `ops::kill` sends
+//! from a process of its own, as a caller that did not start them does.
 //!
 //! The test binary re-executes itself as two supervisors, each a real `supervise_entry` over a
-//! body that starts no container and waits for its cancel. The test holds a `Child` of each.
-#![cfg(test)]
+//! body that starts no container and waits for its cancel, and as the caller that kills them. The
+//! test holds a `Child` of each.
 #![cfg(unix)]
 
-mod kill_live {
+pub(super) mod kill_live {
     use std::fs;
     use std::future::Future;
     use std::os::unix::fs::PermissionsExt as _;
@@ -22,9 +23,12 @@ mod kill_live {
     use candler_core::jobs::model::{JobCause, JobControl, JobOutcome, JobSpec};
     use candler_core::jobs::runtime::launch::own_identity;
     use candler_core::jobs::runtime::{JobEntry, JobServices, supervise_entry};
+    use candler_core::ops::context::Context;
+    use candler_core::ops::kill::{kill, kill_targets};
     use candler_core::resolve::layers::Resolution;
     use candler_core::runner::Runtime;
     use candler_core::runner::evidence::provenance::EvalInfra;
+    use candler_core::runner::harnesses::Harnesses;
     use candler_core::store::Store;
     use candler_harness_claude_code::driver::ClaudeCodeDriver;
     use candler_schemas::execution::{EventPayload, ExperimentFile, JobEnd, JobRecord};
@@ -40,6 +44,9 @@ mod kill_live {
     /// The directory the supervisor's body writes `ready` in.
     const ENV_WORK: &str = "CANDLER_TEST_KILL_LIVE_WORK";
 
+    /// The file the caller that kills writes its report to.
+    const ENV_REPORT: &str = "CANDLER_TEST_KILL_LIVE_REPORT";
+
     /// The two jobs the test runs: lowercase hyphenated `UUIDv7`s.
     const JOBS: [&str; 2] = [
         "01890000-0000-7000-8000-000000000041",
@@ -49,7 +56,7 @@ mod kill_live {
     /// How long the body of a supervisor waits for its cancel before it returns by itself, so
     /// that no supervisor outlives a test that died without cleaning up.
     const BODY_LIMIT: Duration = Duration::from_mins(5);
-    /// How long a helper process (`ps`, the dry run) may take.
+    /// How long a helper process (`ps`) may take.
     const HELPER_LIMIT: Duration = Duration::from_secs(30);
     /// How long a supervisor may take to hold its lock and say it is ready.
     const READY_LIMIT: Duration = Duration::from_secs(60);
@@ -173,6 +180,32 @@ exit 1
         assert_eq!(outcome.end, JobEnd::Killed);
     }
 
+    /// The re-exec entry of the caller that kills every job of the store; it guards nothing
+    /// itself. It does nothing unless `CANDLER_TEST_KILL_LIVE_REPORT` names a file.
+    ///
+    /// Guards: none (re-exec entry of B41).
+    /// Oracle: none.
+    /// Bite: none.
+    #[test]
+    fn killer() {
+        let Some(report) = std::env::var_os(ENV_REPORT) else {
+            return;
+        };
+        let root = PathBuf::from(std::env::var_os(ENV_STORE).expect("a store"));
+        let cwd = std::env::current_dir().expect("a directory");
+        let mut context = Context::new(cwd, Harnesses::new([]), PathBuf::from("/nonexistent"));
+        context.store = Some(root);
+        let outcome = tokio::runtime::Runtime::new()
+            .expect("a runtime")
+            .block_on(async {
+                let targets = kill_targets(&context, None).await.expect("the targets");
+                kill(&context, &targets).await.expect("the stop")
+            });
+        assert!(outcome.error.is_none(), "{:?}", outcome.error);
+        let text = serde_json::to_string(&outcome.record).expect("a report");
+        fs::write(report, text).expect("the report file");
+    }
+
     /// A supervisor the test spawned and holds. When the test ends with it still running, even
     /// by a failed assertion, the drop ends it with the one signal a `Child` sends itself
     /// (SIGKILL to its own pid) and reaps it, so that no supervisor outlives its test.
@@ -215,7 +248,7 @@ exit 1
     /// to `docker.log` beside it, answers the read verbs the job's own setup may use, and
     /// refuses with status 1, and a `REFUSED` line, every other form, every destroy verb and
     /// every `-H`, `--host` or `--context` flag. It never runs a real docker.
-    fn shim_docker(dir: &Path) {
+    pub(crate) fn shim_docker(dir: &Path) {
         fs::create_dir_all(dir).expect("a shim directory");
         let path = dir.join("docker");
         fs::write(&path, SHIM).expect("a shim");
@@ -426,26 +459,23 @@ exit 1
             );
         }
 
-        // The dry run: without `-y` and with stdin closed the binary refuses on stderr and keeps
-        // stdout empty, so no job is stopped or even listed to a stream no one reads.
-        let mut dry = Command::new(env!("CARGO_BIN_EXE_candler"));
-        dry.args(["kill", "--all", "--store"]).arg(&root);
-        confine(&mut dry, tmp.path(), &path);
-        let (dry, said) = bounded(&mut dry);
-        assert_eq!(dry.code(), Some(2), "the dry run was not refused: {said}");
-        assert_eq!(said, "", "the dry run printed to stdout: {said:?}");
-
-        // The real binary, stdin closed. The test reaps its own supervisors while it waits, as
-        // their parent would: a zombie is not a process that is gone.
-        let mut command = Command::new(env!("CARGO_BIN_EXE_candler"));
-        command.args(["kill", "--all", "-y", "--store"]).arg(&root);
+        // A process of its own, stdin closed. The test reaps its own supervisors while it waits,
+        // as their parent would: a zombie is not a process that is gone.
+        let report_at = tmp.path().join("kill-report.json");
+        let mut command = Command::new(std::env::current_exe().expect("this binary"));
+        command.args([
+            "--exact",
+            "jobs::runtime::tests::guard_kill_live::kill_live::killer",
+            "--nocapture",
+        ]);
         confine(&mut command, tmp.path(), &path);
+        command.env(ENV_STORE, &root).env(ENV_REPORT, &report_at);
         let mut cli = Held(
             command
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
                 .spawn()
-                .expect("the cli"),
+                .expect("the caller"),
         );
         let mut statuses: Vec<Option<ExitStatus>> = vec![None; held.len()];
         let until = Instant::now() + KILL_LIMIT;
@@ -478,7 +508,7 @@ exit 1
                 .expect("stderr text");
         }
         assert_eq!(exit.code(), Some(0), "stdout: {out}\nstderr: {err}");
-        let report: KillReport = serde_json::from_str(&out).expect("a kill report");
+        let report: KillReport = serde_json::from_str(&text_of(&report_at)).expect("a kill report");
         let stopped: Vec<KillRow> = rigs
             .iter()
             .map(|rig| KillRow::Stopped {

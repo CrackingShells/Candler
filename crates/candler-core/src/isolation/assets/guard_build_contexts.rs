@@ -1,4 +1,3 @@
-#![cfg(test)]
 //! Guards for the Docker build contexts the core hands out: a consumer that holds only a store
 //! root gets the directories the images are built from.
 
