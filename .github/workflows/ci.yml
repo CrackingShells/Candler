@@ -186,23 +186,30 @@ jobs:
             echo "::error::give each of these dev-dependencies a path and no version: $found"
             exit 1
           }
-      # A sibling's release releases candler only when candler's requirement on it changes, which
-      # takes the three numbers in its own manifest; that is how a fix reaches
-      # `cargo install --locked candler`.
-      - name: Check that candler names every published crate by three numbers
+      # What makes the crates of a release fit together: with one inherited version, release-plz
+      # cannot release one crate without the others, and with exact requirements cargo cannot
+      # resolve crates of two releases together.
+      - name: Check that the published crates share one version and require it exactly
         run: |
           set -eu
-          found=$(cargo metadata --no-deps --format-version 1 | jq -r '
-            [.packages[] | select(.publish != [])] as $published
-            | [$published[] | select(.name == "candler") | .dependencies[]
-               | select(.kind == null and .path != null
-                        and (.req | test("^\\^[0-9]+\\.[0-9]+\\.[0-9]+")))
-               | .name] as $named
-            | ($published | map(.name)) - $named - ["candler"] | .[]')
-          [ -z "$found" ] || {
-            echo "::error::crates/candler/Cargo.toml must name each of these by path and three numbers:" $found
-            exit 1
+          meta=$(cargo metadata --no-deps --format-version 1)
+          failed=0
+          for manifest in $(jq -r '.packages[] | select(.publish != []) | .manifest_path' <<<"$meta"); do
+            grep -qx 'version.workspace = true' "$manifest" || {
+              echo "::error::${manifest#"$PWD/"} must say version.workspace = true"
+              failed=1
+            }
+          done
+          loose=$(jq -r '
+            [.packages[] | select(.publish != [])] | map(.name) as $published
+            | .[] | .name as $crate | "=\(.version)" as $exact | .dependencies[]
+            | select(.kind != "dev" and (.name | IN($published[])) and .req != $exact)
+            | "\($crate) requires \(.name) \(.req), not \($exact)"' <<<"$meta")
+          [ -z "$loose" ] || {
+            printf '::error::%s\n' "$loose"
+            failed=1
           }
+          exit "$failed"
       # cargo packs a crate whose page or licence is gone without a word.
       - name: Check that every package holds its page and the licence
         run: |
@@ -349,40 +356,6 @@ jobs:
           fi
       - name: Test the rule that says when a release is due
         run: python3 scripts/test_release_due.py
-      - name: Check that a commit releasing the schemas touches no other crate
-        env:
-          EVENT: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
-          PUSH_AFTER: ${{ github.sha }}
-        run: |
-          set -eu
-          # release-plz gives a commit's bump to every crate whose files it
-          # touches, so a commit that calls for a release and touches the
-          # schemas crate must carry its bump to the schemas line alone.
-          if [ "$EVENT" = pull_request ]; then
-            range="$PR_BASE..$PR_HEAD"
-          elif [ "$PUSH_BEFORE" = 0000000000000000000000000000000000000000 ]; then
-            range="$PUSH_AFTER^!"
-          else
-            range="$PUSH_BEFORE..$PUSH_AFTER"
-          fi
-          # Assigned first, so a script that fails fails the step.
-          due=$(python3 scripts/release_due.py "$range")
-          failed=0
-          for commit in $(cut -d' ' -f1 <<<"$due"); do
-            subject=$(git log -1 --format=%s "$commit")
-            files=$(git diff-tree --no-commit-id --name-only -r --root "$commit")
-            grep -q '^crates/candler-schemas/' <<<"$files" || continue
-            others=$(grep '^crates/' <<<"$files" | grep -v '^crates/candler-schemas/' | cut -d/ -f1,2 | sort -u || true)
-            if ! grep -Eq '^[a-z]+\(schemas\)!?: ' <<<"$subject" || [ -n "$others" ]; then
-              echo "::error::$(git log -1 --format=%h "$commit") \"$subject\" releases the schemas line: scope it schemas and move its changes to other crates into their own commit"
-              [ -z "$others" ] || printf '  also touches %s/\n' $others
-              failed=1
-            fi
-          done
-          exit "$failed"
 
   release:
     name: Release

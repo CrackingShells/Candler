@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rewrite the version numbers the contract pages quote from the four manifests.
+"""Rewrite the version numbers the contract pages quote from the two manifests that hold them.
 
 Every version number of a page under docs/contract/ sits inside a block
 
@@ -7,11 +7,10 @@ Every version number of a page under docs/contract/ sits inside a block
     ... `v0.6.0` ... `candler-harness@0.6.0` ... `schemas@0.6.0` ... `candler-evaluator@0.1.0` ...
     <!-- /versions -->
 
-and this script rewrites exactly those tokens from Cargo.toml (the workspace version, tagged
-`v<version>`), crates/candler-harness/Cargo.toml (`candler-harness@<version>`),
-crates/candler-schemas/Cargo.toml (`schemas@<version>`) and
-python/candler-evaluator/pyproject.toml (`candler-evaluator@<version>`). Text outside the blocks is
-never touched.
+and this script rewrites exactly those tokens from Cargo.toml (the workspace version, which every
+published crate carries, tagged `v<version>`, `candler-harness@<version>` and `schemas@<version>`)
+and python/candler-evaluator/pyproject.toml (`candler-evaluator@<version>`). Text outside the blocks
+is never touched.
 
     python3 scripts/contract_versions.py            write the blocks
     python3 scripts/contract_versions.py --check    write nothing, report a block that differs
@@ -53,12 +52,11 @@ def manifest_version(file: str, keys: tuple[str, ...]) -> str:
 
 
 def read_versions() -> dict[str, str]:
+    crates = manifest_version("Cargo.toml", ("workspace", "package", "version"))
     return {
-        "v": manifest_version("Cargo.toml", ("workspace", "package", "version")),
-        "candler-harness@": manifest_version(
-            "crates/candler-harness/Cargo.toml", ("package", "version")
-        ),
-        "schemas@": manifest_version("crates/candler-schemas/Cargo.toml", ("package", "version")),
+        "v": crates,
+        "candler-harness@": crates,
+        "schemas@": crates,
         "candler-evaluator@": manifest_version(
             "python/candler-evaluator/pyproject.toml", ("project", "version")
         ),

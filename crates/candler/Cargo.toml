@@ -11,13 +11,11 @@ categories = ["command-line-utilities", "development-tools::testing", "science"]
 exclude = ["/tests"]
 
 [dependencies]
-# Each sibling by three numbers, not by the workspace's two: a release of a sibling then changes
-# this manifest, so it releases `candler` too, and `cargo install --locked candler` gets the fix.
-candler-core = { path = "../candler-core", version = "0.27.1" }
-candler-harness = { path = "../candler-harness", version = "0.27.0" }
-candler-harness-claude-code = { path = "../candler-harness-claude-code", version = "0.27.0" }
-candler-harness-opencode = { path = "../candler-harness-opencode", version = "0.27.0" }
-candler-schemas = { path = "../candler-schemas", version = "0.18.2" }
+candler-core.workspace = true
+candler-harness.workspace = true
+candler-harness-claude-code.workspace = true
+candler-harness-opencode.workspace = true
+candler-schemas.workspace = true
 semver.workspace = true
 clap.workspace = true
 serde.workspace = true
