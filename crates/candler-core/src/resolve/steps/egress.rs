@@ -46,7 +46,7 @@ const MAX_LABEL: usize = 63;
 
 /// One allowed destination: a lowercase hostname and a port.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct HostPort {
+pub(crate) struct HostPort {
     /// The hostname, lowercase.
     pub host: String,
     /// The port, 1 to 65535.

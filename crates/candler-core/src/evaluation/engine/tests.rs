@@ -4,7 +4,8 @@
 //! `python/candler-evaluator` under `uv run --frozen`; every expected value is a literal or comes
 //! from the independent Python vectors.
 
-use crate::test_support::events::{Recorder, Silent};
+use crate::supervise::Discard;
+use crate::test_support::events::Recorder;
 use crate::test_support::mini_store::mini_into;
 use crate::test_support::sealed_run::seal_with_inputs;
 
@@ -26,10 +27,10 @@ use crate::jobs::slots::{Holder, Slots};
 use crate::store::Store;
 use crate::store::outcome::OutcomeWriter;
 use crate::supervise::{EventSink, Supervisor};
+use crate::test_support::evaluator_env::evaluator_env;
 use candler_schemas::execution::{EventPayload, StopStep};
 use candler_schemas::outcome::{Cause, OutcomeRecord, Status};
 use candler_schemas::primitives::{NameVersion, RunKey};
-use candler_test_core::fixtures::env::evaluator_env;
 use candler_test_std::wait::{HANG, until};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
@@ -53,7 +54,7 @@ async fn evaluate(
     cancel: watch::Receiver<bool>,
 ) -> Result<EvaluateReport, EvaluateError> {
     // TRAIT_OBJECT: the engine takes its sink as a trait object
-    evaluate_reporting(request, supervisor, cancel, Arc::new(Silent)).await
+    evaluate_reporting(request, supervisor, cancel, Arc::new(Discard)).await
 }
 
 /// The root of the repository.

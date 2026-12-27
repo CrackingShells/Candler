@@ -261,17 +261,8 @@ fn failed(detail: impl std::fmt::Display) -> PlanError {
 
 #[cfg(test)]
 mod tests {
-    use candler_schemas::execution::EventPayload;
-    use candler_schemas::primitives::RunKey;
-
     use super::*;
-    use crate::supervise::{EventSink, Supervisor};
-
-    struct Silent;
-
-    impl EventSink for Silent {
-        fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
-    }
+    use crate::supervise::{Discard, EventSink, Supervisor};
 
     /// Guards: the supervisor pins each source again and refuses a tree that is no longer the one
     /// the plan pinned: a runner never stages other bytes than its cells hold the pin of.
@@ -284,7 +275,7 @@ mod tests {
         std::fs::write(dir.path().join("a.md"), "be brief\n").expect("a file");
         let new_store = || {
             // TRAIT_OBJECT: the supervisor reports to no job
-            let sink: Arc<dyn EventSink> = Arc::new(Silent);
+            let sink: Arc<dyn EventSink> = Arc::new(Discard);
             PinStore::new(Arc::new(Supervisor::new(sink)))
         };
         let source = dir.path().display().to_string();

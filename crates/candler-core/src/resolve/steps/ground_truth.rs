@@ -1,6 +1,6 @@
 //! The ground-truth step: an evaluator-only input never sits in what the agent receives.
 //!
-//! The step holds the digest of every file of every evaluator-only input ([`GroundTruth`]). When
+//! The step holds the digest of every file of every evaluator-only input (`GroundTruth`). When
 //! the set is empty it does nothing, and reads no file. Otherwise it digests the files that go
 //! to the agent and refuses on the first byte-identical copy:
 //! - the Dockerfile and the files of the experiment's build context;
@@ -75,7 +75,7 @@ pub(crate) struct TruthFile {
 
 /// The files of the evaluator-only inputs of one experiment.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct GroundTruth {
+pub(crate) struct GroundTruth {
     files: Vec<TruthFile>,
     agent: Vec<TruthFile>,
 }
@@ -165,7 +165,7 @@ impl GroundTruth {
 }
 
 /// Refuses a cell whose agent-bound bytes hold the bytes of an evaluator-only input.
-pub struct GroundTruthStep {
+pub(crate) struct GroundTruthStep {
     name: NameToken,
     truth: Arc<GroundTruth>,
     pins: Arc<PinStore>,

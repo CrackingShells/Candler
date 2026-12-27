@@ -32,7 +32,7 @@ use candler_test_std::wait::{HANG, poll, until};
 
 use crate::test_support as support;
 
-use crate::test_support::events::Silent;
+use crate::supervise::Discard;
 use crate::test_support::ids::job as job_id;
 use support::job_orchestrate::{QuietDriver, Rig};
 use support::job_runtime::{
@@ -346,7 +346,7 @@ fn reap_child() {
     let store = Store::open(&work.join("store")).expect("a store");
     let own = job_id(34);
     let sibling = JobDir::open(store.layout(), &job_id(35)).expect("the sibling");
-    let supervisor = Arc::new(Supervisor::new(Arc::new(Silent)));
+    let supervisor = Arc::new(Supervisor::new(Arc::new(Discard)));
     let records = work.join("records");
     fs::create_dir_all(&records).expect("a directory");
     let slots_dir = work.join("slots");
@@ -357,7 +357,7 @@ fn reap_child() {
     let runtime = Runtime {
         supervisor,
         store,
-        sink: Arc::new(Silent),
+        sink: Arc::new(Discard),
         slots: Slots::open(&slots_dir, 4).expect("the slots"),
         docker: Arc::new(docker),
         isolation: None,

@@ -27,6 +27,7 @@ pub enum ChildEntry {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum JobViewError {
+    #[expect(dead_code, reason = "the refusal catalogue holds its internal row")]
     /// The view is not implemented.
     #[error("job view is not available: {detail}")]
     Unavailable {
@@ -64,10 +65,4 @@ pub trait JobView: Send + Sync {
             }
         }))
     }
-
-    /// Whether `job` is a job whose supervisor was lost.
-    ///
-    /// # Errors
-    /// [`JobViewError::Read`] when the directory cannot be read.
-    fn is_lost(&self, job: &JobId) -> Result<bool, JobViewError>;
 }

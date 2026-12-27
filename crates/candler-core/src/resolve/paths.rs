@@ -496,7 +496,7 @@ pub const CONFIGURATION_PATHS: [PathRow; 47] = [
     clippy::indexing_slicing,
     reason = "an index past `N` is the compile-time failure that says the count is wrong"
 )]
-pub const fn request_keys<const N: usize>() -> [&'static str; N] {
+pub(crate) const fn request_keys<const N: usize>() -> [&'static str; N] {
     let mut out = [""; N];
     let mut found = 0;
     let mut rest: &[PathRow] = &CONFIGURATION_PATHS;

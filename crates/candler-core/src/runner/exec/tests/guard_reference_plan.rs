@@ -26,7 +26,7 @@ use candler_schemas::refusal::Refusal;
 use candler_schemas::values::{JsonValue, ResolvedValue};
 use serde_json::json;
 
-use crate::test_support::events::Silent;
+use crate::supervise::Discard;
 use crate::test_support::job_orchestrate::QuietDriver;
 use crate::test_support::job_orchestrate::Rig;
 use crate::test_support::pins::{fp, js};
@@ -128,7 +128,7 @@ fn file_with(fixed: &str, factors: &str, replicates: u32) -> ExperimentFile {
 
 fn pin_store() -> Arc<PinStore> {
     // TRAIT_OBJECT: the supervisor reports to no job
-    let sink: Arc<dyn EventSink> = Arc::new(Silent);
+    let sink: Arc<dyn EventSink> = Arc::new(Discard);
     Arc::new(PinStore::new(Arc::new(Supervisor::new(sink))))
 }
 

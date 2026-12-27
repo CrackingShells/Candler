@@ -27,6 +27,7 @@ or file, or a message of the evaluator protocol.
 | `analysis-report.schema.json` | `AnalysisReport` | `analysis-report/1` | Analysis statistics |
 | `child-record.schema.json` | `ChildRecord` | `child-record/1` | Process supervision |
 | `container-record.schema.json` | `ContainerRecord` | `container-record/1` | Process supervision (job dir) |
+| `evaluate-report.schema.json` | `EvaluateReport` | `evaluate-report/1` | Operation API |
 | `evaluator-describe-result.schema.json` | `DescribeResult` | none; `protocol` is `{major, minor}` | Evaluator protocol (`describe` result) |
 | `evaluator-evaluate-params.schema.json` | `EvaluateParams` | none | Evaluator protocol (`evaluate` params) |
 | `evaluator-notification.schema.json` | `Notification` | none; `method` is `outcome`, `progress`, `log` or `cancel` | Evaluator protocol (notifications) |
@@ -34,11 +35,14 @@ or file, or a message of the evaluator protocol.
 | `event-envelope.schema.json` | `Envelope` | `v` is the integer `1` | Job (event envelope and payloads) |
 | `experiment.schema.json` | `ExperimentFile` | `experiment/1` | Experiment file |
 | `job-record.schema.json` | `JobRecord` | `job-record/1` | Job (`job.json`) |
+| `job-started.schema.json` | `JobStarted` | `job-started/1` | Operation API |
+| `kill-report.schema.json` | `KillReport` | `kill-report/1` | Operation API |
 | `normalised-trace.schema.json` | `TraceRecord` | `normalised-trace/1`, in the `header` record | Normalised trace model |
 | `outcome-record.schema.json` | `OutcomeRecord` | none | Wire schema: outcome record |
 | `plugin-manifest.schema.json` | `PluginManifest` | `plugin-manifest/2` | Plug-in manifest |
 | `raw-frames.schema.json` | `RawRecord` | `raw-frames/1`, in the `header` record | Raw traces |
 | `refusal-record.schema.json` | `RefusalRecord` | `refusal/1` | Refusals (stderr, `--format text` for text) |
+| `resolution-report.schema.json` | `ResolutionReport` | `resolution-report/1` | Operation API |
 | `run-manifest.schema.json` | `RunManifest` | `run-manifest/2` | Run manifest |
 | `run-tree.schema.json` | `RunTree` | `run-tree/1` | Run store (`tree.json`) |
 | `suite.schema.json` | `SuiteFile` | `suite/1` | Suite file |

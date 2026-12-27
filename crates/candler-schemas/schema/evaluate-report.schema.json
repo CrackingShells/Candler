@@ -1,0 +1,182 @@
+{
+  "$defs": {
+    "EvaluateFailure": {
+      "additionalProperties": false,
+      "description": "One failed request of an [`EvaluateReport`].",
+      "properties": {
+        "refusal": {
+          "$ref": "#/$defs/RefusalRecord",
+          "description": "Why it failed."
+        },
+        "request": {
+          "$ref": "#/$defs/RequestId",
+          "description": "The request."
+        }
+      },
+      "required": [
+        "request",
+        "refusal"
+      ],
+      "type": "object"
+    },
+    "JobId": {
+      "description": "A job id: a `UUIDv7` in lowercase hyphenated form.",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+      "type": "string"
+    },
+    "RefusalCode": {
+      "description": "The stable name of a refusal, `<surface>.<reason>` in lower case, such as `experiment.path_overlap`.",
+      "pattern": "^[a-z]+(?:\\.[a-z_]+)+(?![\\s\\S])",
+      "type": "string"
+    },
+    "RefusalRecord": {
+      "additionalProperties": false,
+      "description": "One refusal as a caller that parses stderr reads it: a document with the version marker `refusal/1` in `schema`, the stable `code`, the `side` at fault, the `path` into the parsed document or the `file`, never both, the `message` and the `causes` that explain it.",
+      "not": {
+        "required": [
+          "path",
+          "file"
+        ]
+      },
+      "properties": {
+        "causes": {
+          "description": "The messages of the errors that caused this one, outermost first; empty when there are none.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "code": {
+          "$ref": "#/$defs/RefusalCode",
+          "description": "The stable code of the refusal."
+        },
+        "file": {
+          "description": "The file the refusal is about, when it is not about a place in a parsed document.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "message": {
+          "description": "The error's message, as the text form of the CLI prints it.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The RFC 6901 JSON pointer of the place in the parsed document where the error sits; empty for the root. Absent when the refusal names a file or nothing.",
+          "pattern": "^(?:/(?:[^/~]|~[01])*)*(?![\\s\\S])",
+          "type": "string"
+        },
+        "schema": {
+          "const": "refusal/1",
+          "description": "The version marker of the document: always `refusal/1`.",
+          "type": "string"
+        },
+        "side": {
+          "$ref": "#/$defs/Side",
+          "description": "Whose input is at fault."
+        }
+      },
+      "required": [
+        "schema",
+        "code",
+        "side",
+        "message",
+        "causes"
+      ],
+      "type": "object"
+    },
+    "RequestId": {
+      "description": "A request id: a `UUIDv7` in lowercase hyphenated form.",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+      "type": "string"
+    },
+    "Side": {
+      "description": "Whose input a refusal blames.\n\nThis is not the `Side` of the evaluator protocol (`evaluation::Side`), which names the end of a\nconnection, the core or the plug-in, that has to be upgraded.",
+      "oneOf": [
+        {
+          "const": "plugin",
+          "description": "A plug-in: its manifest, its answers to the protocol or its environment.",
+          "type": "string"
+        },
+        {
+          "const": "suite",
+          "description": "A suite file.",
+          "type": "string"
+        },
+        {
+          "const": "experiment",
+          "description": "An experiment file.",
+          "type": "string"
+        },
+        {
+          "const": "config",
+          "description": "Candler's configuration, its settings or a value it holds for the author.",
+          "type": "string"
+        },
+        {
+          "const": "environment",
+          "description": "The machine, the container runtime or what the run needs from outside.",
+          "type": "string"
+        },
+        {
+          "const": "candler",
+          "description": "Candler itself: the error is not the author's.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "urn:candler:schemas:evaluate-report",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "What an evaluate job graded: what `candler evaluate` answers with.",
+  "properties": {
+    "counts": {
+      "additionalProperties": {
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "description": "The number of outcome records per status.",
+      "type": "object"
+    },
+    "failed_requests": {
+      "description": "The requests that failed and published no outcome file.",
+      "items": {
+        "$ref": "#/$defs/EvaluateFailure"
+      },
+      "type": "array"
+    },
+    "job": {
+      "$ref": "#/$defs/JobId",
+      "description": "The id of the job."
+    },
+    "outcome_files": {
+      "description": "The outcome files written.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "request_ids": {
+      "description": "The id of every request sent.",
+      "items": {
+        "$ref": "#/$defs/RequestId"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "evaluate-report/1",
+      "description": "The version marker of the document: always `evaluate-report/1`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "job",
+    "request_ids",
+    "counts",
+    "outcome_files",
+    "failed_requests"
+  ],
+  "title": "EvaluateReport",
+  "type": "object"
+}

@@ -25,7 +25,7 @@ In plan mode, with `managing-roadmaps`, author the campaign. Scope: one record p
 
 **Goal**: The campaign is executed and lands on `main`.
 **Implementation Logic**:
-Execute the campaign on `feat/m7b-operation-layer`, then land it on `main` with one `--no-ff` merge. The Success Gates above must pass on `main` after the merge. If a design decision changed, `__design__/architecture.md` changes in the same merge.
+Execute the campaign on `refactor/m7b-operation-layer`, then land it on `main` through a reviewed pull request, merged with a merge commit. The Success Gates above must pass on `main` after the merge. If a design decision changed, `__design__/architecture.md` changes in the same merge.
 **Deliverables**: the moved producers and the new records in `candler-core` and `candler-schemas`; the API-only guard; each op's library documentation
 **Consistency Checks**: `cargo nextest run --workspace` (expected: PASS)
 **Commit**: `merge(api): route every consumer through the core API`

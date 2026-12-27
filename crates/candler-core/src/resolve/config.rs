@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 use toml::{Table, Value};
 
+use candler_schemas::listing::ResolutionFailure;
+
 use super::paths::{ConfigFile, config_keys};
 
 /// The file name of a project configuration.
@@ -374,6 +376,23 @@ impl Config {
             user: UserConfig::load(env)?,
             state_home: env.state_home(),
         })
+    }
+
+    /// The entries of `plugins.dirs` that are not directories, each as a failure of a
+    /// resolution.
+    pub(crate) fn plugin_dir_failures(&self) -> Vec<ResolutionFailure> {
+        self.project
+            .iter()
+            .flat_map(|project| &project.plugin_dirs)
+            .filter(|dir| !dir.is_dir())
+            .map(|dir| ResolutionFailure {
+                id: "plugins.dir_missing".to_owned(), // BORROW: the failure owns its text
+                explanation: format!(
+                    "`plugins.dirs` names {}, which is not a directory",
+                    dir.display()
+                ),
+            })
+            .collect()
     }
 }
 

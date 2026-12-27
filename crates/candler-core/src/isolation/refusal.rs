@@ -182,12 +182,6 @@ refusal_table! {
 
 refusal_table! {
     ImageError, path = no_path;
-    Unavailable { .. } => row(
-        "isolation.image_service_unavailable",
-        Side::Environment,
-        "The image service is not available.",
-        "-",
-    ),
     Build { .. } => row(
         "isolation.image_build_failed",
         Side::Environment,

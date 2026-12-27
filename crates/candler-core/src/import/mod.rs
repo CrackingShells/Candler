@@ -14,7 +14,30 @@ pub mod streams;
 
 pub(crate) use read::digest_of;
 
+#[cfg(unix)]
+use std::path::Path;
+
 use candler_schemas::primitives::FormatError;
+
+/// Names the start of `read` as `given`, where `read` names a place reached by opening
+/// `cwd.join(given)`. The text is replaced, not the path's components, so that `./` stays.
+#[cfg(unix)]
+fn name_as_given(read: &mut String, cwd: &Path, given: &Path) {
+    if let Some(rest) = read.strip_prefix(&cwd.join(given).display().to_string()) {
+        *read = format!("{}{rest}", given.display());
+    }
+}
+
+#[cfg(unix)]
+impl ImportError {
+    /// This error of a folder read at `cwd.join(given)`, naming it `given`.
+    pub(crate) fn named_as_given(mut self, cwd: &Path, given: &Path) -> Self {
+        if let Self::Io { path, .. } = &mut self {
+            name_as_given(path, cwd, given);
+        }
+        self
+    }
+}
 
 /// Why a legacy results folder, or one of its runs, cannot be imported: every variant names the file and, where one applies, the run.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

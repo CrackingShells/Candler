@@ -1,6 +1,6 @@
 //! Plug-in manifests and suites, checked without spawning anything, and the environment preflight.
 //!
-//! [`Registry::load`] reads plug-in manifests and keeps each with its directory.
+//! `Registry::load` reads plug-in manifests and keeps each with its directory.
 //! `Registry::check_suite` checks a suite against what the evaluators described: it is pure, and
 //! the engine obtains the descriptions from the protocol client first. A `snapshots` need is
 //! refused as unsupported in this version, and an `inputs` need may not name `build_inputs`.
@@ -16,10 +16,12 @@ mod manifest;
 mod needs;
 mod suite;
 
-pub use environment::{
-    EnvironmentKey, EnvironmentStep, default_env_root, register_evaluation_steps,
-};
-pub use manifest::{MANIFEST_NAMES, Plugin, Registry, discover_manifests};
+#[cfg(test)]
+pub(crate) use environment::EnvironmentStep;
+pub(crate) use environment::{EnvironmentKey, default_env_root, register_evaluation_steps};
+#[cfg(test)]
+pub(crate) use manifest::MANIFEST_NAMES;
+pub(crate) use manifest::{Plugin, Registry, discover_manifests};
 pub use needs::NeedError;
 pub(crate) use suite::{CheckedEntry, CheckedSuite};
 

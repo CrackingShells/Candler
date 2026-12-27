@@ -12,9 +12,11 @@ use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
 use candler_core::jobs::dir::JobDir;
+use candler_core::store::Store;
 use candler_core::store::layout::StoreLayout;
-use candler_schemas::primitives::JobId;
-use candler_test_core::fixtures::env::evaluator_env;
+use candler_schemas::listing::JobStarted;
+use candler_schemas::primitives::{Digest, JobId};
+use candler_test_core::fixtures::template::built_in_place;
 use serde_json::Value;
 
 use super::cli_run::World;
@@ -143,13 +145,69 @@ pub fn plugin(world: &World, fixture: &Path) -> PathBuf {
 }
 
 /// Makes the shared environment of the helper's project the environments directory at
-/// `env_root`, where `candler evaluate` looks for it. The environment is built once for each build
-/// of the tests, by the production preflight step.
+/// `env_root`, where `candler evaluate` looks for it.
 pub fn link_environment(env_root: &Path) {
-    let shared = evaluator_env(&helper(), Path::new(env!("CARGO_TARGET_TMPDIR")));
     fs::create_dir_all(env_root.parent().unwrap()).unwrap();
-    symlink(shared, env_root).unwrap();
+    symlink(evaluator_env(), env_root).unwrap();
 }
+
+/// The environments directory that holds the environment of the helper's project, built once for
+/// each content of its lock by `candler evaluate`, the first time a test asks, under a lock that
+/// every test process of this build takes: the step that builds it takes none of its own.
+fn evaluator_env() -> PathBuf {
+    let mut files = fs::read(helper().join("uv.lock")).unwrap();
+    files.extend(fs::read(helper().join("pyproject.toml")).unwrap());
+    let ready = |root: &Path| {
+        fs::read_dir(root.join("state/candler/environments"))
+            .is_ok_and(|mut built| built.any(|dir| dir.unwrap().path().join("ready").is_file()))
+    };
+    let scratch = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let built = built_in_place(
+        scratch,
+        "cli-env",
+        Digest::of_bytes(&files).hex(),
+        ready,
+        |root| {
+            // A plug-in that only names the project, in a project that only lists the plug-in.
+            fs::create_dir_all(root.join("plugin")).unwrap();
+            symlink(helper(), root.join("plugin/env")).unwrap();
+            fs::write(root.join("plugin/plugin.toml"), STUB).unwrap();
+            fs::write(
+                root.join("candler.toml"),
+                "[plugins]\ndirs = [\"plugin\"]\n",
+            )
+            .unwrap();
+            fs::write(root.join("suite.toml"), "").unwrap();
+            Store::init(&root.join("store")).unwrap();
+            // The environment is built before the job starts; the job then refuses the empty suite.
+            let out = Command::new(env!("CARGO_BIN_EXE_candler"))
+                .args(["evaluate", "suite.toml", "--store", "store"])
+                .current_dir(root)
+                .env("XDG_STATE_HOME", root.join("state"))
+                .env("XDG_CONFIG_HOME", root.join("config"))
+                .output()
+                .unwrap();
+            assert!(ready(root), "{}", String::from_utf8_lossy(&out.stderr));
+        },
+    );
+    built.join("state/candler/environments")
+}
+
+/// The manifest of the plug-in whose only purpose is to name the project to `candler evaluate`.
+const STUB: &str = r#"schema = "plugin-manifest/2"
+name = "evaluator-env"
+version = "0.1.0"
+command = ["true"]
+
+[protocol]
+major = 1
+minor = 0
+
+[environment]
+kind = "uv"
+project = "env"
+lock = "env/uv.lock"
+"#;
 
 /// Links the shared environment under the world's state home, where `candler evaluate` looks.
 pub fn sync_environment(world: &World) {
@@ -207,7 +265,9 @@ pub fn finish(world: &World, out: &Output) -> JobId {
         out.status,
         String::from_utf8_lossy(&out.stderr)
     );
-    let id: JobId = stdout.trim().parse().unwrap();
+    let id = serde_json::from_slice::<JobStarted>(&out.stdout)
+        .unwrap()
+        .job;
     let dir = JobDir::open(&StoreLayout::new(&world.store()), &id).unwrap();
     let events = dir.path().join("events.jsonl");
     let ended = poll(Duration::from_secs(90), || {

@@ -3,8 +3,8 @@
 //! `candler-test-core`, so a mutated guard destroys nothing.
 
 use crate::resolve::steps::egress::HostPort;
+use crate::supervise::Discard;
 use crate::test_support as support;
-use crate::test_support::events::Silent;
 
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -821,7 +821,7 @@ async fn inspect_many_maps_each_id() {
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("executable");
     let records = work.path().join("records");
     std::fs::create_dir_all(&records).expect("a record dir");
-    let sink: Arc<dyn EventSink> = Arc::new(Silent);
+    let sink: Arc<dyn EventSink> = Arc::new(Discard);
     let cli = DockerCli::with_binary(
         Arc::new(Supervisor::new(sink)),
         script,
@@ -1070,7 +1070,7 @@ esac
         .expect("a fake docker");
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
             .expect("executable");
-        let sink: Arc<dyn EventSink> = Arc::new(Silent);
+        let sink: Arc<dyn EventSink> = Arc::new(Discard);
         let cli = DockerCli::with_binary(
             Arc::new(Supervisor::new(sink)),
             script,

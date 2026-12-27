@@ -213,3 +213,6 @@ fn materialise(store_root: &Path) -> Result<PathBuf, AssetsError> {
     renamed?;
     Ok(dir)
 }
+
+#[cfg(test)]
+mod guard_build_contexts;

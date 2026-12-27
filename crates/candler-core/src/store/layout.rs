@@ -1,10 +1,13 @@
 //! Every path of a store, built in one place.
 
+use std::io;
 use std::path::{Path, PathBuf};
 use std::str::FromStr as _;
 
 use candler_schemas::primitives::{Digest, JobId, NameVersion, RequestId, RunKey};
 use candler_schemas::raw::StreamName;
+
+use super::StoreError;
 
 /// The name of the marker file at the root of a store.
 const MARKER: &str = "store.json";
@@ -163,10 +166,31 @@ impl StoreLayout {
             .join(format!("{request}.{OUTCOME_EXTENSION}{PARTIAL_SUFFIX}"))
     }
 
+    /// The directory that holds the job directories.
+    #[must_use]
+    pub(crate) fn jobs_dir(&self) -> PathBuf {
+        self.root.join("jobs")
+    }
+
+    /// The sorted names of the visible entries of `jobs/`; a store with no job has no such
+    /// directory and no names. A name need not be a job id.
+    ///
+    /// # Errors
+    /// The error of the listing.
+    pub fn job_names(&self) -> io::Result<Vec<String>> {
+        super::visible_names(&self.jobs_dir()).map_err(|error| {
+            if let StoreError::Io { source, .. } = error {
+                source
+            } else {
+                io::Error::other(error)
+            }
+        })
+    }
+
     /// The directory of one job.
     #[must_use]
     pub fn job_dir(&self, job: &JobId) -> PathBuf {
-        self.root.join("jobs").join(job.as_str()) // BORROW: explicit .as_str() instead of Deref coercion
+        self.jobs_dir().join(job.as_str()) // BORROW: explicit .as_str() instead of Deref coercion
     }
 
     /// The lock file of the supervisor of one experiment.

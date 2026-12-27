@@ -56,6 +56,7 @@ pub struct LiveHandle {
 }
 
 /// A live observer for `reader` on `stream`, and the handle that finishes it.
+#[cfg(test)]
 #[must_use]
 // TRAIT_OBJECT: the reader is the harness driver's
 pub fn live_observer(

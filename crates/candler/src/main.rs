@@ -2,8 +2,8 @@
 //! and `diff` over a store.
 //!
 //! One file per verb under [`commands`]; each verb is an `async fn` that takes its parsed
-//! arguments and returns an [`Exit`] or a [`CliError`]. Exit codes, as `diff(1)` has them:
-//! `Exit::Success` is 0, `Exit::Changed` is 1 and any [`CliError`] is 2.
+//! arguments and returns an [`Exit`] or a [`OpError`]. Exit codes, as `diff(1)` has them:
+//! `Exit::Success` is 0, `Exit::Changed` is 1 and any [`OpError`] is 2.
 
 #![deny(clippy::allow_attributes)]
 
@@ -15,14 +15,13 @@ compile_error!(
 mod commands;
 mod drivers;
 
+use candler_core::ops::error::OpError;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
-use crate::commands::{
-    CliError, Exit, analyze, inspect, kill, ls, ps, resolve, run, supervise, watch,
-};
+use crate::commands::{Exit, analyze, inspect, kill, ls, ps, resolve, run, supervise, watch};
 
 /// The command line.
 #[derive(Debug, Parser)]
@@ -76,11 +75,11 @@ enum Command {
 }
 
 /// Runs the verb on a multi-thread runtime, one arm per line.
-fn dispatch(cli: Cli) -> Result<Exit, CliError> {
+fn dispatch(cli: Cli) -> Result<Exit, OpError> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
-        .map_err(|error| CliError::Runtime {
+        .map_err(|error| OpError::Runtime {
             detail: format!("the runtime could not start: {error}"),
         })?;
     runtime.block_on(async move {
@@ -103,7 +102,7 @@ fn dispatch(cli: Cli) -> Result<Exit, CliError> {
 }
 
 /// The process status of a verb's result: the one mapping every verb shares.
-fn status(result: &Result<Exit, CliError>) -> u8 {
+fn status(result: &Result<Exit, OpError>) -> u8 {
     match result {
         Ok(Exit::Success) => 0,
         Ok(Exit::Changed { .. }) => 1,
@@ -155,11 +154,11 @@ mod tests {
     /// 1, and any error is 2. Oracle: the `diff(1)` convention (0 same, 1 different, 2 trouble).
     #[test]
     fn the_exit_mapping_follows_the_diff_convention() {
-        let table: [(Result<Exit, CliError>, u8); 3] = [
+        let table: [(Result<Exit, OpError>, u8); 3] = [
             (Ok(Exit::Success), 0),
             (Ok(Exit::Changed { count: 3 }), 1),
             (
-                Err(CliError::Runtime {
+                Err(OpError::Runtime {
                     detail: "trouble".to_owned(),
                 }),
                 2,

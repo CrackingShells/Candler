@@ -2,7 +2,7 @@
 //! `_outcome.py` formula, as R03 transcribes it, decides the sums. Every expected number is a
 //! literal.
 
-use crate::evaluation::selection::rates::{rates, rates_toml};
+use crate::evaluation::selection::rates::rates;
 use crate::evaluation::selection::select::select;
 use crate::test_support::digest::{digest_of, request};
 use candler_schemas::outcome::{Cause, Evidence, OutcomeRecord, Role, Status, Value, Weight};
@@ -266,12 +266,4 @@ fn rt1_three_hand_computed_cells() {
         assert_eq!(text.len(), 64, "bare hex, no sha256: prefix");
         assert_eq!(&Digest::from_hex(&text).expect("bare hex"), cell.digest());
     }
-
-    let expected = format!(
-        "[cell.\"{a}\"]\ngate = [1, 3]\nquality = [3, 5]\n\n[cell.\"{b}\"]\ngate = [2, 2]\nquality = [0, 4]\n\n[cell.\"{c}\"]\ngate = [0, 0]\nquality = [0, 0]\n",
-        a = "a".repeat(64),
-        b = "b".repeat(64),
-        c = "c".repeat(64)
-    );
-    assert_eq!(rates_toml(&table), expected);
 }

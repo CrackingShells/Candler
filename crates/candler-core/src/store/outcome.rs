@@ -183,6 +183,18 @@ impl Store {
         Ok(files)
     }
 
+    /// Every record of the outcome files of a run, in the order of [`Store::outcome_files`].
+    ///
+    /// # Errors
+    /// Returns the errors of [`Store::outcome_files`] and [`Store::read_outcomes`].
+    pub(crate) fn run_outcomes(&self, run: &RunKey) -> Result<Vec<OutcomeRecord>, StoreError> {
+        let mut records = Vec::new();
+        for file in self.outcome_files(run)? {
+            records.extend(self.read_outcomes(&file)?);
+        }
+        Ok(records)
+    }
+
     /// The records of one outcome file, in order.
     ///
     /// # Errors

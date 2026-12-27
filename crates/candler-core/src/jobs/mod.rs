@@ -6,13 +6,14 @@
 
 pub mod dir;
 pub mod events;
-pub mod lock;
+pub mod follow;
+pub(crate) mod list;
+pub(crate) mod lock;
 pub mod lost;
-pub mod model;
-pub mod orchestrate;
+pub(crate) mod model;
+pub(crate) mod orchestrate;
 pub(crate) mod refusal;
 pub mod runtime;
 pub mod slots;
-pub mod view;
-
-pub use self::runtime::supervise_entry;
+pub(crate) mod stop;
+pub(crate) mod view;

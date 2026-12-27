@@ -17,7 +17,7 @@ const INTERNAL_CODE: &str = "candler.internal";
 const NO_CODE_SECTIONS: [&str; 2] = ["internal", "helper"];
 
 /// The sections whose rows the core and the harness crates own: their rows are in the catalogue.
-const CATALOGUED_SECTIONS: [&str; 13] = [
+const CATALOGUED_SECTIONS: [&str; 14] = [
     "resolve",
     "experiment",
     "runner",
@@ -31,6 +31,7 @@ const CATALOGUED_SECTIONS: [&str; 13] = [
     "import",
     "analysis",
     "manifest",
+    "ops",
 ];
 
 /// The workspace root.
@@ -1073,6 +1074,27 @@ fn wrapped_cases() -> Vec<Wrapped> {
             "Format",
             Box::new(ImportError::Format(format())),
             "import.value_invalid",
+        ),
+        // The operations'.
+        case(
+            "OpError",
+            "Coded",
+            Box::new(candler_core::ops::error::OpError::refused_by(
+                candler_core::resolve::config::ConfigError::Read {
+                    file: "candler.toml".into(),
+                    source: std::io::Error::from(std::io::ErrorKind::NotFound),
+                },
+            )),
+            "config.file_unreadable",
+        ),
+        case(
+            "OpError",
+            "JobFailed",
+            Box::new(candler_core::ops::error::OpError::job_failed(
+                candler_core::refusal::fallback("the job failed".to_owned()),
+                "job ended without a report".to_owned(),
+            )),
+            "candler.internal",
         ),
     ]
 }

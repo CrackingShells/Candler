@@ -1,13 +1,11 @@
 //! `candler diff`: the outcomes of two evaluator versions, compared.
 
-use candler_core::evaluation::selection::diff::{Equivalence, diff};
-use candler_schemas::listing::{
-    DiffChange, DiffEquivalence, DiffReport, DiffReportTag, DiffUncompared,
-};
+use candler_core::ops::diff::{DiffOptions, diff};
+use candler_core::ops::error::OpError;
+use candler_schemas::listing::DiffReport;
 use std::path::PathBuf;
 
-use super::refusal::CliRefusal;
-use super::{CliError, Exit, OutputArgs, common, write_record};
+use super::{Exit, OutputArgs, context, write_record};
 use crate::Cli;
 
 /// The arguments of `candler diff`.
@@ -32,89 +30,23 @@ pub struct DiffArgs {
 /// Compares the two versions and prints the report.
 ///
 /// # Errors
-/// Returns [`CliError::Coded`] for an evaluator that is not `name@version`, for a bare version that
-/// does not name one evaluator of the store, for a refused equivalence file and when nothing was
-/// compared, and [`CliError::Failed`] when the store cannot be read.
-pub async fn run(cli: &Cli, args: &DiffArgs) -> Result<Exit, CliError> {
-    common::check_evaluator_text("--from", args.from.as_str())?; // BORROW: explicit .as_str()
-    common::check_evaluator_text("--to", args.to.as_str())?; // BORROW: explicit .as_str()
-    let equivalence = args
-        .equivalence
-        .as_deref()
-        .map(|path| Equivalence::load(path).map_err(|e| CliError::refused_by(e).with_file(path)))
-        .transpose()?;
-    let store = common::open_store("diff", cli).await?;
-    let selection = common::read_selection("diff", &store)?;
-    let from = common::evaluator_of(&selection, "--from", Some(args.from.as_str()))?; // BORROW: explicit .as_str()
-    let to = common::evaluator_of(&selection, "--to", Some(args.to.as_str()))?; // BORROW: explicit .as_str()
-    let report = diff(
-        &selection.for_evaluator(&from),
-        &selection.for_evaluator(&to),
-        equivalence.as_ref(),
-    );
-    if report.compared == 0 {
-        return Err(CliError::refused_by(CliRefusal::NothingCompared {
-            from: from.to_string(),
-            to: to.to_string(),
-        }));
-    }
-    let record = record_of(&report)?;
+/// The errors of the `diff` operation, and [`OpError::Failed`] when the report cannot be written.
+pub async fn run(cli: &Cli, args: &DiffArgs) -> Result<Exit, OpError> {
+    let mut options = DiffOptions::new(args.from.clone(), args.to.clone()); // BORROW: the options own their text
+    options.equivalence.clone_from(&args.equivalence);
+    let record = diff(&context("diff", cli.store.as_deref())?, &options).await?;
     if args.output.text() {
         println!("{}", render_text(&record));
     } else {
         write_record("diff", &mut std::io::stdout().lock(), &record)?;
     }
-    if report.changed > 0 {
+    if record.changed > 0 {
         Ok(Exit::Changed {
-            count: usize::try_from(report.changed).unwrap_or(usize::MAX),
+            count: usize::try_from(record.changed).unwrap_or(usize::MAX),
         })
     } else {
         Ok(Exit::Success)
     }
-}
-
-/// The record of the core's report.
-fn record_of(
-    report: &candler_core::evaluation::selection::diff::DiffReport,
-) -> Result<DiffReport, CliError> {
-    let mut changes = Vec::new();
-    for change in &report.changes {
-        let class = serde_json::to_value(change.class)
-            .map_err(|e| CliError::failed("diff", e))?
-            .as_str()
-            .unwrap_or_default()
-            .to_owned();
-        changes.push(DiffChange {
-            class,
-            run: change.run.to_string(),
-            expectation: change.expectation.to_string(),
-            from: serde_json::to_value(&change.from).map_err(|e| CliError::failed("diff", e))?,
-            to: serde_json::to_value(&change.to).map_err(|e| CliError::failed("diff", e))?,
-        });
-    }
-    Ok(DiffReport {
-        schema: DiffReportTag,
-        compared: report.compared,
-        unchanged: report.unchanged,
-        excused: report.excused,
-        changed: report.changed,
-        changes,
-        uncompared: report
-            .uncompared
-            .iter()
-            .map(|left_out| DiffUncompared {
-                expectation: left_out.expectation.to_string(),
-                count: left_out.count,
-            })
-            .collect(),
-        equivalence: report
-            .equivalence
-            .as_ref()
-            .map(|equivalence| DiffEquivalence {
-                sha256: equivalence.sha256.clone(), // BORROW: the record owns its text
-                rows: equivalence.rows,
-            }),
-    })
 }
 
 /// The report as plain lines: the counts, then each change and each uncompared expectation.

@@ -1,14 +1,12 @@
-//! The verbs of the `candler` binary, one file each, and what they share in [`common`].
+//! The verbs of the `candler` binary, one file each, and what they share.
 
 pub mod analyze;
-pub mod common;
 pub mod diff;
 pub mod evaluate;
 pub mod ingest;
 pub mod inspect;
 pub mod kill;
 pub mod ls;
-pub mod preflight;
 pub mod ps;
 pub mod refusal;
 pub mod resolve;
@@ -18,10 +16,63 @@ pub mod supervise;
 pub mod term;
 pub mod watch;
 
-use std::error::Error;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::str::FromStr as _;
+use std::sync::Arc;
 
-use candler_schemas::refusal::Refusal;
+use candler_core::ops::context::Context;
+use candler_core::ops::error::OpError;
+use candler_core::supervise::EventSink;
+use candler_schemas::execution::EventPayload;
+use candler_schemas::primitives::{FieldPath, RunKey};
+
+use crate::drivers;
+
+/// What this binary supplies to the core: its working directory, the `store` the command line
+/// names, its drivers, itself as the supervisor, its build and a sink on stderr.
+///
+/// # Errors
+/// [`OpError::Runtime`] when the working directory is unknown and [`OpError::Failed`] for `verb`
+/// when the running executable is.
+pub fn context(verb: &'static str, store: Option<&Path>) -> Result<Context, OpError> {
+    let cwd = std::env::current_dir().map_err(|e| OpError::Runtime {
+        detail: format!("cannot read the working directory: {e}"),
+    })?;
+    let exe = std::env::current_exe().map_err(|e| OpError::failed(verb, e))?;
+    let mut context = Context::new(cwd, drivers::builtin().clone(), exe);
+    context.store = store.map(PathBuf::from);
+    context.eval_infra = supervise::eval_infra();
+    // TRAIT_OBJECT: the core takes any sink
+    context.sink = Arc::new(StderrSink);
+    Ok(context)
+}
+
+/// The sink the supervisor reports to: one JSON line per event on stderr.
+#[derive(Debug, Default, Clone, Copy)]
+struct StderrSink;
+
+impl EventSink for StderrSink {
+    fn emit(&self, run: Option<&RunKey>, payload: EventPayload) {
+        if let Ok(line) = serde_json::to_string(&payload) {
+            match run {
+                Some(run) => eprintln!("candler: event {run} {line}"),
+                None => eprintln!("candler: event {line}"),
+            }
+        }
+    }
+}
+
+/// Reads `PATH=VALUE` from the command line.
+///
+/// # Errors
+/// The message of the argument parser when there is no `=` or what is before it is not a path.
+fn parse_field(text: &str) -> Result<(FieldPath, String), String> {
+    let Some((path, value)) = text.split_once('=') else {
+        return Err("expected PATH=VALUE".to_owned()); // BORROW: the parser owns its message
+    };
+    let path = FieldPath::from_str(path).map_err(|e| e.to_string())?;
+    Ok((path, value.to_owned())) // BORROW: the argument owns its value
+}
 
 /// The rendering a data verb prints when asked, in place of its JSON record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -51,19 +102,19 @@ impl OutputArgs {
 /// Writes `record` as one JSON document and a line feed.
 ///
 /// # Errors
-/// [`CliError::Failed`] when the record cannot be serialised or `out` cannot be written.
+/// [`OpError::Failed`] when the record cannot be serialised or `out` cannot be written.
 pub fn write_record<T: serde::Serialize>(
     verb: &'static str,
     // TRAIT_OBJECT: the output is stdout, or a buffer in tests
     out: &mut dyn std::io::Write,
     record: &T,
-) -> Result<(), CliError> {
-    let text = serde_json::to_string(record).map_err(|e| CliError::failed(verb, e))?;
-    writeln!(out, "{text}").map_err(|e| CliError::failed(verb, e))
+) -> Result<(), OpError> {
+    let text = serde_json::to_string(record).map_err(|e| OpError::failed(verb, e))?;
+    writeln!(out, "{text}").map_err(|e| OpError::failed(verb, e))
 }
 
 /// How a verb that did not fail ended; `main` maps it to the exit code. A change found by `diff`
-/// is an `Exit`, never a [`CliError`], so that it never travels through `?` to stderr.
+/// is an `Exit`, never a [`OpError`], so that it never travels through `?` to stderr.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Exit {
@@ -96,14 +147,16 @@ pub fn exit_help() -> String {
 
 #[cfg(test)]
 mod exit_codes_tests {
-    use super::{CliError, EXIT_CODES, Exit};
+    use candler_core::ops::error::OpError;
+
+    use super::{EXIT_CODES, Exit};
 
     /// Guards: the binary's one exit mapping is the `EXIT_CODES` table, so `--help` and the
     /// contract index never say another code than the process returns.
     /// Oracle: the table's own rows, read by position.
     #[test]
     fn the_status_mapping_reads_the_exit_code_table() {
-        let failure: Result<Exit, CliError> = Err(CliError::Runtime {
+        let failure: Result<Exit, OpError> = Err(OpError::Runtime {
             detail: "trouble".to_owned(),
         });
         let seen = [
@@ -114,145 +167,6 @@ mod exit_codes_tests {
         assert_eq!(EXIT_CODES.len(), seen.len(), "every row has a case");
         for (row, status) in EXIT_CODES.iter().zip(seen) {
             assert_eq!(row.0, status, "{}", row.1);
-        }
-    }
-}
-
-/// Why a verb did not run to an answer: exit 2.
-#[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
-pub enum CliError {
-    /// The request was refused before any work began.
-    #[error("refused: {reason}")]
-    Refused {
-        /// Why it was refused.
-        reason: String,
-    },
-    /// The verb started and failed.
-    #[error("`{verb}` failed: {source}")]
-    Failed {
-        /// The verb.
-        verb: &'static str,
-        /// The cause.
-        // TRAIT_OBJECT: the failures of different crates travel as one type
-        source: Box<dyn Error + Send + Sync>,
-    },
-    /// The process could not run the verb at all.
-    #[error("{detail}")]
-    Runtime {
-        /// What went wrong.
-        detail: String,
-    },
-    /// The request was refused before any work began, by an error that has a code.
-    #[error("refused: {lead}{refusal}")]
-    Coded {
-        /// The refusal, which gives the record its code, side and path.
-        // TRAIT_OBJECT: the refusals of different crates travel as one type
-        refusal: Box<dyn Carried>,
-        /// The words the text form puts before the refusal's own, or nothing.
-        lead: String,
-        /// The file the verb read, named in the record when the refusal has no pointer.
-        file: Option<PathBuf>,
-        /// The pointer into the parsed document, when the verb knows a narrower place than the
-        /// refusal does.
-        pointer: Option<String>,
-    },
-}
-
-/// An error that carries a refusal code: what a verb may hand to [`CliError::refused_by`].
-pub trait Carried: Refusal + Error + Send + Sync + 'static {}
-
-impl<E: Refusal + Error + Send + Sync + 'static> Carried for E {}
-
-impl CliError {
-    /// A [`CliError::Failed`] for `verb` caused by `source`.
-    #[must_use]
-    pub fn failed<E: Error + Send + Sync + 'static>(verb: &'static str, source: E) -> Self {
-        // TRAIT_OBJECT: the failures of different crates travel as one type
-        Self::Failed {
-            verb,
-            source: Box::new(source),
-        }
-    }
-
-    /// A [`CliError::Coded`] for `refusal`: it prints as `refused: <refusal>`, and its record
-    /// carries the refusal's code, side and path.
-    #[must_use]
-    pub fn refused_by<E: Carried>(refusal: E) -> Self {
-        // TRAIT_OBJECT: the refusals of different crates travel as one type
-        Self::Coded {
-            refusal: Box::new(refusal),
-            lead: String::new(),
-            file: None,
-            pointer: None,
-        }
-    }
-
-    /// Names the file the verb read. The record names it when the refusal has no pointer into the
-    /// document; an error that carries no coded refusal is returned as it is.
-    #[must_use]
-    pub fn with_file(self, path: impl Into<PathBuf>) -> Self {
-        match self {
-            Self::Coded {
-                refusal,
-                lead,
-                pointer,
-                ..
-            } => Self::Coded {
-                refusal,
-                lead,
-                file: Some(path.into()),
-                pointer,
-            },
-            other @ (Self::Refused { .. } | Self::Failed { .. } | Self::Runtime { .. }) => other,
-        }
-    }
-
-    /// Narrows the place of the refusal to `pointer`, an RFC 6901 pointer into the document the
-    /// verb read; an error that carries no coded refusal is returned as it is.
-    #[must_use]
-    pub fn with_pointer(self, pointer: String) -> Self {
-        match self {
-            Self::Coded {
-                refusal,
-                lead,
-                file,
-                ..
-            } => Self::Coded {
-                refusal,
-                lead,
-                file,
-                pointer: Some(pointer),
-            },
-            other @ (Self::Refused { .. } | Self::Failed { .. } | Self::Runtime { .. }) => other,
-        }
-    }
-
-    /// Puts `lead` before the refusal's own words in the text form; an error that carries no
-    /// coded refusal is returned as it is.
-    #[must_use]
-    pub fn led_by(self, lead: String) -> Self {
-        match self {
-            Self::Coded {
-                refusal,
-                file,
-                pointer,
-                ..
-            } => Self::Coded {
-                refusal,
-                lead,
-                file,
-                pointer,
-            },
-            other @ (Self::Refused { .. } | Self::Failed { .. } | Self::Runtime { .. }) => other,
-        }
-    }
-
-    /// A [`CliError::Refused`] for `reason`.
-    #[must_use]
-    pub fn refused(reason: impl Into<String>) -> Self {
-        Self::Refused {
-            reason: reason.into(),
         }
     }
 }

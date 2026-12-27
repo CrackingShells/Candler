@@ -15,8 +15,8 @@ use crate::evaluation::registry::{
 use crate::resolve::config::{Config, UserConfig};
 use crate::resolve::layers::ResolveInput;
 use crate::resolve::preflight::Resolver;
+use crate::supervise::Discard;
 use crate::supervise::Supervisor;
-use crate::test_support::events::Silent;
 use candler_schemas::evaluation::{DescribeResult, SuiteFile};
 use candler_schemas::primitives::Name;
 
@@ -163,7 +163,7 @@ async fn a_second_preflight_under_one_digest_spawns_nothing() {
     assert_eq!(env_root, root.join("state/candler/environments"));
     let registry = Registry::load(&[plugin_dir.join("plugin.toml")]).expect("loads");
     let plugin = registry.plugins().values().next().expect("one plug-in");
-    let supervisor = Arc::new(Supervisor::new(Arc::new(Silent)));
+    let supervisor = Arc::new(Supervisor::new(Arc::new(Discard)));
     let path = format!("{}:/usr/bin:/bin", bin.display());
 
     let preflight = || async {

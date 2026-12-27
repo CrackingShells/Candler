@@ -22,11 +22,16 @@ use self::config::check_config;
 use self::schedule::Scheduler;
 use self::servers::check_servers;
 use self::session::{
-    EnvSecrets, JobHost, JobSession, OrchestrateError, cells_of, image_of, record_packages,
+    DockerHost, EnvSecrets, JobHost, JobSession, OrchestrateError, cells_of, image_of,
+    record_packages,
 };
+use crate::isolation::assets::build_contexts;
 use crate::isolation::model::{ImageId, ImageRef, SweepScope};
 use crate::jobs::model::{JobControl, JobOutcome, JobSpec};
+use crate::jobs::orchestrate::controls::ControlContexts;
+use crate::ops::error::OpError;
 use crate::refusal::record_of;
+use crate::resolve::config::{ConfigEnv, UserConfig};
 use crate::runner::plan::{Force, Levels, PlanCtx, PlanMode, experiment_of, plan_runs};
 use crate::runner::references::repin;
 use crate::runner::{JobMeter, Runtime};
@@ -40,6 +45,49 @@ pub fn orchestrate_with(
     host: Arc<dyn JobHost>,
 ) -> BoxFuture<'static, JobOutcome> {
     Box::pin(run_job(rt, spec, ctl, host))
+}
+
+/// The build contexts the session controls of the job's harness need, or why they cannot be had.
+fn control_contexts(rt: &Runtime) -> Result<ControlContexts, String> {
+    let base = rt.driver.base_image();
+    let assets = build_contexts(rt.store().layout().root(), base.context)
+        .map_err(|e| OpError::failed("run", e).to_string())?;
+    Ok(ControlContexts {
+        base: assets.images.base_context,
+        base_build_args: base.build_args,
+        fakemodel: assets.fakemodel,
+        gateway: assets.gateway,
+    })
+}
+
+/// The orchestration of a run job on this machine's docker, with the build contexts the session
+/// controls need. A machine whose contexts cannot be had gets a host without controls, which
+/// refuses a job that has a session cell and says why.
+pub(crate) fn orchestrate_here(
+    rt: Runtime,
+    spec: JobSpec,
+    ctl: JobControl,
+) -> BoxFuture<'static, JobOutcome> {
+    let contexts = control_contexts(&rt);
+    // The user configuration was read and checked when the job was started; the supervisor reads
+    // the same file from the same environment. A read that fails now is not a reason to run with
+    // the system bundle: the job refuses and says why.
+    let ca =
+        upstream_ca_of(UserConfig::load(&ConfigEnv::from_process()).map(|u| u.gateway_upstream_ca));
+    let host = match (contexts, ca) {
+        (_, Err(why)) => DockerHost::without_controls(&why),
+        (Ok(contexts), Ok(ca)) => DockerHost::with_controls(contexts).with_upstream_ca(ca),
+        (Err(why), Ok(ca)) => DockerHost::without_controls(&why).with_upstream_ca(ca),
+    };
+    orchestrate_with(rt, spec, ctl, Arc::new(host))
+}
+
+/// The upstream CA the supervisor's read of the user configuration holds, or the reason the read
+/// failed, worded for the job's refusal.
+fn upstream_ca_of<E: std::fmt::Display>(
+    read: Result<Option<Vec<u8>>, E>,
+) -> Result<Option<Vec<u8>>, String> {
+    read.map_err(|why| format!("the supervisor cannot read the user configuration: {why}"))
 }
 
 /// The outcome of a job that never started a run: it ended `failed` and carries the record of
@@ -199,3 +247,25 @@ async fn run_job(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod upstream_ca_read_tests {
+    use super::upstream_ca_of;
+
+    /// Guards: a failed second read of the user configuration is an error the job reports, never a
+    /// silent run on the system bundle.
+    ///
+    /// Oracle: the failure text and the bytes of a good read, as given.
+    ///
+    /// Bite: the failure turned into `Ok(None)` (red at the first assertion).
+    #[test]
+    fn a_failed_read_is_reported_and_a_good_one_passes_the_bytes() {
+        let refused = upstream_ca_of::<&str>(Err("the file is gone"));
+        assert!(refused.is_err_and(|why| why.contains("the file is gone")));
+        assert_eq!(
+            upstream_ca_of::<&str>(Ok(Some(b"pem".to_vec()))),
+            Ok(Some(b"pem".to_vec()))
+        );
+        assert_eq!(upstream_ca_of::<&str>(Ok(None)), Ok(None));
+    }
+}

@@ -13,7 +13,7 @@ use candler_schemas::primitives::Marker;
 use candler_schemas::process::ProcessStart;
 use rustix::process::Signal;
 
-use super::reap::{reap_by_pid, reap_one};
+use super::reap::{Look, reap_by_pid, reap_one};
 use crate::supervise::signal::{Caller, Guard, ProcFacts, SignalError, caller, read_facts};
 use crate::supervise::stop::StraySweeper;
 use crate::supervise::{EventSink, Supervisor, now};
@@ -193,7 +193,7 @@ fn zombies(guard: &Guard) -> Vec<(u32, ProcessStart)> {
 pub(crate) fn reap_zombies(guard: &Guard) -> usize {
     zombies(guard)
         .into_iter()
-        .filter(|(pid, _)| reap_one(*pid))
+        .filter(|(pid, _)| reap_one(*pid) == Look::Reaped)
         .count()
 }
 
@@ -208,7 +208,7 @@ pub(crate) fn reap_confirmed(guard: &Guard, previous: &mut Vec<(u32, ProcessStar
     let mut reaped = 0;
     let mut kept = Vec::new();
     for seen in now {
-        if previous.contains(&seen) && reap_one(seen.0) {
+        if previous.contains(&seen) && reap_one(seen.0) == Look::Reaped {
             reaped += 1;
         } else {
             kept.push(seen);

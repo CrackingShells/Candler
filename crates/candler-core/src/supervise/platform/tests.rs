@@ -11,9 +11,9 @@ use candler_test_std::wait::HANG;
 use serde_json::{Value, json};
 
 use super::{Liveness, ProcFile, ProcStat, liveness, process_start, read_proc_checked};
+use crate::supervise::Discard;
 use crate::supervise::Supervisor;
 use crate::supervise::spawn::SpawnRequest;
-use crate::test_support::events::Silent;
 use crate::test_support::process::{KillGroups, at, only_record};
 
 /// The 20 fields that follow the command name (fields 3 to 22), from the state to `start`.
@@ -119,7 +119,7 @@ async fn a_forged_record_does_not_read_alive() {
     tokio::time::sleep(Duration::from_millis(30)).await;
     let records = tempfile::tempdir().expect("a temp dir");
     let marker: Marker = "m1-supervisor-guard".parse().expect("a marker");
-    let supervisor = Supervisor::new(Arc::new(Silent));
+    let supervisor = Supervisor::new(Arc::new(Discard));
     let child = supervisor
         .spawn(
             SpawnRequest::builder()

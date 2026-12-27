@@ -5,6 +5,7 @@
 //! docker of `support/cli_run.rs`: what the registry chose is read from what the fake was asked
 //! and from what the run left in the store.
 #![cfg(test)]
+use candler_schemas::listing::JobStarted;
 use candler_test_std::lock::is_held;
 use candler_test_std::wait::poll;
 
@@ -17,7 +18,6 @@ use std::time::Duration;
 
 use candler_core::jobs::dir::JobDir;
 use candler_core::store::layout::StoreLayout;
-use candler_schemas::primitives::JobId;
 use cli_run::{World, world};
 
 /// The world with the experiment's harness name replaced by `name`.
@@ -148,10 +148,9 @@ fn registry_selects_the_driver_skills_and_base_context_by_name() {
         String::from_utf8_lossy(&out.stderr),
         world.calls()
     );
-    let id: JobId = String::from_utf8_lossy(&out.stdout)
-        .trim()
-        .parse()
-        .expect("a job id");
+    let id = serde_json::from_slice::<JobStarted>(&out.stdout)
+        .expect("the record of the started job")
+        .job;
     let dir = JobDir::open(&StoreLayout::new(&world.store()), &id).expect("the job directory");
     let events = dir.path().join("events.jsonl");
     let ended = poll(Duration::from_secs(90), || {

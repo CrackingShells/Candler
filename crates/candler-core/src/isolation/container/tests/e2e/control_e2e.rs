@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::test_support::events::Silent;
+use crate::supervise::Discard;
 use candler_core::isolation::container::exec::collect_spec;
 use candler_core::isolation::container::mounts::{MountMode, MountSpec};
 use candler_core::isolation::control::outcome;
@@ -168,7 +168,7 @@ async fn control_each_kind_runs_on_the_real_base() {
 
     let scratch = tempfile::tempdir_in(std::env::var("HOME").expect("a home directory"))
         .expect("a scratch directory under the home");
-    let sink: Arc<dyn EventSink> = Arc::new(Silent);
+    let sink: Arc<dyn EventSink> = Arc::new(Discard);
     let supervisor = Arc::new(Supervisor::new(sink));
     let env = ClientEnv::from_process();
     let cli = DockerCli::new(

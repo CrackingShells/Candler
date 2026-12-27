@@ -30,6 +30,8 @@ pub fn catalog() -> Vec<CatalogRow> {
     #[cfg(unix)]
     rows.extend(crate::jobs::refusal::catalog());
     rows.extend(crate::manifest::refusal::catalog());
+    #[cfg(unix)]
+    rows.extend(crate::ops::refusal::catalog());
     rows.extend(crate::resolve::refusal::catalog());
     #[cfg(unix)]
     rows.extend(crate::runner::refusal::catalog());
@@ -331,6 +333,10 @@ fn coded<'e>(error: &'e (dyn Error + 'static)) -> Option<&'e dyn Refusal> {
         return Some(found);
     }
     if let Some(found) = crate::import::refusal::coded(error) {
+        return Some(found);
+    }
+    #[cfg(unix)]
+    if let Some(found) = crate::ops::refusal::coded(error) {
         return Some(found);
     }
     #[cfg(unix)]

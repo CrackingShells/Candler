@@ -13,8 +13,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::supervise::Discard;
 use crate::test_support::docker_fakes::{AllowlistDriver, CleanupDestroyer, FakeJobView};
-use crate::test_support::events::Silent;
 use candler_core::isolation::container::expiry::wrap_expiry;
 use candler_core::isolation::container::guard::{ContainerGuard, Destroyed, GuardError};
 use candler_core::isolation::container::mounts::{MountMode, MountSpec};
@@ -111,7 +111,7 @@ impl Rig {
         let control = base.join("control");
         std::fs::create_dir_all(&control).expect("a control directory");
         // TRAIT_OBJECT: the supervisor takes its sink as a trait object
-        let sink: Arc<dyn EventSink> = Arc::new(Silent);
+        let sink: Arc<dyn EventSink> = Arc::new(Discard);
         let cli = DockerCli::new(
             Arc::new(Supervisor::new(sink)),
             ClientEnv::from_process(),
@@ -240,7 +240,7 @@ impl Rig {
             .record_dir(self.dir("records"))
             .build()
             .expect("a request");
-        let sink: Arc<dyn EventSink> = Arc::new(Silent);
+        let sink: Arc<dyn EventSink> = Arc::new(Discard);
         Supervisor::new(sink)
             .run_captured(request, 64 * 1024)
             .await

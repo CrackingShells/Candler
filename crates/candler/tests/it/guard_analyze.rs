@@ -803,7 +803,7 @@ fn record_of(out: &Output) -> Value {
 /// the default JSON form, with the code `analysis.mixed_evaluator_versions`, the side `config`
 /// (the fix is a setting of the command line, `--evaluator`) and both versions in the message.
 /// Oracle: a record written by hand from the contract.
-/// Bite: route the refusal through `CliError::refused`, and the record's code becomes
+/// Bite: route the refusal through `OpError::refused`, and the record's code becomes
 /// `candler.internal`; give the code the side `suite`, and the side turns red.
 #[test]
 fn r2_a_mixed_store_prints_as_a_record() {

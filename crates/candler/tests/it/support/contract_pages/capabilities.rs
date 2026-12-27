@@ -16,7 +16,7 @@ use super::harness::{HarnessPage, assemble, cell};
 use super::refusals::{Entry, catalogue_entries};
 use super::versions::{CLOSE, OPEN, Versions};
 use super::{answer_words, setting_label};
-use crate::drivers::Registry;
+use candler_core::runner::harnesses::Harnesses;
 
 /// The page of the capabilities of the registered drivers.
 pub const CAPABILITY_PAGE: HarnessPage = HarnessPage {
@@ -65,7 +65,7 @@ fn gateway_route(driver: &Arc<dyn HarnessDriver>) -> Result<String, String> {
 fn authoritative_trace(
     name: &str,
     driver: &Arc<dyn HarnessDriver>,
-    registry: &Registry,
+    registry: &Harnesses,
 ) -> Result<String, String> {
     if let Some((stream, _)) = registry.offline(name).first() {
         return Ok(format!("Candler: collects `{stream}` after the run"));
@@ -79,13 +79,13 @@ fn authoritative_trace(
 /// Writes one row: the label and each driver's cell.
 ///
 /// # Errors
-/// [`CliError`](crate::commands::CliError) of the registry, when no registered driver has the
-/// name; no registered driver fails a cell.
+/// The reason in words, when no registered driver has the name or a cell has no wording; no
+/// registered driver fails a cell.
 fn write_row(
     out: &mut String,
     label: &str,
     names: &[String],
-    registry: &Registry,
+    registry: &Harnesses,
     cells: impl Fn(&str, &Arc<dyn HarnessDriver>) -> Result<String, String>,
 ) -> Result<(), String> {
     let _ = write!(out, "| {label} |");
@@ -102,7 +102,7 @@ fn write_row(
 
 /// The capability table: one row per setting, per typed spec or per fact, one column per
 /// registered driver.
-fn fields_table(registry: &Registry) -> Result<String, String> {
+fn fields_table(registry: &Harnesses) -> Result<String, String> {
     let names = registry.names();
     let mut out = String::from("| Capability |");
     for name in &names {
@@ -152,7 +152,7 @@ fn version_section(versions: &Versions) -> Result<String, String> {
 /// The capability page.
 pub fn render_capabilities(
     versions: &Versions,
-    registry: &Registry,
+    registry: &Harnesses,
     existing: Option<&str>,
 ) -> Result<String, String> {
     let known = catalogue_entries();

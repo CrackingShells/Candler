@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::evaluation::client::{Client, ClientError, EvaluatorCommand, ItemOutcome};
+use crate::supervise::Discard;
 use crate::supervise::Supervisor;
-use crate::test_support::events::Silent;
 use candler_schemas::evaluation::EvaluateParams;
 use serde_json::json;
 use tokio::sync::watch;
@@ -90,7 +90,7 @@ struct Row {
 /// Runs one row and checks it.
 async fn check(row: Row) {
     let name = row.stub;
-    let supervisor = Supervisor::new(Arc::new(Silent));
+    let supervisor = Supervisor::new(Arc::new(Discard));
     let client = Client::new(&supervisor).with_graces(
         Duration::from_millis(row.cancel_grace_ms),
         Duration::from_millis(100),
@@ -243,7 +243,7 @@ async fn every_failure_path_of_an_evaluator_is_accounted_for() {
 #[tokio::test(flavor = "current_thread")]
 async fn a_deadline_beats_an_answer_that_is_already_waiting() {
     use Expect::NotMeasured as Not;
-    let supervisor = Supervisor::new(Arc::new(Silent));
+    let supervisor = Supervisor::new(Arc::new(Discard));
     let client = Client::new(&supervisor)
         .with_graces(Duration::from_millis(1500), Duration::from_millis(100));
     let records = tempfile::tempdir().expect("a temp dir");

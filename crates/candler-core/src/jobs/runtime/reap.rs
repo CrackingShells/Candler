@@ -2,11 +2,12 @@
 
 use std::time::{Duration, Instant};
 
-use candler_schemas::execution::StrayProcess;
+use candler_schemas::execution::{JobRecord, StrayProcess};
+use candler_schemas::process::ProcessStart;
 use rustix::io::Errno;
 use rustix::process::{WaitOptions, waitpid};
 
-use crate::supervise::platform::{pid_of, process_start};
+use crate::supervise::platform::{pid_of, process_start, start_until_waited};
 
 /// The longest a killed process is waited for.
 pub(crate) const REAP_BOUND: Duration = Duration::from_secs(2);
@@ -27,9 +28,7 @@ pub(crate) fn reap_by_pid(pids: &[StrayProcess]) -> usize {
         };
         loop {
             let now = process_start(stray.pid());
-            if &now != stray.start()
-                && !matches!(now, candler_schemas::process::ProcessStart::Unavailable)
-            {
+            if &now != stray.start() && !matches!(now, ProcessStart::Unavailable) {
                 break;
             }
             match waitpid(Some(pid), WaitOptions::NOHANG) {
@@ -51,19 +50,50 @@ pub(crate) fn reap_by_pid(pids: &[StrayProcess]) -> usize {
     reaped
 }
 
-/// Waits, without blocking, for the one process `pid`, which must be a child of this process that
-/// has exited. Returns whether it was reaped.
+/// Collects the supervisor `record` names, if it is a child of this process that has exited, and
+/// says whether it is a child that still runs. Nothing else is waited for: the process of that
+/// id must have the recorded start time. A process that is not its parent is told `false` and
+/// left alone.
+///
+/// A supervisor is a child of what started it, and one nobody waits for stays a zombie, which
+/// the liveness check of a stop reads as alive. What lists, stops or follows a job therefore
+/// calls this. One that has not exited by the time a follower answers with the job's end is
+/// collected by the next listing, stop or wait.
 #[must_use]
-pub fn reap_one(pid: u32) -> bool {
-    let Some(pid) = pid_of(pid) else {
+pub(crate) fn collect_supervisor(record: &JobRecord) -> bool {
+    let supervisor = record.supervisor();
+    if matches!(supervisor.start(), ProcessStart::Unavailable)
+        || start_until_waited(supervisor.pid()) != *supervisor.start()
+    {
         return false;
+    }
+    reap_one(supervisor.pid()) == Look::Running
+}
+
+/// What one look for a child found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Look {
+    /// The child had exited, and is now waited for.
+    Reaped,
+    /// The child has not exited.
+    Running,
+    /// The process is no child of this process, or there is no such process.
+    NotOurs,
+}
+
+/// Waits, without blocking, for the one process `pid`, and says what it found.
+#[must_use]
+pub(crate) fn reap_one(pid: u32) -> Look {
+    let Some(pid) = pid_of(pid) else {
+        return Look::NotOurs;
     };
     loop {
         match waitpid(Some(pid), WaitOptions::NOHANG) {
-            Ok(Some(_)) => return true,
+            Ok(Some(_)) => return Look::Reaped,
+            Ok(None) => return Look::Running,
             // EXPLICIT: an interrupted wait is retried by the loop
             Err(Errno::INTR) => {}
-            Ok(None) | Err(_) => return false,
+            Err(_) => return Look::NotOurs,
         }
     }
 }

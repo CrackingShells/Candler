@@ -163,7 +163,7 @@ Surfaces that name no page of their own: configuration, resolving, running, isol
 | `isolation.image_build_failed` | An image build failed. | - | environment |
 | `isolation.image_label_mismatch` | The binary in the image and the image's label name different versions of the harness. | - | environment |
 | `isolation.image_lock_mismatch` | The lock bytes do not have the digest the caller named. | - | environment |
-| `isolation.image_service_unavailable` | The image service is not available. | - | environment |
+| `isolation.image_service_unavailable` | Lifted, no refusal emits it: An image that cannot be built is refused as `isolation.image_build_failed`. | - | environment |
 | `isolation.mount_docker_socket` | A mount source names the docker socket or sits under a run directory. | - | config |
 | `isolation.mount_outside_roots` | A mount source sits outside the project root and the store. | - | config |
 | `isolation.mount_path_unsupported` | A mount path holds a comma, a newline or text that is not UTF-8, which cannot be written as a `--mount` option; a project directory with a comma in its name does it. | - | config |

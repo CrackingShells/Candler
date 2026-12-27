@@ -14,6 +14,7 @@
 //! `/proc/*/environ` including `/proc/1/environ`, and the mounts); `candler ps`, `show` and
 //! `inspect` while the run is live; and, once it ended, the fake model's request log (what
 //! the gateway forwarded), the run and job directories, and every container the job made.
+use candler_schemas::listing::JobStarted;
 use candler_test_std::wait::{poll, until};
 use std::collections::BTreeMap;
 use std::fs;
@@ -377,7 +378,10 @@ fn i8_canary_never_reaches_the_agent() {
         "the launcher exits 0: {stdout}\n{}",
         String::from_utf8_lossy(&launched.stderr)
     );
-    let job = stdout.trim().to_owned();
+    let job = serde_json::from_slice::<JobStarted>(&launched.stdout)
+        .unwrap()
+        .job
+        .to_string();
     made.jobs.push(job.clone()); // BORROW: the cleanup owns the job id
     let dir = JobDir::open(&StoreLayout::new(&world.store()), &job.parse().unwrap()).unwrap();
 

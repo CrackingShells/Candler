@@ -1,0 +1,30 @@
+{
+  "$defs": {
+    "JobId": {
+      "description": "A job id: a `UUIDv7` in lowercase hyphenated form.",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+      "type": "string"
+    }
+  },
+  "$id": "urn:candler:schemas:job-started",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The job a call started: what `candler run` answers with.",
+  "properties": {
+    "job": {
+      "$ref": "#/$defs/JobId",
+      "description": "The id of the job."
+    },
+    "schema": {
+      "const": "job-started/1",
+      "description": "The version marker of the document: always `job-started/1`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "job"
+  ],
+  "title": "JobStarted",
+  "type": "object"
+}

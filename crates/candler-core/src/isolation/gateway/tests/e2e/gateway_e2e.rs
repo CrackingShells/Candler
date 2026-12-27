@@ -13,8 +13,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::supervise::Discard;
 use crate::test_support::docker_fakes::{AllowlistDriver, CleanupDestroyer, FakeJobView};
-use crate::test_support::events::Silent;
 use candler_core::isolation::container::guard::ContainerGuard;
 use candler_core::isolation::docker::{ClientEnv, DockerCli as DockerClient};
 use candler_core::isolation::driver::{DestroyDriver, DockerDriver};
@@ -100,7 +100,7 @@ impl Rig {
         let dir = tempfile::tempdir().expect("a temporary directory");
         std::fs::create_dir_all(dir.path().join("control")).expect("a control directory");
         // TRAIT_OBJECT: the supervisor takes its sink as a trait object
-        let sink: Arc<dyn EventSink> = Arc::new(Silent);
+        let sink: Arc<dyn EventSink> = Arc::new(Discard);
         let sup = Arc::new(Supervisor::new(sink));
         let cli = DockerClient::new(
             Arc::clone(&sup),

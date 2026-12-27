@@ -402,3 +402,69 @@ fn i3_inspect_writes_nothing() {
     assert_eq!(lost["state"], "lost");
     assert_eq!(snapshot(&root), before);
 }
+
+/// Guards: I3 — `candler inspect <run> --transcript` prints the run's stored trace, one line per
+/// event and in the stored order: each event as the trace file holds it by default, and as one line
+/// that starts with its session and number with `--format text`. The run is one `candler ingest`
+/// sealed from a short stream.
+///
+/// Oracle: the event lines of the trace file (those of kind `event`), and the
+/// reply the test wrote into the stream.
+///
+/// Bite: one form printed for both formats, or an event of the trace left out.
+#[test]
+fn i3_a_transcript_prints_in_both_formats() {
+    let dir = TempDir::new().expect("a directory");
+    let root = dir.path().join("store");
+    let traces = dir.path().join("traces");
+    fs::create_dir_all(&traces).expect("the trace directory");
+    let reply = "the reply of the agent";
+    let stream = [
+        r#"{"type":"system","subtype":"init","session_id":"S","model":"m","claude_code_version":"2.1.311"}"#
+            .to_owned(),
+        json!({"type": "assistant", "session_id": "S", "message": {"id": "msg_1", "role":
+            "assistant", "model": "m", "content": [{"type": "text", "text": reply}]}})
+        .to_string(),
+        r#"{"type":"result","subtype":"success","is_error":false,"session_id":"S"}"#.to_owned(),
+    ];
+    fs::write(traces.join("one.jsonl"), stream.join("\n") + "\n").expect("the stream");
+    let ingested = candler(dir.path(), Some(&root), &["ingest", "traces"]);
+    assert_eq!(ingested.status.code(), Some(0), "{ingested:?}");
+    let run = Store::open(&root)
+        .expect("the store")
+        .runs()
+        .expect("the runs")
+        .remove(0)
+        .key;
+
+    let stored = fs::read_to_string(StoreLayout::new(&root).trace(&run)).expect("a trace");
+    let events: Vec<(&str, Value)> = stored
+        .lines()
+        .map(|line| (line, serde_json::from_str::<Value>(line).expect("JSON")))
+        .filter(|(_, value)| value["kind"] == "event")
+        .collect();
+    assert!(
+        events.iter().any(|(line, _)| line.contains(reply)),
+        "the trace holds the reply: {stored}"
+    );
+
+    let shown = |extra: &[&str]| {
+        let key = run.to_string();
+        let mut args = vec!["inspect", key.as_str(), "--transcript"];
+        args.extend(extra);
+        let out = candler(dir.path(), Some(&root), &args);
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        String::from_utf8(out.stdout).expect("UTF-8")
+    };
+    let raw: Vec<&str> = events.iter().map(|(line, _)| *line).collect();
+    assert_eq!(shown(&[]).lines().collect::<Vec<_>>(), raw);
+
+    let text = shown(&["--format", "text"]);
+    assert_eq!(text.lines().count(), events.len(), "{text}");
+    for (line, (_, event)) in text.lines().zip(&events) {
+        let session = event["session"].as_str().expect("a session");
+        let start = format!("{session} {} ", event["event"]["seq"]);
+        assert!(line.starts_with(&start), "{line:?} starts with {start:?}");
+    }
+    assert!(text.contains(reply), "{text}");
+}

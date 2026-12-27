@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use candler_schemas::execution::{Comparable, EventPayload, JobRecord, JobState, SecretPresence};
+use candler_schemas::execution::{Comparable, JobRecord, JobState, SecretPresence};
 use candler_schemas::primitives::{Digest, JobId, RunKey};
 use candler_schemas::values::SourceEntry;
 use futures::future::BoxFuture;
@@ -49,7 +49,7 @@ use crate::runner::exec::{CellRun, exec_run};
 use crate::runner::plan::RunPlan;
 use crate::runner::{JobMeter, RunControl, Runtime};
 use crate::store::Store;
-use crate::supervise::EventSink;
+use crate::supervise::Discard;
 use crate::supervise::signal::control_marker;
 
 use super::session::OrchestrateError;
@@ -311,6 +311,17 @@ struct Recorded {
     measures: Measures,
 }
 
+/// The harness value of the job's cells, `{name, version}`, from the first of its resolutions.
+pub(crate) fn harness_of<'a>(spec: &'a JobSpec) -> Option<&'a Value> {
+    spec.resolutions
+        .first()
+        .into_iter()
+        .flat_map(|held| held.resolution.values.iter())
+        .find(|value| value.path().as_str() == candler_schemas::execution::paths::HARNESS) // BORROW: compares the path
+        .and_then(|value| value.value())
+        .map(candler_schemas::values::JsonValue::as_value)
+}
+
 /// The `<name> <version>` of the harness value `harness`.
 fn harness_text(harness: &Value) -> String {
     let field = |key: &str| harness.get(key).and_then(Value::as_str).unwrap_or("?");
@@ -389,14 +400,8 @@ pub(crate) async fn ensure(
     runner: &dyn ControlRunner, // TRAIT_OBJECT: the runner is docker, or a fake in tests
     ctl: &JobControl,
 ) -> Result<ControlRef, OrchestrateError> {
-    let harness = spec
-        .resolutions
-        .first()
-        .into_iter()
-        .flat_map(|held| held.resolution.values.iter())
-        .find(|value| value.path().as_str() == candler_schemas::execution::paths::HARNESS) // BORROW: compares the path
-        .and_then(|value| value.value())
-        .map(|value| value.as_value().clone()) // BORROW: the controls own the harness value
+    let harness = harness_of(spec)
+        .cloned() // BORROW: the controls own the harness value
         .ok_or_else(|| setup(&"the resolution names no harness"))?;
     let text = harness_text(&harness);
     let identity = runner
@@ -486,13 +491,6 @@ impl SecretSource for Fixed {
     fn resolve(&self, _name: &str) -> Result<SecretValue, SecretError> {
         Ok(SecretValue::new(self.0.clone())) // BORROW: the value owns its text
     }
-}
-
-/// Discards every event: a control belongs to no job's log.
-struct NullSink;
-
-impl EventSink for NullSink {
-    fn emit(&self, _run: Option<&RunKey>, _payload: EventPayload) {}
 }
 
 /// Polls `check` until it gives a value, for at most [`WAIT`]; none when it never does.
@@ -655,7 +653,7 @@ impl DockerControlRunner {
         let mut crt = Runtime {
             supervisor: Arc::clone(&rt.supervisor),
             store: store.clone(), // BORROW: the runtime owns its handle on the store
-            sink: Arc::new(NullSink),
+            sink: Arc::new(Discard),
             slots: rt.slots.clone(), // BORROW: the control takes a slot of the job's own
             docker: Arc::clone(&docker),
             isolation: None,

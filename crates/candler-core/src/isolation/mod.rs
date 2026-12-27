@@ -1,18 +1,18 @@
 //! Container isolation: the docker driver seams, the image and gateway services, the guard that
-//! decides what may be destroyed, and the [`Isolation`] a run is planned and torn down through.
+//! decides what may be destroyed, and the `Isolation` a run is planned and torn down through.
 //!
 //! The traits here are held as trait objects by the runner and the job modules; a test supplies
 //! its own.
 
-pub mod assets;
-pub mod container;
-pub mod control;
-pub mod docker;
-pub mod driver;
-pub mod gateway;
-pub mod hardening;
-pub mod image;
-pub mod layout;
+pub(crate) mod assets;
+pub(crate) mod container;
+pub(crate) mod control;
+pub(crate) mod docker;
+pub(crate) mod driver;
+pub(crate) mod gateway;
+pub(crate) mod hardening;
+pub(crate) mod image;
+pub(crate) mod layout;
 pub mod model;
 pub(crate) mod refusal;
 
@@ -26,13 +26,13 @@ use crate::supervise::hook::HookError;
 use crate::supervise::spawn::{OutputSpec, SpawnRequest};
 use crate::supervise::stop::Exit;
 
-pub use self::docker::ExecOutput;
-pub use self::model::{ContainerOutcome, ContainerPlan};
+pub(crate) use self::docker::ExecOutput;
+pub(crate) use self::model::{ContainerOutcome, ContainerPlan};
 
 /// Why an isolation step failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
-pub enum IsolationError {
+pub(crate) enum IsolationError {
     /// The step is not implemented by this isolation.
     #[error("isolation step is not available: {detail}")]
     Unavailable {
@@ -66,11 +66,11 @@ pub(crate) fn cell_path_error(error: &candler_schemas::primitives::FormatError) 
 
 /// What the run's live reader has seen so far, read when a stop needs it.
 // TRAIT_OBJECT: the view is a closure over the run's live reader
-pub type ObservedView = Arc<dyn Fn() -> Observed + Send + Sync>;
+pub(crate) type ObservedView = Arc<dyn Fn() -> Observed + Send + Sync>;
 
 /// Where the run's standard output and standard error go, and what the run's live reader sees.
 #[non_exhaustive]
-pub struct RunOutputs {
+pub(crate) struct RunOutputs {
     /// The standard output of the run's client.
     pub stdout: OutputSpec,
     /// The standard error of the run's client.
@@ -109,7 +109,7 @@ impl RunOutputs {
 }
 
 /// What the isolation knows about a run's end once the child has been waited for.
-pub trait EndFacts: Send + Sync {
+pub(crate) trait EndFacts: Send + Sync {
     /// The final inspect and the destroy result of the run's container, when the stop hook
     /// took them; `None` for a backend that has no container.
     fn final_inspect(&self) -> Option<ContainerOutcome>;
@@ -135,7 +135,7 @@ pub trait EndFacts: Send + Sync {
 }
 
 /// A spawn request and the handle that reports on its end.
-pub struct IsolatedRequest {
+pub(crate) struct IsolatedRequest {
     /// The request, with the run's stop hook attached.
     pub request: SpawnRequest,
     // TRAIT_OBJECT: the facts come from the hook the request carries; the caller needs no docker type
@@ -168,7 +168,7 @@ impl IsolatedRequest {
 /// What a command started in a cell's container was doing when the wait ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum StartProbe {
+pub(crate) enum StartProbe {
     /// The command was still running.
     Running,
     /// The command had exited; `output` is the tail of what it printed, bounded.
@@ -179,9 +179,8 @@ pub enum StartProbe {
 }
 
 /// How a run's agent is placed in a container and taken out of it: what a job host's
-/// `JobHost::isolation` returns, and what the runner calls. Core's own seam, not a consumer's extension
-/// point; a consumer names it and the types of its methods, and reads a plan and its outcome.
-pub trait Isolation: Send + Sync {
+/// `JobHost::isolation` returns, and what the runner calls. Core's own seam, not an extension point.
+pub(crate) trait Isolation: Send + Sync {
     /// Decides the container of one cell.
     ///
     /// # Errors

@@ -6,12 +6,12 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::events::Silent;
 use super::template::built_in_place;
 use candler_core::evaluation::registry::{EnvironmentKey, EnvironmentStep, Registry};
 use candler_core::resolve::config::{Config, UserConfig};
 use candler_core::resolve::layers::ResolveInput;
 use candler_core::resolve::preflight::Resolver;
+use candler_core::supervise::Discard;
 use candler_core::supervise::Supervisor;
 
 /// The root of the plug-in environments that holds the environment of the `uv` project `project`
@@ -100,7 +100,7 @@ fn on_a_runtime<T: Send>(future: impl Future<Output = T> + Send) -> T {
 
 /// Runs the preflight step of `plugin` into `env_root`.
 async fn sync(plugin: &candler_core::evaluation::registry::Plugin, env_root: &Path) {
-    let supervisor = Arc::new(Supervisor::new(Arc::new(Silent)));
+    let supervisor = Arc::new(Supervisor::new(Arc::new(Discard)));
     let step = EnvironmentStep::for_plugin(plugin, env_root, supervisor)
         .unwrap_or_else(|e| panic!("the step name: {e}"))
         .unwrap_or_else(|| panic!("a uv environment"));

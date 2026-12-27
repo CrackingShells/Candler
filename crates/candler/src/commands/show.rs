@@ -1,12 +1,11 @@
 //! `candler show`: stored outcomes, or their rates.
 
-use std::collections::BTreeMap;
+use candler_core::ops::error::OpError;
+use candler_core::ops::show::{rates, show};
+use candler_schemas::listing::{CellRate, Rates, ShowCounts};
+use serde_json::Value;
 
-use candler_core::evaluation::selection::rates::{rates, rates_toml};
-use candler_schemas::listing::{CellRate, Rates, ShowCounts, ShowCountsTag};
-use serde_json::json;
-
-use super::{CliError, Exit, common};
+use super::{Exit, context};
 use crate::Cli;
 
 /// The arguments of `candler show`.
@@ -40,96 +39,117 @@ pub enum ShowFormat {
 /// Prints the outcomes or the rates.
 ///
 /// # Errors
-/// Returns [`CliError::Coded`] for an evaluator that is not `name@version` and for a bare version
-/// or an absent evaluator that does not name one evaluator of the store, and [`CliError::Failed`] when the store cannot be read or the output cannot be
-/// written.
-pub async fn run(cli: &Cli, args: &ShowArgs) -> Result<Exit, CliError> {
-    let requested = args.evaluator.as_deref();
-    if let Some(text) = requested {
-        common::check_evaluator_text("--evaluator", text)?;
-    }
-    let store = common::open_store("show", cli).await?;
-    let selection = common::read_selection("show", &store)?;
-    let evaluator = if args.rates || requested.is_some() {
-        Some(common::evaluator_of(&selection, "--evaluator", requested)?)
-    } else {
-        None
-    };
+/// The errors of the `show` and `rates` operations, and [`OpError::Failed`] when the output cannot
+/// be written.
+pub async fn run(cli: &Cli, args: &ShowArgs) -> Result<Exit, OpError> {
+    let context = context("show", cli.store.as_deref())?;
+    let evaluator = args.evaluator.as_deref();
     let text = if args.rates {
-        let evaluator = evaluator.ok_or_else(|| CliError::refused("--rates needs an evaluator"))?;
-        let cells = rates(&selection, &evaluator);
-        if args.format == Some(ShowFormat::Toml) {
-            rates_toml(&cells)
-        } else {
-            let table: BTreeMap<String, CellRate> = cells
-                .iter()
-                .map(|(cell, rate)| {
-                    (
-                        cell.to_string(),
-                        CellRate {
-                            gate: json!(rate.gate()),
-                            quality: json!(rate.quality()),
-                        },
-                    )
-                })
-                .collect();
-            if args.format == Some(ShowFormat::Text) {
-                table
-                    .iter()
-                    .map(|(cell, rate)| format!("{cell}\t{}\t{}\n", rate.gate, rate.quality))
-                    .collect::<Vec<_>>()
-                    .concat()
-            } else {
-                let text = serde_json::to_string(&Rates::new(table))
-                    .map_err(|e| CliError::failed("show", e))?;
-                format!("{text}\n")
-            }
-        }
+        render_rates(&rates(&context, evaluator).await?, args.format)?
     } else {
-        let mut counts: BTreeMap<String, BTreeMap<String, u64>> = BTreeMap::new();
-        for record in selection.current() {
-            if evaluator
-                .as_ref()
-                .is_some_and(|wanted| record.evaluator() != wanted)
-            {
-                continue;
-            }
-            let status = serde_json::to_value(record.status())
-                .ok()
-                .and_then(|v| v.as_str().map(str::to_owned))
-                .unwrap_or_default();
-            let slot = counts
-                .entry(record.evaluator().to_string())
-                .or_default()
-                .entry(status)
-                .or_insert(0);
-            *slot = slot.saturating_add(1);
-        }
-        let document = ShowCounts {
-            schema: ShowCountsTag,
-            counts,
-        };
-        match args.format {
-            None => {
-                let text =
-                    serde_json::to_string(&document).map_err(|e| CliError::failed("show", e))?;
-                format!("{text}\n")
-            }
-            Some(ShowFormat::Toml) => {
-                toml::to_string(&document).map_err(|e| CliError::failed("show", e))?
-            }
-            Some(ShowFormat::Text) => document
-                .counts
-                .iter()
-                .flat_map(|(evaluator, by_status)| {
-                    by_status
-                        .iter()
-                        .map(move |(status, count)| format!("{evaluator}\t{status}\t{count}\n"))
-                })
-                .collect::<Vec<_>>()
-                .concat(),
-        }
+        render_counts(&show(&context, evaluator).await?, args.format)?
     };
     print!("{text}");
     Ok(Exit::Success)
+}
+
+/// The rates in the format asked for, the JSON record by default.
+fn render_rates(record: &Rates, format: Option<ShowFormat>) -> Result<String, OpError> {
+    Ok(match format {
+        None => {
+            let text = serde_json::to_string(record).map_err(|e| OpError::failed("show", e))?;
+            format!("{text}\n")
+        }
+        Some(ShowFormat::Toml) => rates_toml(record),
+        Some(ShowFormat::Text) => record
+            .cell
+            .iter()
+            .map(|(cell, rate)| format!("{cell}\t{}\t{}\n", rate.gate, rate.quality))
+            .collect::<Vec<_>>()
+            .concat(),
+    })
+}
+
+/// The rates as a TOML document: one `[cell."<cell hex>"]` table per cell in key order, each with
+/// `gate = [num, den]` and `quality = [num, den]`, one blank line between tables and one trailing
+/// newline. No cell gives an empty document.
+fn rates_toml(record: &Rates) -> String {
+    let pair = |rate: &Value| {
+        let parts: Vec<String> = rate
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(ToString::to_string)
+            .collect();
+        parts.join(", ")
+    };
+    let tables: Vec<String> = record
+        .cell
+        .iter()
+        .map(|(cell, CellRate { gate, quality })| {
+            format!(
+                "[cell.\"{cell}\"]\ngate = [{}]\nquality = [{}]\n",
+                pair(gate),
+                pair(quality)
+            )
+        })
+        .collect();
+    tables.join("\n")
+}
+
+/// The counts in the format asked for, the JSON record by default.
+fn render_counts(record: &ShowCounts, format: Option<ShowFormat>) -> Result<String, OpError> {
+    Ok(match format {
+        None => {
+            let text = serde_json::to_string(record).map_err(|e| OpError::failed("show", e))?;
+            format!("{text}\n")
+        }
+        Some(ShowFormat::Toml) => {
+            toml::to_string(record).map_err(|e| OpError::failed("show", e))?
+        }
+        Some(ShowFormat::Text) => record
+            .counts
+            .iter()
+            .flat_map(|(evaluator, by_status)| {
+                by_status
+                    .iter()
+                    .map(move |(status, count)| format!("{evaluator}\t{status}\t{count}\n"))
+            })
+            .collect::<Vec<_>>()
+            .concat(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use candler_schemas::listing::{CellRate, Rates};
+    use serde_json::json;
+
+    use super::rates_toml;
+
+    /// Guards: `show --rates --format toml` writes one table per cell in key order, with each rate
+    /// as `[num, den]` and one blank line between tables.
+    /// Oracle: the document written by hand.
+    /// Bite: a pair written without the space after the comma, or tables run together.
+    #[test]
+    fn rates_are_written_as_one_toml_table_per_cell() {
+        let cell = |gate: [u64; 2], quality: [u64; 2]| CellRate {
+            gate: json!(gate),
+            quality: json!(quality),
+        };
+        let record = Rates::new(BTreeMap::from([
+            ("a".repeat(64), cell([1, 3], [3, 5])),
+            ("b".repeat(64), cell([2, 2], [0, 4])),
+            ("c".repeat(64), cell([0, 0], [0, 0])),
+        ]));
+        let expected = format!(
+            "[cell.\"{a}\"]\ngate = [1, 3]\nquality = [3, 5]\n\n[cell.\"{b}\"]\ngate = [2, 2]\nquality = [0, 4]\n\n[cell.\"{c}\"]\ngate = [0, 0]\nquality = [0, 0]\n",
+            a = "a".repeat(64),
+            b = "b".repeat(64),
+            c = "c".repeat(64)
+        );
+        assert_eq!(rates_toml(&record), expected);
+    }
 }

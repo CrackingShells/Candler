@@ -12,7 +12,7 @@ use candler_schemas::primitives::FieldPath;
 use candler_schemas::values::{JsonValue, ResolvedValue};
 use serde_json::json;
 
-use crate::drivers::Registry;
+use crate::drivers;
 
 fn reached(setting: AgentSetting) -> bool {
     CONFIGURATION_PATHS.iter().any(|row| match row.reach {
@@ -45,7 +45,7 @@ fn every_agent_setting_is_reached_by_a_path_or_has_no_path() {
 
 #[test]
 fn every_driver_answers_every_path_that_reaches_the_agent() {
-    let registry = Registry::builtin();
+    let registry = drivers::builtin();
     for name in registry.names() {
         let Ok(driver) = registry.driver(&name) else {
             panic!("{name} is registered");
@@ -73,7 +73,7 @@ fn every_driver_answers_every_path_that_reaches_the_agent() {
 /// Bite: register a driver the list does not name, or list an id no driver has.
 #[test]
 fn the_registered_harnesses_are_the_listed_ones() {
-    let mut registered = Registry::builtin().names();
+    let mut registered = drivers::builtin().names();
     registered.sort();
     let table = |key: &str| {
         vec![ResolvedValue::recorded(

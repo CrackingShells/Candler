@@ -482,7 +482,7 @@ fn r2_ingest_refusals_print_as_records_naming_the_file() {
     }
 }
 
-/// Guards: R2 — a refusal the verb carries as it is (`CliError::Coded`) answers with the side of
+/// Guards: R2 — a refusal the verb carries as it is (`OpError::Coded`) answers with the side of
 /// the error it wraps, not the side its wrapper was written with: a `--set` integer that no JSON
 /// number holds exactly is `canonical.integer_out_of_range`, side `experiment`, as the registry
 /// says, though the resolver wraps it as the configuration's.
@@ -891,7 +891,7 @@ fn candler_in_home(home: &std::path::Path, args: &[&str]) -> Output {
 /// first still reads `refused: the equivalence file is not valid: ...`.
 /// Oracle: the files the test wrote or left missing, and the codes and side the contract's
 /// `codes.toml` gives `EquivalenceError::Parse` and `Io`.
-/// Bite: the load failure flattened back to `CliError::refused(format!(..))` prints
+/// Bite: the load failure flattened back to `OpError::refused(format!(..))` prints
 /// `candler.internal` for both.
 #[test]
 fn r2_a_bad_equivalence_file_is_refused_with_its_code() {
@@ -981,4 +981,24 @@ fn r3_an_experiment_cannot_set_a_path_no_class_knows() {
             "{record}"
         );
     }
+}
+
+/// Guards: a failure of `resolve` that is no refusal names `resolve`, not the verb that shares its
+/// preflight.
+///
+/// Oracle: the verb typed on the command line; the cause is a `--store` that is a file, so the
+/// foreground checks cannot write under it and fail before any docker call.
+///
+/// Bite: name `run` in the failures of the preflight `resolve` shares with it.
+#[test]
+fn r2_a_failure_of_resolve_names_resolve() {
+    let world = cli_run::world();
+    let store = world.work.join("not-a-directory");
+    fs::write(&store, "").expect("the file writes");
+    let experiment = world.experiment.display().to_string();
+    let store = store.display().to_string();
+    let args = ["resolve", experiment.as_str(), "--store", store.as_str()];
+    let record = record_of(&candler(&world.work, "/usr/bin:/bin", &args));
+    let message = record["message"].as_str().expect("a message");
+    assert!(message.starts_with("`resolve` failed"), "{record}");
 }

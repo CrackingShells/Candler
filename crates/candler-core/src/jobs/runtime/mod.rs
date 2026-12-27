@@ -1,14 +1,14 @@
 //! The detached supervisor of a job: it reads the job's spec, takes the job's lock and runs the
 //! body under a supervisor of its own.
 
-pub mod detach;
-pub mod evaluate;
-pub mod launch;
-pub mod reap;
-pub mod refusal;
-pub mod session;
-pub mod signals;
-pub mod sweep;
+pub(crate) mod detach;
+pub(crate) mod evaluate;
+pub(crate) mod launch;
+pub(crate) mod reap;
+pub(crate) mod refusal;
+pub(crate) mod session;
+pub(crate) mod signals;
+pub(crate) mod sweep;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -45,7 +45,7 @@ pub const TEARDOWN_BOUND: Duration = DEFAULT_GRACE
 /// What the harness gives every run of a job. Core cannot name the harness's crate, so the
 /// binary that composes the job builds these and hands them to the supervisor.
 #[derive(Clone)]
-pub struct JobServices {
+pub(crate) struct JobServices {
     // TRAIT_OBJECT: the harness's driver, or a recording fake in tests
     /// What the runner needs from the harness, as data.
     pub driver: Arc<dyn HarnessDriver>,
@@ -55,7 +55,7 @@ pub struct JobServices {
 
 /// Everything the supervisor of one job starts from. The spec's digest was checked against
 /// `job.json` before this is built.
-pub struct JobEntry {
+pub(crate) struct JobEntry {
     /// The store the job's directory is in.
     pub store: Store,
     /// The job.
@@ -69,7 +69,7 @@ pub struct JobEntry {
 /// Why the supervisor of a job failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
-pub enum RuntimeError {
+pub(crate) enum RuntimeError {
     /// The spec's bytes do not match the digest `job.json` records, or are not a spec.
     #[error("the job's spec was refused: {detail}")]
     SpecDigest {
@@ -133,7 +133,7 @@ pub enum RuntimeError {
 }
 
 /// Runs `body` as the supervisor of the job `entry` names.
-pub fn supervise_entry<'a>(
+pub(crate) fn supervise_entry<'a>(
     entry: JobEntry,
     body: JobBody,
 ) -> BoxFuture<'a, Result<JobOutcome, RuntimeError>> {

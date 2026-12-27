@@ -14,7 +14,7 @@ use super::refusals::{Entry, all_entries};
 use super::repo_root;
 use super::versions::{CLOSE, OPEN, Versions};
 use super::{answer_words, setting_label};
-use crate::drivers::Registry;
+use candler_core::runner::harnesses::Harnesses;
 
 /// The page of the configuration paths.
 pub const PATHS_PAGE: HarnessPage = HarnessPage {
@@ -101,7 +101,7 @@ pub fn family_of(sample: AgentSetting) -> Vec<AgentSetting> {
 /// registered driver answers every setting.
 fn driver_cells(
     name: &str,
-    registry: &Registry,
+    registry: &Harnesses,
     settings: &[AgentSetting],
 ) -> Result<String, String> {
     let driver = registry
@@ -118,7 +118,7 @@ fn driver_cells(
     Ok(fragments.join("; "))
 }
 
-fn paths_fields(registry: &Registry) -> Result<String, String> {
+fn paths_fields(registry: &Harnesses) -> Result<String, String> {
     let registered = registry.names();
     let mut out = String::from("| Path | Names | Class | Meaning |");
     for driver in &registered {
@@ -177,7 +177,7 @@ fn file_fields() -> String {
 
 /// The page of the configuration paths.
 pub fn render_paths(
-    registry: &Registry,
+    registry: &Harnesses,
     versions: &Versions,
     existing: Option<&str>,
 ) -> Result<String, String> {

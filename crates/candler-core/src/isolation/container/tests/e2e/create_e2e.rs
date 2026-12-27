@@ -10,8 +10,8 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::supervise::Discard;
 use crate::test_support::docker_fakes::{AllowlistDriver, CleanupDestroyer};
-use crate::test_support::events::Silent;
 use candler_core::frames::FrameReader;
 use candler_core::isolation::container::DockerIsolation;
 use candler_core::isolation::container::expiry::wrap_expiry;
@@ -126,7 +126,7 @@ impl World {
             "docker network create: {}",
             String::from_utf8_lossy(&created.stderr)
         );
-        let sink: Arc<dyn EventSink> = Arc::new(Silent);
+        let sink: Arc<dyn EventSink> = Arc::new(Discard);
         let cli = DockerCli::new(
             Arc::new(Supervisor::new(Arc::clone(&sink))), // BORROW: the client shares the sink
             ClientEnv::from_process(),

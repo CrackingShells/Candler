@@ -7,25 +7,16 @@ mod support;
 
 use legacy::oracle;
 
-mod guard_agent_config;
 mod guard_analysis_report;
 mod guard_analysis_summary;
 mod guard_assert_clean;
-mod guard_build_contexts;
-mod guard_detach;
 mod guard_frames;
 mod guard_golden;
 mod guard_import_mini;
-mod guard_ref_context;
-mod guard_reference_pin;
 mod guard_resolve;
 mod guard_resolve_surface;
 mod guard_seams;
-mod guard_secrets_step;
-mod guard_settings_out_of_cell;
 mod guard_signal;
-mod guard_silent_acceptance;
-mod guard_spec_file;
 mod guard_stats;
 mod guard_stats_blocking;
 mod guard_store;
