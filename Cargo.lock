@@ -312,7 +312,7 @@ dependencies = [
 
 [[package]]
 name = "candler-harness-claude-code"
-version = "0.26.3"
+version = "0.27.0"
 dependencies = [
  "candler-harness",
  "candler-schemas",
@@ -329,7 +329,7 @@ dependencies = [
 
 [[package]]
 name = "candler-harness-opencode"
-version = "0.26.3"
+version = "0.27.0"
 dependencies = [
  "candler-harness",
  "candler-harness-claude-code",
