@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.2](https://github.com/CrackingShells/Candler/compare/schemas@0.18.1...schemas@0.18.2) - 2026-12-27
+
+### Features
+
+- *(schemas)* give run, kill, resolve and evaluate a record
+
 ## [0.18.1](https://github.com/CrackingShells/Candler/compare/schemas@0.18.0...schemas@0.18.1) - 2026-12-23
 
 ### Documentation

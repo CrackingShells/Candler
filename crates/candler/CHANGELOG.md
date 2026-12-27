@@ -7,6 +7,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.0](https://github.com/CrackingShells/Candler/compare/v0.26.2...v0.27.0) - 2026-12-27
+
+### Documentation
+
+- *(library)* name the record the analysis writes
+- *(library)* show a call for each operation
+- *(library)* say which thread an operation works on
+
+### Features
+
+- *(cli)* [**breaking**] print evaluate-report/1 from evaluate
+- *(cli)* [**breaking**] print job-started/1 from run
+- *(cli)* [**breaking**] print kill-report/1 from kill
+- *(cli)* [**breaking**] print resolution-report/1 from resolve
+- *(schemas)* give run, kill, resolve and evaluate a record
+
+### Fixes
+
+- *(jobs)* start a supervisor in its caller's directory
+- *(jobs)* collect the supervisor a long-lived caller started
+- *(resolve)* name resolve in its own failures
+
+### Refactoring
+
+- *(library)* [**breaking**] keep the steps of an operation private
+- *(cli)* leave the verbs arguments and rendering only
+- *(evaluation)* read an evaluation's report in the core
+- *(evaluation)* prepare and start an evaluation in the core
+- *(experiment)* start an experiment in the core
+- *(jobs)* start every supervisor through one launch
+- *(jobs)* run a supervised job from the core
+- *(jobs)* stop jobs from the core
+- *(api)* list the experiments from the core
+- *(importer)* ingest from the core
+- *(importer)* read the rules file in the core
+- *(resolve)* resolve a request in the core
+- *(jobs)* follow and await a job in the core
+- *(jobs)* list the jobs of a store in the core
+- *(jobs)* count the runs of a job in one fold
+- *(analysis)* build what analyze prints in the core
+- *(analysis)* build what diff prints in the core
+- *(analysis)* build what show prints in the core
+- *(experiment)* compose a request in the core
+- *(experiment)* check the fields of a request in the core
+- *(experiment)* read an experiment file in one place
+- *(api)* build what inspect prints in the core
+- *(api)* give each shared lookup of the verbs its home
+- *(api)* carry what a caller supplies in one value
+- *(api)* let the caller hand its harness drivers to the core
+- *(api)* let the core own the refusals of the operations
+- *(api)* let the core own the one error of the operations
+- *(api)* keep the refusals free of the verbs
+- *(isolation)* choose the container's user in one function
+- *(library)* keep two items public until the surface is settled
+- *(api)* find the store root from a loaded configuration
+
 ## [0.26.2](https://github.com/CrackingShells/Candler/compare/v0.26.1...v0.26.2) - 2026-12-24
 
 ### Fixes

@@ -8,7 +8,7 @@ The keys of the project configuration `candler.toml` and of the user configurati
 
 <!-- generated:version -->
 <!-- versions -->
-Core line: `v0.26.2`.
+Core line: `v0.27.0`.
 <!-- /versions -->
 <!-- /generated:version -->
 

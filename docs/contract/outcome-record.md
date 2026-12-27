@@ -10,7 +10,7 @@ The result of one evaluator for one expectation of one run: an evaluator reports
 Wire tag: none.
 
 <!-- versions -->
-Wire line: `schemas@0.18.1`.
+Wire line: `schemas@0.18.2`.
 <!-- /versions -->
 <!-- /generated:version -->
 
