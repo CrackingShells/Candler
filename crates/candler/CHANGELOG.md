@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.1](https://github.com/CrackingShells/Candler/compare/v0.27.0...v0.27.1) - 2026-12-27
+
+### Fixes
+
+- *(release)* number the drivers like the harness they require
+
 ## [0.27.0](https://github.com/CrackingShells/Candler/compare/v0.26.2...v0.27.0) - 2026-12-27
 
 ### Documentation

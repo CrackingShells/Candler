@@ -240,7 +240,7 @@ checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
 
 [[package]]
 name = "candler"
-version = "0.27.0"
+version = "0.27.1"
 dependencies = [
  "candler-core",
  "candler-harness",
@@ -265,7 +265,7 @@ dependencies = [
 
 [[package]]
 name = "candler-core"
-version = "0.27.0"
+version = "0.27.1"
 dependencies = [
  "candler-harness",
  "candler-harness-claude-code",
