@@ -213,18 +213,15 @@ fn plan_error(detail: &str) -> IsolationError {
 }
 
 /// The user the container runs as: the host user on a Linux engine, the image's own elsewhere.
-#[cfg(target_os = "linux")]
 fn container_user() -> UserSpec {
-    UserSpec::Host {
-        uid: rustix::process::getuid().as_raw(),
-        gid: rustix::process::getgid().as_raw(),
+    if cfg!(target_os = "linux") {
+        UserSpec::Host {
+            uid: rustix::process::getuid().as_raw(),
+            gid: rustix::process::getgid().as_raw(),
+        }
+    } else {
+        UserSpec::Engine
     }
-}
-
-/// The user the container runs as: the host user on a Linux engine, the image's own elsewhere.
-#[cfg(not(target_os = "linux"))]
-const fn container_user() -> UserSpec {
-    UserSpec::Engine
 }
 
 /// The limits the cell sets, over the defaults.

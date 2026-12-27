@@ -358,7 +358,6 @@ pub(crate) struct Limits {
 pub(crate) enum UserSpec {
     /// The image's own user.
     Engine,
-    #[cfg_attr(not(test), expect(dead_code, reason = "only test builds construct it"))]
     /// The host user and group.
     Host {
         /// The user id.
