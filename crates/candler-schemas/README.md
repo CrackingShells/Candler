@@ -10,6 +10,6 @@ The types read and write through `serde`. The generated JSON Schema files ship w
 [`schema/`](https://github.com/CrackingShells/Candler/tree/main/crates/candler-schemas/schema),
 for programs in any language.
 
-The crate has its own release line: its version does not follow the version of `candler`.
+The crate carries the version of `candler` and is released with it.
 
 The reference is the [API documentation](https://docs.rs/candler-schemas).

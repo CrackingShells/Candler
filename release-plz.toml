@@ -6,17 +6,18 @@
 # The test-only crates say `publish = false` in their manifests.
 #
 # When a release is due is decided by scripts/release_due.py, which the release
-# job runs first. release-plz then ships every crate whose package changed.
+# job runs first. Every published crate inherits the version of the root
+# Cargo.toml, so release-plz gives them all the highest number any of their
+# commits calls for, and ships them together, unchanged ones included.
 [workspace]
 publish = true
 git_release_enable = false
 git_tag_enable = false
 
-# Core line: one tag, v<version>, for `candler` and `candler-core`. Both name
-# the template so each finds its baseline tag; only `candler` creates it.
+# `candler` and `candler-core` share the tag v<version>. Both name the template
+# so each finds its baseline tag; only `candler` creates it.
 [[package]]
 name = "candler"
-version_group = "core"
 git_tag_enable = true
 git_tag_name = "v{{ version }}"
 git_release_enable = true
@@ -25,11 +26,10 @@ changelog_include = ["candler-core", "candler-harness", "candler-harness-claude-
 
 [[package]]
 name = "candler-core"
-version_group = "core"
 git_tag_name = "v{{ version }}"
 
-# Harness lines: each harness crate has its own number and tag,
-# <crate>@<version>, and no GitHub release.
+# Each harness crate has a tag of its own, <crate>@<version>, and no GitHub
+# release.
 [[package]]
 name = "candler-harness"
 git_tag_enable = true
@@ -45,7 +45,7 @@ name = "candler-harness-opencode"
 git_tag_enable = true
 git_tag_name = "candler-harness-opencode@{{ version }}"
 
-# Schema line: schemas@<version>.
+# The schemas crate has the tag schemas@<version>, which plug-ins pin.
 [[package]]
 name = "candler-schemas"
 git_tag_enable = true

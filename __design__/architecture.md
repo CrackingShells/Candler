@@ -143,13 +143,17 @@ crates.io has one flat namespace without organisation scopes, so crates carry th
 maintainer who published them is their one owner on crates.io, by choice: no team is a co-owner. CI
 publishes new versions through each crate's trusted publisher (`CONTRIBUTING.md` §Enforcement).
 
-| Crate | Holds | Who names it | Release line |
+| Crate | Holds | Who names it | Tag |
 |---|---|---|---|
 | `candler-schemas` | Every wire type as a serde struct; generated JSON Schema files committed beside them | A Rust program that reads Candler's records | `schemas@x.y.z` |
-| `candler-core` | API, resolution, job and process supervisors, orchestrator, store, evaluation engine, outcome algebra, analysis (`statrs`) | A Rust program that uses Candler as a library | core `vx.y.z`, shared with `candler` |
+| `candler-core` | API, resolution, job and process supervisors, orchestrator, store, evaluation engine, outcome algebra, analysis (`statrs`) | A Rust program that uses Candler as a library | `vx.y.z`, shared with `candler` |
 | `candler-harness` | The public `HarnessDriver` (with its reference layout), `TraceReader` and `SessionTracker` traits and the settings table types | The author of a driver for another agent | `candler-harness@x.y.z` |
 | `candler-harness-claude-code`, `candler-harness-opencode` | Shipped drivers, readers and reference layouts, one crate per harness | A library user who runs agents | `candler-harness-claude-code@x.y.z`, `candler-harness-opencode@x.y.z` |
-| `candler` | The binary: CLI, and later the MCP server as a subcommand | Anyone running experiments | core `vx.y.z` |
+| `candler` | The binary: CLI, and later the MCP server as a subcommand | Anyone running experiments | `vx.y.z` |
+
+The published crates are one product: each inherits the workspace version, requires its siblings by
+exactly that version, and is released with all the others. A program that uses several of them
+therefore always gets crates built together, whichever one it updates.
 
 `cargo install --locked candler` is the install; the five supporting crates are published because
 cargo requires every dependency of a published crate to be published. The test-only crates are not
@@ -167,8 +171,8 @@ Schema.
 
 Tooling: Rust 2024 edition, Grit `rust-conventions`, `release-plz` (versions and changelogs from
 Conventional Commits; CI releases from `main` when `scripts/release_due.py` says a release is due,
-shipping every crate that changed to crates.io by trusted publishing, with a tag per line and a
-GitHub release for the core and the schemas; `CONTRIBUTING.md` §Versioning), `cocogitto`
+shipping every published crate to crates.io by trusted publishing, under one version, with the tags
+of the table above and a GitHub release for the core and the schemas; `CONTRIBUTING.md` §Versioning), `cocogitto`
 (`cog verify` in a `commit-msg` hook and in CI). `serde_json` with `float_roundtrip`.
 
 #### What a crate exposes

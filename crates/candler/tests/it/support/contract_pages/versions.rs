@@ -1,4 +1,5 @@
-//! The version numbers of the four manifests, and the `<!-- versions -->` blocks that quote them.
+//! The version numbers of the crates and of the evaluator helper, and the `<!-- versions -->` blocks
+//! that quote them.
 
 use std::fs;
 use std::path::Path;
@@ -13,12 +14,9 @@ pub const CLOSE: &str = "<!-- /versions -->";
 /// The release lines the pages quote, read from their manifests.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Versions {
-    /// The workspace `version` of `Cargo.toml`: the core line, tagged `v<version>`.
-    pub core: String,
-    /// The `version` of `crates/candler-harness/Cargo.toml`: tagged `candler-harness@<version>`.
-    pub harness: String,
-    /// The `version` of `crates/candler-schemas/Cargo.toml`: tagged `schemas@<version>`.
-    pub schemas: String,
+    /// The workspace `version` of `Cargo.toml`, which every published crate carries: tagged
+    /// `v<version>`, `candler-harness@<version>` and `schemas@<version>`.
+    pub crates: String,
     /// The `version` of `python/candler-evaluator/pyproject.toml`: `candler-evaluator@<version>`.
     pub evaluator: String,
 }
@@ -43,9 +41,7 @@ impl Versions {
                 .ok_or_else(|| format!("{file}: the version is not a string"))
         };
         Ok(Versions {
-            core: read("Cargo.toml", &["workspace", "package", "version"])?,
-            harness: read("crates/candler-harness/Cargo.toml", &["package", "version"])?,
-            schemas: read("crates/candler-schemas/Cargo.toml", &["package", "version"])?,
+            crates: read("Cargo.toml", &["workspace", "package", "version"])?,
             evaluator: read(
                 "python/candler-evaluator/pyproject.toml",
                 &["project", "version"],
@@ -53,15 +49,19 @@ impl Versions {
         })
     }
 
-    /// The code span of a line's tag: `` `v0.6.0` ``, `` `schemas@0.6.0` ``.
-    pub fn tag(&self, line: &str) -> Option<String> {
+    /// The version of a line, or `None` for a line no manifest holds.
+    fn of(&self, line: &str) -> Option<&str> {
         match line {
-            "v" => Some(format!("`v{}`", self.core)),
-            "candler-harness@" => Some(format!("`candler-harness@{}`", self.harness)),
-            "schemas@" => Some(format!("`schemas@{}`", self.schemas)),
-            "candler-evaluator@" => Some(format!("`candler-evaluator@{}`", self.evaluator)),
+            "v" | "candler-harness@" | "schemas@" => Some(self.crates.as_str()),
+            "candler-evaluator@" => Some(self.evaluator.as_str()),
+            // EXHAUSTIVE: the line is open text, not an enum; an unknown one has no version.
             _ => None,
         }
+    }
+
+    /// The code span of a line's tag: `` `v0.6.0` ``, `` `schemas@0.6.0` ``.
+    pub fn tag(&self, line: &str) -> Option<String> {
+        self.of(line).map(|version| format!("`{line}{version}`"))
     }
 }
 
@@ -122,16 +122,10 @@ pub fn tokens_outside_blocks(text: &str) -> Result<Vec<(String, String)>, String
 pub fn check_blocks(text: &str, versions: &Versions) -> Result<(), String> {
     for block in blocks(text)? {
         for (line, found) in tokens(&block)? {
-            let expected = match line.as_str() {
-                "v" => &versions.core,
-                "candler-harness@" => &versions.harness,
-                "schemas@" => &versions.schemas,
-                "candler-evaluator@" => &versions.evaluator,
-                // EXHAUSTIVE: the line is any text the token pattern matched; an unknown one
-                // is refused.
-                _ => return Err(format!("`{line}{found}` names no release line")),
-            };
-            if &found != expected {
+            let expected = versions
+                .of(line.as_str())
+                .ok_or_else(|| format!("`{line}{found}` names no release line"))?;
+            if found != expected {
                 return Err(format!(
                     "`{line}{found}` is stale, the manifest says {expected}"
                 ));

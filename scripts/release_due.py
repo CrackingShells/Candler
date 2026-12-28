@@ -4,8 +4,8 @@
 A commit calls for a release when its type is `feat`, `fix`, `perf` or `revert`, or when it is
 breaking whatever its type (`!` before the colon of the subject, or a `BREAKING CHANGE:` footer),
 and it touches something published: a file of a published crate outside that crate's `tests/`, the
-root `Cargo.toml` or `Cargo.lock`. Merge commits are left out. A release then ships every crate
-whose package changed (CONTRIBUTING, Versioning).
+root `Cargo.toml` or `Cargo.lock`. Merge commits are left out. A release then ships every
+published crate (CONTRIBUTING, Versioning).
 
     python3 scripts/release_due.py              from the last v<version> tag to HEAD
     python3 scripts/release_due.py <range>      over a git revision range

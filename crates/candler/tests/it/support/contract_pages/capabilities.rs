@@ -141,7 +141,7 @@ fn fields_table(registry: &Harnesses) -> Result<String, String> {
 }
 
 /// The Version block of the capability page: the core line. The table is what the drivers answer,
-/// and `candler`, which requires each driver by three numbers, moves with every release of one.
+/// and `candler` carries the same version as each driver.
 fn version_section(versions: &Versions) -> Result<String, String> {
     let core = versions.tag("v").ok_or("no core version")?;
     Ok(format!(

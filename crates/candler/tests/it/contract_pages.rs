@@ -259,11 +259,10 @@ fn d2_each_page_has_the_five_sections_in_order() {
 }
 
 /// Guards: D4 — every version number the pages quote sits inside a `<!-- versions -->` block and
-/// equals its manifest's: the core `v` the workspace `version` of `Cargo.toml`, `candler-harness@`
-/// that of `crates/candler-harness/Cargo.toml`, `schemas@` that of
-/// `crates/candler-schemas/Cargo.toml`, `candler-evaluator@` that of the helper's `pyproject.toml`;
-/// the index's table holds all four.
-/// Oracle: the four manifests.
+/// equals its manifest's: `v`, `candler-harness@` and `schemas@` the workspace `version` of
+/// `Cargo.toml`, `candler-evaluator@` that of the helper's `pyproject.toml`; the index's table holds
+/// all four.
+/// Oracle: the two manifests.
 /// Bite: a stale version in the index table; a version number outside a block.
 #[test]
 fn d4_compatibility_table_equals_the_manifests() {
@@ -299,46 +298,46 @@ fn d4_compatibility_table_equals_the_manifests() {
 #[test]
 fn d4_a_stale_version_is_refused() {
     let versions = Versions {
-        core: "1.2.3".to_owned(),
-        harness: "3.2.1".to_owned(),
-        schemas: "4.5.6".to_owned(),
+        crates: "1.2.3".to_owned(),
         evaluator: "7.8.9".to_owned(),
     };
     let table = |core: &str, schemas: &str| {
         format!(
-            "<!-- versions -->\n| core | `v{core}` |\n| harness | `candler-harness@3.2.1` |\n| wire | `schemas@{schemas}` |\n| helper | `candler-evaluator@7.8.9` |\n<!-- /versions -->\n"
+            "<!-- versions -->\n| core | `v{core}` |\n| harness | `candler-harness@1.2.3` |\n| wire | `schemas@{schemas}` |\n| helper | `candler-evaluator@7.8.9` |\n<!-- /versions -->\n"
         )
     };
-    check_blocks(&table("1.2.3", "4.5.6"), &versions).expect("equal versions pass");
+    check_blocks(&table("1.2.3", "1.2.3"), &versions).expect("equal versions pass");
     assert!(
-        check_blocks(&table("1.2.3", "4.5.5"), &versions).is_err(),
+        check_blocks(&table("1.2.3", "1.2.2"), &versions).is_err(),
         "a stale schemas@"
     );
     assert!(
-        check_blocks(&table("1.2.4", "4.5.6"), &versions).is_err(),
+        check_blocks(&table("1.2.4", "1.2.3"), &versions).is_err(),
         "a stale core"
     );
     assert!(
         check_blocks(
-            &table("1.2.3", "4.5.6").replace("harness@3.2.1", "harness@3.2.0"),
+            &table("1.2.3", "1.2.3").replace("harness@1.2.3", "harness@1.2.2"),
             &versions
         )
         .is_err(),
         "a stale candler-harness@"
     );
-    assert!(
-        check_blocks(
-            "<!-- versions -->\n`candler-other@7.8.9`\n<!-- /versions -->\n",
-            &versions
-        )
-        .is_err(),
-        "an unknown line"
-    );
+    for version in ["1.2.3", "7.8.9"] {
+        assert!(
+            check_blocks(
+                &format!("<!-- versions -->\n`candler-other@{version}`\n<!-- /versions -->\n"),
+                &versions
+            )
+            .is_err(),
+            "an unknown line at {version}"
+        );
+    }
     assert!(
         check_blocks("<!-- versions -->\n`v1.2.3`\n", &versions).is_err(),
         "an open block"
     );
-    let outside = format!("`v9.9.9`\n{}", table("1.2.3", "4.5.6"));
+    let outside = format!("`v9.9.9`\n{}", table("1.2.3", "1.2.3"));
     assert_eq!(
         tokens_outside_blocks(&outside).expect("blocks"),
         vec![("v".to_owned(), "9.9.9".to_owned())]

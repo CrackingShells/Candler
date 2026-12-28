@@ -10,7 +10,7 @@ The normalised trace Candler stores for each run: a header, the sessions and the
 Wire tag: none.
 
 <!-- versions -->
-Wire line: `schemas@0.18.2`.
+Wire line: `schemas@0.27.1`.
 <!-- /versions -->
 <!-- /generated:version -->
 

@@ -68,8 +68,8 @@ Every row of a Fields table has one class. A `required` followed by a variant in
 | Line | Version | Manifest |
 |---|---|---|
 | core | {core} | `Cargo.toml` |
-| harness interface | {harness} | `crates/candler-harness/Cargo.toml` |
-| wire schemas | {schemas} | `crates/candler-schemas/Cargo.toml` |
+| harness interface | {harness} | `Cargo.toml` |
+| wire schemas | {schemas} | `Cargo.toml` |
 | evaluator helper | {evaluator} | `python/candler-evaluator/pyproject.toml` |
 {CLOSE}
 

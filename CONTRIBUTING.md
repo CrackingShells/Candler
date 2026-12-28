@@ -58,18 +58,16 @@ A scope names the topic of the commit, never the action or a layer (`core`, `mis
 
 ## Versioning
 
-Six release lines, each with its own number and tags:
+The six published crates carry one version, `[workspace.package] version` of the root `Cargo.toml`, and are released together, so crates of one release always fit. Each manifest says `version.workspace = true`, and the root `Cargo.toml` requires each sibling by exactly that version, so cargo never resolves crates of two releases together. `release-plz` moves the version and the requirements; nobody edits them by hand. A new published crate takes both forms, and CI refuses one that does not.
 
-| Line | Tags | Covers |
-|---|---|---|
-| Core | `v<major>.<minor>.<patch>` | The crates `candler` and `candler-core`, which share one number |
-| Harness interface | `candler-harness@<major>.<minor>.<patch>` | The crate `crates/candler-harness` |
-| Claude Code driver | `candler-harness-claude-code@<major>.<minor>.<patch>` | The crate `crates/candler-harness-claude-code` |
-| OpenCode driver | `candler-harness-opencode@<major>.<minor>.<patch>` | The crate `crates/candler-harness-opencode` |
-| Wire schemas | `schemas@<major>.<minor>.<patch>` | The crate `crates/candler-schemas`: every schema file under its `schema/`, the roots that [R01 §The `schemas@` line holds](__design__/architecture.md) lists, and the Rust types that read and write them |
-| Evaluator helper | `candler-evaluator@<major>.<minor>.<patch>` | The Python package `python/candler-evaluator`; its version lives only in its `pyproject.toml`, and it is published to PyPI from its tag, only on Eliott's go |
+The evaluator helper has a number of its own.
 
-A number moves when its crate changes, so a release of one harness crate or of the schemas tells their users nothing about the others. Plug-ins pin a schema version.
+| Tags | Name |
+|---|---|
+| `v<major>.<minor>.<patch>` | The crates `candler` and `candler-core` |
+| `candler-harness@…`, `candler-harness-claude-code@…`, `candler-harness-opencode@…` | The harness crate of that name, at the same version |
+| `schemas@…` | `crates/candler-schemas`, at the same version: every schema file under its `schema/`, the roots that [R01 §The `schemas@` line holds](__design__/architecture.md) lists, and the Rust types that read and write them. Plug-ins pin it |
+| `candler-evaluator@<major>.<minor>.<patch>` | The Python package `python/candler-evaluator`; its version lives only in its `pyproject.toml`, and it is published to PyPI from its tag, only on Eliott's go |
 
 ### When a release is due
 
@@ -82,35 +80,20 @@ When no commit does, nothing is released. A listed commit that changes no packag
 
 ### What ships
 
-Once a release is due, `release-plz` releases every crate whose package changed since its last release, whatever the types of those commits. A `refactor`, a `style` change or a crate's `README.md` therefore ships with the next release, and never makes one alone. The root `README.md` belongs to no package.
-
-A sibling's release can also move a crate that did not change itself:
-
-- `candler` requires its siblings by three numbers, so a release of any of them releases `candler`, and `candler-core` with it. That is how a fix reaches `cargo install --locked candler`.
-- The libraries require their siblings by two numbers. A dependency's breaking release changes that requirement and moves its dependents by a patch. A project that uses the libraries and is locked on an older sibling may, after updating only one crate, lack an item that crate needs; `cargo update` of the siblings fixes it.
-
-#### When a break reaches a dependent's public types
-
-A patch is wrong for a library that exposes the types that broke: `candler-core` and the two drivers expose those of `candler-harness`, and all four expose those of `candler-schemas`. A project on `"0.26"` of both crates would get two versions of the dependency from `cargo update`, and stop compiling. `release-plz` cannot see this, and no commit touches the dependent, so the pull request that makes the break also raises the dependent's middle number by hand, in one commit `refactor(release): …` without `!`:
-
-1. the crate's `version`, or `[workspace.package] version` for `candler-core`;
-2. the requirements on it in the root `Cargo.toml` (two numbers) and in `crates/candler/Cargo.toml` (three numbers);
-3. `Cargo.lock`, then `python3 scripts/contract_versions.py`.
-
-`release-plz` keeps a number set above the published one. A `!` on that commit would also raise `candler`, whose manifest it edits; `build` would leave the crate's changelog without an entry.
+Every published crate, whether or not it changed. A `refactor`, a `style` change or a crate's `README.md` therefore ships with the next release, and never makes one alone. The root `README.md` belongs to no package. A crate that did not change gets its new version without a changelog entry.
 
 ### Bumps
 
-The same moves serve every line. The highest one across the commits of a release wins.
+The highest bump across the commits of a release moves the one version. The evaluator helper follows the same moves.
 
-| Commits that touch the crate since its last release | Bump while the version is `0.y.z` |
+| Commits that touch a published crate since the last release | Bump while the version is `0.y.z` |
 |---|---|
 | One with `!` or a `BREAKING CHANGE:` footer | The middle number |
 | Any other | The last number |
 
-A breaking change states its migration path in the body. From `1.0.0` on, a breaking change bumps the major, a `feat` the minor and anything else the patch. The core stays at `0.y.z` through a long dogfooding period; `__design__/architecture.md` §Future features lists the stability review that decides when `1.0.0` is due.
+A breaking change states its migration path in the body. From `1.0.0` on, a breaking change bumps the major, a `feat` the minor and anything else the patch. The crates stay at `0.y.z` through a long dogfooding period; `__design__/architecture.md` §Future features lists the stability review that decides when `1.0.0` is due.
 
-### Schema line
+### Schema changes
 
 | Change to a schema | Class | Bump while `0.y.z` | Commit |
 |---|---|---|---|
@@ -120,9 +103,7 @@ A breaking change states its migration path in the body. From `1.0.0` on, a brea
 
 `release-plz` reads the bump from the commit, not from the schema diff, so the commit must carry the class of its change. A change that makes any record valid before invalid is never unmarked, even when it corrects a defect: it would break every plug-in pinned to the line.
 
-`release-plz` gives a commit's bump to every crate whose files the commit touches, so a commit that calls for a release and touches `crates/candler-schemas/` uses scope `schemas` and touches no other crate; its changes elsewhere go in a commit of their own.
-
-### Evaluator helper line
+### Evaluator helper
 
 `release-plz` does not cover the Python helper. Its version is bumped by hand in `python/candler-evaluator/pyproject.toml` by the same rules, read from the `evaluator-helper` commits since its last tag: a `feat`, `fix`, `perf`, `revert` or breaking one calls for a release, a breaking one moves the middle number and anything else the last.
 
@@ -164,7 +145,7 @@ Git does not copy hooks on clone, and the installed hook is a copy of the script
 |---|---|---|
 | `commit-msg` hook | On every local commit, in every worktree, kept current by `scripts/worktree.py sync` | A subject without a `type(scope):` prefix, a subject over 72 characters, then, through `cog verify`, a type or scope outside the tables above |
 | `cog check <base>..<head>` | In CI (`.github/workflows/ci.yml`), on the range each pull request or push to `main` adds (run it by hand as `cog check main..HEAD`) | The same for every commit in the range, except the subject length, which only the hook checks |
-| Schemas release check | In CI, on the same range as `cog check`, merge commits aside | A commit that `scripts/release_due.py` lists, touches `crates/candler-schemas/` and has no scope `schemas`, or also touches another crate under `crates/` |
+| Shared version check | In CI, in the packaged build | A published crate that does not inherit the workspace version, or that requires a sibling by anything but exactly it |
 | Release rule guard | In CI, in the commit check (`python3 scripts/test_release_due.py`) | A `release_due.py` that lists other commits than [When a release is due](#when-a-release-is-due) says |
 | Pull request title | In CI (`pr-title.yml`), when a pull request is opened, reopened or retitled, as the subject of the merge commit it becomes | A title that is not `merge(<scope>): …` with a scope from the tables above, or that does not fit in 72 characters with GitHub's ` (#<number>)` |
 | `release-plz` | In CI (`.github/workflows/ci.yml`), on a push to `main` once the gates, the commit check, the packaged build and the job run by the installed binary pass, and only when `scripts/release_due.py` lists a commit: `release-plz update` commits the new versions and changelogs as `chore(release): … [skip ci]`, then, whether or not versions moved, `release-plz release` publishes each new crate version to crates.io through [trusted publishing](https://release-plz.dev/docs/github/quickstart), with no stored token, from the `crates-io` environment, which admits only `main` and may hold the job for its wait timer, and tags it: one `v<version>` for the core, `<crate>@<version>` for a harness crate and `schemas@<version>`, with a GitHub release for the core and the schemas. A new crate's first version cannot be published this way, so the maintainer publishes it by hand and gives the crate its trusted publisher on crates.io | Nothing; while no commit calls for a release, a push releases nothing new |
