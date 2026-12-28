@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.27.1"
+version = "0.27.2"
 edition = "2024"
 rust-version = "1.99"
 license = "AGPL-3.0-or-later"
@@ -12,11 +12,11 @@ repository = "https://github.com/CrackingShells/Candler"
 [workspace.dependencies]
 # The published crates carry one version and require each other by exactly it, so cargo never
 # resolves crates of two releases together. release-plz moves these with the version above.
-candler-core = { path = "crates/candler-core", version = "=0.27.1" }
-candler-harness = { path = "crates/candler-harness", version = "=0.27.1" }
-candler-harness-claude-code = { path = "crates/candler-harness-claude-code", version = "=0.27.1" }
-candler-harness-opencode = { path = "crates/candler-harness-opencode", version = "=0.27.1" }
-candler-schemas = { path = "crates/candler-schemas", version = "=0.27.1" }
+candler-core = { path = "crates/candler-core", version = "=0.27.2" }
+candler-harness = { path = "crates/candler-harness", version = "=0.27.2" }
+candler-harness-claude-code = { path = "crates/candler-harness-claude-code", version = "=0.27.2" }
+candler-harness-opencode = { path = "crates/candler-harness-opencode", version = "=0.27.2" }
+candler-schemas = { path = "crates/candler-schemas", version = "=0.27.2" }
 candler-test-core = { path = "crates/candler-test-core" }
 candler-test-driver = { path = "crates/candler-test-driver" }
 candler-test-std = { path = "crates/candler-test-std" }

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.2](https://github.com/CrackingShells/Candler/compare/candler-harness-claude-code@0.27.0...candler-harness-claude-code@0.27.2) - 2026-12-28
+
+### Fixes
+
+- *(release)* give the published crates one version, required exactly
+
 ## [0.27.0](https://github.com/CrackingShells/Candler/compare/candler-harness-claude-code@0.26.3...candler-harness-claude-code@0.27.0) - 2026-12-27
 
 ### Fixes
