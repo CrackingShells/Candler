@@ -47,9 +47,13 @@ def log(kind, detail=""):
 first = sys.stdin.buffer.readline()
 log("opened", str(len(first)))
 eof = threading.Event()
+# A reader may close the input as soon as it has a line, before the line is in the trace: whoever
+# holds `order` writes and records in one step, so the trace keeps the order of what happened.
+order = threading.Lock()
 def watch():
     sys.stdin.buffer.read()
-    log("eof")
+    with order:
+        log("eof")
     eof.set()
 threading.Thread(target=watch, daemon=True).start()
 hook = os.environ["HOOKLOG"]
@@ -57,9 +61,10 @@ for step in script["steps"]:
     if "sleep" in step:
         time.sleep(step["sleep"])
     elif "out" in step:
-        sys.stdout.write(step["out"] + "\n")
-        sys.stdout.flush()
-        log("out", step.get("tag", ""))
+        with order:
+            sys.stdout.write(step["out"] + "\n")
+            sys.stdout.flush()
+            log("out", step.get("tag", ""))
     elif "hook" in step:
         os.makedirs(os.path.dirname(hook), exist_ok=True)
         with open(hook, "a") as f:
